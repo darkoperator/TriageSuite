@@ -5,11 +5,12 @@
 //! newer build is refused rather than read, because reading a format this
 //! build does not know is how annotations get silently misread.
 //!
-//! Format 1 is step 1's, format 2 step 2's. Opened to change it, an older
-//! case is upgraded in place to format 3, `1 → 2 → 3` in one transaction
-//! (`upgrade_to_current`); opened read-only, it is read as it is, and every
-//! reader of a table a later format added answers that table's default
-//! (`Case::format` tells them apart).
+//! Format 1 is step 1's, format 2 step 2's, format 3 step 3's. Opened to
+//! change it, an older case is upgraded in place to format 4,
+//! `1 → 2 → 3 → 4` in one transaction (`upgrade_to_current`); opened
+//! read-only, it is read as it is, and every reader of a table a later
+//! format added answers that table's default (`Case::format` tells them
+//! apart).
 
 mod settings;
 
@@ -25,8 +26,8 @@ use std::sync::Arc;
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
 
 /// The case file format this build writes. It reads this one and every
-/// earlier one (formats 1 and 2).
-pub const CASE_FORMAT: u32 = 3;
+/// earlier one (formats 1, 2 and 3).
+pub const CASE_FORMAT: u32 = 4;
 
 /// The oldest case file format this build reads.
 const OLDEST_FORMAT: u32 = 1;
@@ -36,7 +37,16 @@ const OLDEST_FORMAT: u32 = 1;
 /// opened read-only.
 pub(crate) const FORMAT_2: u32 = 2;
 
-/// The DDL for a new case, format 3.
+/// The format that added the case records (entries, evidence, hosts,
+/// accounts, IOCs) and `ox.row_state`.
+pub(crate) const FORMAT_3: u32 = 3;
+
+/// The format that added the notebook (`ox.notebook_query`) and the
+/// conversion counts (`ox.conversion_count`). A reader of those answers
+/// their default on an older case opened read-only.
+pub(crate) const FORMAT_4: u32 = 4;
+
+/// The DDL for a new case, format 4.
 const SCHEMA: &str = include_str!("schema.sql");
 
 /// The DDL that brings a format-1 case to format 2.
@@ -44,6 +54,9 @@ const UPGRADE_1_2: &str = include_str!("upgrade_1_2.sql");
 
 /// The DDL that brings a format-2 case to format 3.
 const UPGRADE_2_3: &str = include_str!("upgrade_2_3.sql");
+
+/// The DDL that brings a format-3 case to format 4.
+const UPGRADE_3_4: &str = include_str!("upgrade_3_4.sql");
 
 /// The suffix a case file must carry, so that a case is recognisable as a
 /// DuckDB database and `create` cannot be pointed at an unrelated file.
@@ -171,6 +184,35 @@ impl Case {
         )
     }
 
+    /// A new case at `path` as step 3 made one, format 3, and left open at
+    /// format 3 to change: `create_at_format_2`'s case, then
+    /// `upgrade_2_3.sql` (which the upgrade tests prove makes what step 3's
+    /// `schema.sql` made), and nothing of format 4. Only the upgrade tests
+    /// make one, to have a step 3 case to load and then upgrade. Built only
+    /// with feature `test-support`, as `create_at_format_1` is.
+    #[cfg(feature = "test-support")]
+    pub fn create_at_format_3(path: &Path, name: &str, actor: &Actor) -> Result<Case> {
+        const SCHEMA_V1: &str = include_str!("../../tests/fixtures/schema_v1.sql");
+        check_new_path(path)?;
+        Case::create_with(
+            path,
+            |conn| {
+                let tx = conn.transaction()?;
+                tx.execute_batch(SCHEMA_V1)?;
+                tx.execute_batch(UPGRADE_1_2)?;
+                tx.execute_batch(UPGRADE_2_3)?;
+                write_meta(&tx, name, FORMAT_3, actor)?;
+                tx.execute(
+                    "INSERT INTO ox.meta (key, value) VALUES ('case_id', ?)",
+                    params![new_case_id()?],
+                )?;
+                tx.commit()?;
+                Ok(())
+            },
+            FORMAT_3,
+        )
+    }
+
     fn create_with(
         path: &Path,
         make: impl FnOnce(&mut Connection) -> Result<()>,
@@ -199,11 +241,12 @@ impl Case {
     /// process alone: `CaseLocked` when any other process has it open, and
     /// for any other process until this one lets go.
     ///
-    /// An older case is upgraded to format 3 first, in place and in one
+    /// An older case is upgraded to format 4 first, in place and in one
     /// transaction (`upgrade_to_current`): each step's tables, a new
     /// `case_id` for a format-1 case, the sessions of each run still in the
     /// case that has none (read again from where the run is, best effort),
-    /// and a `case_upgrade` history row per step. When any of it fails,
+    /// the conversion counts of every source not removed, and a
+    /// `case_upgrade` history row per step. When any of it fails,
     /// none of it is kept, the file is at the format it had, and the error
     /// is returned.
     pub fn open(path: &Path) -> Result<Case> {
@@ -580,8 +623,9 @@ fn is_case_id(id: &str) -> bool {
 }
 
 /// Bring the case on `conn`, at format `from`, to `CASE_FORMAT` in one
-/// transaction, a step at a time: `upgrade_from_1`, then `upgrade_from_2`.
-/// Any failure rolls all of it back, so the file is left at `from`.
+/// transaction, a step at a time: `upgrade_from_1`, `upgrade_from_2`, then
+/// `upgrade_from_3`. Any failure rolls all of it back, so the file is left
+/// at `from`.
 ///
 /// Opening takes no actor, so the history rows name the analyst the
 /// operating system user stands for, as the CLI's default actor does.
@@ -596,7 +640,11 @@ fn upgrade_to_current(conn: &mut Connection, from: u32) -> Result<()> {
     }
     if format == FORMAT_2 {
         upgrade_from_2(&tx, &by)?;
-        format = CASE_FORMAT;
+        format = FORMAT_3;
+    }
+    if format == FORMAT_3 {
+        upgrade_from_3(&tx, &by)?;
+        format = FORMAT_4;
     }
     if format != CASE_FORMAT {
         return Err(EngineError::Internal(format!(
@@ -629,7 +677,17 @@ fn upgrade_from_1(conn: &Connection, by: &str) -> Result<()> {
 fn upgrade_from_2(conn: &Connection, by: &str) -> Result<()> {
     conn.execute_batch(UPGRADE_2_3)?;
     crate::load::backfill_sessions(conn)?;
-    finish_step(conn, FORMAT_2, CASE_FORMAT, by)
+    finish_step(conn, FORMAT_2, FORMAT_3, by)
+}
+
+/// The `3 → 4` step, in the caller's transaction: the notebook and the
+/// conversion counts' tables (`upgrade_3_4.sql`), the counts of every
+/// source not removed (one scan per source table), the format, and a
+/// `case_upgrade` history row.
+fn upgrade_from_3(conn: &Connection, by: &str) -> Result<()> {
+    conn.execute_batch(UPGRADE_3_4)?;
+    crate::load::count_every_source(conn)?;
+    finish_step(conn, FORMAT_3, FORMAT_4, by)
 }
 
 /// End an upgrade step: the format moves from `from` to `to`, and a

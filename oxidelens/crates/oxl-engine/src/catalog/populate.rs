@@ -32,12 +32,14 @@ pub(crate) fn check_sql_type(relation: &str, column: &str, sql_type: &str) -> Re
 /// transaction: its columns, the app's typing of them, the companions every
 /// source table of the relation needs, and its default primary time. The
 /// app's typing is not an analyst's change, so it writes no history.
-pub(crate) fn catalog_dataset(conn: &Connection, dataset: &Dataset) -> Result<()> {
+/// Returns the sources whose table got a companion (`sync_companions`).
+pub(crate) fn catalog_dataset(conn: &Connection, dataset: &Dataset) -> Result<BTreeSet<i64>> {
     let relation = dataset.view.as_str();
     record_columns(conn, dataset)?;
     apply_app_types(conn, relation)?;
-    sync_companions(conn, relation)?;
-    default_primary_time(conn, relation)
+    let filled = sync_companions(conn, relation)?;
+    default_primary_time(conn, relation)?;
+    Ok(filled)
 }
 
 /// Refuse `dataset` when the suite's typing of one of its columns differs
@@ -130,7 +132,7 @@ pub(crate) fn catalog_file(
     conn: &Connection,
     relation: &str,
     columns: &[FileColumn],
-) -> Result<()> {
+) -> Result<BTreeSet<i64>> {
     for (i, column) in columns.iter().enumerate() {
         conn.execute(
             "INSERT INTO ox.column_catalog \
@@ -162,8 +164,9 @@ pub(crate) fn catalog_file(
             TypeOrigin::Sniffed,
         )?;
     }
-    sync_companions(conn, relation)?;
-    default_primary_time(conn, relation)
+    let filled = sync_companions(conn, relation)?;
+    default_primary_time(conn, relation)?;
+    Ok(filled)
 }
 
 /// Add a catalog row for every column of `dataset` its relation does not

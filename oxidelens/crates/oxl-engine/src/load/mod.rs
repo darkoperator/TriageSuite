@@ -3,12 +3,15 @@
 //! Every load is one transaction: it either adds a source, its tables, its
 //! inventory and its history row together, or leaves the case as it was.
 
+mod conversion;
 mod file;
 mod run;
 mod sessions;
 pub(crate) mod stage;
 mod supersede;
 
+pub use conversion::{conversion_counts, ConversionCount};
+pub(crate) use conversion::{count_every_source, count_tables, keeps_counts};
 pub use file::{load_file, relation_name_for_file, FileOptions};
 pub(crate) use run::canonical_path;
 pub use run::{load_run, load_run_with};
@@ -184,8 +187,12 @@ pub fn remove_source(
             "an agent may not remove a source; an analyst must".to_string(),
         ));
     }
+    let counts = keeps_counts(case);
     let tx = case.conn_mut().transaction()?;
     let report = remove_in(&tx, source_id, confirm_orphans, actor)?;
+    if counts {
+        conversion::forget_source(&tx, source_id)?;
+    }
     tx.commit()?;
     Ok(report)
 }

@@ -11,6 +11,7 @@
 //! nothing to go on): `,` or tab by extension, `"` quoting with `""` as the
 //! escape, and a header row.
 
+use super::conversion::{count_tables, keeps_counts};
 use super::run::{canonical_path, discard, read_path};
 use super::stage::{materialize, rebuild_relations, source_schema, HashColumn};
 use super::{fold_name, LoadReport, LoadThreads, LoadedRelation};
@@ -106,12 +107,25 @@ pub fn load_file(
     }
     let canonical = canonical_path(path)?;
 
+    let counts = keeps_counts(case);
     let conn = case.conn_mut();
     let mut source_id = None;
     let tx = conn.transaction()?;
     // Within the transaction, so a failure to bound rolls back nothing.
     let threads = LoadThreads::bound(&tx)?;
-    match load_in(&tx, &canonical, delim, &opts, actor, &mut source_id) {
+    let loaded = load_in(&tx, &canonical, delim, &opts, actor, &mut source_id).and_then(|report| {
+        // A file feeds a relation of its own: its table is the one to count.
+        if counts {
+            let tables = report
+                .relations
+                .iter()
+                .map(|r| (report.source_id, r.name.clone()))
+                .collect();
+            count_tables(&tx, &tables)?;
+        }
+        Ok(report)
+    });
+    match loaded {
         Ok(report) => {
             // Before the commit: a failure here rolls the load back.
             threads.restore(&tx)?;
@@ -366,6 +380,8 @@ fn load_in(
             sniffed: None,
         });
     }
+    // The relation is this file's alone, so the only table given companions
+    // is its own, which `load_file` counts.
     catalog_file(conn, &relation, &columns)?;
 
     let after = serde_json::json!({

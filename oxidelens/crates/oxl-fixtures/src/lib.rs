@@ -15,8 +15,8 @@ use oxl_engine::{Actor, Case};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use triage_core::output::duckdb::inventory::{
-    Dataset, DatasetFile, EffectiveType, FileRole, Inventory, MetadataColumns, ReaderOptions,
-    Status, SCHEMA_VERSION,
+    Dataset, DatasetFile, DroppedOverride, EffectiveType, FileRole, Inventory, MetadataColumns,
+    ReaderOptions, Status, SCHEMA_VERSION,
 };
 use triage_core::output::duckdb::types::{SqlType, TimeSemantics};
 
@@ -341,6 +341,12 @@ pub fn write_run_manifest(root: &Path, run_id: &str, files: &[ManifestFile<'_>])
             })
         })
         .collect();
+    write_manifest_hosts(root, run_id, host_entries)
+}
+
+/// Write `root/run_manifest.json`: the orchestrator's envelope (schema
+/// version 3) around `hosts`, its host entries as they are.
+fn write_manifest_hosts(root: &Path, run_id: &str, hosts: Vec<serde_json::Value>) -> PathBuf {
     let manifest = serde_json::json!({
         "schema_version": 3,
         "run_id": run_id,
@@ -349,7 +355,7 @@ pub fn write_run_manifest(root: &Path, run_id: &str, files: &[ManifestFile<'_>])
         "finished_utc": format!("{}-{}-{}T00:05:00.0000000Z", &run_id[..4], &run_id[4..6], &run_id[6..8]),
         "capture_type": "velociraptor",
         "final_exit_status": 0,
-        "hosts": host_entries,
+        "hosts": hosts,
     });
     let path = root.join("run_manifest.json");
     std::fs::write(
@@ -1392,6 +1398,485 @@ pub fn empty_dataset(dir: &Path) -> PathBuf {
     )
 }
 
+/// The header of [`attention_run`]'s event files: the columns of
+/// [`EVTX_REAL_HEADER`] the Needs-attention checks read.
+pub const ATTENTION_EVTX_HEADER: &str =
+    "EventRecordId,TimeCreated,EventId,Channel,Computer,MapDescription,SourceFile";
+
+/// The channel EvtxTriage names Sysmon's log by, as a real run has it.
+pub const SYSMON_CHANNEL: &str = "Microsoft-Windows-Sysmon/Operational";
+
+/// WS01's Security events in [`attention_run`]: `(EventRecordId, time,
+/// EventId)`, in time order.
+const ATTENTION_SECURITY: [(u32, &str, u32); 12] = [
+    (1, "2026-01-01T00:00:00", 4624),
+    (2, "2026-01-01T12:00:00", 4624),
+    (3, "2026-01-02T00:00:00", 4624),
+    (4, "2026-01-03T02:00:00", 4624),
+    (8, "2026-01-03T02:33:20", 1102),
+    (9, "2026-01-03T06:00:00", 4624),
+    (10, "2026-01-04T12:00:00", 4624),
+    (11, "2026-01-04T15:00:00", 4624),
+    (12, "2026-01-04T18:00:00", 4624),
+    (13, "2026-01-04T21:00:00", 4624),
+    (14, "2026-01-04T22:30:00", 4624),
+    (15, "2026-01-05T00:00:00", 4624),
+];
+
+/// WS01's System events in [`attention_run`] (EventId 7036), in time order.
+const ATTENTION_SYSTEM: [&str; 12] = [
+    "2025-12-01T00:00:00",
+    "2026-01-01T00:00:00",
+    "2026-01-01T18:00:00",
+    "2026-01-02T00:00:00",
+    "2026-01-03T02:00:00",
+    "2026-01-03T18:00:00",
+    "2026-01-04T06:00:00",
+    "2026-01-04T12:00:00",
+    "2026-01-04T16:00:00",
+    "2026-01-04T20:00:00",
+    "2026-01-04T23:00:00",
+    "2026-01-05T00:00:00",
+];
+
+/// WS01's Sysmon events in [`attention_run`] (EventId 1), in time order.
+const ATTENTION_SYSMON: [&str; 12] = [
+    "2025-12-01T00:00:00",
+    "2026-01-01T00:00:00",
+    "2026-01-01T06:00:00",
+    "2026-01-01T20:00:00",
+    "2026-01-02T00:00:00",
+    "2026-01-03T02:00:00",
+    "2026-01-03T12:00:00",
+    "2026-01-04T00:00:00",
+    "2026-01-04T10:00:00",
+    "2026-01-04T14:00:00",
+    "2026-01-04T19:00:00",
+    "2026-01-04T23:00:00",
+];
+
+/// WS01's Application events in [`attention_run`] (EventId 1000), in time
+/// order.
+const ATTENTION_APPLICATION: [&str; 12] = [
+    "2025-10-01T00:00:00",
+    "2026-01-01T06:00:00",
+    "2026-01-01T12:00:00",
+    "2026-01-01T18:00:00",
+    "2026-01-02T00:00:00",
+    "2026-01-03T02:00:00",
+    "2026-01-03T06:00:00",
+    "2026-01-03T10:00:00",
+    "2026-01-03T14:00:00",
+    "2026-01-03T18:00:00",
+    "2026-01-03T21:00:00",
+    "2026-01-04T00:00:00",
+];
+
+/// The run the Needs-attention checks are pinned on. Run id
+/// `20260120000000-nnnn`, with a `run_manifest.json`. Every time below is
+/// UTC, written `…T…:…:….0000000Z` in the files.
+///
+/// **WS01 `evtxtriage_events`**, 48 events, typed `EventRecordId`
+/// (UBIGINT), `TimeCreated` (TIMESTAMP, UTC) and `EventId` (BIGINT), every
+/// value converting. Each channel has its own `SourceFile` under
+/// `C:\Windows\System32\winevt\Logs\`, its `EventRecordId`s rising with time:
+///
+/// - `Security` (`Security.evtx`), 12 events, EventId 4624 except one 1102:
+///   record 1 `2026-01-01T00:00`, 2 `01-01T12:00`, 3 `01-02T00:00`,
+///   4 `01-03T02:00`, 8 `01-03T02:33:20` (the 1102, "Audit log cleared"),
+///   9 `01-03T06:00`, 10 `01-04T12:00`, 11 `01-04T15:00`, 12 `01-04T18:00`,
+///   13 `01-04T21:00`, 14 `01-04T22:30`, 15 `2026-01-05T00:00`. Span exactly
+///   4 days; records 5–7 are missing (3, after record 4).
+/// - `System` (`System.evtx`), 12 events, EventId 7036, records 1–12:
+///   `2025-12-01T00:00`, `2026-01-01T00:00`, `01-01T18:00`, `01-02T00:00`,
+///   `01-03T02:00`, `01-03T18:00`, `01-04T06:00`, `01-04T12:00`,
+///   `01-04T16:00`, `01-04T20:00`, `01-04T23:00`, `2026-01-05T00:00`.
+///   Span 35 days.
+/// - [`SYSMON_CHANNEL`] (`Microsoft-Windows-Sysmon%4Operational.evtx`), 12
+///   events, EventId 1, records 1–12: `2025-12-01T00:00`,
+///   `2026-01-01T00:00`, `01-01T06:00`, `01-01T20:00`, `01-02T00:00`,
+///   `01-03T02:00`, `01-03T12:00`, `01-04T00:00`, `01-04T10:00`,
+///   `01-04T14:00`, `01-04T19:00`, `2026-01-04T23:00`. Span 34 days 23 h.
+/// - `Application` (`Application.evtx`), 12 events, EventId 1000, records
+///   1–12: `2025-10-01T00:00`, `2026-01-01T06:00`, `01-01T12:00`,
+///   `01-01T18:00`, `01-02T00:00`, `01-03T02:00`, `01-03T06:00`,
+///   `01-03T10:00`, `01-03T14:00`, `01-03T18:00`, `01-03T21:00`,
+///   `2026-01-04T00:00`. Span exactly 95 days, the longest on WS01.
+///
+/// What that gives each check, on WS01:
+///
+/// - `log_cleared`: the one 1102 at `2026-01-03T02:33:20Z`. No System event
+///   is a 104 or 1100.
+/// - `channel_window`: Security only (4 days, under 25 % of Application's
+///   95). System (35 days) and Sysmon (34 days 23 h) are over 23.75 days.
+/// - `blackout_gap`, aligned: `2026-01-02T00:00Z`..`2026-01-03T02:00Z`
+///   (26 h), an event at both ends in each of Security, System and Sysmon
+///   and no event of any channel strictly inside it.
+/// - `blackout_gap`, single-channel: Security's
+///   `2026-01-03T06:00Z`..`2026-01-04T12:00Z` (30 h), with System events at
+///   `01-03T18:00` and `01-04T06:00` (and Sysmon's at `01-03T12:00`,
+///   `01-04T00:00` and `01-04T10:00`) inside it.
+/// - No other gap of 24 h or more in the three, save one that is neither:
+///   System and Sysmon share `2025-12-01T00:00Z`..`2026-01-01T00:00Z`
+///   (31 days), at the same two instants in both, so no event of either is
+///   inside the other's. Security, whose first event is
+///   `2026-01-01T00:00Z`, has no gap there, so it is not aligned; no event
+///   of the three is strictly inside it, so it is not single-channel.
+/// - Application, which the gap checks do not read, has two gaps of 24 h or
+///   more: `2025-10-01T00:00Z`..`2026-01-01T06:00Z` and the aligned
+///   `2026-01-02T00:00Z`..`2026-01-03T02:00Z`.
+/// - `record_gap`: one, records 4 → 8 of WS01's `Security.evtx`, 3 missing,
+///   between `2026-01-03T02:00Z` and `2026-01-03T02:33:20Z`.
+///
+/// **SRV01 `evtxtriage_events`**, 10 Security events (EventId 4624) on
+/// `Security.evtx`, records 1–10, hourly from `2026-01-04T00:00Z` to
+/// `2026-01-04T09:00Z`: no Sysmon, no System, no gap, no finding. Its
+/// `SourceFile` is WS01's path too, as on real hosts, so record gaps are
+/// per host and file: by file alone, SRV01's 1–10 would fill WS01's gap.
+///
+/// **WS01 `mftriage_mft`**, header [`MFT_REAL_HEADER`], typed `EntryNumber`
+/// (UBIGINT) and `Created0x10` (TIMESTAMP, UTC), 4 entries: 41 `rclone.exe`
+/// created `2026-01-05T02:16:50Z`, and 42, 43, 44 whose `Created0x10` text
+/// does not convert (`not-a-time`, `2026-02-30T00:00:00.0000000Z`,
+/// `05/01/2026 02:16`). Those 3 are the run's only conversion failures.
+///
+/// **`run_manifest.json`**: WS01's tools `EvtxTriage` (48 records),
+/// `MFTriage` (4), `PETriage` (`error: "exit 5"`, 0 records, 0 parsed, 0
+/// failed, reason sample `PETriage exited with status 5`) and
+/// `SrumETriage` (0 records, 0 failed, no error); SRV01's `EvtxTriage`
+/// (10). Every other tool has `failed: 0`: one `tool_failed` (PETriage) and
+/// one `tool_empty` (SrumETriage).
+///
+/// **Inventory notes**: one warning, `EvtxTriage / events: 1 file was
+/// skipped: no header`, and one dropped override, `mftriage_mft` /
+/// `mft` column `ObjectIdBirthVolume` declared `TIMESTAMP`.
+pub fn attention_run(dir: &Path) -> PathBuf {
+    let run_id = "20260120000000-nnnn";
+    let root = dir.join(format!("run-{run_id}"));
+    let ws = "Processed-WS01-20260120000000";
+    let srv = "Processed-SRV01-20260120000000";
+    let logs = r"C:\Windows\System32\winevt\Logs";
+    let event = |id: u32, time: &str, event_id: u32, channel: &str, host: &str, file: &str| {
+        let description = match event_id {
+            1102 => "Audit log cleared",
+            4624 => "Successful logon",
+            7036 => "Service state changed",
+            1 => "Process creation",
+            _ => "Application event",
+        };
+        format!(r"{id},{time}.0000000Z,{event_id},{channel},{host},{description},{logs}\{file}")
+    };
+    let mut ws01: Vec<String> = ATTENTION_SECURITY
+        .iter()
+        .map(|&(id, time, event_id)| event(id, time, event_id, "Security", "WS01", "Security.evtx"))
+        .collect();
+    let channels: [(&[&str; 12], u32, &str, &str); 3] = [
+        (&ATTENTION_SYSTEM, 7036, "System", "System.evtx"),
+        (
+            &ATTENTION_SYSMON,
+            1,
+            SYSMON_CHANNEL,
+            "Microsoft-Windows-Sysmon%4Operational.evtx",
+        ),
+        (
+            &ATTENTION_APPLICATION,
+            1000,
+            "Application",
+            "Application.evtx",
+        ),
+    ];
+    for (times, event_id, channel, file) in channels {
+        ws01.extend(
+            times
+                .iter()
+                .zip(1..)
+                .map(|(time, id)| event(id, time, event_id, channel, "WS01", file)),
+        );
+    }
+    let srv01: Vec<String> = (0..10u32)
+        .map(|hour| {
+            event(
+                hour + 1,
+                &format!("2026-01-04T{hour:02}:00:00"),
+                4624,
+                "Security",
+                "SRV01",
+                "Security.evtx",
+            )
+        })
+        .collect();
+    let mft_entry = |entry: &str, name: &str, created: &str| {
+        csv_line(
+            MFT_REAL_HEADER,
+            &[
+                ("EntryNumber", entry),
+                ("SequenceNumber", "3"),
+                ("InUse", "true"),
+                ("ParentPath", r".\Users\svc_backup\stage"),
+                ("FileName", name),
+                ("Created0x10", created),
+                ("SourceFile", r"C:\$MFT"),
+            ],
+        )
+    };
+    let mft = [
+        mft_entry("41", "rclone.exe", "2026-01-05T02:16:50.0000000Z"),
+        mft_entry("42", "svch0st.exe", "not-a-time"),
+        mft_entry("43", "notes.txt", "2026-02-30T00:00:00.0000000Z"),
+        mft_entry("44", "stage", "05/01/2026 02:16"),
+    ];
+    let evtx_ws = format!("{ws}/EventLogs/evtx.csv");
+    let evtx_srv = format!("{srv}/EventLogs/evtx.csv");
+    let mft_ws = format!("{ws}/FileSystem/mft.csv");
+    let evtx_typed: &[(&str, SqlType, Option<TimeSemantics>)] = &[
+        ("EventRecordId", SqlType::UBigInt, None),
+        ("TimeCreated", SqlType::Timestamp, Some(TimeSemantics::Utc)),
+        ("EventId", SqlType::BigInt, None),
+    ];
+    write_run_with_notes(
+        &root,
+        run_id,
+        vec![
+            DatasetSpec {
+                tool: "EvtxTriage",
+                dataset_id: "events",
+                view: "evtxtriage_events",
+                source: "internal",
+                evidence_path_column: Some("SourceFile"),
+                typed: evtx_typed,
+                files: vec![
+                    FileSpec {
+                        host: "WS01",
+                        path: &evtx_ws,
+                        header: ATTENTION_EVTX_HEADER,
+                        rows: &refs(&ws01),
+                    },
+                    FileSpec {
+                        host: "SRV01",
+                        path: &evtx_srv,
+                        header: ATTENTION_EVTX_HEADER,
+                        rows: &refs(&srv01),
+                    },
+                ],
+            },
+            DatasetSpec {
+                tool: "MFTriage",
+                dataset_id: "mft",
+                view: "mftriage_mft",
+                source: "internal",
+                evidence_path_column: Some("SourceFile"),
+                typed: &[
+                    ("EntryNumber", SqlType::UBigInt, None),
+                    ("Created0x10", SqlType::Timestamp, Some(TimeSemantics::Utc)),
+                ],
+                files: vec![FileSpec {
+                    host: "WS01",
+                    path: &mft_ws,
+                    header: MFT_REAL_HEADER,
+                    rows: &refs(&mft),
+                }],
+            },
+        ],
+        vec!["EvtxTriage / events: 1 file was skipped: no header".to_string()],
+        vec![DroppedOverride {
+            view: "mftriage_mft".to_string(),
+            dataset_id: "mft".to_string(),
+            column: "ObjectIdBirthVolume".to_string(),
+            declared_type: "TIMESTAMP".to_string(),
+        }],
+    );
+    let absolute = |relative: &str| -> String {
+        let native: PathBuf = relative.split('/').collect();
+        std::path::absolute(root.join(native))
+            .expect("an absolute path")
+            .display()
+            .to_string()
+    };
+    let tool = |name: &str, paths: Vec<String>, records: u64, error: Option<&str>| {
+        let mut entry = serde_json::json!({
+            "tool": name,
+            "key": name.to_lowercase(),
+            "time_filter": null,
+            "files_matched": u64::from(records > 0),
+            "discovered_candidates": u64::from(records > 0),
+            "supported": u64::from(records > 0),
+            "unsupported": 0,
+            "corrupt": 0,
+            "unreadable": 0,
+            "parsed": u64::from(records > 0),
+            "failed": 0,
+            "deduplicated": 0,
+            "records": records,
+            "output_paths": paths,
+            "reason_samples": error.map_or_else(Vec::new, |_| {
+                vec![format!("{name} exited with status 5")]
+            }),
+        });
+        if let Some(error) = error {
+            entry["error"] = serde_json::json!(error);
+        }
+        entry
+    };
+    let host = |name: &str, tools: Vec<serde_json::Value>| {
+        serde_json::json!({
+            "host": name,
+            "output_id": format!("Processed-{name}-{}", &run_id[..14]),
+            "os": "Windows 11",
+            "collection": format!("Collection-{name}"),
+            "inaccessible_entries": 0,
+            "tools": tools,
+            "external_tools": [],
+        })
+    };
+    write_manifest_hosts(
+        &root,
+        run_id,
+        vec![
+            host(
+                "WS01",
+                vec![
+                    tool("EvtxTriage", vec![absolute(&evtx_ws)], 48, None),
+                    tool("MFTriage", vec![absolute(&mft_ws)], 4, None),
+                    tool("PETriage", Vec::new(), 0, Some("exit 5")),
+                    tool("SrumETriage", Vec::new(), 0, None),
+                ],
+            ),
+            host(
+                "SRV01",
+                vec![tool("EvtxTriage", vec![absolute(&evtx_srv)], 10, None)],
+            ),
+        ],
+    );
+    root
+}
+
+/// Hayabusa's `ext_hayabusa_csv_timeline` on WS01 and SRV01 (header
+/// `Timestamp,Computer,Channel,EventID,Level,RuleTitle,Details`, untyped
+/// but for the app's `Timestamp`, every one in the Z form), with a row for
+/// each of Takajo's stacks: `Details` packs `Key: value` fields separated by
+/// ` ¦ `. Run id `20260121000000-pppp`, no manifest. 17 rows, all on
+/// 2026-01-05:
+///
+/// - Processes (Sysmon 1, Security 4688; `Proc:`): WS01
+///   `C:\Users\svc_backup\svch0st.exe` ×2, `C:\Users\svc_backup\stage\rclone.exe`
+///   ×1, `C:\Windows\System32\cmd.exe` ×1 (the 4688); SRV01
+///   `C:\Windows\PSEXESVC.exe` ×1.
+/// - Services installed (System 7045; `Svc:`, `Path:`): `PSEXESVC`,
+///   `%SystemRoot%\PSEXESVC.exe`, once on each host.
+/// - Successful logons (Security 4624; `Type:`, `TgtUser:`, `SrcComp:`,
+///   `SrcIP:`): WS01 `svc_backup` type 10 from `203.0.113.7`, `SYSTEM`
+///   type 0, and `WS01$` type 3, the last two dropped by Takajo's default
+///   filter; SRV01 `svc_backup` type 3 from `WS01` / `198.51.100.20` ×2.
+///   Filtered: 2 rows (WS01 1, SRV01 1 with count 2); unfiltered: 4.
+/// - Failed logons (Security 4625): WS01 `Administrator` type 10 from
+///   `203.0.113.7`; SRV01 `Administrator` type 3 from `198.51.100.20`.
+/// - Scheduled tasks (Security 4698; `Name:`): WS01 `\Updater`.
+/// - DNS queries (Sysmon 22; `Query:`): WS01 `files.example.com`.
+/// - Run keys (Sysmon 13; `TgtObj:`): WS01 `HKU\…\CurrentVersion\Run\Updater`.
+pub fn hayabusa_stacks_run(dir: &Path) -> PathBuf {
+    const WS01: &[&str] = &[
+        r"2026-01-05T02:13:58.204000Z,WS01,Sec,4625,med,Logon Failure (Wrong Password),Type: 10 ¦ TgtUser: Administrator ¦ SrcComp: - ¦ SrcIP: 203.0.113.7",
+        r"2026-01-05T02:14:07.911000Z,WS01,Sec,4624,info,Logon (RDP),Type: 10 ¦ TgtUser: svc_backup ¦ SrcComp: - ¦ SrcIP: 203.0.113.7",
+        r"2026-01-05T02:14:30.000000Z,WS01,Sec,4624,info,Logon (System),Type: 0 ¦ TgtUser: SYSTEM ¦ SrcComp: - ¦ SrcIP: -",
+        r"2026-01-05T02:14:31.000000Z,WS01,Sec,4624,info,Logon (Network),Type: 3 ¦ TgtUser: WS01$ ¦ SrcComp: - ¦ SrcIP: -",
+        r"2026-01-05T02:15:44.380000Z,WS01,Sysmon,1,high,Proc Exec,Proc: C:\Users\svc_backup\svch0st.exe ¦ User: ACME\svc_backup",
+        r"2026-01-05T02:17:02.645000Z,WS01,Sysmon,1,crit,Rclone Execution,Proc: C:\Users\svc_backup\stage\rclone.exe ¦ User: ACME\svc_backup",
+        r"2026-01-05T02:18:00.000000Z,WS01,Sysmon,1,high,Proc Exec,Proc: C:\Users\svc_backup\svch0st.exe ¦ User: ACME\svc_backup",
+        r"2026-01-05T02:19:00.000000Z,WS01,Sec,4688,info,Proc Exec,Proc: C:\Windows\System32\cmd.exe ¦ User: ACME\svc_backup",
+        r"2026-01-05T02:20:00.000000Z,WS01,Sys,7045,high,Service Installed,Svc: PSEXESVC ¦ Path: %SystemRoot%\PSEXESVC.exe ¦ Acct: LocalSystem",
+        r"2026-01-05T02:21:00.000000Z,WS01,Sec,4698,med,Sched Task Created,Name: \Updater ¦ Content: rclone.exe ¦ User: svc_backup",
+        r"2026-01-05T02:22:00.000000Z,WS01,Sysmon,22,info,DNS Query,Query: files.example.com ¦ Result: 198.51.100.9 ¦ Proc: C:\Users\svc_backup\stage\rclone.exe",
+        r"2026-01-05T02:23:00.000000Z,WS01,Sysmon,13,med,Reg Run Key Set,EventType: SetValue ¦ TgtObj: HKU\S-1-5-21-1004336348-1177238915-682003330-1001\Software\Microsoft\Windows\CurrentVersion\Run\Updater ¦ Details: C:\Users\svc_backup\svch0st.exe ¦ Proc: C:\Windows\regedit.exe",
+    ];
+    const SRV01: &[&str] = &[
+        r"2026-01-05T02:22:03.118000Z,SRV01,Sec,4624,info,Logon (Network),Type: 3 ¦ TgtUser: svc_backup ¦ SrcComp: WS01 ¦ SrcIP: 198.51.100.20",
+        r"2026-01-05T02:22:04.551000Z,SRV01,Sec,4624,info,Logon (Network),Type: 3 ¦ TgtUser: svc_backup ¦ SrcComp: WS01 ¦ SrcIP: 198.51.100.20",
+        r"2026-01-05T02:24:00.000000Z,SRV01,Sysmon,1,high,Proc Exec,Proc: C:\Windows\PSEXESVC.exe ¦ User: SYSTEM",
+        r"2026-01-05T02:24:30.000000Z,SRV01,Sys,7045,high,Service Installed,Svc: PSEXESVC ¦ Path: %SystemRoot%\PSEXESVC.exe ¦ Acct: LocalSystem",
+        r"2026-01-05T02:25:00.000000Z,SRV01,Sec,4625,med,Logon Failure (Wrong Password),Type: 3 ¦ TgtUser: Administrator ¦ SrcComp: WS01 ¦ SrcIP: 198.51.100.20",
+    ];
+    let run_id = "20260121000000-pppp";
+    write_run(
+        &dir.join(format!("run-{run_id}")),
+        run_id,
+        vec![DatasetSpec {
+            tool: "Hayabusa",
+            dataset_id: "csv_timeline",
+            view: "ext_hayabusa_csv_timeline",
+            source: "external",
+            evidence_path_column: None,
+            typed: &[],
+            files: vec![
+                FileSpec {
+                    host: "WS01",
+                    path: "Processed-WS01-20260121000000/Hayabusa/timeline.csv",
+                    header: HAYABUSA_HEADER,
+                    rows: WS01,
+                },
+                FileSpec {
+                    host: "SRV01",
+                    path: "Processed-SRV01-20260121000000/Hayabusa/timeline.csv",
+                    header: HAYABUSA_HEADER,
+                    rows: SRV01,
+                },
+            ],
+        }],
+    )
+}
+
+/// `fw_export.xlsx`, a firewall export as a workbook, written with
+/// `rust_xlsxwriter`. Its first sheet, `log`, has the header row
+/// `Time,Action,Src` and three rows, each `Time` a date cell (number format
+/// `yyyy-mm-dd hh:mm:ss`):
+///
+/// 1. `2026-01-05 02:14:00`, `allow`, `203.0.113.7`;
+/// 2. `2026-01-04 23:41:00`, the formula `=LOWER("DENY")` with its cached
+///    value `deny`, `203.0.113.7`;
+/// 3. `2026-01-05 02:20:00`, the boolean `TRUE`, `198.51.100.9`.
+///
+/// Its second sheet, `other`, holds `Note` over `not the first sheet`.
+/// Returns the file's path.
+pub fn xlsx_file(dir: &Path) -> PathBuf {
+    use rust_xlsxwriter::{ExcelDateTime, Format, Formula, Workbook};
+    let path = dir.join("fw_export.xlsx");
+    let mut book = Workbook::new();
+    let date = Format::new().set_num_format("yyyy-mm-dd hh:mm:ss");
+    let at = |day: u8, hour: u16, minute: u8| {
+        ExcelDateTime::from_ymd(2026, 1, day)
+            .and_then(|d| d.and_hms(hour, minute, 0))
+            .expect("a valid date")
+    };
+    let log = book.add_worksheet();
+    log.set_name("log").expect("name the first sheet");
+    for (col, title) in ["Time", "Action", "Src"].into_iter().enumerate() {
+        let col = u16::try_from(col).expect("three columns");
+        log.write_string(0, col, title)
+            .expect("write a header cell");
+    }
+    log.write_datetime_with_format(1, 0, at(5, 2, 14), &date)
+        .expect("write a date");
+    log.write_string(1, 1, "allow").expect("write a cell");
+    log.write_string(1, 2, "203.0.113.7").expect("write a cell");
+    log.write_datetime_with_format(2, 0, at(4, 23, 41), &date)
+        .expect("write a date");
+    log.write_formula(2, 1, Formula::new("=LOWER(\"DENY\")").set_result("deny"))
+        .expect("write a formula");
+    log.write_string(2, 2, "203.0.113.7").expect("write a cell");
+    log.write_datetime_with_format(3, 0, at(5, 2, 20), &date)
+        .expect("write a date");
+    log.write_boolean(3, 1, true).expect("write a boolean");
+    log.write_string(3, 2, "198.51.100.9")
+        .expect("write a cell");
+    let other = book.add_worksheet();
+    other.set_name("other").expect("name the second sheet");
+    other.write_string(0, 0, "Note").expect("write a cell");
+    other
+        .write_string(1, 0, "not the first sheet")
+        .expect("write a cell");
+    book.save(&path).expect("write fw_export.xlsx");
+    path
+}
+
 /// A new, empty case at `<dir>/t.case.duckdb`, named `T`, created by
 /// `analyst:tester`.
 pub fn new_case(dir: &Path) -> Case {
@@ -1406,6 +1891,17 @@ pub fn new_case(dir: &Path) -> Case {
 /// Write every dataset's CSVs under `root` and the inventory describing
 /// them at `root/duckdb/datasets.json`, with file paths relative to `root`.
 fn write_run(root: &Path, run_id: &str, specs: Vec<DatasetSpec<'_>>) -> PathBuf {
+    write_run_with_notes(root, run_id, specs, Vec::new(), Vec::new())
+}
+
+/// [`write_run`], with the inventory's `warnings` and `dropped_overrides`.
+fn write_run_with_notes(
+    root: &Path,
+    run_id: &str,
+    specs: Vec<DatasetSpec<'_>>,
+    warnings: Vec<String>,
+    dropped_overrides: Vec<DroppedOverride>,
+) -> PathBuf {
     let datasets = specs
         .into_iter()
         .map(|spec| write_dataset(root, spec))
@@ -1425,8 +1921,8 @@ fn write_run(root: &Path, run_id: &str, specs: Vec<DatasetSpec<'_>>) -> PathBuf 
         reader_options: ReaderOptions::default(),
         datasets,
         inventory_only: Vec::new(),
-        dropped_overrides: Vec::new(),
-        warnings: Vec::new(),
+        dropped_overrides,
+        warnings,
     };
     let duckdb_dir = root.join("duckdb");
     std::fs::create_dir_all(&duckdb_dir).expect("create duckdb/");

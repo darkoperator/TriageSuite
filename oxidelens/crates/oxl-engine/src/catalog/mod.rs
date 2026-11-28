@@ -244,12 +244,20 @@ pub fn declare_type(
         }
         (_, None) => {}
     }
+    let counts = crate::load::keeps_counts(case);
     let tx = case.conn_mut().transaction()?;
-    declare_in(&tx, relation, column, sql_type, semantics, actor)?;
+    let filled = declare_in(&tx, relation, column, sql_type, semantics, actor)?;
+    if counts {
+        let tables = filled.into_iter().map(|id| (id, relation.to_string()));
+        crate::load::count_tables(&tx, &tables.collect())?;
+    }
     tx.commit()?;
     Ok(())
 }
 
+/// Declare the type in the caller's transaction; returns the sources whose
+/// table of `relation` got the new companion, which are to be counted
+/// again.
 fn declare_in(
     conn: &Connection,
     relation: &str,
@@ -257,7 +265,7 @@ fn declare_in(
     sql_type: SqlType,
     semantics: Option<TimeSemantics>,
     actor: &Actor,
-) -> Result<()> {
+) -> Result<BTreeSet<i64>> {
     let info = read_relation(conn, relation)?;
     let before = read_column(conn, relation, column)?;
     // The suite's typing is what its documented queries read; the case
@@ -279,7 +287,7 @@ fn declare_in(
     // one is named.
     let reuse = match &before.typed_column {
         Some(companion) => {
-            for schema in source_schemas(conn, relation)? {
+            for (_, schema) in source_tables(conn, relation)? {
                 if physical_columns(conn, &schema, relation)?.contains(&companion.to_lowercase()) {
                     conn.execute_batch(&format!(
                         "ALTER TABLE {} DROP COLUMN {};",
@@ -300,7 +308,7 @@ fn declare_in(
         (sql_type, semantics),
         TypeOrigin::Analyst,
     )?;
-    sync_companions(conn, relation)?;
+    let filled = sync_companions(conn, relation)?;
     // As a load would: a relation with no primary time, and none an analyst
     // chose (none counts), takes one by the load's rule, its listed primary
     // time or else its first catalogued timestamp; usually the one just
@@ -322,7 +330,8 @@ fn declare_in(
             read_relation(conn, relation)?.primary_time,
         ),
     )?;
-    rebuild_relations(conn)
+    rebuild_relations(conn)?;
+    Ok(filled)
 }
 
 /// Make `column` (a catalogued timestamp) the time `relation`'s timeline
@@ -367,16 +376,19 @@ pub fn set_primary_time(
 
 /// Give every source table of `relation` each companion column the catalog
 /// names and the table lacks, filled from the table's text. A table without
-/// the text column gets none; the union view fills it with NULL.
-fn sync_companions(conn: &Connection, relation: &str) -> Result<()> {
+/// the text column gets none; the union view fills it with NULL. Returns
+/// the sources whose table got a companion: what it holds changed, so its
+/// conversion counts are to be counted again.
+fn sync_companions(conn: &Connection, relation: &str) -> Result<BTreeSet<i64>> {
+    let mut filled = BTreeSet::new();
     let companions: Vec<ColumnInfo> = read_columns(conn, relation)?
         .into_iter()
         .filter(|c| c.typed_column.as_ref().is_some_and(|t| *t != c.name))
         .collect();
     if companions.is_empty() {
-        return Ok(());
+        return Ok(filled);
     }
-    for schema in source_schemas(conn, relation)? {
+    for (source_id, schema) in source_tables(conn, relation)? {
         let present = physical_columns(conn, &schema, relation)?;
         for column in &companions {
             let (Some(typed), Some(sql_type)) = (&column.typed_column, column.sql_type) else {
@@ -406,9 +418,10 @@ fn sync_companions(conn: &Connection, relation: &str) -> Result<()> {
                 typed = quote_ident(typed),
                 ty = sql_type.sql(),
             ))?;
+            filled.insert(source_id);
         }
     }
-    Ok(())
+    Ok(filled)
 }
 
 /// Give `relation` its default primary time unless an analyst ever chose
@@ -491,7 +504,7 @@ fn set_typing(
 /// catalog already uses for the relation.
 fn allocate_companion(conn: &Connection, relation: &str, column: &str) -> Result<String> {
     let mut taken: BTreeSet<String> = BTreeSet::new();
-    for schema in source_schemas(conn, relation)? {
+    for (_, schema) in source_tables(conn, relation)? {
         taken.extend(physical_columns(conn, &schema, relation)?);
     }
     for c in read_columns(conn, relation)? {
@@ -502,15 +515,16 @@ fn allocate_companion(conn: &Connection, relation: &str, column: &str) -> Result
     Ok(NameAllocator::new(taken).allocate(&format!("{column}__typed")))
 }
 
-/// The schemas holding a table for `relation`, one per non-removed source.
-fn source_schemas(conn: &Connection, relation: &str) -> Result<Vec<String>> {
+/// The sources holding a table for `relation`, and each one's schema, one
+/// per non-removed source.
+fn source_tables(conn: &Connection, relation: &str) -> Result<Vec<(i64, String)>> {
     Ok(conn
         .prepare(
-            "SELECT st.table_schema FROM ox.source_table st \
+            "SELECT st.source_id, st.table_schema FROM ox.source_table st \
              JOIN ox.source s ON s.id = st.source_id \
              WHERE st.relation = ? AND NOT s.removed ORDER BY st.source_id",
         )?
-        .query_map(params![relation], |r| r.get(0))?
+        .query_map(params![relation], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<std::result::Result<_, _>>()?)
 }
 

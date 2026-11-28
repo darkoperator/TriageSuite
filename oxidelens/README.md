@@ -219,12 +219,14 @@ tag, note, entry, evidence link, record or record link writes one `history`
 row in the same transaction (who, when, before, after); nothing changes or
 deletes history.
 
-**Case format 3.** A command that writes (and the app) opens a format 1 or 2
-case and upgrades it in place, `1 → 2 → 3` in one transaction, with one
-`case_upgrade` history row per step; every source, relation, mark, tag, note
-and saved view is kept, and a run whose sessions an earlier upgrade lost has
-them read again. A read-only command reads an older case as it is: it has no
-entries or records, and its marks are the Suspicious marks it holds. A case
+**Case format 4.** A command that writes (and the app) opens a format 1, 2
+or 3 case and upgrades it in place, `1 → 2 → 3 → 4` in one transaction, with
+one `case_upgrade` history row per step; every source, relation, mark, tag,
+note, saved view and record is kept, a run whose sessions an earlier upgrade
+lost has them read again, and every source's conversion failures are counted
+(`ox.conversion_count`). A read-only command reads an older case as it is:
+below format 3 it has no entries or records, and its marks are the Suspicious
+marks it holds; below format 4 it has no notebook and no conversion counts. A case
 newer than the build is `needs_upgrade`.
 
 **Marks.** A row is **Suspicious** (`mark set`), **Malicious** when it is

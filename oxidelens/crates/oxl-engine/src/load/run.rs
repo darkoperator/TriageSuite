@@ -7,6 +7,7 @@
 //! to the output root, and the root is taken from where the run is now, so a
 //! collection that moved since it was written loads without regenerating.
 
+use super::conversion::{count_tables, keeps_counts};
 use super::sessions::{read_sessions, store_sessions, RunSessions};
 use super::stage::{materialize, rebuild_relations, source_schema, HashColumn};
 use super::supersede::supersede;
@@ -90,6 +91,7 @@ pub fn load_run_with(
         root: &root,
         actor,
         sessions: sessions.as_ref(),
+        counts: keeps_counts(case),
     };
     let conn = case.conn_mut();
     let mut source_id = None;
@@ -317,6 +319,8 @@ struct Load<'a> {
     actor: &'a Actor,
     /// The run's session files; `None` for a case that keeps none.
     sessions: Option<&'a RunSessions>,
+    /// Whether the case keeps conversion counts (`keeps_counts`).
+    counts: bool,
 }
 
 impl Load<'_> {
@@ -424,6 +428,9 @@ fn load_in(
 
     let mut relations = Vec::new();
     let mut warnings = Vec::new();
+    // The tables to count: each the load makes, and each older one a
+    // companion was added to.
+    let mut to_count: BTreeSet<(i64, String)> = BTreeSet::new();
     for dataset in &inventory.datasets {
         let included: Vec<&DatasetFile> = dataset
             .files
@@ -438,7 +445,12 @@ fn load_in(
             continue;
         }
         relations.push(load_dataset(conn, id, dataset, &included)?);
-        catalog_dataset(conn, dataset)?;
+        let filled = catalog_dataset(conn, dataset)?;
+        to_count.insert((id, dataset.view.clone()));
+        to_count.extend(filled.into_iter().map(|s| (s, dataset.view.clone())));
+    }
+    if load.counts {
+        count_tables(conn, &to_count)?;
     }
 
     // The whole inventory: the case says what the run held, loaded or not.

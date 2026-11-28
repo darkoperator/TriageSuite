@@ -3003,6 +3003,7 @@ version = "0.1.0"
 dependencies = [
  "duckdb",
  "oxl-engine",
+ "rust_xlsxwriter",
  "serde_json",
  "tempfile",
  "triage-core",

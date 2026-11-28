@@ -475,13 +475,13 @@ fn describe_lists_relations_and_case_tables_with_comments() {
     assert!(d.iter().all(|t| !t.schema.starts_with("src_")));
     assert_eq!(describe(&path, Some("petriage_timeline")).unwrap().len(), 1);
 
-    // Every format-3 case table is there, and the views are views.
+    // Every format-4 case table is there, and the views are views.
     let ox_kinds: Vec<(&str, &str)> = d
         .iter()
         .filter(|t| t.schema == "ox")
         .map(|t| (t.name.as_str(), t.kind.as_str()))
         .collect();
-    assert_eq!(ox_kinds.len(), 26, "{ox_kinds:?}");
+    assert_eq!(ox_kinds.len(), 28, "{ox_kinds:?}");
     assert!(ox_kinds
         .iter()
         .all(|&(name, kind)| kind == if name == "row_state" { "view" } else { "table" }));
