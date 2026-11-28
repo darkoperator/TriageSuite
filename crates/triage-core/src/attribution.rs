@@ -1,7 +1,7 @@
 use crate::winpath;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Longest output path component `sanitize_component` will produce, in
 /// characters. Callers that append a suffix to a component must trim to
@@ -197,6 +197,9 @@ impl ComponentAllocator {
 pub struct Attributor {
     /// sanitized (possibly suffixed) name -> normalized profile key
     assigned: HashMap<String, String>,
+    /// The capture's root, when there is one: a path under it is attributed
+    /// from its part inside the capture only.
+    root: Option<PathBuf>,
 }
 
 impl Attributor {
@@ -204,8 +207,31 @@ impl Attributor {
         Self::default()
     }
 
+    /// An attributor for the capture at `root`. `derive_user` alone anchors
+    /// on the capture's own drive folder, which a raw folder of copied
+    /// profiles does not have. Stored under the analyst's own profile
+    /// (`C:\Users\<analyst>\...`, `/Users/<analyst>/...`), such a capture's
+    /// paths carry the analyst's `Users` segment first, and every file would
+    /// be attributed to the analyst.
+    pub fn within(root: &Path) -> Self {
+        Self {
+            root: Some(root.to_path_buf()),
+            ..Self::default()
+        }
+    }
+
     pub fn identity_for(&mut self, path: &Path) -> Identity {
-        let (raw_name, profile_key) = match derive_user(path) {
+        // The part inside the capture first; when that names no one (a root
+        // that is itself inside a profile, as in a live run over one user's
+        // folder), the whole path, as without a root.
+        let inside = self
+            .root
+            .as_deref()
+            .and_then(|root| path.strip_prefix(root).ok())
+            .map(derive_user)
+            .filter(|derived| *derived != UserDerivation::None);
+        let derived = inside.unwrap_or_else(|| derive_user(path));
+        let (raw_name, profile_key) = match derived {
             UserDerivation::Interactive(n) | UserDerivation::Sid(n) => {
                 // SIDs are case-insensitive; lowercasing is harmless and keeps keys uniform.
                 let key = n.to_lowercase();
@@ -432,6 +458,46 @@ mod tests {
             }
             other => panic!("expected User, got {other:?}"),
         }
+    }
+
+    /// A capture with no drive folder of its own, such as a raw folder of
+    /// copied profiles, stored under the analyst's own profile: the host
+    /// prefix carries a `Users` segment too, and only the capture's own one
+    /// names the owner. Both host shapes: Windows and macOS.
+    #[test]
+    fn a_capture_stored_under_the_analysts_profile_is_attributed_from_inside_it() {
+        for root in [r"C:\Users\analyst\cases\cap", "/Users/analyst/cases/cap"] {
+            let root = Path::new(root);
+            let mut a = Attributor::within(root);
+            assert_eq!(
+                a.identity_for(&root.join("Users/alice/NTUSER.DAT")),
+                Identity::User("alice".into()),
+                "under {}",
+                root.display()
+            );
+            // An in-capture drive folder still anchors as before.
+            assert_eq!(
+                a.identity_for(&root.join("uploads/auto/C%3A/Users/bob/NTUSER.DAT")),
+                Identity::User("bob".into()),
+                "under {}",
+                root.display()
+            );
+        }
+        // A root inside a profile, as in a live run over one user's Recent
+        // folder: nothing inside it names a user, so the whole path does.
+        let root = Path::new(r"C:\Users\bob\AppData\Roaming\Microsoft\Windows\Recent");
+        let mut a = Attributor::within(root);
+        assert_eq!(
+            a.identity_for(&root.join("a.lnk")),
+            Identity::User("bob".into())
+        );
+        // A path outside the root (an explicit file) keeps whole-path
+        // attribution: a live system's own profile is its owner.
+        let mut a = Attributor::within(Path::new("/cases/cap"));
+        assert_eq!(
+            a.identity_for(Path::new(r"C:\Users\carol\NTUSER.DAT")),
+            Identity::User("carol".into())
+        );
     }
 
     #[test]

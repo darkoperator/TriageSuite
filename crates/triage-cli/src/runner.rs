@@ -1,7 +1,7 @@
 use crate::args::{self, CommonArgs};
 use crate::banner::banner;
 use crate::progress;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use triage_core::attribution::Attributor;
 use triage_core::discovery;
 use triage_core::error::{RunExit, TriageError};
@@ -101,14 +101,17 @@ pub struct ParseOutcome {
 
 /// Parse an already-validated, already-deduped file set through `router`.
 /// Attribution and identity routing match the standalone runner exactly.
+/// `capture_root` is the capture the files were found in, when there is one
+/// (`Attributor::within`); explicit files have none.
 pub fn parse_validated(
     tool: &dyn Tool,
+    capture_root: Option<&Path>,
     valid: &[PathBuf],
     router: &mut OutputRouter,
     quiet: bool,
     progress: &mut dyn crate::progress::Progress,
 ) -> ParseOutcome {
-    let mut attributor = Attributor::new();
+    let mut attributor = capture_root.map_or_else(Attributor::new, Attributor::within);
     let scope = tool.scope();
     let mut out = ParseOutcome {
         parsed: 0,
@@ -127,11 +130,11 @@ pub fn parse_validated(
         if !quiet {
             progress.info(&format!("Processing: {name}"));
         }
-        // Attribution uses the artifact's real path. `derive_user` anchors on
-        // the capture's drive-root segment, so a host filesystem prefix (e.g.
-        // a capture stored under /Users/analyst/cases/...) is ignored and the
-        // owning user is taken from inside the capture. This works identically
-        // in directory-scan and explicit-file modes.
+        // Attribution uses the artifact's path inside the capture, so a host
+        // filesystem prefix (a capture stored under /Users/analyst/cases/...)
+        // is ignored and the owning user is taken from inside the capture.
+        // An explicit file has no capture root; `derive_user` then anchors on
+        // the capture's drive-root segment, if the path has one.
         let identity = resolve_identity(scope, &mut attributor, path);
         router.set_identity(identity);
         match tool.parse(path, router) {
@@ -280,7 +283,14 @@ fn run_inner(
 
     // --- Parse ---
     progress.begin(valid.len() as u64);
-    let outcome = parse_validated(tool, &valid, &mut router, args.quiet, progress.as_mut());
+    let outcome = parse_validated(
+        tool,
+        args.directory.as_deref(),
+        &valid,
+        &mut router,
+        args.quiet,
+        progress.as_mut(),
+    );
     summary.parsed += outcome.parsed;
     summary.failed += outcome.failed;
     let mut abort = outcome.abort;
@@ -386,7 +396,7 @@ mod tests {
 
         let mut router = empty_router();
         let mut progress = NullProgress;
-        let outcome = parse_validated(&FakeTool, &valid, &mut router, true, &mut progress);
+        let outcome = parse_validated(&FakeTool, None, &valid, &mut router, true, &mut progress);
 
         assert_eq!(outcome.parsed, 1);
         assert_eq!(outcome.failed, 1);
@@ -410,7 +420,7 @@ mod tests {
 
         let mut router = empty_router();
         let mut progress = NullProgress;
-        let outcome = parse_validated(&FakeTool, &valid, &mut router, true, &mut progress);
+        let outcome = parse_validated(&FakeTool, None, &valid, &mut router, true, &mut progress);
 
         assert_eq!(outcome.failures.len(), outcome.failed as usize);
         let failure = &outcome.failures[0];

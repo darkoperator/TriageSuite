@@ -460,8 +460,14 @@ pub fn run_tool_on_host(
     };
 
     let mut progress = NullProgress;
-    let outcome =
-        triage_cli::runner::parse_validated(tool, &files, &mut router, true, &mut progress);
+    let outcome = triage_cli::runner::parse_validated(
+        tool,
+        Some(&host.artifact_root),
+        &files,
+        &mut router,
+        true,
+        &mut progress,
+    );
     result.parsed = outcome.parsed;
     result.failed += outcome.failed;
     // Parse failures reach the log in full and the manifest as a capped

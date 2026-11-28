@@ -11,7 +11,18 @@ fn cmd() -> Command {
 /// whose name carries the `<identity>_` prefix and ends with `suffix`.
 /// Panics with a clear message if no such entry exists.
 fn find_output(root: &Path, identity: &str, suffix: &str) -> PathBuf {
-    let prefix = format!("{identity}_");
+    find_output_named(root, &format!("{identity}_"), suffix)
+}
+
+/// As `find_output`, with any identity. For a test that is not about
+/// attribution and feeds the tool a file in the temp folder: its identity
+/// depends on where that folder is, and on Windows it sits under
+/// `C:\Users\<name>\`, so the file is attributed to that user.
+fn find_any_output(root: &Path, suffix: &str) -> PathBuf {
+    find_output_named(root, "", suffix)
+}
+
+fn find_output_named(root: &Path, prefix: &str, suffix: &str) -> PathBuf {
     let mut stack = vec![root.to_path_buf()];
     while let Some(d) = stack.pop() {
         let Ok(rd) = fs::read_dir(&d) else { continue };
@@ -20,7 +31,7 @@ fn find_output(root: &Path, identity: &str, suffix: &str) -> PathBuf {
             if p.is_dir() {
                 stack.push(p);
             } else if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                if name.starts_with(&prefix) && name.ends_with(suffix) {
+                if name.starts_with(prefix) && name.ends_with(suffix) {
                     return p;
                 }
             }
@@ -243,6 +254,25 @@ fn per_file_messages_shown_by_default_suppressed_by_quiet() {
         .stderr(predicate::str::contains("--- Summary ---")); // summary survives -q
 }
 
+/// A capture with no drive folder of its own, stored under the analyst's
+/// profile: the owner comes from the capture's `Users` folder, not from the
+/// analyst's one in front of it.
+#[test]
+fn a_capture_under_the_analysts_profile_is_attributed_from_inside_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cap = tmp.path().join("Users/analyst/cases/cap");
+    write(&cap.join("Users/alice/a.stub"), "STUB\nk=v\n");
+    let out = tmp.path().join("out");
+    cmd()
+        .arg("-d")
+        .arg(&cap)
+        .arg("--csv")
+        .arg(&out)
+        .assert()
+        .code(0);
+    find_output(&out, "alice", "StubTriage_Output.csv");
+}
+
 #[test]
 fn pretty_json_is_equivalent_data() {
     let tmp = tempfile::tempdir().unwrap();
@@ -257,7 +287,7 @@ fn pretty_json_is_equivalent_data() {
         .arg("--pretty")
         .assert()
         .code(0);
-    let text = fs::read_to_string(find_output(&out, "unknown", "StubTriage_Output.json")).unwrap();
+    let text = fs::read_to_string(find_any_output(&out, "StubTriage_Output.json")).unwrap();
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["Name"], "k");
 }
