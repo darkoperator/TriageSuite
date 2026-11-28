@@ -45,7 +45,11 @@ const LIST = MAX_LIMIT;
  */
 const KEEPS_SIGHTINGS: ReadonlySet<string> = new Set(["marks", "tags", "notes", "entries", "views"]);
 
-/** Which sightings the shell's latest `change` leaves standing: the epoch rises with each change that can move one. */
+/**
+ * Which sightings the shell's latest `change` leaves standing: the epoch rises with each change that can move one.
+ * `change.kinds` holds the kinds of every event since the last render (the shell merges a batch), so a load followed
+ * by a mark before React draws still counts as a load.
+ */
 function useSightingsEpoch(change: { generation: number; kinds: string[] }): number {
   const [seen, setSeen] = useState({ generation: change.generation, epoch: 0 });
   if (seen.generation === change.generation) return seen.epoch;

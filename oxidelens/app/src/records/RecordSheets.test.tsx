@@ -18,7 +18,7 @@ import type { RecordQuery } from "../contract/generated/RecordQuery";
 import type { Sightings } from "../contract/generated/Sightings";
 import { HOSTILE_RECORD } from "../mock/generated";
 import Shell from "../shell/Shell";
-import { callsOf, overrideCommand } from "../test/backend";
+import { callsOf, emitEvent, overrideCommand } from "../test/backend";
 
 vi.mock("../grid/measure", () => ({ measureText: vi.fn(() => 50) }));
 vi.mock("../dialogs", () => ({ pickNewCasePath: vi.fn(), pickCaseFile: vi.fn(), pickRunFolder: vi.fn(), pickCsvFile: vi.fn() }));
@@ -687,6 +687,33 @@ describe("IOC sightings", () => {
     expect(changes.at(-1)).toEqual(["records", "entries"]);
     await waitFor(() => expect(sweeping()).toBeNull());
     expect(cellOf("IOCs", rowOf("IOCs", 1), "Sightings").textContent).toBe("");
+  });
+
+  it("a_load_batched_with_a_mark_still_stops_sweep_all", async () => {
+    // Two `case-changed` in one React batch: a load, then a mark. The shell renders once, so a screen that looked only at
+    // the last event's kinds would see `marks` and keep the sweep; every event's kinds reach it, so the load stops it, and
+    // the answer that was in flight is not drawn when it comes back late.
+    const answers: ReturnType<typeof held<Sightings>>[] = [];
+    overrideCommand("ioc_sightings", () => {
+      const answer = held<Sightings>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    const user = await openSheet("IOCs");
+    await user.click(screen.getByRole("button", { name: "Sweep all" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0].release(sightingsOf({ hits: 2 })));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(cellOf("IOCs", rowOf("IOCs", 1), "Sightings").textContent).toBe("2");
+    act(() => {
+      emitEvent("case-changed", { kinds: ["sources"], generation: 1000 });
+      emitEvent("case-changed", { kinds: ["marks"], generation: 1001 });
+    });
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Sweep" })).toBeNull());
+    await act(async () => answers[1].release(sightingsOf({ hits: 9 })));
+    expect(answers).toHaveLength(2);
+    expect(cellOf("IOCs", rowOf("IOCs", 1), "Sightings").textContent).toBe("");
+    expect(cellOf("IOCs", rowOf("IOCs", 2), "Sightings").textContent).toBe("");
   });
 
   it("sweep_results_go_with_the_next_case_change", async () => {

@@ -43,7 +43,10 @@ export interface ShellContext {
   endExport?(queryId: string): void;
   summary: CaseSummary;
   settings: Settings;
-  /** Rises with every `case-changed`; `kinds` says what the write touched. A screen re-reads when its kind is listed. */
+  /**
+   * Rises with every `case-changed`; `kinds` says what changed since the window last drew: the kinds of every event
+   * that arrived since then, not only the last one's. A screen re-reads when its kind is listed.
+   */
   change: { generation: number; kinds: string[] };
   /** Opens (or switches to) the dataset tab of a relation. */
   openDataset(relation: string): void;

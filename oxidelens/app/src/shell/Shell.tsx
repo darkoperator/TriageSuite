@@ -1,7 +1,7 @@
 // The app shell: the welcome screen with no case open, and with one the top bar, the left and right panes (each
 // foldable to a rail), the tab strip and its tab bodies, the status bar and the key strip. It owns what the window
 // keeps: the settings, the case summary, the open tabs, the job line. Screens inside it read `useShell()`.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   caseClose, caseSummary, exportReport, exportTimeline, exportWorkbook, isCmdError, newQueryId, loadFile, loadRun, onJob, onSettingsDamaged, queryCancel, recentClear, recentRemove,
   sessions as readSessions, settingsGet, settingsUpdate,
@@ -67,6 +67,13 @@ export default function Shell() {
   const [tabs, setTabs] = useState<TabsState>(initialTabs);
   const [tabsCase, setTabsCase] = useState<string | null>(null);
   const [change, setChange] = useState({ generation: 0, kinds: [] as string[] });
+  // The generation the window last drew. `change.kinds` is everything changed since then: events that arrive before
+  // the next render (React batches them into one) add their kinds to it, so no screen misses an event's kinds behind a
+  // later one's.
+  const drawnGeneration = useRef(change.generation);
+  useLayoutEffect(() => {
+    drawnGeneration.current = change.generation;
+  }, [change.generation]);
   const [job, setJob] = useState<{ kind: string; label: string } | null>(null);
   // A running export's query id: the status bar offers *Cancel* while one is set.
   const [exportJob, setExportJobState] = useState<ExportJob | null>(null);
@@ -306,7 +313,10 @@ export default function Shell() {
   const summarySeq = useRef(0);
   useCaseChanged((e) => {
     if (!summary) return;
-    setChange({ generation: e.generation, kinds: e.kinds });
+    setChange((prev) => ({
+      generation: e.generation,
+      kinds: prev.generation === drawnGeneration.current ? e.kinds : [...new Set([...prev.kinds, ...e.kinds])],
+    }));
     const seq = ++summarySeq.current;
     const epoch = caseEpoch.current;
     const current = () => seq === summarySeq.current && epoch === caseEpoch.current;
