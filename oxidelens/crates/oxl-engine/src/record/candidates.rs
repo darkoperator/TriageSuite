@@ -4,19 +4,25 @@
 //! sheet shows them for one-click linking; this module only reads. Nothing
 //! is added to the case here.
 //!
+//! An entry's candidates (`entry_candidates`) are its evidence rows'
+//! candidates, every row read, each record offered once.
+//!
 //! The row is read through `row_detail`, from its own source table, so a
 //! superseded row offers what it holds and a removed source's row offers
 //! nothing.
 
 use super::accounts::find_account;
+use super::entry::read_stored;
 use super::iocs::find_ioc;
 use super::validate::{check_line, validate_ioc, validate_sid, MAX_RECORD_NAME};
 use super::{has_records, IocType, RecordKind};
 use crate::annot::row_detail;
 use crate::case::Case;
 use crate::catalog;
-use crate::error::Result;
-use duckdb::Connection;
+use crate::error::{EngineError, Result};
+use crate::listing::{check_limit, fetch_limit, Listing};
+use crate::query::MAX_LIMIT;
+use duckdb::{params, Connection};
 
 /// A record the row names, for the analyst to link: an account or an IOC.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -197,6 +203,58 @@ pub fn candidates(case: &Case, row_id: i64) -> Result<Vec<Candidate>> {
         }
     }
     Ok(out)
+}
+
+/// The candidates every evidence row of entry `entry_id` offers (deleted
+/// or not, as `evidence` lists them), each record once: the rows in the
+/// order they were attached (then by row id), each row's candidates in
+/// `candidates`'s order, and a record a later row offers again (the same
+/// kind and type, value and domain, ASCII case ignored, as `offer`
+/// compares them) left out, so the closest row to the start names it. The
+/// row ids are read a page of `MAX_LIMIT` at a time, and reading stops
+/// once `limit` candidates and one more are found, which sets `truncated`.
+/// A row the case does not know offers nothing. A case without the record
+/// tables has none. Read only. `NotFound` for an unknown entry; `Invalid`
+/// for a `limit` of 0 or over `MAX_LIMIT`.
+pub fn entry_candidates(case: &Case, entry_id: i64, limit: u32) -> Result<Listing<Candidate>> {
+    check_limit(limit)?;
+    if !has_records(case) {
+        return Ok(Listing {
+            items: Vec::new(),
+            truncated: false,
+        });
+    }
+    let conn = case.conn();
+    read_stored(conn, entry_id)?;
+    let wanted = usize::try_from(fetch_limit(limit)).unwrap_or(usize::MAX);
+    let mut stmt = conn.prepare(
+        "SELECT row_id FROM ox.evidence WHERE entry_id = ? \
+         ORDER BY attached_at, row_id LIMIT ? OFFSET ?",
+    )?;
+    let mut out: Vec<Candidate> = Vec::new();
+    let mut offset: u64 = 0;
+    loop {
+        let rows: Vec<i64> = stmt
+            .query_map(params![entry_id, MAX_LIMIT, offset], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        for &row in &rows {
+            let offered = match candidates(case, row) {
+                Ok(offered) => offered,
+                Err(EngineError::NotFound(_)) => continue,
+                Err(e) => return Err(e),
+            };
+            for c in offered {
+                offer(&mut out, Some(c));
+                if out.len() >= wanted {
+                    return Ok(Listing::from_fetched(out, limit));
+                }
+            }
+        }
+        if rows.len() < MAX_LIMIT as usize {
+            return Ok(Listing::from_fetched(out, limit));
+        }
+        offset += u64::try_from(rows.len()).unwrap_or(u64::MAX);
+    }
 }
 
 /// The live account an account candidate names, as S6 matches accounts:

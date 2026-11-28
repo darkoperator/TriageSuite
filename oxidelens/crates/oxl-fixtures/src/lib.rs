@@ -791,6 +791,57 @@ pub fn remote_hosts_run(dir: &Path) -> PathBuf {
     )
 }
 
+/// A run of WS01 whose one dataset, `evtxtriage_events` with the header
+/// EvtxTriage really writes ([`EVTX_REAL_HEADER`]), holds one Security 4624
+/// per name of `user_names`, in order: `UserName` the name and
+/// `EventRecordId` its place from 1, a second apart from
+/// 2026-01-05T00:00:00Z. Run id `20260118000000-uuuu`. For a test that needs
+/// more rows than a hand-written fixture holds (an entry with thousands of
+/// evidence rows). Panics past a day of seconds (86,400 names) or on a name
+/// `csv_line` would have to quote.
+pub fn ws01_user_names_run(dir: &Path, user_names: &[&str]) -> PathBuf {
+    assert!(user_names.len() <= 86_400, "one day of seconds at most");
+    let path = "Processed-WS01-20260118000000/EventLogs/evtx.csv";
+    let rows: Vec<String> = user_names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let record = (i + 1).to_string();
+            let time = format!(
+                "2026-01-05T{:02}:{:02}:{:02}.0000000Z",
+                i / 3_600,
+                i / 60 % 60,
+                i % 60
+            );
+            csv_line(
+                EVTX_REAL_HEADER,
+                &[
+                    ("EventRecordId", &record),
+                    ("TimeCreated", &time),
+                    ("EventId", "4624"),
+                    ("Channel", "Security"),
+                    ("Computer", "WS01"),
+                    ("MapDescription", "Successful logon"),
+                    ("UserName", name),
+                ],
+            )
+        })
+        .collect();
+    let rows = refs(&rows);
+    write_run(
+        &dir.join("run-20260118000000-uuuu"),
+        "20260118000000-uuuu",
+        vec![untyped(
+            "EvtxTriage",
+            "events",
+            "evtxtriage_events",
+            path,
+            EVTX_REAL_HEADER,
+            &rows,
+        )],
+    )
+}
+
 /// Each of `rows`, borrowed.
 fn refs(rows: &[String]) -> Vec<&str> {
     rows.iter().map(String::as_str).collect()

@@ -473,3 +473,76 @@ fn below_format_3_candidates_name_no_record() {
     assert_eq!(rows.len(), 4, "{rows:?}");
     assert!(rows.iter().all(|c| c.existing_id.is_none()), "{rows:?}");
 }
+
+/// An entry's candidates come from every evidence row, not the first page
+/// a panel loaded: of 150 rows, row 140 names `ACME\late`, and the entry
+/// offers it. Each record is offered once, by the row closest to the start
+/// (row 1's `ACME\early` first), and `limit` stops the listing with
+/// `truncated`. Reading only the first 100 rows' candidates (as the step 3
+/// panel did) loses `ACME\late`.
+#[test]
+fn candidates_cover_evidence_past_the_first_hundred() {
+    let d = tempfile::tempdir().unwrap();
+    let mut names = vec!["-"; 150];
+    names[0] = r"ACME\early";
+    names[139] = r"ACME\late";
+    names[144] = r"acme\LATE";
+    let run = oxl_fixtures::ws01_user_names_run(&d.path().join("run"), &names);
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(&mut case, &run, &analyst()).unwrap();
+    let first = n(&case, "select min(_ox_row) from evtxtriage_events");
+    let rows: Vec<i64> = (first..first + 150).collect();
+    let entry = oxl_engine::new_entry(
+        &mut case,
+        &oxl_engine::EntryEdit {
+            title: Some("logons".into()),
+            ..Default::default()
+        },
+        &analyst(),
+    )
+    .unwrap()
+    .id;
+    oxl_engine::attach_rows(&mut case, entry, &rows, &analyst()).unwrap();
+
+    // The premise: row 140 is past the first hundred the entry lists.
+    let first_page = oxl_engine::evidence(&case, entry, 100, 0).unwrap();
+    assert!(first_page.truncated);
+    let early: Vec<Candidate> = first_page
+        .items
+        .iter()
+        .flat_map(|e| candidates(&case, e.row_id).unwrap())
+        .collect();
+    let late = account("late", Some("ACME"), None, "UserName");
+    assert!(!early.contains(&late), "{early:?}");
+
+    let all = oxl_engine::entry_candidates(&case, entry, oxl_engine::MAX_LIMIT).unwrap();
+    assert_eq!(
+        all.items,
+        vec![
+            account("early", Some("ACME"), None, "UserName"),
+            late.clone()
+        ]
+    );
+    assert!(!all.truncated);
+    let one = oxl_engine::entry_candidates(&case, entry, 1).unwrap();
+    assert_eq!(
+        one.items,
+        vec![account("early", Some("ACME"), None, "UserName")]
+    );
+    assert!(one.truncated);
+    // Exactly as many as there are: not truncated.
+    assert!(
+        !oxl_engine::entry_candidates(&case, entry, 2)
+            .unwrap()
+            .truncated
+    );
+    // The page rule every listing shares, and an entry the case lacks.
+    assert!(oxl_engine::entry_candidates(&case, entry, 0).is_err());
+    assert!(oxl_engine::entry_candidates(&case, entry, oxl_engine::MAX_LIMIT + 1).is_err());
+    assert_eq!(
+        oxl_engine::entry_candidates(&case, entry + 1_000, 10)
+            .unwrap_err()
+            .code(),
+        "not_found"
+    );
+}

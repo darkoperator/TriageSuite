@@ -396,11 +396,11 @@ pub(crate) fn link_hosts(
         .collect();
     let mut linked: HashSet<(i64, i64)> = HashSet::new();
     for chunk in entries.chunks(crate::annot::IDS_PER_STATEMENT) {
+        let (fragment, bound) = crate::annot::bind_ids(chunk);
         let mut stmt = conn.prepare(&format!(
-            "SELECT entry_id, record_id FROM ox.entry_host WHERE entry_id IN ({})",
-            crate::annot::id_list(chunk)
+            "SELECT entry_id, record_id FROM ox.entry_host WHERE entry_id IN {fragment}"
         ))?;
-        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let rows = stmt.query_map([bound], |r| Ok((r.get(0)?, r.get(1)?)))?;
         for row in rows {
             linked.insert(row?);
         }

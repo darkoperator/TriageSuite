@@ -651,3 +651,138 @@ fn an_export_is_cancelled_inside_the_evidence_loop() {
         assert_eq!(read, 3, "{what}");
     }
 }
+
+/// The CSV record `export_timeline_csv` writes for entry `e` with
+/// `evidence`, written out here field by field, so that a change to how an
+/// export reads evidence cannot also change what it writes.
+fn timeline_record(e: &oxl_engine::Entry, evidence: &[String]) -> Vec<String> {
+    let opt = |v: &Option<String>| v.clone().unwrap_or_default();
+    vec![
+        format!("E-{}", e.id),
+        opt(&e.time),
+        opt(&e.time_source),
+        e.needs_time.to_string(),
+        e.title.clone(),
+        e.description.clone(),
+        opt(&e.tactic),
+        e.technique_ids.join("; "),
+        e.status.as_str().to_string(),
+        e.hosts.join("; "),
+        e.evidence_rows.to_string(),
+        evidence.join("; "),
+        e.created_by.clone(),
+        e.created_at.clone(),
+        e.modified_by.clone(),
+        e.modified_at.clone(),
+        opt(&e.reviewed_by),
+        e.agent_added.to_string(),
+    ]
+}
+
+/// Evidence is read a page of `MAX_LIMIT` at a time inside each entry: an
+/// entry holding 2,500 rows never has them read in one statement, and the
+/// file is the one the whole-page read wrote, byte for byte. Reading a
+/// page of entries' evidence in one statement (as step 3 did) reads 2,502
+/// rows at once and turns this red.
+#[test]
+fn a_timeline_export_reads_evidence_one_entry_at_a_time() {
+    let d = tempfile::tempdir().unwrap();
+    let names: Vec<String> = (0..2_500).map(|i| format!(r"ACME\user{i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let run = oxl_fixtures::ws01_user_names_run(&d.path().join("run"), &names);
+    let mut case = oxl_fixtures::new_case(d.path());
+    oxl_engine::load_run(&mut case, &run, &analyst()).unwrap();
+    let first = n(&case, "select min(_ox_row) from evtxtriage_events");
+    let last = n(&case, "select max(_ox_row) from evtxtriage_events");
+    assert_eq!(last - first + 1, 2_500, "the rows' ids are one run");
+    let rows: Vec<i64> = (first..=last).collect();
+
+    let big = entry(&mut case, "big", "", Some("2026-01-05T10:00:00Z"));
+    let small = entry(&mut case, "small", "", Some("2026-01-04T10:00:00Z"));
+    let bare = entry(&mut case, "bare", "", None);
+    oxl_engine::attach_rows(&mut case, big, &rows, &analyst()).unwrap();
+    oxl_engine::attach_rows(&mut case, small, &rows[..2], &analyst()).unwrap();
+
+    let refs = |ids: &[i64]| -> Vec<String> {
+        ids.iter()
+            .map(|r| format!("evtxtriage_events#{r}"))
+            .collect()
+    };
+    let listed = oxl_engine::entries(
+        &case,
+        &oxl_engine::EntryQuery::default(),
+        oxl_engine::MAX_LIMIT,
+        0,
+    )
+    .unwrap()
+    .items;
+    assert_eq!(
+        listed.iter().map(|e| e.id).collect::<Vec<_>>(),
+        [small, big, bare]
+    );
+    let mut expected = csv::Writer::from_writer(Vec::new());
+    expected
+        .write_record([
+            "id",
+            "time",
+            "time_source",
+            "needs_time",
+            "title",
+            "description",
+            "tactic",
+            "technique_ids",
+            "status",
+            "hosts",
+            "evidence_rows",
+            "evidence",
+            "created_by",
+            "created_at",
+            "modified_by",
+            "modified_at",
+            "reviewed_by",
+            "agent_added",
+        ])
+        .unwrap();
+    for e in &listed {
+        let evidence = match e.id {
+            id if id == big => refs(&rows),
+            id if id == small => refs(&rows[..2]),
+            _ => Vec::new(),
+        };
+        expected
+            .write_record(timeline_record(e, &evidence))
+            .unwrap();
+    }
+    let expected = expected.into_inner().unwrap();
+
+    let out = d.path().join("timeline.csv");
+    oxl_engine::take_largest_evidence_read();
+    let mut read = 0;
+    let report =
+        oxl_engine::export_timeline_csv_on_evidence(&case, &out, &go(), &mut || read += 1).unwrap();
+    let largest = oxl_engine::take_largest_evidence_read();
+    assert_eq!(report.rows, 3);
+    assert_eq!(read, 2_502, "every evidence row is read once");
+    assert!(
+        largest <= u64::from(oxl_engine::MAX_LIMIT),
+        "one evidence read returned {largest} rows, past a page of {}",
+        oxl_engine::MAX_LIMIT
+    );
+    assert_eq!(
+        largest,
+        u64::from(oxl_engine::MAX_LIMIT),
+        "the big entry is read in full pages"
+    );
+    let written = std::fs::read(&out).unwrap();
+    assert!(
+        written == expected,
+        "the export differs:\n{}",
+        String::from_utf8_lossy(&written)
+            .lines()
+            .zip(String::from_utf8_lossy(&expected).lines())
+            .filter(|(a, b)| a != b)
+            .map(|(a, b)| format!("written  {:.200}\nexpected {:.200}", a, b))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}

@@ -38,6 +38,7 @@ pub use export::{
     export_report_before_rename, export_report_on_evidence, export_report_paused,
     export_timeline_csv_before_rename, export_timeline_csv_on_evidence, export_timeline_csv_paused,
     export_workbook_before_rename, export_workbook_on_evidence, export_workbook_paused,
+    take_largest_evidence_read,
 };
 #[cfg(feature = "test-support")]
 pub use iocs::ioc_sightings_paused;
@@ -46,7 +47,7 @@ pub use accounts::{
     account_record, accounts, accounts_matching, accounts_ordered, upsert_account, AccountRecord,
     AccountSpec,
 };
-pub use candidates::{candidates, Candidate};
+pub use candidates::{candidates, entry_candidates, Candidate};
 pub use hosts::{
     host_record, hosts, hosts_matching, hosts_ordered, upsert_host, HostRecord, HostSpec,
 };

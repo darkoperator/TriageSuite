@@ -55,23 +55,24 @@ pub use query::{
 };
 pub use record::{
     account_record, accounts, accounts_matching, accounts_ordered, attach_rows, candidates,
-    delete_entry, delete_record, detach_row, edit_entry, entries, entry, evidence, export_report,
-    export_timeline_csv, export_workbook, guess_ioc_type, host_record, hosts, hosts_matching,
-    hosts_ordered, ioc_record, ioc_sightings, iocs, link, logon_summary, merge_records, new_entry,
-    promote_rows, record_entries, set_entry_status, set_record_status, unlink, upsert_account,
-    upsert_host, upsert_ioc, validate_attack_id, validate_ioc, validate_sid, AccountRecord,
-    AccountSpec, Candidate, Entry, EntryEdit, EntryLink, EntryOrder, EntryQuery, EntryStatus,
-    Evidence, EvidenceStanding, HostRecord, HostSpec, IocQuery, IocRecord, IocSpec, IocType,
-    LogonCount, LogonOutcome, LogonSummary, Privilege, PromoteOutcome, RecordKind, RecordOrder,
-    RecordOrderBy, RecordStatus, Sightings, MAX_DESCRIPTION, MAX_IOC_VALUE, MAX_RECORD_LABEL,
-    MAX_RECORD_NAME, MAX_RECORD_NOTE, MAX_TECHNIQUES, MAX_TITLE, TACTICS,
+    delete_entry, delete_record, detach_row, edit_entry, entries, entry, entry_candidates,
+    evidence, export_report, export_timeline_csv, export_workbook, guess_ioc_type, host_record,
+    hosts, hosts_matching, hosts_ordered, ioc_record, ioc_sightings, iocs, link, logon_summary,
+    merge_records, new_entry, promote_rows, record_entries, set_entry_status, set_record_status,
+    unlink, upsert_account, upsert_host, upsert_ioc, validate_attack_id, validate_ioc,
+    validate_sid, AccountRecord, AccountSpec, Candidate, Entry, EntryEdit, EntryLink, EntryOrder,
+    EntryQuery, EntryStatus, Evidence, EvidenceStanding, HostRecord, HostSpec, IocQuery, IocRecord,
+    IocSpec, IocType, LogonCount, LogonOutcome, LogonSummary, Privilege, PromoteOutcome,
+    RecordKind, RecordOrder, RecordOrderBy, RecordStatus, Sightings, MAX_DESCRIPTION,
+    MAX_IOC_VALUE, MAX_RECORD_LABEL, MAX_RECORD_NAME, MAX_RECORD_NOTE, MAX_TECHNIQUES, MAX_TITLE,
+    TACTICS,
 };
 #[cfg(feature = "test-support")]
 pub use record::{
     export_report_before_rename, export_report_on_evidence, export_report_paused,
     export_timeline_csv_before_rename, export_timeline_csv_on_evidence, export_timeline_csv_paused,
     export_workbook_before_rename, export_workbook_on_evidence, export_workbook_paused,
-    ioc_sightings_paused,
+    ioc_sightings_paused, take_largest_evidence_read,
 };
 pub use search::{compile_search, parse_search, Search, SearchExpr, SearchOptions, Term};
 pub use time::{now_iso, parse_utc_text};

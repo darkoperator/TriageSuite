@@ -12,7 +12,7 @@
 //! which decides it as the view does.
 
 use super::has_records;
-use crate::annot::{id_list, IDS_PER_STATEMENT};
+use crate::annot::{bind_ids, IDS_PER_STATEMENT};
 use crate::case::Case;
 use crate::error::Result;
 use duckdb::Connection;
@@ -70,14 +70,14 @@ pub(crate) fn detach_there(entry: i64) -> String {
 pub(crate) fn holders(conn: &Connection, rows: &[i64]) -> Result<HashMap<i64, Holder>> {
     let mut found: HashMap<i64, (Option<i64>, i64)> = HashMap::new();
     for chunk in rows.chunks(IDS_PER_STATEMENT) {
+        let (fragment, bound) = bind_ids(chunk);
         let mut stmt = conn.prepare(&format!(
             "SELECT v.row_id, e.id, \
                     NOT starts_with(e.created_by, 'agent:') OR e.status = 'reviewed' \
              FROM ox.evidence v JOIN ox.entry e ON e.id = v.entry_id \
-             WHERE NOT e.deleted AND v.row_id IN ({})",
-            id_list(chunk)
+             WHERE NOT e.deleted AND v.row_id IN {fragment}"
         ))?;
-        let read = stmt.query_map([], |r| {
+        let read = stmt.query_map([bound], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, i64>(1)?,

@@ -18,7 +18,7 @@
 
 use super::history::{record_all, Change};
 use super::{
-    check_batch, id_list, locate_rows, no_row, per_id_chunk, unwritable, who_may_undo, write_rows,
+    bind_ids, check_batch, locate_rows, no_row, per_id_chunk, unwritable, who_may_undo, write_rows,
     LocatedRow, RowOutcome, Standing, IDS_PER_STATEMENT,
 };
 use crate::actor::Actor;
@@ -238,7 +238,7 @@ impl<'a> MarkBatch<'a> {
         let conn = self.conn;
         per_id_chunk(
             conn,
-            "DELETE FROM ox.row_mark WHERE row_id IN ({ids})",
+            "DELETE FROM ox.row_mark WHERE row_id IN {ids}",
             &[],
             &self.clears,
         )?;
@@ -294,7 +294,7 @@ pub(crate) fn clear_where_allowed(
     let cleared: Vec<i64> = marked.iter().map(|(row, _)| *row).collect();
     per_id_chunk(
         conn,
-        "DELETE FROM ox.row_mark WHERE row_id IN ({ids})",
+        "DELETE FROM ox.row_mark WHERE row_id IN {ids}",
         &[],
         &cleared,
     )?;
@@ -309,13 +309,13 @@ pub(crate) fn clear_where_allowed(
 pub(super) fn marks_on(conn: &Connection, rows: &[i64]) -> Result<HashMap<i64, Mark>> {
     let mut out = HashMap::new();
     for chunk in rows.chunks(IDS_PER_STATEMENT) {
+        let (fragment, bound) = bind_ids(chunk);
         let mut stmt = conn.prepare(&format!(
             "SELECT row_id, mark, marked_by, marked_at FROM ox.row_mark \
-             WHERE row_id IN ({}) \
-             QUALIFY row_number() OVER (PARTITION BY row_id ORDER BY marked_at) = 1",
-            id_list(chunk)
+             WHERE row_id IN {fragment} \
+             QUALIFY row_number() OVER (PARTITION BY row_id ORDER BY marked_at) = 1"
         ))?;
-        let marks = stmt.query_map([], |r| {
+        let marks = stmt.query_map([bound], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 Mark {

@@ -14,7 +14,7 @@ use super::state::{holders, Holder};
 use super::{has_records, require_records, MAX_DESCRIPTION, MAX_TITLE};
 use crate::actor::Actor;
 use crate::annot::{
-    check_batch, clear_where_allowed, id_list, inactive, locate_rows, no_row, record_all,
+    bind_ids, check_batch, clear_where_allowed, inactive, locate_rows, no_row, record_all,
     write_rows, Change, LocatedRow, RowOutcome, Standing, IDS_PER_STATEMENT,
 };
 use crate::case::Case;
@@ -174,13 +174,16 @@ fn read_facts(conn: &Connection, rows: &[&LocatedRow]) -> Result<HashMap<i64, Ro
         let summary = summary_sql(&relation, &columns, Some(&present));
 
         for chunk in ids.chunks(IDS_PER_STATEMENT) {
+            let (fragment, bound) = bind_ids(chunk);
+            let bound = SqlValue::Text(bound);
             let mut stmt = conn.prepare(&format!(
                 "SELECT {ROW_ALIAS}._ox_row, CAST({ROW_ALIAS}._ox_hash AS VARCHAR), {snapshot}, \
                         {summary}, {time}, {written} \
-                 FROM {table} AS {ROW_ALIAS} WHERE {ROW_ALIAS}._ox_row IN ({})",
-                id_list(chunk)
+                 FROM {table} AS {ROW_ALIAS} WHERE {ROW_ALIAS}._ox_row IN {fragment}"
             ))?;
-            let read = stmt.query_map(params_from_iter(&names), |r| {
+            // The snapshot's column names come first, then the ids.
+            let params = names.iter().chain(std::iter::once(&bound));
+            let read = stmt.query_map(params_from_iter(params), |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, String>(1)?,
@@ -463,11 +466,11 @@ pub fn attach_rows(
     let located = locate_rows(&tx, &rows)?;
     let mut present: HashSet<i64> = HashSet::new();
     for chunk in rows.chunks(IDS_PER_STATEMENT) {
+        let (fragment, bound) = bind_ids(chunk);
         let mut stmt = tx.prepare(&format!(
-            "SELECT row_id FROM ox.evidence WHERE entry_id = ? AND row_id IN ({})",
-            id_list(chunk)
+            "SELECT row_id FROM ox.evidence WHERE entry_id = ? AND row_id IN {fragment}"
         ))?;
-        for row in stmt.query_map(params![entry_id], |r| r.get::<_, i64>(0))? {
+        for row in stmt.query_map(params![entry_id, bound], |r| r.get::<_, i64>(0))? {
             present.insert(row?);
         }
     }

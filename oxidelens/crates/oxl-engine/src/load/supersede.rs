@@ -17,7 +17,7 @@
 use super::stage::{host_column, source_schema};
 use super::{has_evidence, Superseded};
 use crate::actor::Actor;
-use crate::annot::{id_list, write_rows, IDS_PER_STATEMENT};
+use crate::annot::{bind_ids, write_rows, IDS_PER_STATEMENT};
 use crate::error::{EngineError, Result};
 use duckdb::types::Value as SqlValue;
 use duckdb::{params, Connection};
@@ -322,7 +322,7 @@ pub(super) fn rebind(
     let mut marks: HashMap<i64, u64> = HashMap::new();
     for (row, n) in read_by_row(
         conn,
-        "SELECT row_id, count(*) FROM ox.row_mark WHERE row_id IN ({ids}) GROUP BY row_id",
+        "SELECT row_id, count(*) FROM ox.row_mark WHERE row_id IN {ids} GROUP BY row_id",
         &rows,
         |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
     )? {
@@ -331,7 +331,7 @@ pub(super) fn rebind(
     let mut tags: HashMap<i64, Vec<String>> = HashMap::new();
     for (row, tag) in read_by_row(
         conn,
-        "SELECT row_id, tag FROM ox.row_tag WHERE row_id IN ({ids}) ORDER BY row_id, tag",
+        "SELECT row_id, tag FROM ox.row_tag WHERE row_id IN {ids} ORDER BY row_id, tag",
         &rows,
         |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
     )? {
@@ -341,7 +341,7 @@ pub(super) fn rebind(
     let mut notes: HashMap<i64, Vec<(i64, bool)>> = HashMap::new();
     for (row, id, deleted) in read_by_row(
         conn,
-        "SELECT row_id, id, deleted FROM ox.note WHERE row_id IN ({ids}) ORDER BY row_id, id",
+        "SELECT row_id, id, deleted FROM ox.note WHERE row_id IN {ids} ORDER BY row_id, id",
         &old_rows,
         |r| {
             Ok((
@@ -359,7 +359,7 @@ pub(super) fn rebind(
     for (row, entry_id, deleted) in read_by_row(
         conn,
         "SELECT v.row_id, v.entry_id, e.deleted FROM ox.evidence v \
-         JOIN ox.entry e ON e.id = v.entry_id WHERE v.row_id IN ({ids}) \
+         JOIN ox.entry e ON e.id = v.entry_id WHERE v.row_id IN {ids} \
          ORDER BY v.row_id, v.entry_id",
         evidence_rows,
         |r| {
@@ -505,8 +505,8 @@ pub(super) fn rebind(
 }
 
 /// What `sql` returns over `ids`, read `IDS_PER_STATEMENT` ids per
-/// statement: its `{ids}` becomes each chunk as a SQL list. No statement
-/// runs for no ids.
+/// statement: its `{ids}` becomes each chunk, bound (`bind_ids`) as the
+/// statement's one parameter. No statement runs for no ids.
 fn read_by_row<T>(
     conn: &Connection,
     sql: &str,
@@ -515,8 +515,9 @@ fn read_by_row<T>(
 ) -> Result<Vec<T>> {
     let mut out = Vec::new();
     for chunk in ids.chunks(IDS_PER_STATEMENT) {
-        let mut stmt = conn.prepare(&sql.replace("{ids}", &id_list(chunk)))?;
-        let rows = stmt.query_map([], &row)?;
+        let (fragment, bound) = bind_ids(chunk);
+        let mut stmt = conn.prepare(&sql.replace("{ids}", &fragment))?;
+        let rows = stmt.query_map([bound], &row)?;
         for r in rows {
             out.push(r?);
         }

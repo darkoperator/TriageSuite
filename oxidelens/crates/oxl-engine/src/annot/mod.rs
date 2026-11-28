@@ -123,13 +123,23 @@ pub(crate) fn locate(conn: &Connection, row_id: i64) -> Result<Option<(i64, Stri
 /// analyst's has none); its ids are asked about this many at a time.
 pub(crate) const IDS_PER_STATEMENT: usize = 2_048;
 
-/// `ids` as the text of a SQL list. They are integers, so the text is
-/// safe to put into a statement as it is.
-pub(crate) fn id_list(ids: &[i64]) -> String {
-    ids.iter()
-        .map(i64::to_string)
-        .collect::<Vec<_>>()
-        .join(", ")
+/// `ids` bound as one statement parameter: the SQL fragment
+/// `(SELECT UNNEST(CAST(? AS BIGINT[])))`, a subquery of the ids that
+/// stands where a parenthesised list would (`x IN {fragment}`,
+/// `FROM {fragment} AS u(id)`), and the JSON array text its one `?`
+/// binds, passed where that `?` falls among the statement's parameters.
+/// No id is ever part of the statement's text.
+pub(crate) fn bind_ids(ids: &[i64]) -> (String, String) {
+    let mut json = String::with_capacity(2 + ids.len() * 8);
+    json.push('[');
+    for (i, id) in ids.iter().enumerate() {
+        if i > 0 {
+            json.push(',');
+        }
+        json.push_str(&id.to_string());
+    }
+    json.push(']');
+    ("(SELECT UNNEST(CAST(? AS BIGINT[])))".to_string(), json)
 }
 
 /// The most rows one multi-row write carries.
@@ -154,12 +164,15 @@ pub(crate) fn write_rows(
     Ok(())
 }
 
-/// Run `sql` once per chunk of `ids`, its `{ids}` the chunk as a SQL list.
+/// Run `sql` once per chunk of `ids`, its `{ids}` the chunk bound
+/// (`bind_ids`) after `params`, so `{ids}` comes after every other `?`.
 fn per_id_chunk(conn: &Connection, sql: &str, params: &[SqlValue], ids: &[i64]) -> Result<()> {
     for chunk in ids.chunks(IDS_PER_STATEMENT) {
+        let (fragment, bound) = bind_ids(chunk);
+        let bound = SqlValue::Text(bound);
         conn.execute(
-            &sql.replace("{ids}", &id_list(chunk)),
-            params_from_iter(params),
+            &sql.replace("{ids}", &fragment),
+            params_from_iter(params.iter().chain(std::iter::once(&bound))),
         )?;
     }
     Ok(())
@@ -186,15 +199,15 @@ pub(crate) fn locate_rows(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64,
     // Every range each id falls in, in source then relation order.
     let mut candidates: Vec<(i64, i64, String, String, bool)> = Vec::new();
     for chunk in wanted.chunks(IDS_PER_STATEMENT) {
+        let (fragment, bound) = bind_ids(chunk);
         let mut stmt = conn.prepare(&format!(
             "SELECT u.id, st.source_id, st.relation, st.table_schema, s.removed \
-             FROM (SELECT unnest([{}]) AS id) AS u \
+             FROM {fragment} AS u(id) \
              JOIN ox.source_table st ON u.id BETWEEN st.first_row AND st.last_row \
              JOIN ox.source s ON s.id = st.source_id \
-             ORDER BY u.id, st.source_id, st.relation",
-            id_list(chunk)
+             ORDER BY u.id, st.source_id, st.relation"
         ))?;
-        let rows = stmt.query_map([], |r| {
+        let rows = stmt.query_map([bound], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         })?;
         for row in rows {
@@ -228,11 +241,11 @@ pub(crate) fn locate_rows(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64,
             None => "CAST(NULL AS VARCHAR)".to_string(),
         };
         for chunk in ids.chunks(IDS_PER_STATEMENT) {
+            let (fragment, bound) = bind_ids(chunk);
             let mut stmt = conn.prepare(&format!(
-                "SELECT _ox_row, {host} FROM {table} WHERE _ox_row IN ({})",
-                id_list(chunk)
+                "SELECT _ox_row, {host} FROM {table} WHERE _ox_row IN {fragment}"
             ))?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?)))?;
+            let rows = stmt.query_map([bound], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?)))?;
             for row in rows {
                 let (id, host) = row?;
                 held.insert((schema.clone(), relation.clone(), id), host);
@@ -346,4 +359,48 @@ pub(crate) fn inactive(row: &LocatedRow) -> Option<String> {
 
 pub(crate) fn no_row(row_id: i64) -> String {
     format!("no row {row_id} in the case")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bound list stands where a parenthesised list would, for every
+    /// id an `i64` holds and for none; the ids are never in the SQL text.
+    #[test]
+    fn bound_ids_stand_for_a_list() {
+        let conn = Connection::open_in_memory().unwrap();
+        let ids = [i64::MIN, -1, 0, 7, i64::MAX];
+        let (fragment, bound) = bind_ids(&ids);
+        assert_eq!(fragment, "(SELECT UNNEST(CAST(? AS BIGINT[])))");
+        assert_eq!(bound, format!("[{},-1,0,7,{}]", i64::MIN, i64::MAX));
+        let listed: String = conn
+            .query_row(
+                &format!("SELECT string_agg(CAST(id AS VARCHAR), ',' ORDER BY id) FROM {fragment} AS u(id)"),
+                [&bound],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(listed, format!("{},-1,0,7,{}", i64::MIN, i64::MAX));
+        // `IN {fragment}` matches each id the list holds, not only its first.
+        let (fragment, bound) = bind_ids(&[1, 3, 99]);
+        let matched: i64 = conn
+            .query_row(
+                &format!("SELECT count(*) FROM range(5) AS t(x) WHERE x IN {fragment}"),
+                [&bound],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(matched, 2);
+        let (fragment, bound) = bind_ids(&[]);
+        assert_eq!(bound, "[]");
+        let none: i64 = conn
+            .query_row(
+                &format!("SELECT count(*) FROM range(5) AS t(x) WHERE x IN {fragment}"),
+                [&bound],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(none, 0);
+    }
 }

@@ -26,24 +26,25 @@
 //! `<path>.partial`, created new, renamed over `path` once complete, as the
 //! grid's CSV export is. The record is read a page of `MAX_LIMIT` at a time
 //! inside one read transaction, and each row is written as its page is
-//! read (the evidence for a page's entries only), so the CSV and the report
-//! hold one page at a time; the workbook's sheets are held by the workbook
-//! writer until it is saved. The cancel flag is read before each page,
-//! each row and each evidence row, and before the rename.
+//! read; an entry's evidence is read with its row, itself a page of
+//! `MAX_LIMIT` at a time, so the CSV and the report hold one page of
+//! entries and one entry's evidence at a time; the workbook's sheets are
+//! held by the workbook writer until it is saved. The cancel flag is read
+//! before each page, each row, each page of evidence and each evidence
+//! row, and before the rename.
 
 use super::{
     accounts, entries, has_records, hosts, iocs, AccountRecord, Entry, EntryQuery, HostRecord,
     IocQuery, IocRecord,
 };
-use crate::annot::id_list;
 use crate::case::Case;
 use crate::error::{EngineError, Result};
 use crate::listing::Listing;
 use crate::query::MAX_LIMIT;
 use crate::time::now_iso;
 use crate::view::{check_export_target, create_export_partial, ExportReport};
+use duckdb::params;
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
@@ -857,9 +858,9 @@ fn stream_records<T>(
 
 /// The Timeline table into `sink`: the live entries in the Timeline's
 /// order, a page at a time, each with the rows attached to it as evidence,
-/// in the order they were attached (read for that page's entries only).
-/// `after_entries` is called once the first page is read, before its
-/// evidence.
+/// in the order they were attached, read for that entry as its row is
+/// written. `after_entries` is called once the first page is read, before
+/// its evidence.
 fn stream_timeline(
     case: &Case,
     cancel: &AtomicBool,
@@ -876,14 +877,10 @@ fn stream_timeline(
             if std::mem::take(&mut first) {
                 after_entries();
             }
-            let ids: Vec<i64> = listed.iter().map(|e| e.id).collect();
-            let evidence = evidence_refs(case, &ids, cancel, on_evidence)?;
             for e in listed {
                 check_cancel(cancel)?;
-                sink.row(&entry_row(
-                    e,
-                    evidence.get(&e.id).map(Vec::as_slice).unwrap_or(&[]),
-                ))?;
+                let evidence = evidence_refs(case, e, cancel, on_evidence)?;
+                sink.row(&entry_row(e, &evidence))?;
             }
             Ok(())
         },
@@ -892,40 +889,73 @@ fn stream_timeline(
     Ok(rows)
 }
 
-/// For each of `entries` (one page, at most `MAX_LIMIT`), its evidence rows
-/// as `<relation>#<row id>`, in the order they were attached. The cancel
-/// flag is read before each row; `on_evidence` is called as each is read.
-/// None in a case without the record tables.
+/// Entry `entry`'s evidence rows as `<relation>#<row id>`, in the order
+/// they were attached (then by row id, as `evidence` lists them), read a
+/// page of `MAX_LIMIT` at a time, so no statement returns more than a page
+/// however many rows the entry holds. The cancel flag is read before each
+/// page and each row; `on_evidence` is called as each row is read. None
+/// for an entry that counts none (its count is read in the same snapshot)
+/// and in a case without the record tables.
 fn evidence_refs(
     case: &Case,
-    entries: &[i64],
+    entry: &Entry,
     cancel: &AtomicBool,
     on_evidence: &mut dyn FnMut(),
-) -> Result<HashMap<i64, Vec<String>>> {
-    let mut out: HashMap<i64, Vec<String>> = HashMap::new();
-    if entries.is_empty() || !has_records(case) {
+) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    if entry.evidence_rows == 0 || !has_records(case) {
         return Ok(out);
     }
-    // Entry ids are integers the engine read, so the list is safe as text.
-    let mut stmt = case.conn().prepare(&format!(
-        "SELECT entry_id, relation, row_id FROM ox.evidence WHERE entry_id IN ({}) \
-         ORDER BY entry_id, attached_at, row_id",
-        id_list(entries)
-    ))?;
-    let mut rows = stmt.query([])?;
+    let mut stmt = case.conn().prepare(
+        "SELECT relation, row_id FROM ox.evidence WHERE entry_id = ? \
+         ORDER BY attached_at, row_id LIMIT ? OFFSET ?",
+    )?;
+    let mut offset: u64 = 0;
     loop {
         check_cancel(cancel)?;
-        let Some(row) = rows.next()? else {
+        let mut rows = stmt.query(params![entry.id, MAX_LIMIT, offset])?;
+        let mut read: u64 = 0;
+        loop {
+            check_cancel(cancel)?;
+            let Some(row) = rows.next()? else {
+                break;
+            };
+            on_evidence();
+            let relation: String = row.get(0)?;
+            let row_id: i64 = row.get(1)?;
+            out.push(format!("{relation}#{row_id}"));
+            read += 1;
+        }
+        note_evidence_read(read);
+        offset += read;
+        if read < u64::from(MAX_LIMIT) {
             return Ok(out);
-        };
-        on_evidence();
-        let entry: i64 = row.get(0)?;
-        let relation: String = row.get(1)?;
-        let row_id: i64 = row.get(2)?;
-        out.entry(entry)
-            .or_default()
-            .push(format!("{relation}#{row_id}"));
+        }
     }
+}
+
+// Per thread, so that tests running side by side do not see each other's
+// reads: an export reads on the thread that called it.
+#[cfg(feature = "test-support")]
+thread_local! {
+    static LARGEST_EVIDENCE_READ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Note that one statement of an evidence read returned `rows` rows, for
+/// `take_largest_evidence_read`; nothing without `test-support`.
+fn note_evidence_read(rows: u64) {
+    #[cfg(feature = "test-support")]
+    LARGEST_EVIDENCE_READ.with(|l| l.set(l.get().max(rows)));
+    #[cfg(not(feature = "test-support"))]
+    let _ = rows;
+}
+
+/// The most rows one statement of an export's evidence read returned on
+/// this thread since the last call, which it resets to 0. Built only with
+/// `test-support`.
+#[cfg(feature = "test-support")]
+pub fn take_largest_evidence_read() -> u64 {
+    LARGEST_EVIDENCE_READ.with(|l| l.replace(0))
 }
 
 fn opt(value: &Option<String>) -> String {

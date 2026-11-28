@@ -5,7 +5,7 @@
 
 use super::history::{record_all, Change};
 use super::{
-    check_batch, id_list, locate_rows, no_row, per_id_chunk, unwritable, who_may_undo, write_rows,
+    bind_ids, check_batch, locate_rows, no_row, per_id_chunk, unwritable, who_may_undo, write_rows,
     LocatedRow, RowOutcome, IDS_PER_STATEMENT,
 };
 use crate::actor::Actor;
@@ -196,7 +196,7 @@ impl<'a> TagBatch<'a> {
         let label = self.actor.label();
         per_id_chunk(
             conn,
-            "DELETE FROM ox.row_tag WHERE tag = ? AND row_id IN ({ids})",
+            "DELETE FROM ox.row_tag WHERE tag = ? AND row_id IN {ids}",
             &[SqlValue::Text(tag.to_string())],
             &self.removed,
         )?;
@@ -242,13 +242,13 @@ impl<'a> TagBatch<'a> {
 fn tags_on(conn: &Connection, rows: &[i64], tag: &str) -> Result<HashMap<i64, (String, String)>> {
     let mut out = HashMap::new();
     for chunk in rows.chunks(IDS_PER_STATEMENT) {
+        let (fragment, bound) = bind_ids(chunk);
         let mut stmt = conn.prepare(&format!(
             "SELECT row_id, tagged_by, tagged_at FROM ox.row_tag \
-             WHERE tag = ? AND row_id IN ({}) \
-             QUALIFY row_number() OVER (PARTITION BY row_id ORDER BY tagged_at) = 1",
-            id_list(chunk)
+             WHERE tag = ? AND row_id IN {fragment} \
+             QUALIFY row_number() OVER (PARTITION BY row_id ORDER BY tagged_at) = 1"
         ))?;
-        let found = stmt.query_map(params![tag], |r| {
+        let found = stmt.query_map(params![tag, bound], |r| {
             Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?)))
         })?;
         for row in found {
