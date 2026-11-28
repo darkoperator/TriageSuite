@@ -8,8 +8,9 @@
 mod common;
 
 use common::loaded;
-use oxl_engine::query_sql;
+use oxl_engine::{query_sql, query_sql_on, SQL_TIME_LIMIT};
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
 /// Held while a test has changed the current directory.
@@ -81,4 +82,36 @@ fn a_bare_database_file_name_in_the_cwd_is_not_scanned() {
 
     let e = result.unwrap_err();
     assert_eq!(e.code(), "invalid", "{e}");
+}
+
+#[test]
+fn a_qualified_file_name_in_the_cwd_is_not_scanned_in_the_app() {
+    // The app's instance has external access on, so a qualified name the
+    // walk allows (`main.csv`, schema `main`, table `csv`) would be answered
+    // by scanning ./main.csv. Each is refused as no relation of the case.
+    let (_d, case) = loaded();
+    let scratch = tempfile::tempdir().unwrap();
+    for name in ["main.csv", "ox.csv", "ox_case.csv", "temp.csv"] {
+        std::fs::write(
+            scratch.path().join(name),
+            "secret
+from the cwd
+",
+        )
+        .unwrap();
+    }
+    for sql in [
+        "select * from main.csv",
+        "select * from ox.csv",
+        "select * from ox_case.csv",
+        "select * from temp.csv",
+        "describe main.csv",
+    ] {
+        let result = in_dir(scratch.path(), || {
+            query_sql_on(&case, sql, 10, 0, SQL_TIME_LIMIT, &AtomicBool::new(false))
+        });
+        let e = result.unwrap_err();
+        assert_eq!(e.code(), "invalid", "{sql}: {e}");
+        assert!(e.to_string().contains("not a relation"), "{sql}: {e}");
+    }
 }

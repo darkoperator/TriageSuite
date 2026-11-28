@@ -1,0 +1,175 @@
+//! The app's path (ruling Q1): one SELECT over a case this process holds
+//! open, on a dedicated connection to the case's own instance, inside a
+//! transaction that is rolled back. The module doc of `sql` says what it
+//! shares with the locked path and what it does not have.
+
+use super::walk::{check_catalogued, the_select};
+use super::{
+    cancelled, check_request, check_text, columns_of, run_select, watched, Budget, SqlResult,
+    SQL_TIME_LIMIT_MAX,
+};
+use crate::case::Case;
+use crate::error::{EngineError, Result};
+use crate::view::{check_export_target, create_export_partial};
+use duckdb::arrow::array::{Array, AsArray};
+use duckdb::arrow::compute::cast;
+use duckdb::arrow::datatypes::DataType;
+use duckdb::Connection;
+use std::fs::File;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use triage_core::output::duckdb::sql::quote_ident;
+
+/// Run one SELECT over `case`, a case this process holds open (read-write
+/// or read-only), as the app does: up to `limit` rows from `offset`, within
+/// `time_limit`, stopped when `cancel` is set (`Invalid`, `cancelled`).
+///
+/// The query passes the same parse gate as `query_sql`, with each qualified
+/// table name looked up so that none is answered by a file. It then runs on
+/// a connection made for this call alone (`Case::try_clone`), inside
+/// `BEGIN … ROLLBACK`; the time limit and the cancel interrupt that
+/// connection only, never `case`'s or any other. The limits, the errors
+/// and the result are `query_sql_within`'s.
+pub fn query_sql_on(
+    case: &Case,
+    sql: &str,
+    limit: u32,
+    offset: u64,
+    time_limit: Duration,
+    cancel: &AtomicBool,
+) -> Result<SqlResult> {
+    check_request(sql, limit, offset, time_limit)?;
+    let admitted = the_select(sql)?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err(cancelled());
+    }
+    let own = case.try_clone()?;
+    let conn = own.conn();
+    let budget = Budget::new(time_limit, Some(cancel));
+    rolled_back(conn, || {
+        watched(conn, &budget, || {
+            check_catalogued(conn, &admitted.qualified)?;
+            run_select(conn, &admitted.select, limit, offset, &budget)
+        })
+    })
+}
+
+/// How many rows are written between two looks at the cancel flag, besides
+/// the interrupt that stops DuckDB itself.
+const CANCEL_EVERY: u64 = 1_000;
+
+/// Write every row of one SELECT over `case` to `path` as CSV: UTF-8, a
+/// header of the column names, then each value as DuckDB's text of it (an
+/// empty field for NULL); the number of rows written.
+///
+/// The query goes through `query_sql_on`'s checks, connection and
+/// transaction, with `SQL_TIME_LIMIT_MAX` as its time and `cancel` read
+/// throughout. The target is checked as the grid's export checks it
+/// (`check_export_target`: `Refused` inside a source or over the case file),
+/// written to `<path>.partial`, created new, checked again and renamed over
+/// `path` once complete; on any failure the partial file is removed and
+/// what was at `path` is left as it was.
+pub fn sql_export(case: &Case, sql: &str, path: &Path, cancel: &AtomicBool) -> Result<u64> {
+    check_text(sql)?;
+    let admitted = the_select(sql)?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err(cancelled());
+    }
+    check_export_target(case, path)?;
+    let own = case.try_clone()?;
+    let conn = own.conn();
+    let budget = Budget::new(SQL_TIME_LIMIT_MAX, Some(cancel));
+    let (partial, file) = create_export_partial(path)?;
+    let written = rolled_back(conn, || {
+        watched(conn, &budget, || {
+            check_catalogued(conn, &admitted.qualified)?;
+            write_csv(conn, &admitted.select, file, &budget)
+        })
+    })
+    .and_then(|rows| {
+        budget.check()?;
+        check_export_target(case, path)?;
+        std::fs::rename(&partial, path)?;
+        Ok(rows)
+    });
+    if written.is_err() {
+        // The partial file is this export's own; the error that ended the
+        // export is the one worth reporting.
+        let _ = std::fs::remove_file(&partial);
+    }
+    written
+}
+
+/// `run` inside a transaction on `conn` that is rolled back whatever it
+/// does: nothing a query did can be committed.
+fn rolled_back<T>(conn: &Connection, run: impl FnOnce() -> Result<T>) -> Result<T> {
+    conn.execute_batch("BEGIN TRANSACTION")?;
+    let out = run();
+    let rolled = conn.execute_batch("ROLLBACK");
+    let out = out?;
+    rolled?;
+    Ok(out)
+}
+
+/// Stream every row of `select` into `file` as CSV, each value cast to text
+/// by DuckDB; the number of data rows.
+fn write_csv(conn: &Connection, select: &str, file: File, budget: &Budget<'_>) -> Result<u64> {
+    let (columns, _) = columns_of(conn, select)?;
+    budget.check()?;
+    let aliases: Vec<String> = (0..columns.len())
+        .map(|i| quote_ident(&format!("ox_c{i}")))
+        .collect();
+    let cells: Vec<String> = aliases
+        .iter()
+        .map(|c| format!("CAST({c} AS VARCHAR)"))
+        .collect();
+    let sql = format!(
+        "SELECT {} FROM ({select}) AS ox_q({})",
+        cells.join(", "),
+        aliases.join(", ")
+    );
+    let mut out = csv::Writer::from_writer(file);
+    out.write_record(columns.iter().map(String::as_bytes))
+        .map_err(csv_error)?;
+    let mut stmt = conn.prepare(&sql).map_err(super::query_failure)?;
+    // Executed as a stream: each `step` fetches the next chunk, so the rows
+    // are never all in memory. The iterator `stream_arrow` returns panics on
+    // a failed fetch, so it is dropped and the chunks are read by `step`,
+    // which returns the error.
+    drop(stmt.stream_arrow([]).map_err(super::query_failure)?);
+    let mut rows: u64 = 0;
+    while let Some(chunk) = stmt.step().map_err(super::query_failure)? {
+        let texts = chunk
+            .columns()
+            .iter()
+            .map(|column| {
+                cast(column, &DataType::Utf8).map_err(|e| {
+                    EngineError::Internal(format!("an exported column is not text: {e}"))
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for i in 0..chunk.len() {
+            if rows.is_multiple_of(CANCEL_EVERY) {
+                budget.check()?;
+            }
+            for text in &texts {
+                let text = text.as_string::<i32>();
+                let field = if text.is_null(i) { "" } else { text.value(i) };
+                out.write_field(field).map_err(csv_error)?;
+            }
+            out.write_record(None::<&[u8]>).map_err(csv_error)?;
+            rows += 1;
+        }
+    }
+    budget.check()?;
+    let file = out
+        .into_inner()
+        .map_err(|e| EngineError::Io(std::io::Error::other(e.to_string())))?;
+    file.sync_all()?;
+    Ok(rows)
+}
+
+fn csv_error(e: csv::Error) -> EngineError {
+    EngineError::Io(e.into())
+}

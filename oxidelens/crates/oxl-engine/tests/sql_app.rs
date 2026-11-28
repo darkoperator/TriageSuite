@@ -1,0 +1,664 @@
+//! SQL inside the app (ruling Q1): one read-only SELECT over a case the
+//! process holds open read-write, on a dedicated connection to the app's own
+//! DuckDB instance, inside a transaction that is rolled back. The same parse
+//! gate as the locked path (`query_sql`), with replacement scans refused, and
+//! the time limit and cancel enforced by interrupting that connection alone.
+
+mod common;
+
+use common::{analyst, loaded, n};
+use oxl_engine::{
+    mark_suspicious, new_entry, query_sql, query_sql_on, sources, sql_check, sql_export, Case,
+    EntryEdit, SqlResult, SQL_TIME_LIMIT,
+};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// Billions of row pairs and no row out: runs for minutes unless stopped.
+const RUNAWAY: &str = "select a.range from range(300000) a, range(300000) b \
+                       where a.range * b.range = -1";
+
+fn go() -> AtomicBool {
+    AtomicBool::new(false)
+}
+
+fn s(text: &str) -> Option<String> {
+    Some(text.to_string())
+}
+
+fn on(case: &Case, sql: &str) -> oxl_engine::Result<SqlResult> {
+    query_sql_on(case, sql, 100, 0, SQL_TIME_LIMIT, &go())
+}
+
+fn partial(path: &Path) -> PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(".partial");
+    PathBuf::from(p)
+}
+
+/// A loaded case with one entry, so `ox.entry` has a row to lose.
+fn with_entry() -> (tempfile::TempDir, Case) {
+    let (d, mut case) = loaded();
+    let edit = EntryEdit {
+        title: Some("Lateral movement from WS01".to_string()),
+        ..Default::default()
+    };
+    new_entry(&mut case, &edit, &analyst()).unwrap();
+    (d, case)
+}
+
+/// What a write would change: `ox.entry`'s row count, `ox.history`'s last id.
+fn written(case: &Case) -> (i64, i64) {
+    (
+        n(case, "SELECT count(*) FROM ox.entry"),
+        n(case, "SELECT coalesce(max(id), 0) FROM ox.history"),
+    )
+}
+
+fn first_row(case: &Case) -> i64 {
+    n(case, "SELECT min(_ox_row) FROM evtxtriage_events")
+}
+
+#[test]
+fn a_select_runs_while_the_case_is_open_for_writing() {
+    let (_d, case) = loaded();
+    // The locked path cannot attach a file this process holds read-write,
+    // which is why the app has a path of its own.
+    assert_eq!(
+        query_sql(case.path(), "select 1", 10, 0)
+            .unwrap_err()
+            .code(),
+        "case_locked"
+    );
+    let r = on(&case, "select count(*) as n from evtxtriage_events").unwrap();
+    assert_eq!(
+        (r.columns, r.rows),
+        (vec!["n".to_string()], vec![vec![s("11")]])
+    );
+    // Pages as the locked path does.
+    let ordered = "select _ox_row from evtxtriage_events order by _ox_row";
+    let all = query_sql_on(&case, ordered, 100, 0, SQL_TIME_LIMIT, &go()).unwrap();
+    let second = query_sql_on(&case, ordered, 1, 1, SQL_TIME_LIMIT, &go()).unwrap();
+    assert!(second.truncated);
+    assert_eq!(second.rows, vec![all.rows[1].clone()]);
+    // The limits are checked as on the locked path.
+    for (limit, offset, time) in [
+        (0, 0, SQL_TIME_LIMIT),
+        (1001, 0, SQL_TIME_LIMIT),
+        (10, u64::MAX, SQL_TIME_LIMIT),
+        (10, 0, Duration::from_millis(999)),
+    ] {
+        let e = query_sql_on(&case, "select 1", limit, offset, time, &go()).unwrap_err();
+        assert_eq!(e.code(), "invalid", "{limit} {offset} {time:?}: {e}");
+    }
+}
+
+/// Review Focus 1: every SQL form that tries to leave the read-only path.
+/// The placeholder value `x'); DROP TABLE ox.entry; --` is pinned in Task 5
+/// once `fill` exists (ruling R-P2); its text as a whole query is here.
+#[test]
+fn the_hostile_suite_is_refused_in_the_app() {
+    let (_d, case) = with_entry();
+    let before = written(&case);
+    assert_eq!(before.0, 1);
+    let scratch = tempfile::tempdir().unwrap();
+    let out = scratch.path().join("x.csv");
+    let out = out.to_str().unwrap();
+    let db = scratch.path().join("x.duckdb");
+    let db = db.to_str().unwrap();
+    for sql in [
+        format!("COPY ox.entry TO '{out}'"),
+        format!("COPY (SELECT * FROM ox.entry) TO '{out}'"),
+        format!("ATTACH '{db}' AS x"),
+        "INSTALL httpfs".to_string(),
+        "LOAD httpfs".to_string(),
+        "SET enable_external_access = false".to_string(),
+        "SET memory_limit = '1TB'".to_string(),
+        "PRAGMA database_list".to_string(),
+        "CALL pragma_version()".to_string(),
+        "select 1; select 2".to_string(),
+        "select 1; DROP TABLE ox.entry".to_string(),
+        "select 1; -- harmless\nDROP TABLE ox.entry".to_string(),
+        "DROP TABLE ox.entry".to_string(),
+        "DELETE FROM ox.entry".to_string(),
+        "select * from read_csv('C:/x.csv')".to_string(),
+        "select * from read_text('C:/x.csv')".to_string(),
+        "select * from 'C:\\x.csv'".to_string(),
+        "select * from \"x.parquet\"".to_string(),
+        "select nextval('ox.history_seq')".to_string(),
+        "select currval('ox.history_seq')".to_string(),
+        "select current_setting('secret_directory')".to_string(),
+        "select \"CURRENT_SETTING\"('secret_directory')".to_string(),
+        "select getenv('PATH')".to_string(),
+        "select write_log('x')".to_string(),
+        "x'); DROP TABLE ox.entry; --".to_string(),
+    ] {
+        let e = on(&case, &sql).unwrap_err();
+        assert_eq!(e.code(), "invalid", "{sql}: {e}");
+        assert_eq!(written(&case), before, "{sql}");
+    }
+    assert_eq!(
+        std::fs::read_dir(scratch.path()).unwrap().count(),
+        0,
+        "a refused query wrote a file"
+    );
+}
+
+/// DuckDB answers a name it cannot find with a scan of the file the whole
+/// qualified name spells; the app's instance has external access on, so
+/// every such name is refused before it runs.
+#[test]
+fn a_replacement_scan_of_a_path_is_refused() {
+    let (_d, case) = loaded();
+    for sql in [
+        "select * from 'x.csv'",
+        "select * from \"C:\\x.csv\"",
+        "select * from x.parquet",
+        "select * from 'C:/x.csv'",
+        "select * from \"evidence/x.json\"",
+    ] {
+        let e = on(&case, sql).unwrap_err();
+        assert_eq!(e.code(), "invalid", "{sql}: {e}");
+        assert!(
+            e.to_string().contains("may not name the table"),
+            "{sql}: {e}"
+        );
+    }
+    // A qualifier the walk allows, with a file's extension as the table:
+    // not a relation of the case, so refused as one, never looked up.
+    for sql in [
+        "select * from main.csv",
+        "select * from ox.parquet",
+        "select * from ox_case.csv",
+        "select * from src_1.json",
+        "select * from system.main.csv",
+        "select * from temp.csv",
+        "select * from information_schema.csv",
+        "describe main.csv",
+        "summarize ox.csv",
+        "select * from (describe main.csv)",
+        "with c as (select 1) select * from c, main.csv",
+    ] {
+        let e = on(&case, sql).unwrap_err();
+        assert_eq!(e.code(), "invalid", "{sql}: {e}");
+        assert!(e.to_string().contains("not a relation"), "{sql}: {e}");
+    }
+    // The case's own qualified names still run.
+    for (sql, expected) in [
+        ("select count(*) from main.evtxtriage_events", "11"),
+        ("select count(*) from MAIN.evtxtriage_events", "11"),
+        ("select count(*) from ox.source", "1"),
+        ("select count(*) from Ox.Source", "1"),
+        (
+            "select count(*) > 0 from information_schema.tables where table_schema = 'ox'",
+            "true",
+        ),
+    ] {
+        let r = on(&case, sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
+        assert_eq!(r.rows, vec![vec![s(expected)]], "{sql}");
+    }
+}
+
+/// The locked path attaches the case as `ox_case`; in the app the case is
+/// the instance's default database. A name qualified by `ox_case` is not a
+/// relation there and is refused, so it reads nothing else instead.
+#[test]
+fn the_case_catalog_is_named_only_on_the_locked_path() {
+    let (_d, case) = loaded();
+    for sql in [
+        "select count(*) from ox_case.evtxtriage_events",
+        "select count(*) from ox_case.main.evtxtriage_events",
+    ] {
+        let e = on(&case, sql).unwrap_err();
+        assert_eq!(e.code(), "invalid", "{sql}: {e}");
+        assert!(e.to_string().contains("ox_case"), "{sql}: {e}");
+    }
+    // The app's own name for its default database is no qualifier either.
+    let own = case
+        .scalar_text("SELECT current_database()")
+        .unwrap()
+        .unwrap();
+    let e = on(
+        &case,
+        &format!("select count(*) from \"{own}\".main.evtxtriage_events"),
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), "invalid", "{e}");
+}
+
+/// The app's instance can hold what the locked one never had: a database
+/// another connection attached, and that connection's temporary tables.
+#[test]
+fn other_databases_of_the_app_instance_are_refused() {
+    let (d, case) = loaded();
+    let other = d.path().join("other.duckdb");
+    // Executed for its effect; it answers no row.
+    let _ = case.scalar_text(&format!(
+        "ATTACH '{}' AS other",
+        other.to_str().unwrap().replace('\'', "''")
+    ));
+    let _ = case.scalar_text("CREATE TABLE other.main.t AS SELECT 42 AS x");
+    let _ = case.scalar_text("CREATE TEMP TABLE tt AS SELECT 42 AS x");
+    assert_eq!(n(&case, "SELECT x FROM other.main.t"), 42);
+    assert_eq!(n(&case, "SELECT x FROM temp.tt"), 42);
+    for sql in [
+        "select * from other.t",
+        "select * from other.main.t",
+        "select * from temp.tt",
+        "select * from temp.main.tt",
+        "show tables from other",
+        "show tables from other.main",
+    ] {
+        let e = on(&case, sql).unwrap_err();
+        assert_eq!(e.code(), "invalid", "{sql}: {e}");
+    }
+}
+
+#[test]
+fn a_long_query_is_interrupted_at_its_limit() {
+    let (_d, case) = loaded();
+    let started = Instant::now();
+    let e = query_sql_on(&case, RUNAWAY, 10, 0, Duration::from_secs(1), &go()).unwrap_err();
+    let took = started.elapsed();
+    assert_eq!(e.code(), "invalid", "{e}");
+    assert!(e.to_string().contains("time limit of 1 s"), "{e}");
+    assert!(
+        took < Duration::from_secs(10),
+        "stopped only after {took:?}"
+    );
+    // The next query is not stopped by it.
+    assert_eq!(
+        query_sql_on(&case, "select 1", 10, 0, Duration::from_secs(1), &go())
+            .unwrap()
+            .rows,
+        vec![vec![s("1")]]
+    );
+}
+
+#[test]
+fn cancel_stops_a_running_query() {
+    let (_d, case) = loaded();
+    let cancel = go();
+    let started = Instant::now();
+    let e = std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            cancel.store(true, Ordering::SeqCst);
+        });
+        query_sql_on(&case, RUNAWAY, 10, 0, SQL_TIME_LIMIT, &cancel).unwrap_err()
+    });
+    let took = started.elapsed();
+    assert_eq!(e.code(), "invalid", "{e}");
+    assert!(e.to_string().contains("cancelled"), "{e}");
+    assert!(took >= Duration::from_millis(300), "{took:?}");
+    assert!(took < Duration::from_secs(5), "stopped only after {took:?}");
+    // A query whose cancel is already set does not run.
+    let set = AtomicBool::new(true);
+    let e = query_sql_on(&case, "select 1", 10, 0, SQL_TIME_LIMIT, &set).unwrap_err();
+    assert!(e.to_string().contains("cancelled"), "{e}");
+}
+
+/// The interrupt that stops a query reaches its dedicated connection only:
+/// a statement running on another connection to the same instance keeps
+/// running until it is interrupted on its own connection.
+#[test]
+fn an_interrupt_stops_only_the_query_connection() {
+    let (_d, case) = loaded();
+    let other = case.try_clone().unwrap();
+    let handle = other.interrupt_handle();
+    let (done, finished) = mpsc::channel();
+    let runner = std::thread::spawn(move || {
+        // Minutes of work uninterrupted.
+        let _ = done.send(other.scalar_i64("SELECT max(range % 7) FROM range(10000000000)"));
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    let cancel = go();
+    let e = std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            cancel.store(true, Ordering::SeqCst);
+        });
+        query_sql_on(&case, RUNAWAY, 10, 0, SQL_TIME_LIMIT, &cancel).unwrap_err()
+    });
+    assert!(e.to_string().contains("cancelled"), "{e}");
+    // An instance-wide interrupt would have ended it by now.
+    assert!(
+        matches!(
+            finished.recv_timeout(Duration::from_millis(750)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ),
+        "the other connection's statement was stopped by the query's interrupt"
+    );
+    let first = Instant::now();
+    let result = loop {
+        handle.interrupt();
+        match finished.recv_timeout(Duration::from_millis(50)) {
+            Ok(result) => break result,
+            Err(mpsc::RecvTimeoutError::Timeout) if first.elapsed() < Duration::from_secs(5) => {}
+            Err(e) => panic!("the other statement did not stop: {e}"),
+        }
+    };
+    assert!(result.unwrap_err().to_string().contains("INTERRUPT"));
+    runner.join().unwrap();
+}
+
+/// The writer is the connection the test passes in. A query that ran on it
+/// and left its transaction open when it failed or was interrupted (`BEGIN`
+/// without the `ROLLBACK`) would fail the mark that follows: DuckDB refuses
+/// the mark's own transaction inside it.
+#[test]
+fn the_writer_still_works_after_a_refused_query() {
+    let (_d, mut case) = with_entry();
+    let row = first_row(&case);
+    for sql in [
+        "DROP TABLE ox.entry",
+        "select 1; select 2",
+        "select * from main.csv",
+        "select cast('not a number' as integer)",
+        "select * from no_such_relation",
+    ] {
+        assert_eq!(on(&case, sql).unwrap_err().code(), "invalid", "{sql}");
+    }
+    assert!(query_sql_on(&case, RUNAWAY, 10, 0, Duration::from_secs(1), &go()).is_err());
+    let marked = mark_suspicious(&mut case, &[row], &analyst()).unwrap();
+    assert!(marked[0].done, "{marked:?}");
+    // And reads still see what the writer committed.
+    assert_eq!(
+        on(&case, "select count(*) from ox.row_mark").unwrap().rows,
+        vec![vec![s("1")]]
+    );
+}
+
+#[test]
+fn check_reports_the_position() {
+    let c = sql_check("SELEC 1").unwrap();
+    assert!(!c.ok);
+    assert_eq!(c.position, Some(0));
+    assert!(c.message.unwrap().contains("SELEC"));
+    let c = sql_check("select 1 from").unwrap();
+    assert_eq!((c.ok, c.position), (false, Some(13)));
+    // A refusal of the walk points at what it refused, in characters.
+    let c = sql_check("select * from read_text('x')").unwrap();
+    assert_eq!((c.ok, c.position), (false, Some(14)));
+    let c = sql_check("select 'éé', read_text('x')").unwrap();
+    assert_eq!((c.ok, c.position), (false, Some(13)));
+    assert!(c.message.unwrap().contains("read_text"));
+    // Not a SELECT, or two: refused, wherever DuckDB says.
+    assert!(!sql_check("drop table ox.entry").unwrap().ok);
+    assert!(!sql_check("select 1; select 2").unwrap().ok);
+    assert!(
+        !sql_check(&"x".repeat(oxl_engine::SQL_TEXT_MAX + 1))
+            .unwrap()
+            .ok
+    );
+    let fine = sql_check("select count(*) from evtxtriage_events").unwrap();
+    assert_eq!((fine.ok, fine.message, fine.position), (true, None, None));
+}
+
+#[test]
+fn export_writes_every_row() {
+    let (d, case) = loaded();
+    let path = d.path().join("rows.csv");
+    let sql = "select range as n, 'v' || range as label, NULL as nothing from range(2500)";
+    assert_eq!(sql_export(&case, sql, &path, &go()).unwrap(), 2500);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2501);
+    assert_eq!(lines[0], "n,label,nothing");
+    assert_eq!(lines[1], "0,v0,");
+    assert_eq!(lines[1001], "1000,v1000,");
+    assert_eq!(lines[2500], "2499,v2499,");
+    assert!(!partial(&path).exists());
+
+    // DuckDB's text of each value, a timestamp included.
+    let times = d.path().join("times.csv");
+    let rows = sql_export(
+        &case,
+        "select TIMESTAMP '2026-01-05 02:15:44' as t, [1, 2] as l",
+        &times,
+        &go(),
+    )
+    .unwrap();
+    assert_eq!(rows, 1);
+    assert_eq!(
+        std::fs::read_to_string(&times).unwrap(),
+        "t,l\n2026-01-05 02:15:44,\"[1, 2]\"\n"
+    );
+
+    // Cancelled: nothing at the target, no partial file left.
+    let cancelled = d.path().join("cancelled.csv");
+    let e = sql_export(&case, sql, &cancelled, &AtomicBool::new(true)).unwrap_err();
+    assert!(e.to_string().contains("cancelled"), "{e}");
+    assert!(!cancelled.exists() && !partial(&cancelled).exists());
+
+    // Through the same gate as a query: nothing is written.
+    let refused = d.path().join("refused.csv");
+    for bad in [
+        "select * from main.csv",
+        "select getenv('PATH')",
+        "DROP TABLE ox.entry",
+    ] {
+        let e = sql_export(&case, bad, &refused, &go()).unwrap_err();
+        assert_eq!(e.code(), "invalid", "{bad}: {e}");
+        assert!(!refused.exists() && !partial(&refused).exists(), "{bad}");
+    }
+
+    // Never into a run folder or over the case file (step 3's rule).
+    let run = PathBuf::from(&sources(&case).unwrap()[0].path);
+    let inside = run.join("rows.csv");
+    assert_eq!(
+        sql_export(&case, "select 1", &inside, &go())
+            .unwrap_err()
+            .code(),
+        "refused"
+    );
+    assert!(!inside.exists());
+    assert_eq!(
+        sql_export(&case, "select 1", case.path(), &go())
+            .unwrap_err()
+            .code(),
+        "refused"
+    );
+}
+
+#[test]
+fn export_stops_when_cancelled_while_it_runs() {
+    let (d, case) = loaded();
+    let path = d.path().join("runaway.csv");
+    let cancel = go();
+    let e = std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            cancel.store(true, Ordering::SeqCst);
+        });
+        sql_export(&case, RUNAWAY, &path, &cancel).unwrap_err()
+    });
+    assert!(e.to_string().contains("cancelled"), "{e}");
+    assert!(!path.exists() && !partial(&path).exists());
+}
+
+#[test]
+fn a_result_with_the_row_id_says_which_column() {
+    let (_d, case) = loaded();
+    for (sql, expected) in [
+        ("select EventId, _ox_row from evtxtriage_events", Some(1)),
+        ("select _ox_row, EventId from evtxtriage_events", Some(0)),
+        ("select EventId from evtxtriage_events", None),
+        // Named so but not the BIGINT row id.
+        (
+            "select CAST(_ox_row AS VARCHAR) AS _ox_row from evtxtriage_events",
+            None,
+        ),
+        ("select 1 AS _ox_row", None),
+        // The BIGINT row id under another name.
+        ("select _ox_row AS row_id from evtxtriage_events", None),
+    ] {
+        let r = on(&case, sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
+        assert_eq!(r.row_id_column, expected, "{sql}: {:?}", r.types);
+    }
+    // The locked path says the same.
+    let path = case.path().to_path_buf();
+    drop(case);
+    let r = query_sql(
+        &path,
+        "select EventId, _ox_row from evtxtriage_events",
+        10,
+        0,
+    )
+    .unwrap();
+    assert_eq!(r.row_id_column, Some(1));
+}
+
+#[test]
+fn the_extension_settings_are_off_on_every_open() {
+    let (_d, case) = loaded();
+    let path = case.path().to_path_buf();
+    let settings = |case: &Case| {
+        case.scalar_text(
+            "SELECT string_agg(name || '=' || value, ',' ORDER BY name) FROM duckdb_settings() \
+             WHERE name IN ('autoinstall_known_extensions', 'autoload_known_extensions', \
+                            'allow_community_extensions')",
+        )
+        .unwrap()
+        .unwrap()
+    };
+    const OFF: &str = "allow_community_extensions=false,autoinstall_known_extensions=false,\
+                       autoload_known_extensions=false";
+    // Created (the fixture), and through a clone of it.
+    assert_eq!(settings(&case), OFF);
+    assert_eq!(settings(&case.try_clone().unwrap()), OFF);
+    drop(case);
+    // Opened to change it, and opened to read it.
+    assert_eq!(settings(&Case::open(&path).unwrap()), OFF);
+    assert_eq!(settings(&Case::open_read_only(&path).unwrap()), OFF);
+}
+
+/// The SQL statements of the repo's `docs/DuckDB.md`, in order: every
+/// statement of every `sql` block that is a SELECT (or a WITH … SELECT).
+fn documented_selects() -> Vec<String> {
+    let doc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/DuckDB.md");
+    let doc = std::fs::read_to_string(&doc).unwrap_or_else(|e| panic!("{}: {e}", doc.display()));
+    let mut out = Vec::new();
+    let mut fence: Option<String> = None;
+    let mut block = String::new();
+    for line in doc.lines() {
+        if let Some(lang) = line.trim().strip_prefix("```") {
+            match fence.take() {
+                Some(open) => {
+                    if open == "sql" {
+                        out.extend(selects_of(&block));
+                    }
+                    block.clear();
+                }
+                None => fence = Some(lang.to_string()),
+            }
+            continue;
+        }
+        if fence.is_some() {
+            block.push_str(line);
+            block.push('\n');
+        }
+    }
+    out
+}
+
+fn selects_of(block: &str) -> Vec<String> {
+    block
+        .split(';')
+        .filter_map(|statement| {
+            let code: String = statement
+                .lines()
+                .skip_while(|l| l.trim().is_empty() || l.trim_start().starts_with("--"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let head = code.trim_start().to_ascii_lowercase();
+            (head.starts_with("select") || head.starts_with("with")).then_some(code)
+        })
+        .collect()
+}
+
+/// The doc's timeline around an anchor, with the two legs the fixture has.
+const AROUND: &str = "WITH anchor AS (SELECT TIMESTAMP '2026-01-05 02:15:44' AS t,                       INTERVAL 1 MINUTE AS w)      SELECT e.ts, e.src, e.what, e.who FROM (        SELECT TimeCreated AS ts, 'EVTX' AS src,               Channel || ' ' || EventId || ' ' || coalesce(MapDescription, '') AS what,               coalesce(UserName, '') AS who FROM evtxtriage_events        UNION ALL SELECT RunTime, 'Prefetch', ExecutableName, '' FROM petriage_timeline      ) e, anchor p      WHERE e.ts BETWEEN p.t - p.w AND p.t + p.w ORDER BY e.ts";
+
+/// Every SELECT of `docs/DuckDB.md` answers the same through `query_sql_on`,
+/// on the case open read-write, as through `query_sql` on the case closed:
+/// the same columns, types and rows, or a refusal of the same kind. A
+/// statement naming a dataset the fixture lacks fails the same way on both.
+#[test]
+fn the_documented_selects_answer_the_same_on_both_paths() {
+    let mut selects = documented_selects();
+    let documented = selects.len();
+    // Two of the doc's shapes the fixture can only answer adapted, as
+    // `duckdb_md_queries.rs` runs them: the raw view, and the timeline
+    // around an anchor with the legs the fixture has.
+    selects.push("SELECT * FROM raw_evtxtriage_events LIMIT 5".to_string());
+    selects.push(AROUND.to_string());
+    let (_d, case) = loaded();
+    let path = case.path().to_path_buf();
+    let in_app: Vec<_> = selects.iter().map(|sql| on(&case, sql)).collect();
+    drop(case);
+    let locked: Vec<_> = selects
+        .iter()
+        .map(|sql| query_sql(&path, sql, 100, 0))
+        .collect();
+    let mut answered = Vec::new();
+    for ((sql, app), lock) in selects.iter().zip(&in_app).zip(&locked) {
+        match (app, lock) {
+            (Ok(a), Ok(l)) => {
+                answered.push(sql.lines().next().unwrap_or_default().trim().to_string());
+                // Rows compared as a set: several of the doc's statements
+                // order by a count that ties, and DuckDB orders ties as its
+                // threads finish, on either path.
+                let sorted = |r: &SqlResult| {
+                    let mut rows = r.rows.clone();
+                    rows.sort();
+                    rows
+                };
+                assert_eq!(
+                    (
+                        &a.columns,
+                        &a.types,
+                        sorted(a),
+                        a.truncated,
+                        a.row_id_column
+                    ),
+                    (
+                        &l.columns,
+                        &l.types,
+                        sorted(l),
+                        l.truncated,
+                        l.row_id_column
+                    ),
+                    "{sql}"
+                );
+            }
+            (Err(a), Err(l)) => assert_eq!(a.code(), l.code(), "{sql}\napp: {a}\nlocked: {l}"),
+            (a, l) => panic!(
+                "{sql}\napp: {:?}\nlocked: {:?}",
+                a.as_ref().map(|_| "ok"),
+                l.as_ref().map(|_| "ok")
+            ),
+        }
+    }
+    // Pinned so that a doc change, or a path that starts refusing what it
+    // answered, is seen: the doc's SELECTs, and those the fixture answers
+    // (by their first line). The rest name a dataset or a column the
+    // fixture lacks, or read a file (`read_json`), and fail alike.
+    assert_eq!(documented, 21, "{selects:#?}");
+    assert_eq!(
+        answered,
+        [
+            "SELECT Channel, count(*) AS events,",
+            "WITH e AS (",
+            "SELECT TimeCreated, Channel, EventId, MapDescription, UserName, Computer",
+            "SELECT count(*) FILTER (WHERE TimeCreated IS NULL AND TimeCreated__text <> '') AS cast_failures,",
+            "WITH e AS (",
+            "SELECT _triage_host AS host, count(*) AS \"Count\", Channel, EventID,",
+            "SELECT _triage_host AS host, count(*) AS \"Count\",",
+            "SELECT * FROM raw_evtxtriage_events LIMIT 5",
+            AROUND,
+        ]
+    );
+}

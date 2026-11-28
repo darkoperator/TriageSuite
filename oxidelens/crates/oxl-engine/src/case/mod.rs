@@ -721,11 +721,27 @@ fn finish_step(conn: &Connection, from: u32, to: u32, by: &str) -> Result<()> {
     Ok(())
 }
 
-/// Open the database, turning DuckDB's "someone else holds this file" into
-/// `CaseLocked`. DuckDB shares a file between processes that open it
-/// read-only and gives it whole to one that opens it read-write.
+/// The instance settings every open of a case sets, read-write and
+/// read-only alike: no extension is installed or loaded on demand, and no
+/// community extension at all. The app runs the analyst's SQL on the case's
+/// own instance (`query_sql_on`), whose external access stays on because
+/// loading reads CSV files; with these off, no query can bring in code that
+/// reaches the network or a file the engine's own functions do not.
+const INSTANCE_SETTINGS: [(&str, &str); 3] = [
+    ("autoinstall_known_extensions", "false"),
+    ("autoload_known_extensions", "false"),
+    ("allow_community_extensions", "false"),
+];
+
+/// Open the database with `INSTANCE_SETTINGS`, turning DuckDB's "someone
+/// else holds this file" into `CaseLocked`. DuckDB shares a file between
+/// processes that open it read-only and gives it whole to one that opens it
+/// read-write.
 fn connect(path: &Path, mode: AccessMode) -> Result<Connection> {
-    let config = Config::default().access_mode(mode)?;
+    let mut config = Config::default().access_mode(mode)?;
+    for (key, value) in INSTANCE_SETTINGS {
+        config = config.with(key, value)?;
+    }
     Connection::open_with_flags(path, config).map_err(|e| {
         if is_lock_conflict(&e) {
             EngineError::CaseLocked(path.to_path_buf())

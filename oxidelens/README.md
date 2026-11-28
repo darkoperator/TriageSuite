@@ -479,10 +479,12 @@ CLI. Narrow the rows with a filter on that column instead.
 no file, network or environment access and no temporary files (2 GiB of
 memory). Anything but a single SELECT is refused; so are table functions other
 than `range`, `generate_series` and `unnest`, functions
-that read files or the environment (`read_*`, `parquet_*`, `getenv`, `glob`
-and the like), and any table outside the case (a name that spells a file path,
-or a catalog other than `ox_case`, `system` and `temp`, or a schema other
-than `main`, `ox`, `src_<n>`, `information_schema` and `pg_catalog`). It returns at most 1,000 rows at a
+that read files, the environment or a setting (`read_*`, `parquet_*`,
+`getenv`, `current_setting`, `glob` and the like), and any table outside the
+case (a name that spells a file path, or a catalog other than `ox_case`,
+`system` and `temp`, or a schema other than `main`, `ox`, `src_<n>`,
+`information_schema` and `pg_catalog`, or a qualified name such as `main.csv`
+that is no table or view of the case, which DuckDB would read as a file). It returns at most 1,000 rows at a
 time. A query still running after 30 seconds (or the `--timeout` given, at
 most 600) is stopped and reported `invalid`, as one needing more than 2 GiB
 is. The time counts once the case is open. A query can run past it by the time
@@ -512,13 +514,11 @@ is shown as DuckDB writes it.
 
 What stays reachable beyond the case's own tables and views is DuckDB's own
 system views and settings: views such as `duckdb_databases` (by bare
-name), `information_schema`, `pg_catalog` (its
-`pg_settings` lists every setting) and scalars such as `current_setting`.
-They return the instance's configuration, which includes the case file's
-full path and paths under the operating system user's profile. Like every
-query result, they come back only inside the untrusted wrapper. One residual
-of the qualifier rule: a case file whose name spells an allowed qualifier
-can be read as a table from its own folder.
+name), `information_schema` and `pg_catalog` (its
+`pg_settings` lists every setting). They return the instance's
+configuration, which includes the case file's full path and paths under the
+operating system user's profile. Like every query result, they come back
+only inside the untrusted wrapper.
 
 ## Still to come
 
