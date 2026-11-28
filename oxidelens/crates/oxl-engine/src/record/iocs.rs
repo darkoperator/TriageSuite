@@ -411,6 +411,44 @@ pub fn iocs(case: &Case, q: &IocQuery, limit: u32, offset: u64) -> Result<Listin
     Ok(Listing::from_fetched(items, limit))
 }
 
+/// How many live IOCs one type holds, for the IOCs sheet's type strip.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct IocTypeCount {
+    pub ioc_type: IocType,
+    /// Live IOCs of the type; 0 when the case holds none.
+    pub count: u64,
+}
+
+/// Every IOC type in S4's order (`IocType::ALL`), each with how many live
+/// IOCs it holds, from one grouped read: what is read is bounded by the
+/// number of types, not by the case's IOCs. A type the case does not hold
+/// counts 0, and a case without the record tables counts 0 for every type.
+pub fn ioc_type_counts(case: &Case) -> Result<Vec<IocTypeCount>> {
+    let mut counts: BTreeMap<IocType, u64> = IocType::ALL.iter().map(|&t| (t, 0)).collect();
+    if has_records(case) {
+        let mut stmt = case
+            .conn()
+            .prepare("SELECT type, count(*) FROM ox.ioc WHERE NOT deleted GROUP BY type")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let stored: String = row.get(0)?;
+            let n: u64 = row.get(1)?;
+            // The engine writes the type itself.
+            let t = IocType::parse(&stored)
+                .map_err(|_| EngineError::Internal(format!("an IOC holds the type {stored:?}")))?;
+            counts.insert(t, n);
+        }
+    }
+    Ok(IocType::ALL
+        .iter()
+        .map(|&t| IocTypeCount {
+            ioc_type: t,
+            count: counts[&t],
+        })
+        .collect())
+}
+
 /// Where an IOC's value occurs in the loaded data (ruling S5): Find
 /// everywhere, exact and without regard to case, for the value. Computed
 /// each time it is asked for, never stored.

@@ -26,6 +26,7 @@ import type { Histogram } from "./Histogram";
 import type { HistoryRow } from "./HistoryRow";
 import type { HostZone } from "./HostZone";
 import type { IocType } from "./IocType";
+import type { IocTypeCount } from "./IocTypeCount";
 import type { JobFinished } from "./JobFinished";
 import type { JobStarted } from "./JobStarted";
 import type { Listing } from "./Listing";
@@ -125,7 +126,9 @@ export const COMMANDS = [
   "record_unlink",
   "record_entries",
   "candidates",
+  "entry_candidates",
   "ioc_sightings",
+  "ioc_type_counts",
   "logon_summary",
   "history_list",
   "export_timeline",
@@ -213,7 +216,9 @@ export type CommandArgs = {
   record_unlink: { entryId: number; kind: RecordKind; recordId: number };
   record_entries: { queryId: string; slot: string; kind: RecordKind; id: number; limit: number; offset: number };
   candidates: { queryId: string; slot: string; rowId: number };
+  entry_candidates: { queryId: string; slot: string; entryId: number; limit: number };
   ioc_sightings: { queryId: string; slot: string; id: number };
+  ioc_type_counts: { queryId: string; slot: string };
   logon_summary: { queryId: string; slot: string; id: number };
   history_list: { queryId: string; slot: string; targetKind?: string | null; targetId?: string | null; limit: number; offset: number };
   export_timeline: { queryId: string; slot: string; path: string };
@@ -298,7 +303,9 @@ export type CommandResult = {
   record_unlink: null;
   record_entries: Listing<Entry>;
   candidates: Array<Candidate>;
+  entry_candidates: Listing<Candidate>;
   ioc_sightings: Sightings;
+  ioc_type_counts: Array<IocTypeCount>;
   logon_summary: LogonSummary;
   history_list: Listing<HistoryRow>;
   export_timeline: ExportReport;

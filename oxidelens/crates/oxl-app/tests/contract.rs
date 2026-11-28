@@ -236,3 +236,64 @@ fn every_command_takes_the_contract_arguments() {
         }
     }
 }
+
+/// Each `export const NAME = <integer>;` line of a generated TypeScript
+/// file, by name.
+fn ts_integers(text: &str) -> BTreeMap<String, u64> {
+    text.lines()
+        .filter_map(|line| {
+            let rest = line.strip_prefix("export const ")?.strip_suffix(';')?;
+            let (name, value) = rest.split_once(" = ")?;
+            Some((name.to_string(), value.parse().ok()?))
+        })
+        .collect()
+}
+
+/// The source of a front-end file, by its path below `app/src`.
+fn app_source(path: &str) -> String {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../app/src")
+        .join(path);
+    std::fs::read_to_string(&at).unwrap_or_else(|e| panic!("{}: {e}", at.display()))
+}
+
+/// The limits the front end holds come from the engine: the checked-in
+/// `limits.ts` is what the engine's constants generate (byte for byte, by
+/// `generated_types_are_current`), holds exactly those values, and the
+/// selection takes `MAX_ACTION_ROWS` from it rather than a copy of its own.
+#[test]
+fn limits_come_from_the_engine() {
+    let fresh = tempfile::tempdir().unwrap();
+    contract::generate(fresh.path()).unwrap();
+    let want = std::fs::read_to_string(fresh.path().join("limits.ts")).unwrap();
+    let values = ts_integers(&want);
+    assert_eq!(
+        values,
+        BTreeMap::from([
+            (
+                "MAX_ACTION_ROWS".to_string(),
+                oxl_engine::MAX_ACTION_ROWS as u64
+            ),
+            ("MAX_LIMIT".to_string(), u64::from(oxl_engine::MAX_LIMIT)),
+        ])
+    );
+    let have = std::fs::read_to_string(generated_dir().join("limits.ts")).unwrap_or_default();
+    assert_eq!(
+        have, want,
+        "app/src/contract/generated/limits.ts is not what the engine's constants generate: \
+         run `OXL_WRITE_CONTRACT=1 cargo test -p oxl-app --test contract`"
+    );
+
+    let selection = app_source("grid/selection.ts");
+    assert!(
+        selection.lines().any(|l| l.contains("MAX_ACTION_ROWS")
+            && l.contains("from \"../contract/generated/limits\"")),
+        "grid/selection.ts does not take MAX_ACTION_ROWS from the generated limits"
+    );
+    for name in ["MAX_ACTION_ROWS", "MAX_LIMIT"] {
+        assert!(
+            !selection.contains(&format!("const {name}")),
+            "grid/selection.ts defines its own {name}"
+        );
+    }
+}

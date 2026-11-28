@@ -53,7 +53,8 @@ pub use hosts::{
 };
 pub(crate) use iocs::ioc_texts;
 pub use iocs::{
-    ioc_record, ioc_sightings, iocs, upsert_ioc, IocQuery, IocRecord, IocSpec, Sightings,
+    ioc_record, ioc_sightings, ioc_type_counts, iocs, upsert_ioc, IocQuery, IocRecord, IocSpec,
+    IocTypeCount, Sightings,
 };
 pub use logons::{logon_summary, LogonCount, LogonOutcome, LogonSummary};
 pub use records::{

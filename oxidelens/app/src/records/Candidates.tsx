@@ -1,9 +1,10 @@
 // The candidates panel the entry editor shows after M (or A): the accounts and IOCs the engine finds in the entry's
-// evidence rows (`candidates`, one row at a time on one slot), each offered for one click. A record the case already has
+// evidence rows (`entry_candidates`: one read over every evidence row the entry has, not only the page the editor
+// loaded), each offered for one click. A record the case already has
 // (`existing_id`) is linked; one it has not is created (`record_upsert`) and then linked. Nothing is added unless the
 // analyst clicks, and a refusal is shown here, in place, never in a dialog.
 import { useState, type ReactNode } from "react";
-import { candidates as readCandidates, isCmdError, recordLink, recordUpsert } from "../api";
+import { entryCandidates, recordLink, recordUpsert } from "../api";
 import type { Candidate } from "../contract/generated/Candidate";
 import type { EntryLink } from "../contract/generated/EntryLink";
 import type { RecordSpec } from "../contract/generated/RecordSpec";
@@ -16,6 +17,8 @@ import { useCaseRead } from "./useCaseRead";
 export const candidateText = (c: Candidate): string =>
   c.kind === "account" ? (c.domain !== null ? `${c.domain}\\${c.value}` : c.value) : `${c.ioc_type ?? "other"} ${c.value}`;
 const kindWord = (c: Candidate): string => (c.kind === "account" ? "account" : "IOC");
+/** The most candidates one read offers; the engine says when the evidence names more. */
+const CANDIDATES = 100;
 
 /** What `record_upsert` makes for a candidate the case does not have yet: its values as the engine read them. */
 function specOf(c: Candidate): RecordSpec {
@@ -26,35 +29,16 @@ function specOf(c: Candidate): RecordSpec {
 }
 
 export default function Candidates({
-  entryId, rows, links, slot,
+  entryId, links, slot,
 }: {
   entryId: number;
-  /** The entry's evidence rows, in the engine's order. */
-  rows: number[];
   /** What the entry links now: a candidate already among them says so instead of offering itself. */
   links: EntryLink[];
   slot: string;
 }): ReactNode {
   const { change, reportError } = useShell();
-  // Every evidence row is read, one after another; a new key cancels the one in flight and starts no more.
-  const base = JSON.stringify([entryId, rows]);
-  const read = useCaseRead(
-    base,
-    change.generation,
-    async (nextId) => {
-      // One row at a time on one slot, each read under its own query id. A row the case no longer has offers nothing.
-      const found: Candidate[] = [];
-      for (const row of rows) {
-        try {
-          found.push(...(await readCandidates(row, slot, nextId())));
-        } catch (e) {
-          if (!(isCmdError(e) && e.code === "not_found")) throw e;
-        }
-      }
-      return found;
-    },
-    reportError,
-  );
+  // One read per entry and write generation; a new key cancels the one in flight.
+  const read = useCaseRead(`candidates:${entryId}`, change.generation, (nextId) => entryCandidates(entryId, CANDIDATES, slot, nextId()), reportError);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ entryId: number; text: string } | null>(null);
 
@@ -72,7 +56,7 @@ export default function Candidates({
     }
   };
 
-  const offers = read?.value ?? [];
+  const offers = read?.value?.items ?? [];
   const linked = (c: Candidate) => c.existing_id !== null && links.some((l) => l.kind === c.kind && l.id === c.existing_id);
   return (
     <section className="editor-section" aria-label="Candidates">
@@ -97,6 +81,7 @@ export default function Candidates({
           );
         })}
       </ul>
+      {read?.value?.truncated && <p className="form-hint">{`The first ${CANDIDATES} found; more are named in the evidence.`}</p>}
       {error !== null && error.entryId === entryId && <p className="form-error">{displaySafe(error.text)}</p>}
     </section>
   );

@@ -7,10 +7,11 @@ mod common;
 use common::{agent, analyst, loaded, n};
 use oxl_engine::{
     account_record, accounts, attach_rows, delete_entry, delete_record, detach_row, edit_entry,
-    guess_ioc_type, history, host_record, hosts, ioc_record, iocs, link, merge_records, new_entry,
-    promote_rows, record_entries, set_record_status, unlink, upsert_account, upsert_host,
-    upsert_ioc, validate_attack_id, validate_ioc, validate_sid, AccountSpec, Actor, Case,
-    EntryEdit, HostSpec, IocQuery, IocSpec, IocType, Privilege, RecordKind, RecordStatus,
+    guess_ioc_type, history, host_record, hosts, ioc_record, ioc_type_counts, iocs, link,
+    merge_records, new_entry, promote_rows, record_entries, set_record_status, unlink,
+    upsert_account, upsert_host, upsert_ioc, validate_attack_id, validate_ioc, validate_sid,
+    AccountSpec, Actor, Case, EntryEdit, HostSpec, IocQuery, IocSpec, IocType, Privilege,
+    RecordKind, RecordStatus,
 };
 use std::cell::RefCell;
 use triage_testkit::boundary::assert_total;
@@ -764,6 +765,60 @@ fn listings_page_and_filter() {
         .0,
         "invalid"
     );
+}
+
+/// The type strip's counts come from one read: every type in S4's order,
+/// each with its live IOCs, a deleted one left out and a type the case
+/// does not hold counted 0. Each type holds a different number, so a count
+/// put against the wrong type fails.
+#[test]
+fn ioc_type_counts_cover_every_type_in_one_read() {
+    let (_d, mut case) = loaded();
+    for value in ["203.0.113.7", "203.0.113.8", "198.51.100.9"] {
+        upsert_ioc(&mut case, &ioc_spec(IocType::Ip, value), &analyst()).unwrap();
+    }
+    let gone = upsert_ioc(
+        &mut case,
+        &ioc_spec(IocType::Ip, "203.0.113.99"),
+        &analyst(),
+    )
+    .unwrap();
+    delete_record(&mut case, RecordKind::Ioc, gone.id, &analyst()).unwrap();
+    for value in ["rclone.exe", "psexesvc.exe"] {
+        upsert_ioc(&mut case, &ioc_spec(IocType::FileName, value), &analyst()).unwrap();
+    }
+    upsert_ioc(
+        &mut case,
+        &ioc_spec(IocType::Domain, "acme.local"),
+        &analyst(),
+    )
+    .unwrap();
+
+    let counts: Vec<(IocType, u64)> = ioc_type_counts(&case)
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.ioc_type, c.count))
+        .collect();
+    let want: Vec<(IocType, u64)> = IocType::ALL
+        .iter()
+        .map(|&t| {
+            let n = match t {
+                IocType::Ip => 3,
+                IocType::FileName => 2,
+                IocType::Domain => 1,
+                _ => 0,
+            };
+            (t, n)
+        })
+        .collect();
+    assert_eq!(counts, want);
+
+    // A case without the record tables has no IOCs of any type.
+    let path = _d.path().join("old.case.duckdb");
+    drop(Case::create_at_format_2(&path, "Old", &analyst()).unwrap());
+    let old = Case::open_read_only(&path).unwrap();
+    assert!(ioc_type_counts(&old).unwrap().iter().all(|c| c.count == 0));
+    assert_eq!(ioc_type_counts(&old).unwrap().len(), IocType::ALL.len());
 }
 
 #[test]

@@ -8,9 +8,10 @@ import type { EntryQuery } from "../contract/generated/EntryQuery";
 import type { Listing } from "../contract/generated/Listing";
 import type { RecordQuery } from "../contract/generated/RecordQuery";
 import type { SheetKind } from "./tabs";
+import { MAX_LIMIT } from "../contract/generated/limits";
 import { useCaseChanged } from "./useCaseChanged";
 
-const LIMIT = 1000; // the engine's MAX_LIMIT
+const LIMIT = MAX_LIMIT;
 const ALL_ENTRIES: EntryQuery = { status: [], host: null, tactic: null, text: null, row: null, order: null };
 const QUERIES: Record<SheetKind, (slot: string, id: string) => Promise<Listing<unknown>>> = {
   timeline: (slot, id) => entriesList(ALL_ENTRIES, LIMIT, 0, slot, id),

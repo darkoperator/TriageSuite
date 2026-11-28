@@ -19,6 +19,8 @@ import type { Evidence } from "../contract/generated/Evidence";
 import type { HistoryRow } from "../contract/generated/HistoryRow";
 import type { HostRecord } from "../contract/generated/HostRecord";
 import type { IocRecord } from "../contract/generated/IocRecord";
+import type { IocType } from "../contract/generated/IocType";
+import type { IocTypeCount } from "../contract/generated/IocTypeCount";
 import type { Listing } from "../contract/generated/Listing";
 import type { LogonCount } from "../contract/generated/LogonCount";
 import type { LogonSummary } from "../contract/generated/LogonSummary";
@@ -449,6 +451,36 @@ export function candidates(r: MockRecords, rows: Rows, rowId: number): Candidate
   }
   return out;
 }
+
+/**
+ * The candidates of every evidence row of entry `entryId`, in attach order, each once by kind, IOC type, value and
+ * domain (case ignored), as the engine's `entry_candidates` dedupes them; at most `limit`, `truncated` past it.
+ */
+export function entryCandidates(r: MockRecords, rows: Rows, entryId: number, limit: number): Listing<Candidate> {
+  entryGet(r, entryId);
+  const key = (c: Candidate) => JSON.stringify([c.kind, c.ioc_type, c.value.toLowerCase(), c.domain?.toLowerCase() ?? null]);
+  const seen = new Set<string>();
+  const out: Candidate[] = [];
+  for (const ev of r.evidence.get(entryId) ?? []) {
+    if (rows.facts(ev.row_id) === null) continue;
+    for (const c of candidates(r, rows, ev.row_id)) {
+      if (seen.has(key(c))) continue;
+      seen.add(key(c));
+      out.push(c);
+    }
+  }
+  return page(out, limit, 0);
+}
+
+/** Every IOC type in S4's order (the engine's `IocType::ALL`). */
+const IOC_TYPE_ORDER: IocType[] = [
+  "ip", "domain", "hostname", "url", "email", "md5", "sha1", "sha256", "file_name", "file_path", "registry_key", "service",
+  "scheduled_task", "other",
+];
+
+/** Every IOC type with how many live IOCs it holds, 0 included. */
+export const iocTypeCounts = (r: MockRecords): IocTypeCount[] =>
+  IOC_TYPE_ORDER.map((t) => ({ ioc_type: t, count: r.iocs.filter((i) => !i.deleted && i.ioc_type === t).length }));
 
 /** Cells whose text is the IOC's value, case ignored, across every row (S5's exact find). */
 export function sightings(r: MockRecords, rows: Rows, id: number): Sightings {

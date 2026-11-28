@@ -289,6 +289,28 @@ describe("the record sheets", () => {
     expect(within(strip).getByRole("button", { name: "IP 1" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("ioc_type_counts_take_one_read", async () => {
+    // The strip's counts are the engine's, past any page: 1,500 IPs is drawn as 1,500, not as a page's 1,000+.
+    let ips = 1500;
+    overrideCommand("ioc_type_counts", async (a) => {
+      const counts = (await realCall("ioc_type_counts", a)) as { ioc_type: string; count: number }[];
+      return counts.map((c) => (c.ioc_type === "ip" ? { ...c, count: ips } : c));
+    });
+    const user = await openSheet("IOCs");
+    const strip = screen.getByRole("group", { name: "IOC types" });
+    const labels = () => within(strip).getAllByRole("button").map((b) => b.textContent);
+    await waitFor(() => expect(labels()).toEqual(["All 1,502", "IP 1,500", "File name 1", "Other 1"]));
+    expect(callsOf("ioc_type_counts")).toHaveLength(1);
+    // A write: one read again, of every type at once; the strip never lists the records to count them.
+    ips = 1501;
+    const editor = await select(user, "IOCs", 1);
+    await user.type(await within(editor).findByRole("textbox", { name: "Tool" }), "x");
+    await user.click(within(editor).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(labels()).toEqual(["All 1,503", "IP 1,501", "File name 1", "Other 1"]));
+    expect(callsOf("ioc_type_counts")).toHaveLength(2);
+    expect(callsOf("records_list").filter((c) => (c.args as { slot: string }).slot === "sheet:iocs:types")).toHaveLength(0);
+  });
+
   it("the_records_page_past_a_thousand", async () => {
     const all = Array.from({ length: 1001 }, (_, i) => hostOf({ id: i + 1, name: `WS${String(i + 1).padStart(4, "0")}` }));
     overrideCommand("records_list", async (a) => {
@@ -607,6 +629,64 @@ describe("IOC sightings", () => {
     expect(cellOf("IOCs", rowOf("IOCs", 1), "Sightings").textContent).toBe("7");
     expect(cellOf("IOCs", rowOf("IOCs", 2), "Sightings").textContent).toBe("");
     expect(cellOf("IOCs", rowOf("IOCs", 3), "Sightings").textContent).toBe("");
+  });
+
+  it("a_mark_does_not_stop_sweep_all", async () => {
+    // A mark write is `case-changed` with kinds ["marks"] (oxl-app's `cmd/record.rs` MARKS, as mark_set and
+    // mark_clear send it): no sighting depends on a mark, so the sweep runs on and keeps what it found. A load
+    // (["sources"]) or a record write (["records", "entries"]) can change what a value matches, so either stops it.
+    const answers: ReturnType<typeof held<Sightings>>[] = [];
+    overrideCommand("ioc_sightings", () => {
+      const answer = held<Sightings>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    const changes: string[][] = [];
+    const { mockOn } = await import("../mock/backend");
+    mockOn("case-changed", (p) => changes.push(p.kinds));
+    const user = await openSheet("IOCs");
+    const sweeping = () => screen.queryByRole("status", { name: "Sweep" });
+
+    await user.click(screen.getByRole("button", { name: "Sweep all" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0].release(sightingsOf({ hits: 2 })));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => {
+      await realCall("mark_set", { rows: [3] });
+    });
+    expect(changes.at(-1)).toEqual(["marks"]);
+    await act(async () => answers[1].release(sightingsOf({ hits: 3 })));
+    await waitFor(() => expect(answers).toHaveLength(3));
+    expect(sweeping()?.textContent).toContain("2 of 3");
+    expect(cellOf("IOCs", rowOf("IOCs", 1), "Sightings").textContent).toBe("2");
+    expect(cellOf("IOCs", rowOf("IOCs", 2), "Sightings").textContent).toBe("3");
+    await act(async () => answers[2].release(sightingsOf({ hits: 4 })));
+    await waitFor(() => expect(sweeping()).toBeNull());
+    expect(cellOf("IOCs", rowOf("IOCs", 3), "Sightings").textContent).toBe("4");
+
+    // A load stops a sweep and drops what it found.
+    await user.click(screen.getByRole("button", { name: "Sweep all" }));
+    await waitFor(() => expect(answers).toHaveLength(4));
+    await act(async () => answers[3].release(sightingsOf({ hits: 5 })));
+    await waitFor(() => expect(answers).toHaveLength(5));
+    await act(async () => {
+      await realCall("load_run", { path: "/runs/run-20260102000000-bbbb" });
+    });
+    expect(changes.at(-1)).toEqual(["sources"]);
+    await waitFor(() => expect(sweeping()).toBeNull());
+    expect(cellOf("IOCs", rowOf("IOCs", 1), "Sightings").textContent).toBe("");
+
+    // So does a record write.
+    await user.click(screen.getByRole("button", { name: "Sweep all" }));
+    await waitFor(() => expect(answers).toHaveLength(6));
+    await act(async () => answers[5].release(sightingsOf({ hits: 6 })));
+    await waitFor(() => expect(answers).toHaveLength(7));
+    await act(async () => {
+      await realCall("record_upsert", { spec: { kind: "ioc", id: null, ioc_type: "domain", value: "acme.local", tool: null, attack_ids: [], note: "" } });
+    });
+    expect(changes.at(-1)).toEqual(["records", "entries"]);
+    await waitFor(() => expect(sweeping()).toBeNull());
+    expect(cellOf("IOCs", rowOf("IOCs", 1), "Sightings").textContent).toBe("");
   });
 
   it("sweep_results_go_with_the_next_case_change", async () => {

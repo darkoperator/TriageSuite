@@ -32,10 +32,11 @@ import { isStale, messageOf, reportFailure } from "./outcomes";
 import RecordDialog from "./RecordDialog";
 import { useCaseRead } from "./useCaseRead";
 import { usePagedRead } from "./usePagedRead";
+import { MAX_LIMIT } from "../contract/generated/limits";
 import "./records.css";
 
-/** The most entries one read lists (the engine's `MAX_LIMIT`). */
-const LIMIT = 1000;
+/** The most entries one read lists. */
+const LIMIT = MAX_LIMIT;
 const SLOT = "sheet:timeline";
 const STATUSES: readonly EntryStatus[] = ["draft", "unreviewed", "reviewed"];
 type GroupBy = "" | "host" | "tactic" | "status";

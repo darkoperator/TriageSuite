@@ -310,11 +310,20 @@ export const recordEntries = (kind: RecordKind, id: number, limit: number, offse
 /** The accounts and IOCs a row names, each with the record the case already has for it (`existing_id`). */
 export const candidates = (rowId: number, slot: string, queryId = newQueryId()) =>
   call<CommandResult["candidates"]>("candidates", { queryId, slot, rowId } satisfies Args<"candidates">);
+/**
+ * Up to `limit` of the accounts and IOCs every evidence row of an entry names, each once, the row attached first naming
+ * it; `truncated` when there are more. One read over all of the entry's evidence, not one per row.
+ */
+export const entryCandidates = (entryId: number, limit: number, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["entry_candidates"]>("entry_candidates", { queryId, slot, entryId, limit } satisfies Args<"entry_candidates">);
 /** The slot a sightings sweep runs on, one IOC at a time, so a newer sweep supersedes the older (S5). */
 export const SIGHTINGS_SLOT = "sightings";
 /** Where an IOC's value occurs in the loaded data: computed each time, never stored. Cancellable by its query id. */
 export const iocSightings = (id: number, slot: string = SIGHTINGS_SLOT, queryId = newQueryId()) =>
   call<CommandResult["ioc_sightings"]>("ioc_sightings", { queryId, slot, id } satisfies Args<"ioc_sightings">);
+/** Every IOC type, in the engine's order, with how many live IOCs it holds: one read for the whole type strip. */
+export const iocTypeCounts = (slot: string, queryId = newQueryId()) =>
+  call<CommandResult["ioc_type_counts"]>("ioc_type_counts", { queryId, slot } satisfies Args<"ioc_type_counts">);
 /** An account's logons by host, type and outcome, each with the filter document that opens its rows. */
 export const logonSummary = (id: number, slot: string, queryId = newQueryId()) =>
   call<CommandResult["logon_summary"]>("logon_summary", { queryId, slot, id } satisfies Args<"logon_summary">);

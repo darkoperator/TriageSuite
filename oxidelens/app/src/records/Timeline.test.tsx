@@ -804,22 +804,38 @@ describe("linking a record by hand", () => {
 });
 
 describe("the candidates after M", () => {
-  it("candidates_scan_every_evidence_row", async () => {
-    // 25 evidence rows; only the last names an account. Every row is read, one at a time, and its offer is shown.
-    const rows: Evidence[] = Array.from({ length: 25 }, (_, i) => ({
+  it("the_candidates_panel_reads_the_entry_not_the_loaded_page", async () => {
+    // 150 evidence rows, more than the editor loads at once; only the row at 140 names an account. The panel asks the
+    // engine once for the entry's candidates across all of its evidence, never row by row over the page it loaded.
+    const rows: Evidence[] = Array.from({ length: 150 }, (_, i) => ({
       row_id: 100 + i, relation: "mock_events", host: "WS01", standing: "unchanged", summary: `row ${100 + i}`,
       attached_by: "analyst:analyst01", attached_at: "2026-01-10T12:00:00.000000Z",
     }));
-    overrideCommand("evidence_list", async () => ({ items: rows, truncated: false }));
-    overrideCommand("candidates", async (a) =>
-      (a as { rowId: number }).rowId === 124
-        ? [{ kind: "account", ioc_type: null, value: "late_user", domain: null, sid: null, column: "UserName", existing_id: null }]
-        : [],
-    );
+    overrideCommand("evidence_list", async (a) => {
+      const { limit, offset } = a as { limit: number; offset: number };
+      return { items: rows.slice(offset, offset + limit), truncated: offset + limit < rows.length };
+    });
+    const late: Candidate = { kind: "account", ioc_type: null, value: "late_user", domain: null, sid: null, column: "UserName", existing_id: null };
+    overrideCommand("entry_candidates", async () => ({ items: [late], truncated: false }));
     const { editor } = await promoteRow3();
     const panel = await within(editor).findByRole("region", { name: "Candidates" });
     expect(await within(panel).findByRole("button", { name: "Create and link account late_user" })).toBeInTheDocument();
-    expect(callsOf("candidates").map((c) => (c.args as { rowId: number }).rowId)).toEqual(rows.map((r) => r.row_id));
+    // The editor holds fewer rows than the entry has: the panel's answer does not come from them.
+    const loaded = callsOf("evidence_list").map((c) => (c.args as { limit: number }).limit);
+    expect(Math.max(...loaded)).toBeLessThan(141);
+    const asked = callsOf("entry_candidates").map((c) => c.args as { entryId: number; slot: string });
+    expect(asked.map((a) => a.entryId)).toEqual([5]);
+    expect(asked[0].slot).toMatch(/:candidates$/);
+    expect(callsOf("candidates")).toHaveLength(0);
+  });
+
+  it("candidates_past_the_limit_say_so", async () => {
+    const offer: Candidate = { kind: "ioc", ioc_type: "ip", value: "198.51.100.9", domain: null, sid: null, column: "SourceIp", existing_id: null };
+    overrideCommand("entry_candidates", async () => ({ items: [offer], truncated: true }));
+    const { editor } = await promoteRow3();
+    const panel = await within(editor).findByRole("region", { name: "Candidates" });
+    await within(panel).findByRole("button", { name: "Create and link IOC ip 198.51.100.9" });
+    expect(panel.textContent).toContain("more are named in the evidence");
   });
 
   it("candidates_link_on_one_click", async () => {
@@ -827,7 +843,7 @@ describe("the candidates after M", () => {
       { kind: "account", ioc_type: null, value: "jdoe", domain: "ACME", sid: null, column: "UserName", existing_id: 1 },
       { kind: "ioc", ioc_type: "ip", value: "198.51.100.9", domain: null, sid: null, column: "SourceIp", existing_id: null },
     ];
-    overrideCommand("candidates", async () => offers);
+    overrideCommand("entry_candidates", async () => ({ items: offers, truncated: false }));
     const user = userEvent.setup();
     render(<Shell />);
     await user.click(await screen.findByRole("button", { name: /^\/cases\/acme\.case\.duckdb$/ }));

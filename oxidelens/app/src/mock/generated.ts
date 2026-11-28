@@ -18,7 +18,8 @@ export const HOSTILE = {
 /**
  * The values every record screen must show as inert text: the engine fixtures' `hostile_record_values()`, the same
  * five strings (a formula, markup, a right-to-left override, a 5,000-character value, Markdown's table and code
- * delimiters). The mock's entries and records carry each of them.
+ * delimiters). The mock's entries and records carry each of them. `backend.test.ts` holds this list to the engine's,
+ * which `record_fixtures` writes to `test/fixtures/hostile_record_values.json`.
  */
 export const HOSTILE_RECORD = [
   '=HYPERLINK("http://x")',

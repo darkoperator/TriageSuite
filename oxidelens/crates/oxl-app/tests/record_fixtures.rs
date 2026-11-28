@@ -20,7 +20,9 @@
 //!   the runs `/fixture/run-…`).
 //!
 //! The data is the synthetic two-host run and host-zones run of
-//! `oxl-fixtures`.
+//! `oxl-fixtures`. Beside the answers it writes
+//! `hostile_record_values.json`, `oxl_fixtures::hostile_record_values()`,
+//! which the mock's `HOSTILE_RECORD` is checked against.
 
 mod common;
 
@@ -244,6 +246,13 @@ fn record_fixtures() {
         &scrub,
         "host_zones",
         &case::host_zones(&state, at("zones")).unwrap(),
+    );
+    // Not an answer: the values the mock's `HOSTILE_RECORD` must be, so the
+    // front end's copy is the engine fixtures' list.
+    write(
+        &scrub,
+        "hostile_record_values",
+        &oxl_fixtures::hostile_record_values(),
     );
 
     cmd::case::case_close(&state).unwrap();

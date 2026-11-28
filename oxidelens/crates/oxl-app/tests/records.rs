@@ -275,7 +275,9 @@ fn the_record_commands_are_in_the_contract() {
         "record_unlink",
         "record_entries",
         "candidates",
+        "entry_candidates",
         "ioc_sightings",
+        "ioc_type_counts",
         "logon_summary",
         "history_list",
         "export_timeline",
@@ -632,6 +634,55 @@ fn candidates_sightings_and_logons() {
     assert_eq!(logons.source.as_deref(), Some(EVENTS));
 }
 
+/// An entry's candidates and the IOC type counts are reads on the window's
+/// slot, as the window asks for them: one call each, the entry's over every
+/// evidence row it has, and an id cancelled before it runs answers
+/// `interrupted`.
+#[test]
+fn entry_candidates_and_type_counts_read_as_the_window_reads_them() {
+    let s = setup();
+    let row = row_with(&s, "svch0st.exe:443");
+    let entry = r::rows_promote(&s.state, &[row]).unwrap()[0]
+        .entry_id
+        .unwrap();
+    let found = r::entry_candidates(&s.state, at("editor:candidates"), entry, 10).unwrap();
+    assert!(!found.truncated);
+    assert!(
+        found
+            .items
+            .iter()
+            .any(|c| c.kind == RecordKind::Ioc && c.value == "203.0.113.7"),
+        "{found:?}"
+    );
+    assert_eq!(
+        r::entry_candidates(&s.state, at("editor:candidates"), 999, 10)
+            .unwrap_err()
+            .code,
+        "not_found"
+    );
+    cmd::query_cancel(&s.state, &["cand-1".to_string()]).unwrap();
+    let err = r::entry_candidates(&s.state, At::new("cand-1", "c"), entry, 10).unwrap_err();
+    assert_eq!(err.code, "interrupted");
+
+    r::record_upsert(&s.state, &ioc_spec(IocType::Ip, "203.0.113.7")).unwrap();
+    r::record_upsert(&s.state, &ioc_spec(IocType::Ip, "198.51.100.9")).unwrap();
+    r::record_upsert(&s.state, &ioc_spec(IocType::Domain, "acme.local")).unwrap();
+    let counts = r::ioc_type_counts(&s.state, at("sheet:iocs:types")).unwrap();
+    let count = |t: IocType| counts.iter().find(|c| c.ioc_type == t).unwrap().count;
+    assert_eq!(counts.len(), IocType::ALL.len());
+    assert_eq!(
+        (
+            count(IocType::Ip),
+            count(IocType::Domain),
+            count(IocType::Url)
+        ),
+        (2, 1, 0)
+    );
+    cmd::query_cancel(&s.state, &["types-1".to_string()]).unwrap();
+    let err = r::ioc_type_counts(&s.state, At::new("types-1", "t")).unwrap_err();
+    assert_eq!(err.code, "interrupted");
+}
+
 /// Sightings run as a read on the window's slot: an id cancelled before it
 /// runs answers `interrupted`, and a newer query on the slot supersedes it.
 #[test]
@@ -816,8 +867,16 @@ fn the_record_commands_need_a_case() {
         ),
         ("candidates", Box::new(|s| ok(r::candidates(s, at("c"), 1)))),
         (
+            "entry_candidates",
+            Box::new(|s| ok(r::entry_candidates(s, at("ec"), 1, 10))),
+        ),
+        (
             "ioc_sightings",
             Box::new(|s| ok(r::ioc_sightings(s, at("si"), 1))),
+        ),
+        (
+            "ioc_type_counts",
+            Box::new(|s| ok(r::ioc_type_counts(s, at("tc")))),
         ),
         (
             "logon_summary",

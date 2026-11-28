@@ -11,6 +11,8 @@
 // or clears it when the row left (no other row stands in for it, or the next shift-click would take a range the analyst
 // never pointed at).
 
+import { MAX_ACTION_ROWS } from "../contract/generated/limits";
+
 export type Range = readonly [from: number, to: number];
 
 export interface Selection {
@@ -26,10 +28,10 @@ export interface Selection {
 export const emptySelection: Selection = { ranges: [], anchor: null, ids: null, anchorId: null };
 
 /**
- * The most rows the grid resolves to ids (the engine's `MAX_ACTION_ROWS`, ruling S10: `grid_row_ids` refuses more).
- * A larger selection is not asked for, so it has no ids and does not survive a re-read.
+ * The most rows the grid resolves to ids (the engine's `MAX_ACTION_ROWS`, from the generated limits; ruling S10:
+ * `grid_row_ids` refuses more). A larger selection is not asked for, so it has no ids and does not survive a re-read.
  */
-export const MAX_ACTION_ROWS = 10_000;
+export { MAX_ACTION_ROWS };
 
 /** The most rows Copy rows will fetch and write. */
 export const MAX_COPY_ROWS = 50_000;

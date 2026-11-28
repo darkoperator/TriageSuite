@@ -998,7 +998,9 @@ const handlers: Handlers = {
 
   // reads over a row, an IOC, an account, the history
   candidates: (a) => read(a.slot, a.queryId, () => rec.candidates(theCase().records, mockRows, a.rowId)),
+  entry_candidates: (a) => read(a.slot, a.queryId, () => rec.entryCandidates(theCase().records, mockRows, a.entryId, a.limit)),
   ioc_sightings: (a) => read(a.slot, a.queryId, () => rec.sightings(theCase().records, mockRows, a.id)),
+  ioc_type_counts: (a) => read(a.slot, a.queryId, () => rec.iocTypeCounts(theCase().records)),
   logon_summary: (a) => read(a.slot, a.queryId, () => rec.logonSummary(theCase().records, mockRows, a.id)),
   history_list: (a) =>
     read(a.slot, a.queryId, () => rec.historyList(theCase().records, a.targetKind ?? null, a.targetId ?? null, a.limit, a.offset)),

@@ -19,6 +19,7 @@ import {
   HOSTILE, HOSTILE_RECORD, HAYABUSA_COLUMNS, HAYABUSA_FIRST_ID, EVENT_COLUMNS, EVENT_ROWS, eventRows, hayabusaRows,
 } from "./generated";
 import { hostsSeenOrder } from "./records";
+import { FIXTURES } from "../test/fixtures";
 
 const apiCommands = [...apiSource.matchAll(/\bcall(?:<[^(]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
 
@@ -107,6 +108,14 @@ describe("the generated data", () => {
     expect(HOSTILE.bell).toContain("\u0007");
     expect(HOSTILE.formula).toBe('=HYPERLINK("http://x")');
     expect(HOSTILE.long.length).toBe(5000);
+  });
+
+  it("the_mock_hostile_record_is_the_fixture_list", () => {
+    // `oxl_fixtures::hostile_record_values()`, as `record_fixtures` writes it: the mock's copy is the engine's list, in
+    // its order, not a hand copy that can drift from it.
+    const engine = FIXTURES.hostile_record_values();
+    expect(engine.length).toBeGreaterThan(0);
+    expect([...HOSTILE_RECORD]).toEqual(engine);
   });
 
   it("has a Hayabusa-like relation", () => {
@@ -315,7 +324,9 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   record_unlink: { entryId: 1, kind: "account", recordId: 1 },
   record_entries: { ...q("re"), kind: "host", id: 1, limit: 10, offset: 0 },
   candidates: { ...q("cand"), rowId: 3 },
+  entry_candidates: { ...q("cand"), entryId: 1, limit: 100 },
   ioc_sightings: { ...q("sightings"), id: 1 },
+  ioc_type_counts: q("types"),
   logon_summary: { ...q("logons"), id: 1 },
   history_list: { ...q("h"), targetKind: "entry", targetId: "1", limit: 10, offset: 0 },
   export_timeline: { ...q("x"), path: "/out/timeline.csv" },

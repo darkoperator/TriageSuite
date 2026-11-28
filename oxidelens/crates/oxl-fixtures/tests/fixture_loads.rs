@@ -272,6 +272,35 @@ fn the_event_rerun_changes_one_ws01_row() {
     assert!(before[changed[0].0].contains(",rclone.exe,"));
 }
 
+/// What the event rerun changed reaches the loaded view: `MapDescription`
+/// reads `Process creation (edited)` on rclone's row, and on no other.
+/// The file comparison above cannot see a view that misreads the column.
+#[test]
+fn the_loaded_view_shows_the_edited_map_description() {
+    let d = tempfile::tempdir().unwrap();
+    let conn = views(&oxl_fixtures::rerun_ws01_events(d.path()));
+    let edited: Vec<(String, String)> = conn
+        .prepare(
+            "select _triage_host, PayloadData1 from evtxtriage_events              where MapDescription = 'Process creation (edited)'",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(edited, [("WS01".to_string(), "rclone.exe".to_string())]);
+    assert_eq!(
+        count(
+            &conn,
+            "select count(*) from evtxtriage_events where MapDescription = 'Process creation'"
+        ),
+        count(
+            &views(&oxl_fixtures::two_hosts(&d.path().join("old"))),
+            "select count(*) from evtxtriage_events              where MapDescription = 'Process creation' and _triage_host = 'WS01'"
+        ) - 1
+    );
+}
+
 #[test]
 fn the_untimed_file_has_a_zoneless_time_and_a_blank_one() {
     let d = tempfile::tempdir().unwrap();

@@ -1,14 +1,17 @@
 // IOC sightings (D21, ruling S5): where an IOC's value occurs in the loaded data, as the engine's exact,
 // case-insensitive Find everywhere counts it (`ioc_sightings`). Computed when asked, never stored: an IOC's own
 // *Find sightings*, or *Sweep all*, which runs them one IOC at a time on the one `sightings` slot with its progress
-// shown and *Cancel* stopping it. What they found lives here, in the front end, until the next `case-changed`, when it
-// is dropped and a sweep still running is stopped. A sweep starts from nothing, so whatever it shows after a Cancel is
+// shown and *Cancel* stopping it. What they found lives here, in the front end, until a `case-changed` that can change a
+// sighting (a load, a record's value, the display zone: any kind but those in `KEEPS_SIGHTINGS`), when it is dropped and
+// a sweep still running is stopped. A mark, a tag, a note, an entry or a saved view changes no sighting, so the sweep
+// runs on through it. A sweep starts from nothing, so whatever it shows after a Cancel is
 // what that sweep found, and the IOCs it did not reach are blank; a read that is stopped leaves its IOC as it was.
 //
 // Sightings are labelled as sightings and shown beside the entries' first and last seen, never copied into them;
 // *Show hits* opens the merged tab of the find. A value the engine will not search (over 1,000 characters) says why.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { iocSightings, newQueryId, queryCancel, recordsList, SIGHTINGS_SLOT } from "../api";
+import { MAX_LIMIT } from "../contract/generated/limits";
 import type { IocRecord } from "../contract/generated/IocRecord";
 import type { MergedSource } from "../contract/generated/MergedSource";
 import type { Sightings } from "../contract/generated/Sightings";
@@ -33,11 +36,28 @@ export interface SightingsStore {
 }
 
 const EMPTY: ReadonlyMap<number, Sighting> = new Map();
-/** How many IOCs a sweep lists at once (the engine's `MAX_LIMIT`). */
-const LIST = 1000;
+/** How many IOCs a sweep lists at once. */
+const LIST = MAX_LIMIT;
 
-/** The sightings of the IOCs sheet, for the case's write `generation`. */
-export function useSightings(generation: number, report: (e: unknown) => void): SightingsStore {
+/**
+ * The `case-changed` kinds no sighting depends on: a sighting is a find of an IOC's value in the loaded data, shown in
+ * the display zone, so only a change to the sources, the records or the zone (or a kind not listed here) can move it.
+ */
+const KEEPS_SIGHTINGS: ReadonlySet<string> = new Set(["marks", "tags", "notes", "entries", "views"]);
+
+/** Which sightings the shell's latest `change` leaves standing: the epoch rises with each change that can move one. */
+function useSightingsEpoch(change: { generation: number; kinds: string[] }): number {
+  const [seen, setSeen] = useState({ generation: change.generation, epoch: 0 });
+  if (seen.generation === change.generation) return seen.epoch;
+  const epoch = change.kinds.every((k) => KEEPS_SIGHTINGS.has(k)) ? seen.epoch : seen.epoch + 1;
+  setSeen({ generation: change.generation, epoch });
+  return epoch;
+}
+
+/** The sightings of the IOCs sheet, for the case's latest `change`. */
+export function useSightings(change: { generation: number; kinds: string[] }, report: (e: unknown) => void): SightingsStore {
+  // Below, `generation` is that epoch: what was found, and a running sweep, last until it moves.
+  const generation = useSightingsEpoch(change);
   const [held, setHeld] = useState<{ generation: number; results: Map<number, Sighting> }>({ generation, results: new Map() });
   const [sweep, setSweep] = useState<{ generation: number; done: number; total: number | null } | null>(null);
   // One run at a time (a find or a sweep): `run` rises when one starts or is stopped, and an answer is kept only for

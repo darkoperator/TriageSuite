@@ -28,6 +28,7 @@ import gridPageEventsJson from "./fixtures/grid_page_events.json";
 import gridPageEventsNyJson from "./fixtures/grid_page_events_ny.json";
 import gridValuesChannelJson from "./fixtures/grid_values_channel.json";
 import hostZonesJson from "./fixtures/host_zones.json";
+import hostileRecordValuesJson from "./fixtures/hostile_record_values.json";
 import rowViewFirstJson from "./fixtures/row_view_first.json";
 import sessionsJson from "./fixtures/sessions.json";
 import viewsListJson from "./fixtures/views_list.json";
@@ -63,6 +64,8 @@ export const FIXTURES = {
   grid_page_events_ny: () => copy<GridPage>(gridPageEventsNyJson),
   grid_values_channel: () => copy<Listing<ValueCount>>(gridValuesChannelJson),
   host_zones: () => copy<HostZone[]>(hostZonesJson),
+  /** Not an answer: `oxl_fixtures::hostile_record_values()`, the values the mock's `HOSTILE_RECORD` must be. */
+  hostile_record_values: () => copy<string[]>(hostileRecordValuesJson),
   row_view_first: () => copy<RowView>(rowViewFirstJson),
   sessions: () => copy<Session[]>(sessionsJson),
   views_list: () => copy<ViewListing<SavedView>>(viewsListJson),
@@ -77,6 +80,7 @@ export const gridPageEvents = FIXTURES.grid_page_events;
 export const gridPageEventsNy = FIXTURES.grid_page_events_ny;
 export const gridValuesChannel = FIXTURES.grid_values_channel;
 export const hostZones = FIXTURES.host_zones;
+export const hostileRecordValues = FIXTURES.hostile_record_values;
 export const rowViewFirst = FIXTURES.row_view_first;
 export const sessions = FIXTURES.sessions;
 export const viewsList = FIXTURES.views_list;

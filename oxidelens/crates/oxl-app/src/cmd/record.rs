@@ -30,8 +30,8 @@ use crate::state::{AppState, Point};
 use oxl_engine::{
     AccountRecord, AccountSpec, Candidate, Case, Entry, EntryEdit, EntryQuery, EntryStatus,
     Evidence, ExportReport, HistoryRow, HostRecord, HostSpec, IocQuery, IocRecord, IocSpec,
-    Listing, LogonSummary, Note, PromoteOutcome, RecordKind, RecordStatus, RowOutcome, Sightings,
-    TagInfo,
+    IocTypeCount, Listing, LogonSummary, Note, PromoteOutcome, RecordKind, RecordStatus,
+    RowOutcome, Sightings, TagInfo,
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -455,6 +455,27 @@ pub fn candidates(state: &AppState, at: At<'_>, row_id: i64) -> Result<Vec<Candi
     at.read(state, |c| oxl_engine::candidates(c, row_id))
 }
 
+/// Up to `limit` of the accounts and IOCs live entry `entry_id`'s evidence
+/// rows name, each once, the row attached first naming it
+/// (`entry_candidates`): one read over every evidence row, not one per row
+/// the window has loaded. It reads row after row, so it is stopped as any
+/// read is, through the case's interrupt when it is superseded or
+/// cancelled; `not_found` for an entry the case does not have.
+pub fn entry_candidates(
+    state: &AppState,
+    at: At<'_>,
+    entry_id: i64,
+    limit: u32,
+) -> Result<Listing<Candidate>, CmdError> {
+    at.read(state, |c| oxl_engine::entry_candidates(c, entry_id, limit))
+}
+
+/// Every IOC type with how many live IOCs it holds, in one read
+/// (`ioc_type_counts`), for the IOCs sheet's type strip.
+pub fn ioc_type_counts(state: &AppState, at: At<'_>) -> Result<Vec<IocTypeCount>, CmdError> {
+    at.read(state, oxl_engine::ioc_type_counts)
+}
+
 /// Where IOC `id`'s value occurs in the loaded data (`ioc_sightings`):
 /// computed, never stored (S5). The search goes relation by relation, so
 /// the read carries a cancel flag the engine looks at between them, set
@@ -620,9 +641,9 @@ pub mod commands {
     use crate::error::CmdError;
     use crate::state::AppState;
     use oxl_engine::{
-        Candidate, Entry, EntryQuery, EntryStatus, Evidence, ExportReport, HistoryRow, Listing,
-        LogonSummary, Note, PromoteOutcome, RecordKind, RecordStatus, RowOutcome, Sightings,
-        TagInfo,
+        Candidate, Entry, EntryQuery, EntryStatus, Evidence, ExportReport, HistoryRow,
+        IocTypeCount, Listing, LogonSummary, Note, PromoteOutcome, RecordKind, RecordStatus,
+        RowOutcome, Sightings, TagInfo,
     };
     use std::path::PathBuf;
     use tauri::State;
@@ -884,6 +905,17 @@ pub mod commands {
     }
 
     #[tauri::command(async)]
+    pub fn entry_candidates(
+        app: State<'_, AppState>,
+        query_id: String,
+        slot: String,
+        entry_id: i64,
+        limit: u32,
+    ) -> Result<Listing<Candidate>, CmdError> {
+        super::entry_candidates(&app, At::new(&query_id, &slot), entry_id, limit)
+    }
+
+    #[tauri::command(async)]
     pub fn ioc_sightings(
         app: State<'_, AppState>,
         query_id: String,
@@ -891,6 +923,15 @@ pub mod commands {
         id: i64,
     ) -> Result<Sightings, CmdError> {
         super::ioc_sightings(&app, At::new(&query_id, &slot), id)
+    }
+
+    #[tauri::command(async)]
+    pub fn ioc_type_counts(
+        app: State<'_, AppState>,
+        query_id: String,
+        slot: String,
+    ) -> Result<Vec<IocTypeCount>, CmdError> {
+        super::ioc_type_counts(&app, At::new(&query_id, &slot))
     }
 
     #[tauri::command(async)]

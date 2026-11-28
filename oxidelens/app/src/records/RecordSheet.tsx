@@ -24,10 +24,11 @@ import { displaySafe } from "../text";
 import { reportFailure } from "./outcomes";
 import RecordEditor from "./RecordEditor";
 import { usePagedRead } from "./usePagedRead";
+import { MAX_LIMIT } from "../contract/generated/limits";
 import "./records.css";
 
-/** The most records one read lists (the engine's `MAX_LIMIT`). */
-const LIMIT = 1000;
+/** The most records one read lists. */
+const LIMIT = MAX_LIMIT;
 export const fmt = (n: number) => n.toLocaleString("en-US");
 
 /** One column of a record grid. */

@@ -3,7 +3,7 @@
 // sightings found this session (`Sightings`: an IOC's own *Find sightings* or *Sweep all*), and in the editor the
 // sightings panel. Grouping by tool is the tools view.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { recordsList } from "../api";
+import { iocTypeCounts } from "../api";
 import type { IocRecord } from "../contract/generated/IocRecord";
 import type { IocType } from "../contract/generated/IocType";
 import type { RecordOrder } from "../contract/generated/RecordOrder";
@@ -19,26 +19,25 @@ import { useCaseRead } from "./useCaseRead";
 
 type Ioc = { kind: "ioc" } & IocRecord;
 
-/** A count is what one page of the engine's `MAX_LIMIT` holds; `1000+` when the page was cut short. */
-const LIMIT = 1000;
 const GROUPS: GroupOption<Ioc>[] = [
   { key: "tool", label: "tool", of: (r) => r.tool ?? "no tool" },
   { key: "type", label: "type", of: (r) => iocTypeLabel(r.ioc_type) },
   { key: "status", label: "status", of: (r) => r.status },
 ];
 
-/** The type strip: All and every type the case holds, each with its count; a click narrows the sheet to it. */
+/**
+ * The type strip: All and every type the case holds, each with its count; a click narrows the sheet to it. The counts
+ * are the engine's, every type in one read (`ioc_type_counts`), so they are exact however many IOCs the case holds.
+ */
 function TypeStrip({ active, type, onType }: { active: boolean; type: IocType | null; onType(t: IocType | null): void }): ReactNode {
   const { summary, change, reportError } = useShell();
-  const counts = useCaseRead<Map<IocType | "all", string>>(
+  const counts = useCaseRead<Map<IocType | "all", number>>(
     active ? JSON.stringify([summary.case_id, "ioc-types"]) : null,
     change.generation,
     async (next) => {
-      const out = new Map<IocType | "all", string>();
-      for (const t of [null, ...IOC_TYPES.map((x) => x.type)]) {
-        const got = await recordsList({ kind: "ioc", ioc_type: t, tool: null, text: null }, LIMIT, 0, "sheet:iocs:types", next());
-        out.set(t ?? "all", got.truncated ? `${fmt(LIMIT)}+` : fmt(got.items.length));
-      }
+      const got = await iocTypeCounts("sheet:iocs:types", next());
+      const out = new Map<IocType | "all", number>(got.map((c) => [c.ioc_type, c.count]));
+      out.set("all", got.reduce((n, c) => n + c.count, 0));
       return out;
     },
     reportError,
@@ -47,15 +46,19 @@ function TypeStrip({ active, type, onType }: { active: boolean; type: IocType | 
     if (counts?.error !== undefined) reportFailure(counts.error, reportError);
   }, [counts, reportError]);
   const got = counts?.value;
-  const shown = IOC_TYPES.filter((t) => t.type === type || (got !== undefined && got.get(t.type) !== "0"));
+  const shown = IOC_TYPES.filter((t) => t.type === type || (got?.get(t.type) ?? 0) > 0);
+  const countOf = (t: IocType | "all") => {
+    const n = got?.get(t);
+    return n === undefined ? "" : fmt(n);
+  };
   return (
     <div className="type-strip" role="group" aria-label="IOC types">
       <button type="button" aria-pressed={type === null} onClick={() => onType(null)}>
-        {`All ${got?.get("all") ?? ""}`.trimEnd()}
+        {`All ${countOf("all")}`.trimEnd()}
       </button>
       {shown.map((t) => (
         <button key={t.type} type="button" aria-pressed={type === t.type} onClick={() => onType(t.type)}>
-          {`${t.label} ${got?.get(t.type) ?? ""}`.trimEnd()}
+          {`${t.label} ${countOf(t.type)}`.trimEnd()}
         </button>
       ))}
     </div>
@@ -67,7 +70,7 @@ const NOUN: [string, string] = ["IOC", "IOCs"];
 export default function IocsSheet({ active }: TabBodyProps): ReactNode {
   const { change, reportError } = useShell();
   const [type, setType] = useState<IocType | null>(null);
-  const store = useSightings(change.generation, reportError);
+  const store = useSightings(change, reportError);
   const results = store.results;
   const columns = useMemo<Column<Ioc>[]>(
     () => [

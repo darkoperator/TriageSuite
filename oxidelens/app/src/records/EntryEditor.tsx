@@ -335,7 +335,7 @@ export default function EntryEditor({
             )}
           </section>
 
-          {candidates && <Candidates entryId={entryId} rows={rows.map((r) => r.row_id)} links={entry.links} slot={`${slot}:candidates`} />}
+          {candidates && <Candidates entryId={entryId} links={entry.links} slot={`${slot}:candidates`} />}
 
           <section className="editor-section" aria-label="Entry history">
             <button type="button" className="link-button" aria-expanded={historyOpen} onClick={() => setHistoryOpen((o) => !o)}>

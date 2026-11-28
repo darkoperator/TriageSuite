@@ -144,7 +144,10 @@ OXL_WRITE_CONTRACT=1 cargo test -p oxl-app --test contract
 
 On the front end, `app/src/api.ts` is the only caller of `invoke` and
 `listen`: one typed wrapper per command, `isCmdError`, and the event
-listeners. The mock backend answers exactly the commands `api.ts` calls, and
+listeners. The engine's limits the window works within, `MAX_LIMIT` (a page
+of any listing) and `MAX_ACTION_ROWS` (an action on rows), are generated
+beside the types into `limits.ts` from the engine's own constants; the front
+end imports them and holds no copy. The mock backend answers exactly the commands `api.ts` calls, and
 `app/src/mock/backend.test.ts` fails otherwise.
 
 **Adding a command:** write it as a plain function over `AppState` in
@@ -334,6 +337,7 @@ are linked from a picker that filters through the engine and pages), its
 evidence rows, each re-checked on every read (unchanged, changed, from a
 superseded run, source removed) and opening its dataset at the row, its
 history, and after M the **candidates**: the accounts and IOCs its rows name,
+read in one `entry_candidates` call over every evidence row the entry has,
 each added and linked with one click.
 
 **Hosts, Accounts and IOCs** (`records/RecordSheet.tsx`): a grid of the
@@ -345,8 +349,11 @@ and logon type, each count opening its rows in a dataset tab with a chip that
 reads as the account (`Logons: ACME\jdoe · type 10 · WS01 · success`), and
 the rows that do not parse counted. The IOCs sheet has *Find sightings* per
 IOC and *Sweep all*, one IOC at a time on the `sightings` slot with its
-progress and *Cancel*; what they find is kept in the window until the next
-`case-changed`, and *Show hits* opens the find as a merged tab. A grid cell
+progress and *Cancel*; what they find is kept in the window until a
+`case-changed` that can move a sighting (any kind but `marks`, `tags`,
+`notes`, `entries` and `views`, so a load, a record write or a zone change),
+which also stops a running sweep, and *Show hits* opens the find as a merged
+tab. The type strip's counts are one `ioc_type_counts` read. A grid cell
 whose value is a live IOC is underlined.
 
 **Export** in the top bar writes the timeline CSV, the XLSX workbook or the
