@@ -16,7 +16,7 @@
 use super::stage::{host_column, source_schema};
 use crate::case::{Case, FORMAT_4};
 use crate::catalog::{physical_columns, read_columns};
-use crate::error::Result;
+use crate::error::{EngineError, Result};
 use crate::filter::failed_sql;
 use duckdb::{params, Connection};
 use std::collections::BTreeSet;
@@ -64,14 +64,22 @@ pub fn conversion_counts(case: &Case) -> Result<Vec<ConversionCount>> {
         )?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<std::result::Result<_, _>>()?;
-    Ok(rows
-        .into_iter()
-        .map(|(relation, column, failures)| ConversionCount {
-            relation,
-            column,
-            failures: u64::try_from(failures).unwrap_or_default(),
+    rows.into_iter()
+        .map(|(relation, column, failures)| {
+            // The engine stores only counts above zero, so a sum below zero
+            // is a damaged case, reported rather than read as none.
+            let failures = u64::try_from(failures).map_err(|_| {
+                EngineError::Internal(format!(
+                    "ox.conversion_count sums to {failures} for {relation}.{column};                      a count is never below zero"
+                ))
+            })?;
+            Ok(ConversionCount {
+                relation,
+                column,
+                failures,
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// Count each of `tables` (`(source id, relation)`), each once, inside the

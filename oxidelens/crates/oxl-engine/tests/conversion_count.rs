@@ -218,3 +218,25 @@ fn a_loose_file_is_counted_without_a_host() {
     assert_eq!(counts(&case), [of("fw_csv", "action", 3)]);
     assert_eq!(stored(&case, report.source_id), ["-|fw_csv|action|3"]);
 }
+
+/// A stored count below zero is a damaged case, not an input mistake: the
+/// sum is reported as `internal`, never read as no failures.
+#[test]
+fn a_negative_stored_count_is_internal() {
+    let (d, case) = loaded();
+    let path = case.path().to_path_buf();
+    drop(case);
+    {
+        let conn = duckdb::Connection::open(&path).unwrap();
+        conn.execute(
+            "UPDATE ox.conversion_count SET failures = -5 WHERE relation = 'evtxtriage_events'",
+            [],
+        )
+        .unwrap();
+    }
+    let case = Case::open(&path).unwrap();
+    let e = conversion_counts(&case).expect_err("a negative count was read");
+    assert_eq!(e.code(), "internal", "{e}");
+    assert!(e.to_string().contains("evtxtriage_events"), "{e}");
+    drop((case, d));
+}
