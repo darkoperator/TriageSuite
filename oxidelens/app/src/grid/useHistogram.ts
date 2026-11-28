@@ -5,7 +5,8 @@
 // from the moment a request is on screen an answer is judged against that request. An answer is drawn only when it was
 // asked for the request on screen; the cleanup cancels what is still running (a settled id is forgotten, so the
 // registry's cancel memory is not filled with ids that will never run). A superseded or interrupted answer is not an
-// error.
+// error. When only `version` rose (the case changed under the same request), the last answer stays drawn until the new
+// one replaces it, so a write does not blank the strip.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { gridHistogram, isCmdError, newQueryId, queryCancel } from "../api";
 import type { GridState } from "../contract/generated/GridState";
@@ -30,8 +31,9 @@ export function useHistogram(
   version: number, onError: (e: unknown) => void,
 ): HistogramData {
   const asked = useMemo(() => ({ ...state, columns: null, sort: [] }), [state]);
-  const key = useMemo(() => stableKey([asked, column, zone, maxBuckets, version]), [asked, column, zone, maxBuckets, version]);
-  const [got, setGot] = useState<{ key: string; histogram: Histogram | null; error: string | null } | null>(null);
+  const base = useMemo(() => stableKey([asked, column, zone, maxBuckets]), [asked, column, zone, maxBuckets]);
+  const key = useMemo(() => stableKey([base, version]), [base, version]);
+  const [got, setGot] = useState<{ key: string; base: string; histogram: Histogram | null; error: string | null } | null>(null);
   const onErrorRef = useRef(onError);
   useLayoutEffect(() => {
     onErrorRef.current = onError;
@@ -47,12 +49,15 @@ export function useHistogram(
     gridHistogram(asked, column, maxBuckets, zone, `tab:${tabId}:hist`, id)
       .then(
         (histogram) => {
-          if (record.current === mine) setGot({ key, histogram, error: null });
+          if (record.current === mine) setGot({ key, base, histogram, error: null });
         },
         (e: unknown) => {
           if (record.current !== mine || stale(e)) return;
-          if (isCmdError(e) && e.code === "invalid") setGot({ key, histogram: null, error: e.message });
-          else onErrorRef.current(e);
+          if (isCmdError(e) && e.code === "invalid") setGot({ key, base, histogram: null, error: e.message });
+          else {
+            setGot(null); // the last answer is not drawn in place of a read that failed
+            onErrorRef.current(e);
+          }
         },
       )
       .finally(() => mine.running.delete(id));
@@ -63,6 +68,7 @@ export function useHistogram(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabId, key, enabled]);
 
-  const here = enabled && got !== null && got.key === key ? got : null;
+  // The answer for this request, else the last one for the same request before the case changed.
+  const here = enabled && got !== null && (got.key === key || got.base === base) ? got : null;
   return { histogram: here?.histogram ?? null, error: here?.error ?? null };
 }

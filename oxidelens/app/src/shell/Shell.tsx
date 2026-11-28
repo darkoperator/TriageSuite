@@ -539,7 +539,11 @@ export default function Shell() {
                 const kind = tabs.tabs.find((t) => t.id === id)?.sheet;
                 return kind ? (sheetCounts[kind] ?? null) : null;
               }}
-              onSelect={(id) => setTabs((t) => activate(t, id))}
+              onSelect={(id) => {
+                // A refusal is about what was on screen when it came; picking another tab moves on from it.
+                if (id !== tabs.active) setError(null);
+                setTabs((t) => activate(t, id));
+              }}
               onClose={(id) => setTabs((t) => closeTab(t, id))}
             />
             <div className="tab-bodies">

@@ -441,6 +441,15 @@ describe("the Timeline's keys", () => {
     await waitFor(() => expect(within(rightPane()).getByRole("textbox", { name: "Title" })).toHaveFocus());
     rowOfEntry(2).focus();
     await user.keyboard("{Delete}");
+    // Del asks once (it clears the Malicious mark on the entry's rows); Escape leaves the entry as it was.
+    const ask = await screen.findByRole("dialog", { name: "Delete E-2" });
+    expect(ask).toHaveTextContent(/evidence rows? loses? the Malicious mark|no evidence rows/);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(callsOf("entry_delete")).toHaveLength(0);
+    rowOfEntry(2).focus();
+    await user.keyboard("{Delete}");
+    await user.click(within(await screen.findByRole("dialog", { name: "Delete E-2" })).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(callsOf("entry_delete").map((c) => c.args)).toEqual([{ id: 2 }]));
     await waitFor(() => expect(idsDrawn()).not.toContain(2));
     // The next entry is selected; its editor does not take the focus an earlier Enter asked for.
@@ -555,6 +564,7 @@ describe("Host lanes", () => {
     await within(rightPane()).findByRole("region", { name: "Entry E-1" });
     glyph(1).focus();
     await user.keyboard("{Delete}");
+    await user.click(within(await screen.findByRole("dialog", { name: "Delete E-1" })).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(callsOf("entry_delete").map((c) => c.args)).toEqual([{ id: 1 }]));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

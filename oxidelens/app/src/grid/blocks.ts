@@ -53,6 +53,9 @@ export class BlockCache<T> {
       if (key !== block && !protect.has(key)) this.map.delete(key);
     }
   }
+  delete(block: number): void {
+    this.map.delete(block);
+  }
   clear(): void {
     this.map.clear();
   }

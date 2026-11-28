@@ -6,8 +6,10 @@
 //    that it does not hold, one `grid_page` each, slot `tab:<id>:page:<offset>`. `grid_counts` (slot
 //    `tab:<id>:counts`) runs beside them and never gates a row.
 //  - A new state, zone or rules object, or `refresh()`, starts a new *version*: every in-flight id of the tab is
-//    cancelled (`query_cancel`), the cache and counts are emptied, and an answer that left under an older version is
-//    dropped when it arrives, whatever it holds. Cancelled and superseded answers are "not drawn", never errors.
+//    cancelled (`query_cancel`), and an answer that left under an older version is dropped when it arrives, whatever
+//    it holds. Cancelled and superseded answers are "not drawn", never errors. A new state empties the cache and the
+//    counts. `refresh()` (the same state, the case changed under it) keeps drawing what it holds, marked stale, and
+//    replaces each block and the counts as their new answers arrive, so a write does not blank the grid.
 //  - At most 12 blocks are kept; the least recently drawn go first (see `blocks.ts`).
 //  - A block that fails (not superseded/interrupted) is not retried until the next version, and `onError` hears it.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -75,6 +77,9 @@ export class GridStore {
   private inflight = new Map<number, string>();
   private countsQuery: string | null = null;
   private failed = new Set<number>();
+  /** Blocks and counts held from before a `refresh()`: still drawn, and read again. */
+  private stale = new Set<number>();
+  private countsStale = false;
   private copyIds = new Set<string>();
   private copyEpoch = 0;
   private state: GridState | null = null;
@@ -119,9 +124,15 @@ export class GridStore {
     this.restart();
   }
 
-  /** The same state again (the case changed under it). */
+  /** The same state again (the case changed under it): what is held stays drawn until its new answer replaces it. */
   refresh(): void {
-    if (this.state) this.restart();
+    if (!this.state) return;
+    this.cancelAll();
+    this.version += 1;
+    this.failed.clear();
+    this.stale = new Set(this.cache.keys());
+    this.countsStale = this.counts !== null;
+    this.pump();
   }
 
   private restart(): void {
@@ -129,6 +140,8 @@ export class GridStore {
     this.version += 1;
     this.cache.clear();
     this.failed.clear();
+    this.stale.clear();
+    this.countsStale = false;
     this.counts = null;
     this.ruleColumns = [];
     this.ruleErrors = [];
@@ -175,9 +188,9 @@ export class GridStore {
       for (const [b] of drop) this.inflight.delete(b);
       queryCancel(drop.map(([, id]) => id)).catch(() => {});
     }
-    if (this.counts === null && this.countsQuery === null) this.fetchCounts();
+    if ((this.counts === null || this.countsStale) && this.countsQuery === null) this.fetchCounts();
     for (const b of wanted) {
-      if (!this.cache.has(b) && !this.inflight.has(b) && !this.failed.has(b)) this.fetchBlock(b);
+      if ((!this.cache.has(b) || this.stale.has(b)) && !this.inflight.has(b) && !this.failed.has(b)) this.fetchBlock(b);
     }
   }
 
@@ -193,6 +206,7 @@ export class GridStore {
         if (this.inflight.get(block) === id) this.inflight.delete(block);
         else return; // cancelled while it was on its way
         this.cache.set(block, page, new Set(blocksCovering(this.first, this.last)));
+        this.stale.delete(block);
         if (!this.columns || !sameColumns(this.columns, page.columns)) this.columns = page.columns;
         this.zone = page.zone;
         this.ruleColumns = page.rule_columns;
@@ -205,6 +219,8 @@ export class GridStore {
         this.inflight.delete(block);
         if (isStale(e)) return;
         this.failed.add(block);
+        // A stale copy is not drawn in place of a read that failed.
+        if (this.stale.delete(block)) this.cache.delete(block);
         this.onError(e);
         this.notify();
       },
@@ -220,12 +236,19 @@ export class GridStore {
         if (version !== this.version) return;
         this.countsQuery = null;
         this.counts = counts;
+        this.countsStale = false;
         this.notify();
       },
       (e: unknown) => {
         if (version !== this.version) return;
         this.countsQuery = null;
-        if (!isStale(e)) this.onError(e);
+        if (isStale(e)) return;
+        if (this.countsStale) {
+          this.counts = null;
+          this.countsStale = false;
+          this.notify();
+        }
+        this.onError(e);
       },
     );
   }

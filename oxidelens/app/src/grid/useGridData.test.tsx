@@ -64,6 +64,40 @@ describe("useGridData", () => {
     await waitFor(() => expect(result.current.rowAt(0)?.id).toBe(5000));
   });
 
+  it("a_refresh_keeps_the_rows_and_counts_drawn_until_the_new_answers_arrive", async () => {
+    const onError = () => {};
+    const { result } = renderHook(() => useGridData({ tabId: "r1", state: initialGridState("mock_events"), zone: "UTC", enabled: true, onError }));
+    act(() => result.current.want(0, 30));
+    await waitFor(() => expect(result.current.rowAt(0)).not.toBeNull());
+    await waitFor(() => expect(result.current.counts).not.toBeNull());
+    // Hold the re-read: while it is out, the grid still draws the rows and counts it had (no blank frame).
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    overrideCommand("grid_page", async (args) => (await gate, mockCall("grid_page", args)));
+    overrideCommand("grid_counts", async (args) => (await gate, mockCall("grid_counts", args)));
+    const pages = callsOf("grid_page").length;
+    act(() => result.current.refresh());
+    await waitFor(() => expect(callsOf("grid_page").length).toBe(pages + 1));
+    expect(result.current.rowAt(0)?.id).toBe(1);
+    expect(result.current.counts).not.toBeNull();
+    await act(async () => release());
+    await waitFor(() => expect(callsOf("grid_counts").length).toBeGreaterThan(1));
+    expect(result.current.rowAt(0)?.id).toBe(1);
+  });
+
+  it("a_refresh_whose_page_fails_draws_no_stale_rows", async () => {
+    const errors: unknown[] = [];
+    const { result } = renderHook(() =>
+      useGridData({ tabId: "r2", state: initialGridState("mock_events"), zone: "UTC", enabled: true, onError: (e) => errors.push(e) }),
+    );
+    act(() => result.current.want(0, 30));
+    await waitFor(() => expect(result.current.rowAt(0)).not.toBeNull());
+    overrideCommand("grid_page", () => Promise.reject({ code: "io", message: "boom" }));
+    act(() => result.current.refresh());
+    await waitFor(() => expect(errors).toHaveLength(1));
+    expect(result.current.rowAt(0)).toBeNull();
+  });
+
   it("an_equal_but_new_state_object_is_not_a_new_query", async () => {
     const onError = () => {};
     const { result, rerender } = renderHook(

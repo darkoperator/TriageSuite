@@ -322,8 +322,9 @@ labelled "added by agent: <name>" when an agent made it.
 ("needs a time") last, as a table or as Host lanes on one time axis;
 filtered by text, status, host and tactic, and grouped by host, tactic or
 status; past 1,000 entries it pages. Keys on the table: ↑ ↓ select, N new
-entry, Enter edit, R mark reviewed, Del remove (the evidence rows stay in
-their datasets).
+entry, Enter edit, R mark reviewed, Del remove (it asks once, because the
+entry's rows lose the Malicious mark it gave them; the rows stay in their
+datasets).
 
 **The entry editor** (`records/EntryEditor.tsx`): the time in UTC with where
 it came from (the row or typed), title, description, ATT&CK tactic and

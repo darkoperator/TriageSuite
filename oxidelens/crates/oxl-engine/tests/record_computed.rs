@@ -8,8 +8,8 @@ mod common;
 use common::analyst;
 use oxl_engine::{
     count, delete_record, find, ioc_sightings, load_file, load_run, logon_summary, parse_filter,
-    upsert_account, upsert_ioc, AccountSpec, Case, EngineError, FileOptions, FilterNode, FindMode,
-    FindRequest, GridQuery, IocSpec, IocType, LogonOutcome, RecordKind,
+    set_display_zone, upsert_account, upsert_ioc, AccountSpec, Case, EngineError, FileOptions,
+    FilterNode, FindMode, FindRequest, GridQuery, IocSpec, IocType, LogonOutcome, RecordKind,
 };
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
@@ -112,6 +112,22 @@ fn sightings_are_find_exact_for_the_value() {
         s.last,
         found.hits.iter().filter_map(|h| h.last.clone()).max()
     );
+}
+
+/// The first and last sighting are also given in the case's display zone,
+/// as a record's first and last seen are, for the panel to show.
+#[test]
+fn sightings_times_are_also_shown_in_the_display_zone() {
+    let (_d, mut case) = loaded();
+    let id = ioc(&mut case, IocType::FileName, "svch0st.exe");
+    let s = ioc_sightings(&case, id, &not_cancelled()).unwrap();
+    assert_eq!(s.first_shown.as_deref(), Some("2026-01-05 02:15:44.380000"));
+    assert_eq!(s.last_shown.as_deref(), Some("2026-01-05 02:15:44.412000"));
+    set_display_zone(&mut case, "Europe/Madrid", &analyst()).unwrap();
+    let s = ioc_sightings(&case, id, &not_cancelled()).unwrap();
+    assert_eq!(s.first.as_deref(), Some("2026-01-05T02:15:44.380000Z"));
+    assert_eq!(s.first_shown.as_deref(), Some("2026-01-05 03:15:44.380000"));
+    assert_eq!(s.last_shown.as_deref(), Some("2026-01-05 03:15:44.412000"));
 }
 
 /// The address is a whole `RemoteHost` cell on four WS01 events and on

@@ -43,11 +43,13 @@ kbd { font: var(--cell-font); color: var(--text-2); background: var(--raised); b
 .rail-count { display: flex; flex-direction: column; align-items: center; font: var(--cell-font); }
 .pane-item-marks { flex: none; margin-left: auto; font: var(--cell-font); }
 
-.tab-strip { display: flex; background: var(--surface); border-bottom: 1px solid var(--line); overflow-x: auto; }
-.tab { display: inline-flex; align-items: center; border-right: 1px solid var(--line); }
-.tab > button[role="tab"] { background: none; border: 0; border-radius: 0; padding: 6px 12px; color: var(--muted); }
+.tab-strip { display: flex; background: var(--surface); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; }
+/* A tab keeps one line: a long title is cut with an ellipsis (the whole title is its tooltip), and the strip scrolls. */
+.tab { display: inline-flex; flex: none; align-items: center; border-right: 1px solid var(--line); }
+.tab > button[role="tab"] { display: inline-flex; align-items: baseline; max-width: 280px; white-space: nowrap; background: none; border: 0; border-radius: 0; padding: 6px 12px; color: var(--muted); }
+.tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab-active > button[role="tab"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
-.tab-count { margin-left: 6px; color: var(--faint); font: var(--cell-font); }
+.tab-count { flex: none; margin-left: 6px; color: var(--faint); font: var(--cell-font); }
 .tab-close { border: 0; background: none; padding: 0 6px 0 0; color: var(--faint); }
 .tab-bodies { flex: 1; min-height: 0; position: relative; }
 .tab-body { height: 100%; overflow: auto; }

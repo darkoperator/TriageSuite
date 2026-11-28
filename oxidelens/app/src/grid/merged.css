@@ -1,5 +1,5 @@
 /* The merged tab: a plain table on the theme tokens. */
-.merged { height: 100%; overflow: auto; padding: 0 8px 8px; }
+.merged { box-sizing: border-box; height: 100%; overflow: auto; padding: 0 8px 8px; } /* border-box: its padding does not make the tab body scroll too */
 .merged-table { width: 100%; border-collapse: collapse; font: var(--cell-font); color: var(--text-2); }
 .merged-table th { position: sticky; top: 0; text-align: left; font: var(--ui-font); color: var(--muted); background: var(--surface); padding: 4px 8px; }
 .merged-table td { padding: 0 8px; height: var(--row-h); white-space: nowrap; }

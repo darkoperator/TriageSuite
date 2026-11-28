@@ -178,9 +178,10 @@
 .adv-rule input[type="text"], .adv-rule textarea { flex: 1; min-width: 120px; }
 
 /* search, host scope and zone */
-.grid-toolbar { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px; background: var(--raised); border-bottom: 1px solid var(--line); font: var(--ui-font); }
-.search-box { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
-.search-row { display: flex; align-items: center; gap: 4px; }
+.grid-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; padding: 4px 8px; background: var(--raised); border-bottom: 1px solid var(--line); font: var(--ui-font); }
+/* The toolbar wraps rather than letting the search row's controls draw over the buttons beside it on a narrow window. */
+.search-box { display: flex; flex: 1 1 420px; min-width: 0; flex-direction: column; gap: 2px; }
+.search-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .search-row input[type="search"] { flex: 1; min-width: 120px; }
 .search-toggle, .search-mode button, .search-step, .scope-button, .scope-all { background: none; border: 1px solid var(--line-strong); border-radius: 4px; padding: 2px 8px; color: var(--text-2); cursor: pointer; font: inherit; }
 .search-toggle[aria-pressed="true"], .search-mode button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent); }

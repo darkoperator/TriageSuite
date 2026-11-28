@@ -154,7 +154,7 @@ export default function RecordSheet<R extends CaseRecord>({
   );
   const onMerged = useCallback((into: number) => setSelected(into), []);
   const paneNode = useMemo(() => {
-    if (selected === null) return <p className="pane-empty">{`Select a ${noun[0]} to see and edit it.`}</p>;
+    if (selected === null) return <p className="pane-empty">{`Select ${/^[aeiou]/i.test(noun[0]) ? "an" : "a"} ${noun[0]} to see and edit it.`}</p>;
     return (
       <RecordEditor<R>
         key={`${kind}:${selected}`}

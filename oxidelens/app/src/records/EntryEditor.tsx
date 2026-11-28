@@ -30,9 +30,9 @@ import "./records.css";
 
 const AGENT = "agent:";
 /** Who added it: "added by agent: <name>" for an agent's entry or record, reviewed or not (`agent_added` says so),
- *  else the author as stored. The entry card and the record editor show the same. */
+ *  else "added by <author as stored>". The entry card and the record editor show the same. */
 export function addedBy(entry: Pick<Entry, "agent_added" | "created_by">): string {
-  if (!entry.agent_added) return displaySafe(entry.created_by);
+  if (!entry.agent_added) return `added by ${displaySafe(entry.created_by)}`;
   const name = entry.created_by.startsWith(AGENT) ? entry.created_by.slice(AGENT.length) : entry.created_by;
   return `added by agent: ${displaySafe(name)}`;
 }

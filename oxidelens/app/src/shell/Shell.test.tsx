@@ -508,29 +508,29 @@ describe("pinned sheet tabs", () => {
     expect(screen.getByRole("tab", { name: "Hosts 2" })).toBeInTheDocument();
   });
 
-  it("a recount that fails leaves no number, and unmounting cancels what is in flight", async () => {
+  it("a recount keeps the old number until it answers, a failed one leaves none, and unmounting cancels what is in flight", async () => {
     const user = userEvent.setup();
     const { unmount } = render(<Shell />);
     await user.click(await screen.findByRole("button", { name: /^\/cases\/acme\.case\.duckdb$/ }));
-    await waitFor(() => expect(screen.getByRole("tab", { name: /^Hosts \d/ })).toBeInTheDocument());
-    // Hold the next host read, so the recount is pending: the old number is not kept.
+    const hosts = await waitFor(() => screen.getByRole("tab", { name: /^Hosts \d/ }));
+    const before = hosts.textContent;
+    // Hold the next host read, so the recount is pending: the old number stays until the answer comes.
     let fail: (e: unknown) => void = () => {};
     overrideCommand("records_list", (a) => {
       if ((a?.query as { kind: string }).kind !== "host") return { items: [], truncated: false };
       return new Promise((_, rej) => (fail = rej));
     });
     act(() => emitEvent("case-changed", { kinds: ["records"], generation: 70 }));
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Hosts" })).toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole("tab", { name: "Accounts 0" })).toBeInTheDocument());
+    expect(screen.getByRole("tab", { name: /^Hosts \d/ }).textContent).toBe(before); // no blank while it is pending
     act(() => fail({ code: "io", message: "boom" }));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByRole("tab", { name: "Hosts" })).toBeInTheDocument(); // still no number
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Hosts" })).toBeInTheDocument()); // the failed one goes
     // A recount still in flight when the shell goes away is cancelled.
     act(() => emitEvent("case-changed", { kinds: ["records"], generation: 71 }));
     await waitFor(() => expect(callsOf("records_list").length).toBeGreaterThan(8));
-    const before = callsOf("query_cancel").length;
+    const cancels = callsOf("query_cancel").length;
     unmount();
-    expect(callsOf("query_cancel").length).toBeGreaterThan(before);
+    expect(callsOf("query_cancel").length).toBeGreaterThan(cancels);
   });
 });
 
@@ -543,6 +543,19 @@ describe("loading", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("refused: already in this case");
     expect(callsOf("load_run")[0].args).toEqual({ path: "D:\\runs\\Processed-1" });
+  });
+
+  it("a_refusal_is_cleared_when_another_tab_is_picked", async () => {
+    const user = await openRecent();
+    vi.mocked(dialogs.pickRunFolder).mockResolvedValue("D:\runs\Processed-1");
+    overrideCommand("load_run", () => Promise.reject({ code: "refused", message: "already in this case" }));
+    await user.click(screen.getByRole("button", { name: "Load run…" }));
+    await screen.findByRole("alert");
+    // Picking the tab already shown keeps it; another tab clears it.
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("already in this case");
+    await user.click(screen.getByRole("tab", { name: /^Timeline/ }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("shows the job's progress line while a load runs and clears it after", async () => {

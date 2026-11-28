@@ -73,7 +73,7 @@ export default function EntryCard({ entryId, onBack }: { entryId: number; onBack
           <dt>Status</dt>
           <dd>{entry.status}</dd>
           <dt>Added by</dt>
-          <dd>{addedBy(entry)}</dd>
+          <dd>{entry.agent_added ? addedBy(entry) : displaySafe(entry.created_by)}</dd>
           {entry.reviewed_by !== null && (
             <>
               <dt>Reviewed</dt>

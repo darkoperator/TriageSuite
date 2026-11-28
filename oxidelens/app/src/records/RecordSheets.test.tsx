@@ -43,7 +43,7 @@ const accountOf = (over: Partial<AccountRecord> & { id: number; name: string }):
 const iocOf = (over: Partial<IocRecord> & { id: number; value: string }): CaseRecord => ({
   kind: "ioc", ...base, ioc_type: "other", tool: null, attack_ids: [], note: "", hosts_seen: [], ...over,
 });
-const sightingsOf = (over: Partial<Sightings> = {}): Sightings => ({ hits: 0, relations: [], hosts: [], first: null, last: null, ...over });
+const sightingsOf = (over: Partial<Sightings> = {}): Sightings => ({ hits: 0, relations: [], hosts: [], first: null, last: null, first_shown: null, last_shown: null, ...over });
 
 type Sheet = "Hosts" | "Accounts" | "IOCs";
 const GRID: Record<Sheet, string> = { Hosts: "Host records", Accounts: "Account records", IOCs: "IOC records" };
@@ -582,6 +582,31 @@ describe("IOC sightings", () => {
     expect(screen.getByRole("button", { name: "Sweep all" })).toBeEnabled();
     // What the sweep found stays until the case changes.
     expect(cellOf("IOCs", rowOf("IOCs", 1), "Sightings").textContent).toBe("2");
+  });
+
+  it("a_cancelled_sweep_shows_only_what_it_found", async () => {
+    // A first sweep finds 5 everywhere; a second is cancelled while it reads IOC 2.
+    const answers: ReturnType<typeof held<Sightings>>[] = [];
+    let first = true;
+    overrideCommand("ioc_sightings", () => {
+      if (first) return Promise.resolve(sightingsOf({ hits: 5 }));
+      const answer = held<Sightings>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    const user = await openSheet("IOCs");
+    await user.click(screen.getByRole("button", { name: "Sweep all" }));
+    await waitFor(() => expect(cellOf("IOCs", rowOf("IOCs", 3), "Sightings").textContent).toBe("5"));
+    first = false;
+    await user.click(screen.getByRole("button", { name: "Sweep all" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0].release(sightingsOf({ hits: 7 })));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: "Cancel sweep" }));
+    // IOC 1 has this sweep's count; IOCs 2 and 3, which it did not finish, are blank rather than the first sweep's.
+    expect(cellOf("IOCs", rowOf("IOCs", 1), "Sightings").textContent).toBe("7");
+    expect(cellOf("IOCs", rowOf("IOCs", 2), "Sightings").textContent).toBe("");
+    expect(cellOf("IOCs", rowOf("IOCs", 3), "Sightings").textContent).toBe("");
   });
 
   it("sweep_results_go_with_the_next_case_change", async () => {

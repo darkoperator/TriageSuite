@@ -1,6 +1,6 @@
 // The tab strip: the Overview, the four pinned case sheets with their counts, then one tab per open dataset. Arrow keys, Home and End move between tabs, Delete closes
 // the focused dataset tab. Roving tabindex: only the active tab is in the tab order.
-import { useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import { displaySafe } from "../text";
 import { isPinned, type TabsState } from "./tabs";
 
@@ -18,6 +18,11 @@ export default function TabStrip({
   onClose(id: string): void;
 }) {
   const refs = useRef(new Map<string, HTMLButtonElement>());
+  // The active tab is scrolled into the strip, so a tab opened past its right edge is seen.
+  useEffect(() => {
+    // The whole tab, its × too.
+    refs.current.get(state.active)?.parentElement?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [state.active]);
   const go = (id: string) => {
     onSelect(id);
     refs.current.get(id)?.focus();
@@ -54,8 +59,9 @@ export default function TabStrip({
               }}
               onClick={() => onSelect(t.id)}
               onKeyDown={(e) => onKey(e, ix)}
+              title={name}
             >
-              {name}
+              <span className="tab-name">{name}</span>
               {n !== null && <>{" "}<span className="tab-count">{n}</span></>}
             </button>
             {!isPinned(t) && (

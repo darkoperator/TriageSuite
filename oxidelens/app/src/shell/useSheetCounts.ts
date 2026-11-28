@@ -1,6 +1,7 @@
 // The count beside each pinned case-sheet tab: the Timeline's entries and the host, account and IOC records. The
 // listing has no total, so a count is what one page of `LIMIT` holds, shown as `1000+` when a page was cut short.
-// A read is keyed by the case and its `case-changed` generation; an answer for an older one is not drawn.
+// A read is keyed by the case and its `case-changed` generation; an answer for an older one is not drawn, and the
+// numbers on screen stay until the recount's answers replace them.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { entriesList, isCmdError, newQueryId, queryCancel, recordsList } from "../api";
 import type { EntryQuery } from "../contract/generated/EntryQuery";
@@ -59,7 +60,15 @@ export function useSheetCounts(caseId: string | null, onError: (e: unknown) => v
         (e) => {
           if (mine !== version.current) return;
           inFlight.current.delete(queryId);
-          if (!isStale(e)) errorRef.current(e);
+          if (isStale(e)) return;
+          // A count that could not be re-read is not shown from before.
+          setCounts((c) => {
+            if (c.caseId !== id || !(kind in c.counts)) return c;
+            const counts = { ...c.counts };
+            delete counts[kind];
+            return { caseId: id, counts };
+          });
+          errorRef.current(e);
         },
       );
     }
@@ -77,8 +86,8 @@ export function useSheetCounts(caseId: string | null, onError: (e: unknown) => v
   }, [cancelInFlight]);
   useCaseChanged(() => {
     if (caseId === null) return;
-    // A recount is pending until its answer arrives: the old numbers are not kept, so a failed read shows none.
-    setCounts({ caseId, counts: {} });
+    // The old numbers stay until each recount replaces them, so a write does not blank the tabs; a failed recount
+    // drops its number.
     read(caseId);
   });
   return counts.caseId === caseId ? counts.counts : {};

@@ -2,7 +2,8 @@
 // case-insensitive Find everywhere counts it (`ioc_sightings`). Computed when asked, never stored: an IOC's own
 // *Find sightings*, or *Sweep all*, which runs them one IOC at a time on the one `sightings` slot with its progress
 // shown and *Cancel* stopping it. What they found lives here, in the front end, until the next `case-changed`, when it
-// is dropped and a sweep still running is stopped.
+// is dropped and a sweep still running is stopped. A sweep starts from nothing, so whatever it shows after a Cancel is
+// what that sweep found, and the IOCs it did not reach are blank; a read that is stopped leaves its IOC as it was.
 //
 // Sightings are labelled as sightings and shown beside the entries' first and last seen, never copied into them;
 // *Show hits* opens the merged tab of the find. A value the engine will not search (over 1,000 characters) says why.
@@ -18,7 +19,7 @@ import { displaySafe } from "../text";
 import { isStale, messageOf } from "./outcomes";
 import { fmt } from "./RecordSheet";
 
-export type Sighting = { state: "reading" } | { state: "found"; sightings: Sightings } | { state: "refused"; reason: string };
+export type Sighting = { state: "reading"; prev?: Sighting } | { state: "found"; sightings: Sightings } | { state: "refused"; reason: string };
 
 export interface SightingsStore {
   /** What has been found per IOC id since the last `case-changed`. */
@@ -59,8 +60,15 @@ export function useSightings(generation: number, report: (e: unknown) => void): 
       });
     }
     setSweep(null);
-    // What was being read is no longer: its "reading" goes.
-    setHeld((h) => ({ ...h, results: new Map([...h.results].filter(([, s]) => s.state !== "reading")) }));
+    // What was being read is no longer: its IOC goes back to what it showed before the read.
+    setHeld((h) => {
+      const results = new Map<number, Sighting>();
+      for (const [id, s] of h.results) {
+        const kept = s.state === "reading" ? s.prev : s;
+        if (kept !== undefined) results.set(id, kept);
+      }
+      return { ...h, results };
+    });
   }, []);
 
   // The case changed: what was found goes, and a sweep still running stops.
@@ -77,8 +85,12 @@ export function useSightings(generation: number, report: (e: unknown) => void): 
     setHeld((h) => {
       if (h.generation !== at) return h;
       const results = new Map(h.results);
-      if (s === null) results.delete(id);
-      else results.set(id, s);
+      const before = results.get(id);
+      const prev = before?.state === "reading" ? before.prev : before;
+      if (s === null) {
+        if (prev === undefined) results.delete(id);
+        else results.set(id, prev);
+      } else results.set(id, s.state === "reading" ? { state: "reading", prev } : s);
       return { generation: at, results };
     });
   }, []);
@@ -124,6 +136,8 @@ export function useSightings(generation: number, report: (e: unknown) => void): 
     const mine = run.current;
     const at = gen.current;
     const live = () => mine === run.current && at === gen.current;
+    // A sweep starts from nothing: after a Cancel, every count shown is this sweep's.
+    setHeld((h) => (h.generation === at ? { generation: at, results: new Map() } : h));
     setSweep({ generation: at, done: 0, total: null });
     void (async () => {
       try {
@@ -225,9 +239,9 @@ export function SightingsPanel({ ioc, store }: { ioc: IocRecord; store: Sighting
             <dt>hosts</dt>
             <dd>{found.hosts.length === 0 ? "none" : displaySafe(found.hosts.join(", "))}</dd>
             <dt>first sighting</dt>
-            <dd>{found.first === null ? "no UTC time" : displaySafe(found.first)}</dd>
+            <dd>{found.first === null ? "no UTC time" : displaySafe(found.first_shown ?? found.first)}</dd>
             <dt>last sighting</dt>
-            <dd>{found.last === null ? "no UTC time" : displaySafe(found.last)}</dd>
+            <dd>{found.last === null ? "no UTC time" : displaySafe(found.last_shown ?? found.last)}</dd>
           </dl>
           <button type="button" className="link-button" aria-label="Show hits" onClick={showHits}>
             Show hits →

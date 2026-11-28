@@ -24,4 +24,9 @@ hosts: Array<string>,
  * whose primary time is UTC, as Find renders it. A time whose zone is
  * not known is never compared with a UTC one, so it is left out.
  */
-first: string | null, last: string | null, };
+first: string | null, last: string | null, 
+/**
+ * `first` and `last` as the case's display zone shows them (as a
+ * record's `first_seen_shown` is), what the Sightings panel shows.
+ */
+first_shown: string | null, last_shown: string | null, };

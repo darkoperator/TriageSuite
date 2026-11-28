@@ -248,6 +248,9 @@ export function shownEntry(r: MockRecords, e: StoredEntry): Entry {
   return { ...e, hosts, evidence_rows, time_shown, time_us: e.time === null ? null : epochMicros(e.time), links, mark };
 }
 
+/** A UTC time as the mock's display zone (UTC) shows it. */
+const inZone = (t: string | null) => (t === null ? null : t.replace("T", " ").replace(/Z$/, ""));
+
 function shownRecord(r: MockRecords, kind: RecordKind, x: StoredRecord): CaseRecord {
   const linked = r.links.filter((l) => l.kind === kind && l.id === x.id).map((l) => r.entries.get(l.entry)).filter((e) => e !== undefined);
   const times = linked.map((e) => e.time).filter((t): t is string => t !== null).sort();
@@ -255,7 +258,6 @@ function shownRecord(r: MockRecords, kind: RecordKind, x: StoredRecord): CaseRec
   const first = times[0] ?? null;
   const last = times[times.length - 1] ?? null;
   // The mock's display zone is UTC (see `shownEntry`): the engine's text of a UTC time, `T` and `Z` dropped.
-  const inZone = (t: string | null) => (t === null ? null : t.replace("T", " ").replace(/Z$/, ""));
   const counted = { entries: linked.length, first_seen: first, last_seen: last, first_seen_shown: inZone(first), last_seen_shown: inZone(last) };
   if (kind === "host") return { kind, ...(x as HostRecord), ...counted };
   if (kind === "account") return { kind, ...(x as unknown as AccountRecord), ...counted, hosts_seen: hostsSeen };
@@ -465,7 +467,9 @@ export function sightings(r: MockRecords, rows: Rows, id: number): Sightings {
     if (facts.time) times.push(facts.time);
   }
   times.sort();
-  return { hits, relations: [...relations].sort(), hosts: [...hosts].sort(), first: times[0] ?? null, last: times[times.length - 1] ?? null };
+  const first = times[0] ?? null;
+  const last = times[times.length - 1] ?? null;
+  return { hits, relations: [...relations].sort(), hosts: [...hosts].sort(), first, last, first_shown: inZone(first), last_shown: inZone(last) };
 }
 
 /** Account `id`'s 4624 and 4625 rows by host and `LogonType`, from the mock's `UserName`, `EventId` and `LogonType`. */

@@ -10,8 +10,9 @@
 // text (the closest first), 200 at a time with *Show more*, so every host in the case can be picked.
 //
 // Keys on the table (inactive while a text field has focus): ↑/↓ move the selection, N new entry, Enter edit (the
-// editor's first field), R mark reviewed (a refusal is shown in the editor, never in a dialog), Del remove (the engine
-// keeps the evidence rows in their datasets).
+// editor's first field), R mark reviewed (a refusal is shown in the editor, never in a dialog), Del remove: it asks once,
+// as a record's Delete does, because it also clears the Malicious mark the entry gives its rows (the engine keeps the
+// rows themselves in their datasets).
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { entriesList, entryDelete, recordsList, tactics as readTactics } from "../api";
 import type { CaseRecord } from "../contract/generated/CaseRecord";
@@ -27,7 +28,7 @@ import EntryEditor, { NewEntryForm, useReview } from "./EntryEditor";
 import HostLanes, { NO_HOST } from "./HostLanes";
 import MarkGlyph from "./MarkGlyph";
 import { groupCount } from "./RecordSheet";
-import { messageOf, reportFailure } from "./outcomes";
+import { isStale, messageOf, reportFailure } from "./outcomes";
 import RecordDialog from "./RecordDialog";
 import { useCaseRead } from "./useCaseRead";
 import { usePagedRead } from "./usePagedRead";
@@ -74,6 +75,7 @@ export default function TimelineSheet({ tab, active }: TabBodyProps): ReactNode 
   const [creating, setCreating] = useState(false);
   const [focusSeq, setFocusSeq] = useState(0);
   const [pickingHost, setPickingHost] = useState(false);
+  const [deleting, setDeleting] = useState<Entry | null>(null);
   const review = useReview();
 
   const query: EntryQuery = useMemo(
@@ -172,14 +174,10 @@ export default function TimelineSheet({ tab, active }: TabBodyProps): ReactNode 
     t.querySelector<HTMLElement>(`tr[data-entry="${selected}"]`)?.focus();
   }, [selected]);
 
-  const remove = async (id: number) => {
+  /** After the dialog's Delete: the next entry (else the one before) takes the selection. */
+  const removed = (id: number) => {
     const at = order.indexOf(id);
-    try {
-      await entryDelete(id);
-      setSelected((s) => (s === id ? (order[at + 1] ?? order[at - 1] ?? null) : s));
-    } catch (e) {
-      reportFailure(e, reportError);
-    }
+    setSelected((s) => (s === id ? (order[at + 1] ?? order[at - 1] ?? null) : s));
   };
 
   // The sheet's keys, one path for the table and the Host lanes: they act on the entry whose row or glyph has the focus
@@ -203,7 +201,8 @@ export default function TimelineSheet({ tab, active }: TabBodyProps): ReactNode 
       select(target);
       review.run(target);
     } else if (e.key === "Delete") {
-      if (target !== null) void remove(target);
+      const entry = target === null ? undefined : listed?.value?.items.find((x) => x.id === target);
+      if (entry) setDeleting(entry);
     } else {
       return;
     }
@@ -320,6 +319,13 @@ export default function TimelineSheet({ tab, active }: TabBodyProps): ReactNode 
         </div>
       )}
       </div>
+      {deleting && (
+        <DeleteEntryDialog
+          entry={deleting}
+          onClose={() => setDeleting(null)}
+          onDone={() => removed(deleting.id)}
+        />
+      )}
       {statusText !== null && (
         <div className="sheet-foot">
           <span>{statusText}</span>
@@ -331,6 +337,41 @@ export default function TimelineSheet({ tab, active }: TabBodyProps): ReactNode 
         </div>
       )}
     </div>
+  );
+}
+
+// ---- Del ----------------------------------------------------------------------------------------------------------------
+/** Del asks once: the engine tombstones the entry and drops its links and evidence, so its rows lose the Malicious mark
+ *  it gave them; the rows themselves stay in their datasets. */
+function DeleteEntryDialog({ entry, onClose, onDone }: { entry: Entry; onClose(): void; onDone(): void }): ReactNode {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await entryDelete(entry.id);
+      onClose();
+      onDone();
+    } catch (e) {
+      setBusy(false);
+      if (!isStale(e)) setError(messageOf(e));
+    }
+  };
+  const n = entry.evidence_rows;
+  const rows = n === 0 ? "It has no evidence rows." : `Its ${fmt(n)} evidence ${n === 1 ? "row loses" : "rows lose"} the Malicious mark; the rows stay in their datasets.`;
+  return (
+    <RecordDialog label={`Delete E-${entry.id}`} onClose={onClose} error={error}>
+      <p className="form-hint">{`Delete E-${entry.id} ${displaySafe(entry.title)}? ${rows}`}</p>
+      <div className="form-buttons">
+        <button type="button" disabled={busy} onClick={() => void go()}>
+          Delete
+        </button>
+        <button type="button" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+    </RecordDialog>
   );
 }
 

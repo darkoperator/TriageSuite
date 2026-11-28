@@ -429,6 +429,10 @@ pub struct Sightings {
     /// not known is never compared with a UTC one, so it is left out.
     pub first: Option<String>,
     pub last: Option<String>,
+    /// `first` and `last` as the case's display zone shows them (as a
+    /// record's `first_seen_shown` is), what the Sightings panel shows.
+    pub first_shown: Option<String>,
+    pub last_shown: Option<String>,
 }
 
 /// The sightings of live IOC `ioc_id`: `find` (`FindMode::Exact`) for its
@@ -497,6 +501,8 @@ fn sightings(
         hosts: Vec::new(),
         first: None,
         last: None,
+        first_shown: None,
+        last_shown: None,
     };
     for hit in found.hits {
         out.hits += hit.count;
@@ -511,6 +517,14 @@ fn sightings(
     }
     out.relations = relations.into_iter().collect();
     out.hosts = hosts.into_iter().collect();
+    let zone = stored_zone(case.conn())?;
+    let shown = |t: &Option<String>| {
+        t.as_deref()
+            .and_then(|t| triage_core::timestamp::zone::render_utc_text(t, &zone))
+            .map(|r| r.local)
+    };
+    out.first_shown = shown(&out.first);
+    out.last_shown = shown(&out.last);
     Ok(out)
 }
 
