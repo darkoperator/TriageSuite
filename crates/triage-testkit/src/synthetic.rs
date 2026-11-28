@@ -4,7 +4,7 @@
 //! extraction and orchestration, not parsing.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const CLIENT_INFO_PLATFORM: &str = "Microsoft Windows 11 Enterprise";
 const CLIENT_INFO_VERSION: &str = "23H2";
@@ -122,7 +122,7 @@ pub fn write_executable(path: &Path, body: &str) {
 /// creates a directory holding a `report.txt` (`as_dir == true`). Enough to
 /// exercise real orchestration and chaining without the actual binaries.
 #[cfg(unix)]
-pub fn write_stub(dir: &Path, name: &str, output_flag: &str, as_dir: bool) -> PathBuf {
+pub fn write_stub(dir: &Path, name: &str, output_flag: &str, as_dir: bool) -> std::path::PathBuf {
     let produce = if as_dir {
         "mkdir -p \"$a\"\n    echo stub > \"$a/report.txt\""
     } else {

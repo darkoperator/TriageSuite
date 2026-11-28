@@ -297,11 +297,15 @@ pub fn archive_entries(
         archive_path: r.archive.display().to_string(),
         size_bytes: size_of(&r.archive),
         status: r.into(),
-        extracted_to: r
-            .dest
-            .strip_prefix(out_root)
-            .ok()
-            .map(|p| p.display().to_string()),
+        // `/`-separated on every platform, like the other relative paths the
+        // run records (`output_hashes`), so the manifest does not depend on
+        // the OS that wrote it.
+        extracted_to: r.dest.strip_prefix(out_root).ok().map(|p| {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
+        }),
         files_written: r.files_written,
         bytes_written: r.bytes_written,
         skipped_entries: r.skipped_entries,

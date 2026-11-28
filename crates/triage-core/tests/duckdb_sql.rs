@@ -314,7 +314,12 @@ fn a_rendered_read_csv_pins_every_reader_option() {
 #[test]
 fn paths_are_absolute_and_escaped() {
     let sql = render_sql(&one_dataset_inventory());
-    assert!(sql.contains("'/abs/o''brien/HOST-A/a.csv'"), "{sql}");
+    // Joined the way the renderer joins it: on Windows `Path::join` puts a
+    // `\` between the root and the stored relative path.
+    let absolute = std::path::Path::new("/abs/o'brien").join("HOST-A/a.csv");
+    let expected = format!("'{}'", absolute.display().to_string().replace('\'', "''"));
+    assert!(expected.starts_with("'/abs/o''brien"), "{expected}");
+    assert!(sql.contains(&expected), "{sql}");
 }
 
 /// The typed view replaces the column in place and adds a text companion,

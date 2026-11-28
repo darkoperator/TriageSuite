@@ -294,6 +294,7 @@ fn write_process_log(
 mod tests {
     use super::*;
     use crate::capture::test_host;
+    #[cfg(unix)]
     use std::fs;
     use tempfile::TempDir;
     #[cfg(unix)]
@@ -337,6 +338,7 @@ mod tests {
 
     /// A config whose only difference from the defaults is that the two
     /// binaries resolve to the given paths.
+    #[cfg(unix)]
     fn config_with_bins(hayabusa: &Path, takajo: &Path) -> ResolvedConfig {
         let mut resolved = ResolvedConfig::default();
         resolved.hayabusa.bin = hayabusa.to_str().unwrap().to_string();
@@ -345,6 +347,7 @@ mod tests {
     }
 
     /// A config that runs exactly one invocation: hayabusa-csv against `bin`.
+    #[cfg(unix)]
     fn csv_only_config(bin: &Path) -> ResolvedConfig {
         let mut resolved = ResolvedConfig::default();
         resolved.hayabusa.bin = bin.to_str().unwrap().to_string();
@@ -354,6 +357,7 @@ mod tests {
         resolved
     }
 
+    #[cfg(unix)]
     fn stub_dir(td: &TempDir) -> PathBuf {
         let dir = td.path().join("bin");
         fs::create_dir_all(&dir).unwrap();

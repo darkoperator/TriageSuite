@@ -383,10 +383,16 @@ mod tests {
             eprintln!("captures absent; skipping");
             return;
         };
-        let raw = std::fs::read(path).unwrap();
+        // Windows names a prefetch file `<EXE>-<HASH>.pf`, and the captures
+        // hold several MSEDGE files, one per install path; which one the
+        // walk finds first depends on directory order. The hash to expect is
+        // the one in the found file's own name.
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        let named_hash = u32::from_str_radix(name.rsplit_once('-').unwrap().1, 16).unwrap();
+        let raw = std::fs::read(&path).unwrap();
         let pf = parse_file_bytes(&raw).unwrap();
         assert_eq!(pf.executable_name, "MSEDGE.EXE");
-        assert_eq!(pf.hash, 0x37D25F9E);
+        assert_eq!(pf.hash, named_hash, "{}", path.display());
         assert!(matches!(pf.version, 30 | 31));
         assert!(pf.run_count >= 1);
         assert!(!pf.run_times.is_empty() && pf.run_times.len() <= 8);

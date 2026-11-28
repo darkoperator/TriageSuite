@@ -215,6 +215,7 @@ mod tests {
     /// on purpose -- a thread parked in `open` cannot be interrupted, and the
     /// harness's process exit reaps it. Ten seconds against a call that
     /// returns in microseconds is a margin, not a race.
+    #[cfg(unix)]
     fn within<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

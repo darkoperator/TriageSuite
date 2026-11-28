@@ -1314,7 +1314,9 @@ fn a_merge_failure_names_the_dataset_and_the_reason_in_the_process_log() {
     let out = td.path().join("out");
     let collection = out.join(format!("Processed-WS01-{PINNED_STAMP}"));
     let stem = format!("{PINNED_STAMP}_LETriage_results");
-    let merged_path = collection.join(format!("FileSystem/{stem}.csv"));
+    // Joined part by part: the log names the path in native separators, and
+    // on Windows a joined "FileSystem/x.csv" keeps its "/".
+    let merged_path = collection.join("FileSystem").join(format!("{stem}.csv"));
     // Non-empty, so the rename cannot succeed on any platform's
     // rename-onto-an-empty-directory semantics.
     std::fs::create_dir_all(merged_path.join("occupied")).unwrap();

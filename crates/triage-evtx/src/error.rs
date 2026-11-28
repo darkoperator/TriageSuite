@@ -15,7 +15,10 @@ pub enum EvtxTriageError {
     #[error("Map YAML parse error in {path}: {source}")]
     MapYaml {
         path: std::path::PathBuf,
-        source: serde_yml::Error,
+        // Boxed: inline, this variant is the enum's largest, and with
+        // Windows' 32-byte PathBuf it pushes every Result past clippy's
+        // large-error limit.
+        source: Box<serde_yml::Error>,
     },
     #[error("{0}")]
     Argument(String),
@@ -39,7 +42,7 @@ impl EvtxTriageError {
     pub fn map_yaml(path: impl Into<std::path::PathBuf>, source: serde_yml::Error) -> Self {
         Self::MapYaml {
             path: path.into(),
-            source,
+            source: Box::new(source),
         }
     }
 }

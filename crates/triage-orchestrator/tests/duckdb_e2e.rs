@@ -13,19 +13,41 @@ use triage_core::output::duckdb::types::{ColumnType, DatasetColumnTypes, SqlType
 use triage_core::output::published::{DatasetKey, OutputFormat, PublishedFile};
 
 /// Run `sql` then `query`, returning stdout as pipe-separated rows.
+///
+/// The script goes in on stdin, not as a `-c` argument: Windows caps a
+/// command line at 32,767 characters, which a few views' SQL exceeds (OS
+/// error 206). Rows come back `\n`-separated on every platform; the Windows
+/// CLI ends them with `\r\n`.
 fn duckdb_query(binary: &Path, sql: &str, query: &str) -> String {
+    use std::io::Write;
     let script = format!("{sql}\n{query}\n");
-    let output = std::process::Command::new(binary)
-        .args(["-noheader", "-list", "-nullvalue", "", "-c", &script])
-        .output()
+    let mut child = std::process::Command::new(binary)
+        .args(["-noheader", "-list", "-nullvalue", ""])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .expect("run duckdb");
+    // Written from a thread while this one drains stdout and stderr, so
+    // neither side blocks on a full pipe; dropping stdin closes it.
+    let mut stdin = child.stdin.take().expect("stdin");
+    let bytes = script.clone().into_bytes();
+    let writer = std::thread::spawn(move || stdin.write_all(&bytes));
+    let output = child.wait_with_output().expect("run duckdb");
+    writer
+        .join()
+        .expect("stdin writer")
+        .expect("write the script to duckdb");
     assert!(
         output.status.success(),
         "duckdb failed:\nstdout: {}\nstderr: {}\nsql:\n{script}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    String::from_utf8_lossy(&output.stdout).trim().to_string()
+    String::from_utf8_lossy(&output.stdout)
+        .replace("\r\n", "\n")
+        .trim()
+        .to_string()
 }
 
 fn write_csv(root: &Path, rel: &str, body: &str) -> std::path::PathBuf {
