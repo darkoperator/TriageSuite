@@ -55,7 +55,7 @@ fn a_pivot_reads_the_catalog_once_however_many_relations_there_are() {
         let find_req = || req("203.0.113.7", FindMode::Contains);
         [
             statements(case, |c| {
-                find(c, &find_req(), &mut |_, _| true).unwrap();
+                find(c, &find_req(), "UTC", &mut |_| true).unwrap();
             }),
             statements(case, |c| {
                 around(c, "WS01", "2026-01-05T02:15:44.380000Z", 60).unwrap();
@@ -101,7 +101,13 @@ fn a_search_tests_each_cell_and_an_exact_find_asks_for_equality() {
     let (_d, case) = loaded();
     let ran = |call: &dyn Fn(&oxl_engine::Case)| case.statements_during(|| call(&case)).unwrap().1;
     let mut searches = ran(&|c| {
-        find(c, &req("svc_backup", FindMode::Contains), &mut |_, _| true).unwrap();
+        find(
+            c,
+            &req("svc_backup", FindMode::Contains),
+            "UTC",
+            &mut |_| true,
+        )
+        .unwrap();
     });
     searches.extend(ran(&|c| {
         let q = oxl_engine::GridQuery {
@@ -120,7 +126,7 @@ fn a_search_tests_each_cell_and_an_exact_find_asks_for_equality() {
         "{searches:#?}"
     );
     let exact = ran(&|c| {
-        find(c, &req("_", FindMode::Exact), &mut |_, _| true).unwrap();
+        find(c, &req("_", FindMode::Exact), "UTC", &mut |_| true).unwrap();
     });
     let finds: Vec<&String> = exact.iter().filter(|s| s.contains("unnest(")).collect();
     assert!(!finds.is_empty(), "{exact:#?}");
@@ -202,7 +208,7 @@ fn a_host_matches_without_regard_to_case_and_an_unknown_one_is_not_found() {
 
     let mut by_host = req("svc_backup", FindMode::Exact);
     by_host.hosts = s(&["srv01"]);
-    let found = find(&case, &by_host, &mut |_, _| true).unwrap();
+    let found = find(&case, &by_host, "UTC", &mut |_| true).unwrap();
     assert_eq!(found.hits.len(), 1);
     assert_eq!(found.hits[0].host.as_deref(), Some("SRV01"));
     assert!(
@@ -219,7 +225,8 @@ fn a_host_matches_without_regard_to_case_and_an_unknown_one_is_not_found() {
                 hosts: s(&["WS01", "NOPE"]),
                 ..req("x", FindMode::Contains)
             },
-            &mut |_, _| true,
+            "UTC",
+            &mut |_| true,
         )
         .unwrap_err(),
         merged_rows(
@@ -405,9 +412,12 @@ fn every_pivot_says_how_its_times_are_zoned() {
         "unknown"
     );
 
-    let found = find(&case, &req("203.0.113.7", FindMode::Exact), &mut |_, _| {
-        true
-    })
+    let found = find(
+        &case,
+        &req("203.0.113.7", FindMode::Exact),
+        "UTC",
+        &mut |_| true,
+    )
     .unwrap();
     let hit = |rel: &str| {
         found
@@ -433,6 +443,7 @@ fn every_pivot_says_how_its_times_are_zoned() {
         oxl_engine::StackOrder::Rarest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert_eq!(st.time_semantics, Some(TimeSemantics::Utc));
@@ -445,12 +456,16 @@ fn every_pivot_says_how_its_times_are_zoned() {
         oxl_engine::StackOrder::Rarest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert_eq!(st.time_semantics, None);
-    let found = find(&case, &req("203.0.113.7", FindMode::Exact), &mut |_, _| {
-        true
-    })
+    let found = find(
+        &case,
+        &req("203.0.113.7", FindMode::Exact),
+        "UTC",
+        &mut |_| true,
+    )
     .unwrap();
     assert_eq!(
         found
@@ -466,9 +481,12 @@ fn every_pivot_says_how_its_times_are_zoned() {
 #[test]
 fn exact_find_attributes_hits_to_dataset_column_and_host() {
     let (_d, case) = loaded();
-    let r = find(&case, &req("203.0.113.7", FindMode::Exact), &mut |_, _| {
-        true
-    })
+    let r = find(
+        &case,
+        &req("203.0.113.7", FindMode::Exact),
+        "UTC",
+        &mut |_| true,
+    )
     .unwrap();
     assert_eq!(r.hits.len(), 1);
     let h = &r.hits[0];
@@ -521,7 +539,8 @@ fn contains_find_reaches_packed_fields_and_loose_files() {
     let r = find(
         &case,
         &req("203.0.113.7", FindMode::Contains),
-        &mut |_, _| true,
+        "UTC",
+        &mut |_| true,
     )
     .unwrap();
     let got: Vec<_> = r
@@ -545,22 +564,26 @@ fn contains_find_reaches_packed_fields_and_loose_files() {
 #[test]
 fn find_is_case_insensitive_and_literal() {
     let (_d, case) = loaded();
-    let r = find(&case, &req("SVCH0ST.EXE", FindMode::Exact), &mut |_, _| {
-        true
-    })
+    let r = find(
+        &case,
+        &req("SVCH0ST.EXE", FindMode::Exact),
+        "UTC",
+        &mut |_| true,
+    )
     .unwrap();
     // evtx PayloadData1 1 + prefetch 1; "svch0st.exe:443" is not a whole-cell match.
     assert_eq!(r.hits.iter().map(|h| h.count).sum::<u64>(), 2);
     assert!(find(
         &case,
         &req("svc%backup", FindMode::Contains),
-        &mut |_, _| true
+        "UTC",
+        &mut |_| true
     )
     .unwrap()
     .hits
     .is_empty());
     assert!(
-        find(&case, &req("s_c", FindMode::Contains), &mut |_, _| true)
+        find(&case, &req("s_c", FindMode::Contains), "UTC", &mut |_| true)
             .unwrap()
             .hits
             .is_empty()
@@ -571,7 +594,7 @@ fn find_is_case_insensitive_and_literal() {
 fn the_host_column_is_not_searched() {
     let (_d, case) = loaded();
     // Computer is the source's own column; _triage_host only restates the host.
-    let r = find(&case, &req("SRV01", FindMode::Exact), &mut |_, _| true).unwrap();
+    let r = find(&case, &req("SRV01", FindMode::Exact), "UTC", &mut |_| true).unwrap();
     let got: Vec<_> = r
         .hits
         .iter()
@@ -585,7 +608,7 @@ fn host_and_time_scope_narrow_the_search() {
     let (_d, mut case) = loaded();
     let mut by_host = req("svc_backup", FindMode::Exact);
     by_host.hosts = s(&["SRV01"]);
-    let r = find(&case, &by_host, &mut |_, _| true).unwrap();
+    let r = find(&case, &by_host, "UTC", &mut |_| true).unwrap();
     let got: Vec<_> = r
         .hits
         .iter()
@@ -604,7 +627,7 @@ fn host_and_time_scope_narrow_the_search() {
     let mut by_time = req("203.0.113.7", FindMode::Exact);
     by_time.from = Some("2026-01-05T02:15:00Z".into());
     by_time.to = Some("2026-01-05T02:16:00Z".into());
-    let r = find(&case, &by_time, &mut |_, _| true).unwrap();
+    let r = find(&case, &by_time, "UTC", &mut |_| true).unwrap();
     assert_eq!(r.hits.len(), 1);
     assert_eq!(r.hits[0].count, 1);
     assert_eq!(
@@ -617,7 +640,7 @@ fn host_and_time_scope_narrow_the_search() {
 
     // A time scope leaves out a relation with no primary time.
     set_primary_time(&mut case, "petriage_timeline", None, &analyst()).unwrap();
-    let r = find(&case, &by_time, &mut |_, _| true).unwrap();
+    let r = find(&case, &by_time, "UTC", &mut |_| true).unwrap();
     assert_eq!(
         r.searched,
         s(&["evtxtriage_events", "ext_hayabusa_csv_timeline"])
@@ -637,7 +660,7 @@ fn a_host_scope_skips_relations_without_a_host_column() {
     .unwrap();
     let mut q = req("203.0.113.7", FindMode::Contains);
     q.hosts = s(&["WS01"]);
-    let r = find(&case, &q, &mut |_, _| true).unwrap();
+    let r = find(&case, &q, "UTC", &mut |_| true).unwrap();
     assert!(!r.searched.contains(&"fw_csv".to_string()));
     assert!(r.hits.iter().all(|h| h.host.as_deref() == Some("WS01")));
 }
@@ -649,8 +672,9 @@ fn progress_is_called_per_relation_and_can_cancel() {
     let r = find(
         &case,
         &req("203.0.113.7", FindMode::Contains),
-        &mut |rel, hits| {
-            seen.push((rel.to_string(), hits.len()));
+        "UTC",
+        &mut |step| {
+            seen.push((step.relation.to_string(), step.hits.len()));
             true
         },
     )
@@ -664,12 +688,28 @@ fn progress_is_called_per_relation_and_can_cancel() {
         ]
     );
     assert!(!r.cancelled);
+    // Each step says how far the find is and how far it will go (ruling
+    // R-11c), the total known from the first; the answer carries it too.
+    let mut steps: Vec<(u32, u32)> = Vec::new();
+    let whole = find(
+        &case,
+        &req("203.0.113.7", FindMode::Contains),
+        "UTC",
+        &mut |step| {
+            steps.push((step.searched, step.total));
+            true
+        },
+    )
+    .unwrap();
+    assert_eq!(steps, [(1, 3), (2, 3), (3, 3)]);
+    assert_eq!((whole.searched.len(), whole.total), (3, 3));
 
     let mut calls = 0;
     let r = find(
         &case,
         &req("203.0.113.7", FindMode::Contains),
-        &mut |_, _| {
+        "UTC",
+        &mut |_| {
             calls += 1;
             false
         },
@@ -678,6 +718,10 @@ fn progress_is_called_per_relation_and_can_cancel() {
     assert_eq!(calls, 1);
     assert!(r.cancelled);
     assert_eq!(r.searched.len(), 1);
+    assert_eq!(
+        r.total, 3,
+        "a cancelled find still says how many it set out to search"
+    );
     assert_eq!(r.hits.len(), 1);
 }
 
@@ -686,7 +730,7 @@ fn an_empty_relation_is_searched_without_hits() {
     let d = tempfile::tempdir().unwrap();
     let mut case = new_case(d.path());
     load_run(&mut case, &empty_dataset(d.path()), &analyst()).unwrap();
-    let r = find(&case, &req("x", FindMode::Contains), &mut |_, _| true).unwrap();
+    let r = find(&case, &req("x", FindMode::Contains), "UTC", &mut |_| true).unwrap();
     assert!(r.hits.is_empty());
     assert_eq!(r.no_hit, s(&["rbtriage_main"]));
     let Listing {
@@ -707,7 +751,7 @@ fn empty_or_oversized_values_are_invalid() {
     let (_d, case) = loaded();
     let long = "a".repeat(MAX_VALUE + 1);
     for value in ["", long.as_str()] {
-        let e = find(&case, &req(value, FindMode::Contains), &mut |_, _| true).unwrap_err();
+        let e = find(&case, &req(value, FindMode::Contains), "UTC", &mut |_| true).unwrap_err();
         assert!(matches!(e, EngineError::Invalid(_)), "{e}");
         let e = merged_rows(
             &case,
@@ -720,12 +764,17 @@ fn empty_or_oversized_values_are_invalid() {
     }
     // The cap counts characters, not bytes.
     let at_cap = "é".repeat(MAX_VALUE);
-    assert!(find(&case, &req(&at_cap, FindMode::Contains), &mut |_, _| true).is_ok());
+    assert!(
+        find(&case, &req(&at_cap, FindMode::Contains), "UTC", &mut |_| {
+            true
+        })
+        .is_ok()
+    );
 
     for bad in ["2026-01-05 02:15:00", "yesterday", "2026-02-30T00:00:00Z"] {
         let mut q = req("x", FindMode::Contains);
         q.from = Some(bad.into());
-        let e = find(&case, &q, &mut |_, _| true).unwrap_err();
+        let e = find(&case, &q, "UTC", &mut |_| true).unwrap_err();
         assert!(matches!(e, EngineError::Invalid(_)), "{bad}: {e}");
     }
 }
@@ -955,7 +1004,7 @@ fn hosts_not_seen_covers_searched_relations_only() {
     let mut q = req("svc_backup", FindMode::Exact);
     q.from = Some("2026-01-05T00:00:00Z".into());
     q.to = Some("2026-01-06T00:00:00Z".into());
-    let r = find(&case, &q, &mut |_, _| true).unwrap();
+    let r = find(&case, &q, "UTC", &mut |_| true).unwrap();
     assert!(
         !r.searched.contains(&"users_csv".to_string()),
         "{:?}",
@@ -970,7 +1019,8 @@ fn hosts_not_seen_covers_searched_relations_only() {
     let r = find(
         &case,
         &req("nobody-has-this", FindMode::Exact),
-        &mut |_, _| true,
+        "UTC",
+        &mut |_| true,
     )
     .unwrap();
     assert!(r.searched.contains(&"users_csv".to_string()));
@@ -1038,7 +1088,7 @@ fn subnet_matches_inside_packed_fields_and_not_lookalikes() {
          9,src=198.51.100.4 dst=203.0.113.7\n",
     );
     let subnet = req("203.0.113.7", FindMode::Subnet24);
-    let r = find(&case, &subnet, &mut |_, _| true).unwrap();
+    let r = find(&case, &subnet, "UTC", &mut |_| true).unwrap();
     assert_eq!(counts_by_column(&r), [("v".to_string(), 4)]);
     let mut got = find_ids(&case, &subnet, 100).unwrap();
     got.sort_unstable();
@@ -1047,7 +1097,8 @@ fn subnet_matches_inside_packed_fields_and_not_lookalikes() {
     let other = find(
         &case,
         &req("203.0.113.200", FindMode::Subnet24),
-        &mut |_, _| true,
+        "UTC",
+        &mut |_| true,
     )
     .unwrap();
     assert_eq!(counts_by_column(&other), [("v".to_string(), 4)]);
@@ -1056,7 +1107,8 @@ fn subnet_matches_inside_packed_fields_and_not_lookalikes() {
     let contains = find(
         &case,
         &req("203.0.113.7", FindMode::Contains),
-        &mut |_, _| true,
+        "UTC",
+        &mut |_| true,
     )
     .unwrap();
     assert_eq!(counts_by_column(&contains), [("v".to_string(), 3)]);
@@ -1082,7 +1134,7 @@ fn subnet_refuses_non_ipv4() {
         "(^|.)",
         "203.0.113.7\u{202E}",
     ] {
-        let e = find(&case, &req(value, FindMode::Subnet24), &mut |_, _| true).unwrap_err();
+        let e = find(&case, &req(value, FindMode::Subnet24), "UTC", &mut |_| true).unwrap_err();
         match &e {
             EngineError::Invalid(m) => {
                 assert!(m.contains("/24 needs an IPv4 address"), "{value:?}: {m}")
@@ -1113,7 +1165,7 @@ fn find_hostile_values_are_literal() {
          8,a b\n",
     );
     let found = |value: &str, mode: FindMode| {
-        let r = find(&case, &req(value, mode), &mut |_, _| true).unwrap();
+        let r = find(&case, &req(value, mode), "UTC", &mut |_| true).unwrap();
         r.hits.iter().map(|h| h.count).sum::<u64>()
     };
     let rows_of = |value: &str, mode: FindMode| {
@@ -1140,7 +1192,7 @@ fn find_hostile_values_are_literal() {
     let long = "a".repeat(MAX_VALUE + 1);
     for mode in [FindMode::Exact, FindMode::Contains, FindMode::Subnet24] {
         for value in [long.as_str(), ""] {
-            let e = find(&case, &req(value, mode), &mut |_, _| true).unwrap_err();
+            let e = find(&case, &req(value, mode), "UTC", &mut |_| true).unwrap_err();
             assert!(matches!(e, EngineError::Invalid(_)), "{mode:?}: {e}");
             let e = find_ids(&case, &req(value, mode), 10).unwrap_err();
             assert!(matches!(e, EngineError::Invalid(_)), "{mode:?}: {e}");
@@ -1156,7 +1208,7 @@ fn mark_all_refuses_over_the_cap_with_the_count() {
     let (_d, case) = csv_case("ks", "id,a,b\n1,k,k\n2,k,x\n3,x,k\n4,x,x\n5,y,y\n");
     let k = req("k", FindMode::Exact);
     // Four matching cells in three rows.
-    let r = find(&case, &k, &mut |_, _| true).unwrap();
+    let r = find(&case, &k, "UTC", &mut |_| true).unwrap();
     assert_eq!(r.hits.iter().map(|h| h.count).sum::<u64>(), 4);
     let mut got = find_ids(&case, &k, 3).unwrap();
     assert_eq!(got.len(), 3);
@@ -1297,4 +1349,53 @@ fn mark_all_cancel_stops_a_running_statement() {
     let set = AtomicBool::new(true);
     let e = oxl_engine::find_row_ids(&case, &k, 10, &set).unwrap_err();
     assert_eq!(e.to_string(), "invalid: cancelled");
+}
+
+/// Ruling R-11d: a hit's first and last times are also shown on the
+/// request's display zone's clock; a time the catalog cannot place (`?tz`)
+/// is shown as written, whatever the zone.
+#[test]
+fn find_hits_show_their_times_on_the_display_zone() {
+    let (d, mut case) = loaded();
+    load_file(
+        &mut case,
+        &loose_fw_csv(d.path()),
+        FileOptions::default(),
+        None,
+        &analyst(),
+    )
+    .unwrap();
+    let ip = req("203.0.113.7", FindMode::Exact);
+    let madrid = find(&case, &ip, "Europe/Madrid", &mut |_| true).unwrap();
+    let utc = find(&case, &ip, "UTC", &mut |_| true).unwrap();
+    let hit = |r: &oxl_engine::FindResult, rel: &str| {
+        r.hits.iter().find(|h| h.relation == rel).unwrap().clone()
+    };
+    // WS01's failed logon at 02:13:58.204 UTC, the first of three; Madrid
+    // is an hour ahead in January.
+    let events = hit(&madrid, "evtxtriage_events");
+    assert_eq!(events.first.as_deref(), Some("2026-01-05T02:13:58.204000Z"));
+    assert_eq!(
+        events.first_shown.as_deref(),
+        Some("2026-01-05 03:13:58.204000")
+    );
+    assert_eq!(
+        events.last_shown.as_deref(),
+        Some("2026-01-05 03:15:46.018000")
+    );
+    let in_utc = hit(&utc, "evtxtriage_events");
+    assert_eq!(in_utc.first, events.first);
+    assert_eq!(
+        in_utc.first_shown.as_deref(),
+        Some("2026-01-05 02:13:58.204000")
+    );
+    // The firewall log's time has no zone: as written in either zone.
+    let fw = hit(&madrid, "fw_csv");
+    assert_eq!(fw.time_semantics, Some(TimeSemantics::Unknown));
+    // Its earliest matching row, 23:41 the evening before, as the file wrote it.
+    assert_eq!(fw.first_shown.as_deref(), Some("2026-01-04 23:41:00"));
+    assert_eq!(fw.first_shown, hit(&utc, "fw_csv").first_shown);
+    // A zone this build does not know is refused before anything is read.
+    let e = find(&case, &ip, "Not/AZone", &mut |_| true).unwrap_err();
+    assert_eq!(e.code(), "invalid");
 }

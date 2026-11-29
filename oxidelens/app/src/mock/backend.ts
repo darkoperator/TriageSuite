@@ -13,7 +13,8 @@
 // The Overview, Find, Stack, SQL and notebook commands answer from the recorded fixtures (`record_fixtures`), whose
 // relations are the engine fixtures' (`evtxtriage_events`...), not the mock's own. `find_run` streams `find-progress`
 // per relation of the recorded find, `setMockFindDelay` apart, and stops after the relation it is on when its query is
-// cancelled or superseded, answering what it found with `cancelled: true`, as the app does. The notebook keeps the
+// cancelled or superseded, answering what it found with `cancelled: true`, as the app does; each event says how many
+// relations are searched of the recorded `total`. Times come as recorded, shown in UTC whatever zone is asked. The notebook keeps the
 // recorded case queries (an analyst's and an agent's) and changes them in memory.
 //
 // What it does NOT do: it holds no rules. Filters, sorts and groups are only as faithful as a screen needs; times are
@@ -554,7 +555,10 @@ async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
       await new Promise<void>((resolve) => setTimeout(resolve, findDelayMs));
       if (!current) fail("no_case", "no case is open");
       searched.push(relation);
-      mockEmit("find-progress", { queryId: a.queryId, relation, hits: whole.hits.filter((h) => h.relation === relation) });
+      mockEmit("find-progress", {
+        queryId: a.queryId, relation, hits: whole.hits.filter((h) => h.relation === relation), searched: searched.length,
+        total: whole.total,
+      });
       if (cancelled.has(a.queryId) || slotQuery.get(a.slot) !== a.queryId) {
         stopped = true;
         break;
@@ -567,7 +571,7 @@ async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
   if (!stopped) return whole;
   return {
     hits: whole.hits.filter((h) => searched.includes(h.relation)), searched,
-    no_hit: whole.no_hit.filter((r) => searched.includes(r)), hosts_not_seen: [], cancelled: true,
+    no_hit: whole.no_hit.filter((r) => searched.includes(r)), hosts_not_seen: [], total: whole.total, cancelled: true,
   };
 }
 
@@ -1177,9 +1181,9 @@ const handlers: Handlers = {
       theCase().notebook = theCase().notebook.filter((x) => x !== q);
       return null;
     }),
-  // The mock has no files: an import adds nothing, an export writes the count it would.
+  // The mock has no files: an import adds nothing; an export, a read, answers the count it would write.
   notebook_import: () => write(NOTEBOOK, () => ({ added: 0, skipped: [] })),
-  notebook_export: () => write(NOTEBOOK, () => theCase().notebook.length),
+  notebook_export: (a) => read(a.slot, a.queryId, () => theCase().notebook.length),
 
   // settings (the file in the app's config folder, not the case: no `case-changed`)
   settings_get: () => ({ settings, damaged: null, actor: analyst() }),

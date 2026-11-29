@@ -5,19 +5,20 @@
 //! app's changes are always the analyst's (`AppState::actor`).
 //!
 //! Each change is a write, after which the window hears `case-changed`
-//! with the kind `notebook`. That includes `notebook_export`, which changes
-//! nothing in the case: it holds the write gate for all its work, so no
-//! load can make its target part of a source between the engine's two
-//! checks of it, and the gate is the guard the engine asks for (ruling
-//! R-5c). The notebook is at most 500 queries and one MiB, read whole
-//! quickly, so holding the gate costs a write that arrives meanwhile a
-//! `busy`, as any write does.
+//! with the kind `notebook`. `notebook_export` changes nothing in the case:
+//! it is a read (ruling R-11a), on a reader under the window's query id,
+//! that holds the write gate only as the engine's guard, across the second
+//! check of its target and the rename (ruling R-5c), as `sql_export` does;
+//! so a load that made the target part of a source meanwhile is seen. It
+//! sends no `case-changed`, and it is no job: the file is at most 1 MiB.
 
 use super::At;
 use crate::error::CmdError;
-use crate::state::AppState;
+use crate::state::{AppState, Point};
 use oxl_engine::{ImportReport, NotebookQuery};
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 /// What every notebook write touches, as `case-changed` names it.
 const NOTEBOOK: &[&str] = &["notebook"];
@@ -80,12 +81,19 @@ pub fn notebook_import(state: &AppState, path: &Path) -> Result<ImportReport, Cm
 }
 
 /// Write the case's queries to `path` as a notebook file; how many
-/// (`notebook_export`). The write gate is held throughout (module doc),
-/// which is the guard the engine takes before its second check of `path`
-/// and the rename; so the guard itself has nothing left to wait for.
-pub fn notebook_export(state: &AppState, path: &Path) -> Result<u32, CmdError> {
-    state.write(NOTEBOOK, |c| {
-        oxl_engine::notebook_export(c, path, |_| Ok(()))
+/// (`notebook_export`). A read: the write gate is the engine's guard
+/// (module doc), waited for until the query is stopped. Stopped after its
+/// file was renamed into place, it answers the count, because the file is
+/// there.
+pub fn notebook_export(state: &AppState, at: At<'_>, path: &Path) -> Result<u32, CmdError> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    state.read_to_completion(at.slot, at.query_id, cancel.clone(), |c| {
+        oxl_engine::notebook_export(c, path, |_| {
+            state.hook(Point::BeforeRename);
+            let gate = state.wait_for_gate(&cancel)?;
+            state.hook(Point::GateHeld);
+            Ok(gate)
+        })
     })
 }
 
@@ -153,7 +161,12 @@ pub mod commands {
     }
 
     #[tauri::command(async)]
-    pub fn notebook_export(app: State<'_, AppState>, path: PathBuf) -> Result<u32, CmdError> {
-        super::notebook_export(&app, &path)
+    pub fn notebook_export(
+        app: State<'_, AppState>,
+        query_id: String,
+        slot: String,
+        path: PathBuf,
+    ) -> Result<u32, CmdError> {
+        super::notebook_export(&app, At::new(&query_id, &slot), &path)
     }
 }

@@ -342,9 +342,9 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   host_cards: { ...q("overview:cards"), zone: "UTC" },
   coverage: { ...q("overview:coverage"), zone: "UTC" },
   attention: { ...q("overview:attention"), zone: "UTC" },
-  find_run: { ...q("find:t1"), request: FIND },
+  find_run: { ...q("find:t1"), request: FIND, zone: "UTC" },
   find_row_ids: { ...q("find:ids"), request: FIND, cap: 10_000 },
-  stack: { ...q("stack"), state: state({ relation: "evtxtriage_events" }), by: ["Channel"], order: "rarest", limit: 50, offset: 0 },
+  stack: { ...q("stack"), state: state({ relation: "evtxtriage_events" }), by: ["Channel"], order: "rarest", limit: 50, offset: 0, zone: "UTC" },
   stack_sql: { ...q("stack:sql"), state: state({ relation: "evtxtriage_events" }), by: ["Channel"], order: "rarest" },
   stack_open_chips: {
     ...q("stack:open"), state: state({ relation: "evtxtriage_events" }), by: ["Channel"], key: FIXTURES.stack_channel().rows[1].key,
@@ -360,7 +360,7 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   notebook_move: { id: 2, position: 0 },
   notebook_remove: { id: 1 },
   notebook_import: { path: "/in/queries.oxlnotebook.json" },
-  notebook_export: { path: "/out/queries.oxlnotebook.json" },
+  notebook_export: { ...q("notebook:export"), path: "/out/queries.oxlnotebook.json" },
   settings_get: {},
   settings_update: {
     settings: {
@@ -523,9 +523,12 @@ describe("the step 4 commands", () => {
     await open();
     const progress: FindProgress[] = [];
     mockOn("find-progress", (p) => progress.push(p));
-    const result = await mockCall<FindResult>("find_run", { ...q("find:t1", "f1"), request: FIND });
+    const result = await mockCall<FindResult>("find_run", { ...q("find:t1", "f1"), request: FIND, zone: "UTC" });
     expect(result.cancelled).toBe(false);
     expect(progress.map((p) => p.relation)).toEqual(result.searched);
+    // n of N on every event, N the recorded total.
+    expect(result.total).toBe(result.searched.length);
+    expect(progress.map((p) => [p.searched, p.total])).toEqual(result.searched.map((_, i) => [i + 1, result.total]));
     expect(progress.every((p) => p.queryId === "f1")).toBe(true);
     for (const p of progress) expect(p.hits).toEqual(result.hits.filter((h) => h.relation === p.relation));
   });
@@ -538,15 +541,16 @@ describe("the step 4 commands", () => {
       progress.push(p);
       if (progress.length === 1) void mockCall("query_cancel", { queryIds: ["f1"] });
     });
-    const result = await mockCall<FindResult>("find_run", { ...q("find:t1", "f1"), request: FIND });
+    const result = await mockCall<FindResult>("find_run", { ...q("find:t1", "f1"), request: FIND, zone: "UTC" });
     expect(result.cancelled).toBe(true);
     expect(result.searched).toEqual([progress[0].relation]);
+    expect([progress[0].searched, result.total]).toEqual([1, FIXTURES.find_run_ip().total]);
     expect(progress).toHaveLength(1);
     expect(FIXTURES.find_run_ip().searched.length).toBeGreaterThan(1);
     // A newer find on the slot supersedes one in flight the same way: the older stops, the newer runs whole.
     progress.length = 0;
-    const older = mockCall<FindResult>("find_run", { ...q("find:t1", "f2"), request: FIND });
-    const newer = mockCall<FindResult>("find_run", { ...q("find:t1", "f3"), request: FIND });
+    const older = mockCall<FindResult>("find_run", { ...q("find:t1", "f2"), request: FIND, zone: "UTC" });
+    const newer = mockCall<FindResult>("find_run", { ...q("find:t1", "f3"), request: FIND, zone: "UTC" });
     expect((await older).cancelled).toBe(true);
     expect((await newer).cancelled).toBe(false);
   });
@@ -565,6 +569,9 @@ describe("the step 4 commands", () => {
     expect(now.map((x) => x.title)).toEqual(["Ports seen", "Sysmon network connections"]);
     expect(now[0].params).toEqual(["port"]);
     expect(changed).toEqual([["notebook"], ["notebook"], ["notebook"], ["notebook"]]);
+    // The export is a read: it changes nothing and says so to no one.
+    expect(await mockCall<number>("notebook_export", { ...q("notebook:export"), path: "/out/q.json" })).toBe(2);
+    expect(changed).toHaveLength(4);
     expect(await rejection(mockCall("notebook_remove", { id: 1 }))).toMatchObject({ code: "not_found" });
   });
 

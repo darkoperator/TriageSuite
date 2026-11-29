@@ -26,6 +26,12 @@ key: string, count: number,
  */
 hosts: number, first: string | null, last: string | null, 
 /**
+ * `first` and `last` as the analyst reads them, on the request's
+ * display zone's clock when the primary time is UTC, as written
+ * otherwise (`view::instant_shown`).
+ */
+first_shown: string | null, last_shown: string | null, 
+/**
  * Rows with a mark of any state: the sum of `marks`. The name predates
  * the derived marks.
  */

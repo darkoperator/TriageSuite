@@ -12,4 +12,13 @@ export type FindProgress = { queryId: string, relation: string,
 /**
  * The relation's hits; empty when it had none.
  */
-hits: Array<FindHit>, };
+hits: Array<FindHit>, 
+/**
+ * How many relations are searched with this one: the tab's "n".
+ */
+searched: number, 
+/**
+ * How many relations the find set out to search, the same on every
+ * event of one find: the tab's "of N".
+ */
+total: number, };

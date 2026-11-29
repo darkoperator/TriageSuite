@@ -317,13 +317,15 @@ pub fn stack(
         StackOrderArg::Commonest => StackOrder::Commonest,
     };
     let case = ctx.read_case()?;
-    let s = oxl_engine::stack(&case, &q, by, order, page.limit, page.offset)?;
+    let zone = oxl_engine::display_zone(&case)?;
+    let s = oxl_engine::stack(&case, &q, by, order, page.limit, page.offset, &zone)?;
     let rows: Vec<_> = s
         .rows
         .iter()
         .map(|r| {
             json!({"values": r.values, "count": r.count, "hosts": r.hosts, "first": r.first,
-                   "last": r.last, "suspicious": r.suspicious})
+                   "last": r.last, "first_shown": r.first_shown, "last_shown": r.last_shown,
+                   "suspicious": r.suspicious})
         })
         .collect();
     Ok(Reply {
@@ -400,13 +402,15 @@ pub fn find(ctx: &Ctx, args: &FindArgs) -> Result<Reply> {
             oxl_engine::merged_rows(&case, &MergedSource::Find(req), page.limit, page.offset)?;
         return Ok(merged_reply(&rows));
     }
-    let found = oxl_engine::find(&case, &req, &mut |_, _| true)?;
+    let zone = oxl_engine::display_zone(&case)?;
+    let found = oxl_engine::find(&case, &req, &zone, &mut |_| true)?;
     let hits: Vec<_> = found
         .hits
         .iter()
         .map(|h| {
             json!({"relation": h.relation, "column": h.column, "host": h.host,
-                   "count": h.count, "first": h.first, "last": h.last})
+                   "count": h.count, "first": h.first, "last": h.last,
+                   "first_shown": h.first_shown, "last_shown": h.last_shown})
         })
         .collect();
     Ok(Reply::new(json!({
@@ -414,6 +418,7 @@ pub fn find(ctx: &Ctx, args: &FindArgs) -> Result<Reply> {
         // One per hit, in the order of the wrapped list.
         "time_semantics": found.hits.iter().map(|h| zoning(h.time_semantics)).collect::<Vec<_>>(),
         "cancelled": found.cancelled,
+        "total": found.total,
         "untrusted": wrap(&json!({
             "hits": hits,
             "searched": found.searched,

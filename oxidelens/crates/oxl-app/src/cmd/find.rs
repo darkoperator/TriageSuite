@@ -22,22 +22,26 @@ use oxl_engine::{FindRequest, FindResult};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-/// Find `request.value` in every relation in scope (`find`), sending
-/// `find-progress` after each relation.
+/// Find `request.value` in every relation in scope, each hit's times also
+/// shown in `zone` (`find`), sending `find-progress` after each relation
+/// with how many are searched and how many will be (ruling R-11c).
 pub fn find_run(
     state: &AppState,
     at: At<'_>,
     request: &FindRequest,
+    zone: &str,
 ) -> Result<FindResult, CmdError> {
     let cancel = Arc::new(AtomicBool::new(false));
     state.read_to_completion(at.slot, at.query_id, cancel.clone(), |c| {
-        oxl_engine::find(c, request, &mut |relation, hits| {
+        oxl_engine::find(c, request, zone, &mut |step| {
             state.emit(
                 FIND_PROGRESS,
                 &FindProgress {
                     query_id: at.query_id.to_string(),
-                    relation: relation.to_string(),
-                    hits: hits.to_vec(),
+                    relation: step.relation.to_string(),
+                    hits: step.hits.to_vec(),
+                    searched: step.searched,
+                    total: step.total,
                 },
             );
             !cancel.load(Ordering::SeqCst)
@@ -75,8 +79,9 @@ pub mod commands {
         query_id: String,
         slot: String,
         request: FindRequest,
+        zone: String,
     ) -> Result<FindResult, CmdError> {
-        super::find_run(&app, At::new(&query_id, &slot), &request)
+        super::find_run(&app, At::new(&query_id, &slot), &request, &zone)
     }
 
     #[tauri::command(async)]

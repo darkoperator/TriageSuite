@@ -968,8 +968,38 @@ fn a_stack_its_sql_and_its_chips_agree() {
     let l = loaded();
     let by = vec!["Channel".to_string()];
     let order = StackOrder::Commonest;
-    let stack = cmd::stack::stack(&l.state, at("stack"), &grid(EVENTS), &by, order, 50, 0).unwrap();
+    let stack = cmd::stack::stack(
+        &l.state,
+        at("stack"),
+        &grid(EVENTS),
+        &by,
+        order,
+        50,
+        0,
+        "UTC",
+    )
+    .unwrap();
     assert_eq!(stack.rows_counted, 11);
+    // Its times on the zone asked for (ruling R-11d): Madrid is an hour
+    // ahead in January.
+    let madrid = cmd::stack::stack(
+        &l.state,
+        at("stack"),
+        &grid(EVENTS),
+        &by,
+        order,
+        50,
+        0,
+        "Europe/Madrid",
+    )
+    .unwrap();
+    // Security, the commonest, from WS01's failed logon at 02:13:58.204.
+    let shown = |s: &oxl_engine::Stack| s.rows[0].first_shown.clone();
+    assert_eq!(shown(&stack).as_deref(), Some("2026-01-05 02:13:58.204000"));
+    assert_eq!(
+        shown(&madrid).as_deref(),
+        Some("2026-01-05 03:13:58.204000")
+    );
     assert!(stack.rows.len() >= 2, "{stack:?}");
     assert_eq!(stack.rows.iter().map(|r| r.count).sum::<u64>(), 11);
     // The stack as SQL, run through the SQL path, gives the same counts in
@@ -1168,13 +1198,18 @@ fn notebook_writes_emit_case_changed() {
     let b = cmd::notebook::notebook_add(&l.state, "Channels", "SELECT 2", "two").unwrap();
     cmd::notebook::notebook_edit(&l.state, a, Some("Logons by host"), None, None).unwrap();
     cmd::notebook::notebook_move(&l.state, b, 0).unwrap();
+    // The export is a read (ruling R-11a): it changes nothing and says so to
+    // no one.
+    let before = l.events.names().len();
     let file = l.dir.path().join("queries.oxlnotebook.json");
-    assert_eq!(cmd::notebook::notebook_export(&l.state, &file).unwrap(), 2);
+    let exported = cmd::notebook::notebook_export(&l.state, at("notebook:export"), &file);
+    assert_eq!(exported.unwrap(), 2);
+    assert_eq!(l.events.names().len(), before, "{:?}", l.events.names());
     cmd::notebook::notebook_remove(&l.state, a).unwrap();
     let imported = cmd::notebook::notebook_import(&l.state, &file).unwrap();
     assert_eq!((imported.added, imported.skipped.len()), (2, 0));
     let changed = l.events.named(CASE_CHANGED);
-    assert_eq!(changed.len(), 7, "{changed:?}");
+    assert_eq!(changed.len(), 6, "{changed:?}");
     for c in &changed {
         assert_eq!(c["kinds"], json!(["notebook"]), "{c}");
     }

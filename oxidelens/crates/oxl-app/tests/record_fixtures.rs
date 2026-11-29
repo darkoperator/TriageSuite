@@ -14,7 +14,8 @@
 //! - every time the engine writes (`loaded_at`, `created_at`...) is pinned
 //!   through `OXIDELENS_NOW` to `NOW`;
 //! - every change is recorded under the analyst `ANALYST`;
-//! - the case's random id is replaced by `CASE_ID`;
+//! - the case's random id is replaced by `CASE_ID`, and a stack chip's
+//!   random id by a fixed one;
 //! - a path below the temporary folder the case is built in becomes
 //!   `/fixture/…` with `/` separators (the case is `/fixture/case.duckdb`,
 //!   the runs `/fixture/run-…`).
@@ -273,7 +274,7 @@ fn record_fixtures() {
     write(
         &scrub,
         "find_run_ip",
-        &cmd::find::find_run(&state, at("find:t1"), &find).unwrap(),
+        &cmd::find::find_run(&state, at("find:t1"), &find, "UTC").unwrap(),
     );
     write(
         &scrub,
@@ -284,23 +285,25 @@ fn record_fixtures() {
     // Stack: the events by Channel, as SQL, and the chips of its rarest.
     let by = vec!["Channel".to_string()];
     let order = oxl_engine::StackOrder::Rarest;
-    let stack = cmd::stack::stack(&state, at("stack"), &grid(EVENTS), &by, order, 50, 0).unwrap();
+    let stack =
+        cmd::stack::stack(&state, at("stack"), &grid(EVENTS), &by, order, 50, 0, "UTC").unwrap();
     write(&scrub, "stack_channel", &stack);
     let stack_sql =
         cmd::stack::stack_sql(&state, at("stack:sql"), &grid(EVENTS), &by, order).unwrap();
     write(&scrub, "stack_sql_channel", &stack_sql);
-    write(
-        &scrub,
-        "stack_open_chips_channel",
-        &cmd::stack::stack_open_chips(
-            &state,
-            at("stack:open"),
-            &grid(EVENTS),
-            &by,
-            &stack.rows[0].key,
-        )
-        .unwrap(),
-    );
+    // A chip's id is random; pinned so the file is the same every run.
+    let mut chips = cmd::stack::stack_open_chips(
+        &state,
+        at("stack:open"),
+        &grid(EVENTS),
+        &by,
+        &stack.rows[0].key,
+    )
+    .unwrap();
+    for (i, chip) in chips.iter_mut().enumerate() {
+        chip.id = format!("st-0123456789abcdef-{i}");
+    }
+    write(&scrub, "stack_open_chips_channel", &chips);
 
     // SQL: a query with a placeholder, its check, a refusal, the schema.
     let sql = "SELECT Channel, count(*) AS n FROM evtxtriage_events \

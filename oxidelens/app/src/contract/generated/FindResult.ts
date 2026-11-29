@@ -22,6 +22,11 @@ no_hit: Array<string>,
  */
 hosts_not_seen: Array<string>, 
 /**
+ * How many relations the find set out to search, known before the
+ * first: `searched` reaches it unless the find was cancelled.
+ */
+total: number, 
+/**
  * The progress callback stopped the search before every relation was.
  */
 cancelled: boolean, };

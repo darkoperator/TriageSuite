@@ -16,6 +16,12 @@ count: number,
  */
 first: string | null, last: string | null, 
 /**
+ * `first` and `last` as the analyst reads them, on the request's
+ * display zone's clock when the time is UTC, as written otherwise
+ * (`view::instant_shown`, as entries and findings show theirs).
+ */
+first_shown: string | null, last_shown: string | null, 
+/**
  * How the relation's primary time is zoned; `None` without one. An
  * `unknown` time was compared with `from`/`to` as written.
  */

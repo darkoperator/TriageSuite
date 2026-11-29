@@ -34,7 +34,9 @@ use crate::error::{EngineError, Result};
 use crate::filter::{FilterNode, Leaf, Op};
 use crate::listing::check_limit;
 use crate::overview::{ScanEvent, ScanHook, HELD_FN};
-use crate::view::{chip_label, random_hex, with_commas, Chip, ChipOrigin, GridState, MAX_CHIPS};
+use crate::view::{
+    chip_label, instant_shown, random_hex, with_commas, Chip, ChipOrigin, GridState, MAX_CHIPS,
+};
 use duckdb::types::Value as SqlValue;
 use duckdb::{params_from_iter, Connection};
 use serde_json::Value;
@@ -96,6 +98,11 @@ pub struct StackRow {
     pub hosts: u64,
     pub first: Option<String>,
     pub last: Option<String>,
+    /// `first` and `last` as the analyst reads them, on the request's
+    /// display zone's clock when the primary time is UTC, as written
+    /// otherwise (`view::instant_shown`).
+    pub first_shown: Option<String>,
+    pub last_shown: Option<String>,
     /// Rows with a mark of any state: the sum of `marks`. The name predates
     /// the derived marks.
     pub suspicious: u64,
@@ -137,9 +144,13 @@ pub struct Stack {
 
 /// Up to `limit` combinations from `offset` of `by` (1 to 4 columns) over
 /// the rows `q` selects, ordered by count (ties by the values ascending,
-/// NULL last). `Invalid` for a bad column count, a `limit` of 0 or over
-/// `MAX_LIMIT`, or an `offset` past `i64::MAX`; `NotFound` for a column the
-/// relation lacks.
+/// NULL last), each one's times also shown on `zone`'s clock. `Invalid` for
+/// a zone this build does not know, a bad column count, a `limit` of 0 or
+/// over `MAX_LIMIT`, or an `offset` past `i64::MAX`; `NotFound` for a
+/// column the relation lacks.
+// The stack's request (the grid's query, its columns, order and page) and
+// the zone its times are shown in, as `groups_view` takes them.
+#[allow(clippy::too_many_arguments)]
 pub fn stack(
     case: &Case,
     q: &GridQuery,
@@ -147,7 +158,9 @@ pub fn stack(
     order: StackOrder,
     limit: u32,
     offset: u64,
+    zone: &str,
 ) -> Result<Stack> {
+    super::check_zone(zone)?;
     check_limit(limit)?;
     check_offset(offset)?;
     let (scope, by_cols) = stack_scope(case, q, by)?;
@@ -183,6 +196,9 @@ pub fn stack(
     params.push(SqlValue::UBigInt(offset));
 
     let n = by.len();
+    let time_semantics = primary_time_semantics(&scope.relation.primary_time, all);
+    let converts = time_semantics == Some(TimeSemantics::Utc);
+    let shown = |t: &Option<String>| t.as_deref().map(|t| instant_shown(t, zone, converts));
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_from_iter(params))?;
     let mut out = Vec::new();
@@ -199,14 +215,17 @@ pub fn stack(
             malicious: as_count(row.get(n + 5)?),
             agent_malicious: as_count(row.get(n + 6)?),
         };
+        let (first, last): (Option<String>, Option<String>) = (row.get(n + 2)?, row.get(n + 3)?);
         out.push(StackRow {
             kinds: values.iter().map(value_kind).collect(),
             key: row.get(n + 7)?,
             values,
             count: as_count(row.get(n)?),
             hosts: as_count(row.get(n + 1)?),
-            first: row.get(n + 2)?,
-            last: row.get(n + 3)?,
+            first_shown: shown(&first),
+            last_shown: shown(&last),
+            first,
+            last,
             suspicious: marks
                 .suspicious
                 .saturating_add(marks.malicious)
@@ -224,7 +243,7 @@ pub fn stack(
         truncated: shown < distinct,
         rows: out,
         cells_clipped,
-        time_semantics: primary_time_semantics(&scope.relation.primary_time, all),
+        time_semantics,
     })
 }
 

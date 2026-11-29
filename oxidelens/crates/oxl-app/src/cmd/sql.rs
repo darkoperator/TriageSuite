@@ -13,7 +13,7 @@
 use super::grid::{job_label, EXPORT_JOB};
 use super::At;
 use crate::error::CmdError;
-use crate::state::AppState;
+use crate::state::{AppState, Point};
 use oxl_engine::{
     Described, EngineError, ExportReport, SqlCheck, SqlResult, TimeSemantics, SQL_TIME_LIMIT,
 };
@@ -108,7 +108,10 @@ pub fn sql_export(
         state.read_to_completion(at.slot, at.query_id, cancel.clone(), |c| {
             let filled = oxl_engine::fill(sql, params)?;
             let rows = oxl_engine::sql_export(c, &filled, path, &cancel, |_| {
-                state.wait_for_gate(&cancel)
+                state.hook(Point::BeforeRename);
+                let gate = state.wait_for_gate(&cancel)?;
+                state.hook(Point::GateHeld);
+                Ok(gate)
             })?;
             Ok(ExportReport {
                 rows,

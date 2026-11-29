@@ -179,6 +179,104 @@ mod tests {
         assert!(!partial(&target).exists(), "the partial file was left");
     }
 
+    /// The SQL, stack and notebook exports take the write gate as the
+    /// engine's guard (rulings R-4c, R-5c, R-11a): paused before it, a load
+    /// that makes the target part of a source is seen, and they are refused.
+    #[test]
+    fn a_sql_stack_or_notebook_export_into_a_run_loaded_meanwhile_is_refused() {
+        type Export = fn(&AppState, &Path) -> Result<(), CmdError>;
+        let exports: [(&str, Export); 3] = [
+            ("query.csv", |state, target| {
+                let sql = "SELECT Channel FROM evtxtriage_events";
+                let none = std::collections::BTreeMap::new();
+                sql::sql_export(state, At::new("s1", "sexport"), sql, &none, target).map(|_| ())
+            }),
+            ("stack.csv", |state, target| {
+                let grid: oxl_engine::GridState =
+                    serde_json::from_value(serde_json::json!({ "relation": "evtxtriage_events" }))
+                        .unwrap();
+                let by = ["Channel".to_string()];
+                let order = oxl_engine::StackOrder::Rarest;
+                stack::stack_export(state, At::new("k1", "kexport"), &grid, &by, order, target)
+                    .map(|_| ())
+            }),
+            ("queries.json", |state, target| {
+                notebook::notebook_export(state, At::new("n1", "nexport"), target).map(|_| ())
+            }),
+        ];
+        for (name, export) in exports {
+            let (_d, state, later) = setup();
+            notebook::notebook_add(&state, "Channels", "SELECT 1", "").unwrap();
+            let target = later.join(name);
+            let answer = {
+                let target = target.clone();
+                export_while_loading(&state, Point::BeforeRename, &later, move |state| {
+                    export(state, &target)
+                })
+            };
+            assert_eq!(answer.unwrap_err().code, "refused", "{name}");
+            assert!(!target.exists(), "{name} landed inside the run");
+            assert!(!partial(&target).exists(), "{name}'s partial file was left");
+        }
+    }
+
+    /// Held once it has taken its guard, each of the three exports holds the
+    /// write gate: a write answers `busy` until the file is in place, and
+    /// runs again once it is.
+    #[test]
+    fn a_sql_stack_or_notebook_export_holds_the_gate_as_its_guard() {
+        type Export = fn(&AppState, &Path) -> Result<(), CmdError>;
+        let exports: [(&str, Export); 3] = [
+            ("query.csv", |state, target| {
+                let sql = "SELECT Channel FROM evtxtriage_events";
+                let none = std::collections::BTreeMap::new();
+                sql::sql_export(state, At::new("s1", "sexport"), sql, &none, target).map(|_| ())
+            }),
+            ("stack.csv", |state, target| {
+                let grid: oxl_engine::GridState =
+                    serde_json::from_value(serde_json::json!({ "relation": "evtxtriage_events" }))
+                        .unwrap();
+                let by = ["Channel".to_string()];
+                let order = oxl_engine::StackOrder::Rarest;
+                stack::stack_export(state, At::new("k1", "kexport"), &grid, &by, order, target)
+                    .map(|_| ())
+            }),
+            ("queries.json", |state, target| {
+                notebook::notebook_export(state, At::new("n1", "nexport"), target).map(|_| ())
+            }),
+        ];
+        for (name, export) in exports {
+            let (d, state, _later) = setup();
+            notebook::notebook_add(&state, "Channels", "SELECT 1", "").unwrap();
+            let (reached_tx, reached) = mpsc::channel();
+            let (go, go_rx) = mpsc::channel::<()>();
+            state.on(Point::GateHeld, move || {
+                reached_tx.send(()).unwrap();
+                go_rx.recv().unwrap();
+            });
+            let target = d.path().join(name);
+            let (done_tx, done) = mpsc::channel();
+            {
+                let (state, target) = (state.clone(), target.clone());
+                std::thread::spawn(move || {
+                    let _ = done_tx.send(export(&state, &target));
+                });
+            }
+            reached
+                .recv_timeout(LIMIT)
+                .expect("the export took its guard");
+            let write = notebook::notebook_add(&state, "Meanwhile", "SELECT 2", "");
+            assert_eq!(write.unwrap_err().code, "busy", "{name}");
+            assert!(!target.exists(), "{name} landed before its rename");
+            go.send(()).unwrap();
+            done.recv_timeout(LIMIT)
+                .expect("the export answered")
+                .unwrap();
+            assert!(target.is_file() && !partial(&target).exists(), "{name}");
+            notebook::notebook_add(&state, "After", "SELECT 3", "").expect(name);
+        }
+    }
+
     #[test]
     fn a_record_export_into_a_run_loaded_meanwhile_is_refused() {
         type Export = fn(&AppState, At<'_>, &Path) -> Result<oxl_engine::ExportReport, CmdError>;

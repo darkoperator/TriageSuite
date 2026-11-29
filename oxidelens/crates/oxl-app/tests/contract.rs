@@ -102,9 +102,12 @@ fn the_signatures_are_the_commands() {
         ("host_cards", &["zone"][..]),
         ("coverage", &["zone"]),
         ("attention", &["zone"]),
-        ("find_run", &["request"]),
+        ("find_run", &["request", "zone"]),
         ("find_row_ids", &["request", "cap"]),
-        ("stack", &["state", "by", "order", "limit", "offset"]),
+        (
+            "stack",
+            &["state", "by", "order", "limit", "offset", "zone"],
+        ),
         ("stack_sql", &["state", "by", "order"]),
         ("stack_open_chips", &["state", "by", "key"]),
         ("stack_export", &["state", "by", "order", "path"]),
@@ -116,6 +119,7 @@ fn the_signatures_are_the_commands() {
         ("sql_export", &["sql", "params", "path"]),
         ("schema_describe", &[]),
         ("notebook_list", &[]),
+        ("notebook_export", &["path"]),
     ] {
         let mut want = vec!["queryId", "slot"];
         want.extend_from_slice(own);
@@ -127,7 +131,6 @@ fn the_signatures_are_the_commands() {
         ("notebook_move", &["id", "position"]),
         ("notebook_remove", &["id"]),
         ("notebook_import", &["path"]),
-        ("notebook_export", &["path"]),
     ] {
         assert_eq!(args(name), own, "{name}");
     }

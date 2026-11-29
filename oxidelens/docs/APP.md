@@ -203,8 +203,7 @@ rather than queueing; after every successful write the backend sends
 `case-changed` with what it touched (`sources` for a load, `views`,
 `display_zone`; for the case record `marks`, `tags`, `notes`, `entries` and
 `records`, as `src/cmd/record.rs` lists per command; `notebook` for every
-notebook write, its export included), and the front end reads again what that
-affects. `views` and `notebook` move no row, so a grid keeps its rows and its
+notebook write), and the front end reads again what that affects. `views` and `notebook` move no row, so a grid keeps its rows and its
 selection through them.
 
 **A CSV export is a read and a job.** `grid_export` runs on a reader under its
@@ -236,8 +235,12 @@ Each answers `superseded` or `interrupted` when stopped, as any read does.
 
 **`find_run` streams** (ruling Q8). After each relation, in the order it
 searches them, the window hears `find-progress` with the query's id, the
-relation and that relation's hits, which are exactly the hits the answer
-holds for it; the command's answer is the whole `FindResult` after the last.
+relation, that relation's hits (exactly the hits the answer holds for it),
+`searched` and `total`: how many relations are done, and how many the find
+set out to search, known before the first. The command's answer is the whole
+`FindResult` after the last, with the same `total`. Each hit's `first` and
+`last` come with `first_shown` and `last_shown` on the zone the window
+sends, as a stack row's do; a `?tz` time is shown as written.
 It is the one event that carries case text, and the window draws it through
 `displaySafe` and only while its `queryId` is the find the tab shows.
 Stopped (`query_cancel`, a newer find on its slot, the case closing), it
@@ -248,9 +251,10 @@ it got.
 **`sql_export` and `stack_export`** are reads and jobs as `grid_export` is:
 the rows are written beside any write, and the target's second check and the
 rename wait for the write gate (the guard the engine's guarded exports take).
-**`notebook_export`** is a write instead: it holds the gate for all its work,
-which is quick (at most 500 queries, one MiB), and sends `case-changed` with
-`notebook` like every notebook command.
+**`notebook_export`** is a read too (ruling R-11a), on a reader under its
+query id, with the write gate as its guard across the target's second check
+and the rename, as `sql_export` takes it. It sends no `case-changed`, and it
+is no job: the file is at most 1 MiB.
 
 **Closing the case** stops every registered query, lets none register until
 it is done (`no_case`), waits for the readers to come back, and drops them

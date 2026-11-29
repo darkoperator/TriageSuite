@@ -33,7 +33,7 @@ use crate::filter::{compile_filter, literal_eq_sql, null_safe, FilterNode, Leaf,
 use crate::overview::{ScanEvent, ScanHook, HELD_FN};
 use crate::search::{compile_search, Search, SearchExpr, SearchOptions, Term};
 use crate::time::parse_utc_text;
-use crate::view::{with_commas, MAX_ACTION_ROWS};
+use crate::view::{instant_shown, with_commas, MAX_ACTION_ROWS};
 use duckdb::types::Value as SqlValue;
 use duckdb::{params_from_iter, Connection};
 use std::collections::BTreeSet;
@@ -89,6 +89,11 @@ pub struct FindHit {
     /// a `Z`; `time_semantics` says whether they really are UTC.
     pub first: Option<String>,
     pub last: Option<String>,
+    /// `first` and `last` as the analyst reads them, on the request's
+    /// display zone's clock when the time is UTC, as written otherwise
+    /// (`view::instant_shown`, as entries and findings show theirs).
+    pub first_shown: Option<String>,
+    pub last_shown: Option<String>,
     /// How the relation's primary time is zoned; `None` without one. An
     /// `unknown` time was compared with `from`/`to` as written.
     #[cfg_attr(feature = "ts", ts(as = "Option<crate::ts::TimeSemanticsTs>"))]
@@ -109,42 +114,68 @@ pub struct FindResult {
     /// the search has (by time span or host, or not reached before a
     /// cancel) is not listed: it was never looked at.
     pub hosts_not_seen: Vec<String>,
+    /// How many relations the find set out to search, known before the
+    /// first: `searched` reaches it unless the find was cancelled.
+    pub total: u32,
     /// The progress callback stopped the search before every relation was.
     pub cancelled: bool,
 }
 
-/// Find `req.value` in every relation in scope. Several relations are
-/// searched at a time; `progress` is called once per relation, in relation
-/// order, as soon as it and every relation before it is done, and returning
-/// false cancels the rest. `Invalid` for an empty value, one over
+/// One relation a find has searched, as its progress callback hears it:
+/// the relation, its hits, how many relations are searched with it, and
+/// how many the find set out to search.
+#[derive(Debug, Clone, Copy)]
+pub struct FindStep<'a> {
+    pub relation: &'a str,
+    pub hits: &'a [FindHit],
+    pub searched: u32,
+    pub total: u32,
+}
+
+/// Find `req.value` in every relation in scope, each hit's times also shown
+/// on `zone`'s clock. Several relations are searched at a time; `progress`
+/// is called once per relation, in relation order, as soon as it and every
+/// relation before it is done, with how many are searched and how many
+/// will be (`FindStep`), and returning false cancels the rest. `Invalid`
+/// for a zone this build does not know, an empty value, one over
 /// `MAX_VALUE` characters, a `Subnet24` value that is not an IPv4 address,
 /// or a `from`/`to` that is not UTC text.
 pub fn find(
     case: &Case,
     req: &FindRequest,
-    progress: &mut dyn FnMut(&str, &[FindHit]) -> bool,
+    zone: &str,
+    progress: &mut dyn FnMut(&FindStep<'_>) -> bool,
 ) -> Result<FindResult> {
+    super::check_zone(zone)?;
     let req = &resolved(case, req)?;
     let subjects = subjects(case)?;
     let targets = targets(case, req, &subjects)?;
+    // At most one per relation of the case, far below u32::MAX.
+    let total = u32::try_from(targets.len()).unwrap_or(u32::MAX);
     let mut out = FindResult {
         hits: Vec::new(),
         searched: Vec::new(),
         no_hit: Vec::new(),
         hosts_not_seen: Vec::new(),
+        total,
         cancelled: false,
     };
     let finished = in_order(
         case.conn(),
         &targets,
-        |conn, target| relation_hits(conn, req, target),
+        |conn, target| relation_hits(conn, req, zone, target),
         |target, hits| {
             let name = &target.scope.relation.name;
             if hits.is_empty() {
                 out.no_hit.push(name.clone());
             }
             out.searched.push(name.clone());
-            let more = progress(name, &hits);
+            let more = progress(&FindStep {
+                relation: name,
+                hits: &hits,
+                searched: u32::try_from(out.searched.len()).unwrap_or(u32::MAX),
+                total,
+            });
             out.hits.extend(hits);
             more
         },
@@ -398,7 +429,12 @@ pub(super) fn cells_sql(
 }
 
 /// The hits of `req` in one relation, ordered by column and host.
-fn relation_hits(conn: &Connection, req: &FindRequest, target: &Target) -> Result<Vec<FindHit>> {
+fn relation_hits(
+    conn: &Connection,
+    req: &FindRequest,
+    zone: &str,
+    target: &Target,
+) -> Result<Vec<FindHit>> {
     let mut params = Vec::new();
     let Some(cells) = cells_sql(req, target, &mut params)? else {
         return Ok(Vec::new());
@@ -412,6 +448,8 @@ fn relation_hits(conn: &Connection, req: &FindRequest, target: &Target) -> Resul
          FROM {cells} AS {ROW_ALIAS} GROUP BY {ROW_ALIAS}._ox_i, {ROW_ALIAS}._ox_h"
     );
     let time_semantics = primary_time_semantics(&scope.relation.primary_time, &scope.columns);
+    let converts = time_semantics == Some(TimeSemantics::Utc);
+    let shown = |t: &Option<String>| t.as_deref().map(|t| instant_shown(t, zone, converts));
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_from_iter(params))?;
     let mut out = Vec::new();
@@ -423,13 +461,16 @@ fn relation_hits(conn: &Connection, req: &FindRequest, target: &Target) -> Resul
             .ok_or_else(|| {
                 EngineError::Internal(format!("find produced an unknown cell index {index}"))
             })?;
+        let (first, last): (Option<String>, Option<String>) = (row.get(3)?, row.get(4)?);
         out.push(FindHit {
             relation: scope.relation.name.clone(),
             column: column.name.clone(),
             host: row.get(1)?,
             count: as_count(row.get(2)?),
-            first: row.get(3)?,
-            last: row.get(4)?,
+            first_shown: shown(&first),
+            last_shown: shown(&last),
+            first,
+            last,
             time_semantics,
         });
     }

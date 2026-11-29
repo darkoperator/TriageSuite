@@ -523,8 +523,10 @@ fn sightings(
             from: None,
             to: None,
         },
-        &mut |relation, _| {
-            pause(relation);
+        // A sighting carries no shown time of its own; the hits' zone is unused.
+        "UTC",
+        &mut |step| {
+            pause(step.relation);
             !cancel.load(Ordering::Relaxed)
         },
     )?;

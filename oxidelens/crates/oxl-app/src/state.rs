@@ -210,6 +210,10 @@ pub(crate) enum Point {
     /// A sightings read has searched a relation and has not yet looked at
     /// its cancel flag for the next.
     SightingsRelation,
+    /// A SQL, stack or notebook export has taken the write gate as the
+    /// engine's guard and has not yet checked its target again and renamed
+    /// its file.
+    GateHeld,
 }
 
 /// How often an export waiting for the write gate looks whether it was

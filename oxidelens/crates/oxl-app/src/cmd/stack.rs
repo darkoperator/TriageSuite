@@ -8,16 +8,16 @@
 use super::grid::{job_label, EXPORT_JOB};
 use super::At;
 use crate::error::CmdError;
-use crate::state::AppState;
+use crate::state::{AppState, Point};
 use oxl_engine::{Chip, ExportReport, GridState, Stack, StackOrder};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 /// Up to `limit` combinations of `by` from `offset` over the rows `grid`
-/// selects, by count (`stack`).
+/// selects, by count, each one's times also shown in `zone` (`stack`).
 // The stack's own request (`stack` takes the same: the grid, its columns,
-// order and page) after where the read runs.
+// order, page and zone) after where the read runs.
 #[allow(clippy::too_many_arguments)]
 pub fn stack(
     state: &AppState,
@@ -27,9 +27,10 @@ pub fn stack(
     order: StackOrder,
     limit: u32,
     offset: u64,
+    zone: &str,
 ) -> Result<Stack, CmdError> {
     at.read(state, |c| {
-        oxl_engine::stack(c, &grid.query()?, by, order, limit, offset)
+        oxl_engine::stack(c, &grid.query()?, by, order, limit, offset, zone)
     })
 }
 
@@ -83,7 +84,10 @@ pub fn stack_export(
         let cancel = Arc::new(AtomicBool::new(false));
         state.read_to_completion(at.slot, at.query_id, cancel.clone(), |c| {
             let rows = oxl_engine::stack_export(c, grid, by, order, path, &cancel, |_| {
-                state.wait_for_gate(&cancel)
+                state.hook(Point::BeforeRename);
+                let gate = state.wait_for_gate(&cancel)?;
+                state.hook(Point::GateHeld);
+                Ok(gate)
             })?;
             Ok(ExportReport {
                 rows,
@@ -116,9 +120,10 @@ pub mod commands {
         order: StackOrder,
         limit: u32,
         offset: u64,
+        zone: String,
     ) -> Result<Stack, CmdError> {
         let at = At::new(&query_id, &slot);
-        super::stack(&app, at, &state, &by, order, limit, offset)
+        super::stack(&app, at, &state, &by, order, limit, offset, &zone)
     }
 
     #[tauri::command(async)]

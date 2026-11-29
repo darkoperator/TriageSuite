@@ -204,7 +204,8 @@ fn matching_ignores_case_beyond_ascii() {
             from: None,
             to: None,
         },
-        &mut |_, _| true,
+        "UTC",
+        &mut |_| true,
     )
     .unwrap();
     assert_eq!(

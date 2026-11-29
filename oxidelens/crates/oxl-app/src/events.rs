@@ -62,6 +62,11 @@ pub struct FindProgress {
     pub relation: String,
     /// The relation's hits; empty when it had none.
     pub hits: Vec<oxl_engine::FindHit>,
+    /// How many relations are searched with this one: the tab's "n".
+    pub searched: u32,
+    /// How many relations the find set out to search, the same on every
+    /// event of one find: the tab's "of N".
+    pub total: u32,
 }
 
 /// Where events go: the window in the app, a recorder in tests.

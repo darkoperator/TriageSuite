@@ -260,9 +260,9 @@ export type CommandArgs = {
   host_cards: { queryId: string; slot: string; zone: string };
   coverage: { queryId: string; slot: string; zone: string };
   attention: { queryId: string; slot: string; zone: string };
-  find_run: { queryId: string; slot: string; request: FindRequest };
+  find_run: { queryId: string; slot: string; request: FindRequest; zone: string };
   find_row_ids: { queryId: string; slot: string; request: FindRequest; cap: number };
-  stack: { queryId: string; slot: string; state: GridState; by: Array<string>; order: StackOrder; limit: number; offset: number };
+  stack: { queryId: string; slot: string; state: GridState; by: Array<string>; order: StackOrder; limit: number; offset: number; zone: string };
   stack_sql: { queryId: string; slot: string; state: GridState; by: Array<string>; order: StackOrder };
   stack_open_chips: { queryId: string; slot: string; state: GridState; by: Array<string>; key: string };
   stack_export: { queryId: string; slot: string; state: GridState; by: Array<string>; order: StackOrder; path: string };
@@ -276,7 +276,7 @@ export type CommandArgs = {
   notebook_move: { id: number; position: number };
   notebook_remove: { id: number };
   notebook_import: { path: string };
-  notebook_export: { path: string };
+  notebook_export: { queryId: string; slot: string; path: string };
   settings_get: Record<string, never>;
   settings_update: { settings: Settings };
   recent_clear: Record<string, never>;

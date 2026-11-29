@@ -470,7 +470,10 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         read!(c, host_cards(zone: String) -> HostCards),
         read!(c, coverage(zone: String) -> Coverage),
         read!(c, attention(zone: String) -> Vec<CheckRun>),
-        read!(c, find_run(request: FindRequest) -> FindResult),
+        read!(
+            c,
+            find_run(request: FindRequest, zone: String) -> FindResult
+        ),
         read!(c, find_row_ids(request: FindRequest, cap: u32) -> Vec<i64>),
         read!(
             c,
@@ -480,6 +483,7 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
                 order: StackOrder,
                 limit: u32,
                 offset: u64,
+                zone: String,
             ) -> Stack
         ),
         read!(
@@ -532,7 +536,7 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         cmd!(c, notebook_move(id: i64, position: u32) -> ()),
         cmd!(c, notebook_remove(id: i64) -> ()),
         cmd!(c, notebook_import(path: String) -> ImportReport),
-        cmd!(c, notebook_export(path: String) -> u32),
+        read!(c, notebook_export(path: String) -> u32),
         cmd!(c, settings_get() -> SettingsReply),
         cmd!(c, settings_update(settings: Settings) -> SettingsReply),
         cmd!(c, recent_clear() -> SettingsReply),

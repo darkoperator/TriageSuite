@@ -365,20 +365,23 @@ export const attention = (zone: string, slot: string, queryId = newQueryId()) =>
 
 // Find everywhere
 /**
- * Finds `request.value` in every relation. `find-progress` arrives after each relation (`onFindProgress`, keyed by
- * this call's `queryId`), then this answers the whole result. Cancelled by its query id, it still answers what it
+ * Finds `request.value` in every relation, each hit's times also shown in `zone`. `find-progress` arrives after each
+ * relation (`onFindProgress`, keyed by this call's `queryId`, with `searched` of `total`), then this answers the
+ * whole result. Cancelled by its query id, it still answers what it
  * found, with `cancelled: true`.
  */
-export const findRun = (request: FindRequest, slot: string, queryId = newQueryId()) =>
-  call<CommandResult["find_run"]>("find_run", { queryId, slot, request } satisfies Args<"find_run">);
+export const findRun = (request: FindRequest, zone: string, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["find_run"]>("find_run", { queryId, slot, request, zone } satisfies Args<"find_run">);
 /** The ids of every row the find finds, each once; more than `cap` is `invalid` naming the count (mark all hits). */
 export const findRowIds = (request: FindRequest, cap: number, slot: string, queryId = newQueryId()) =>
   call<CommandResult["find_row_ids"]>("find_row_ids", { queryId, slot, request, cap } satisfies Args<"find_row_ids">);
 
 // Stack
+/** A page of the stack, each combination's times also shown in `zone`. */
 export const stack = (
-  state: GridState, by: string[], order: StackOrder, limit: number, offset: number, slot: string, queryId = newQueryId(),
-) => call<CommandResult["stack"]>("stack", { queryId, slot, state, by, order, limit, offset } satisfies Args<"stack">);
+  state: GridState, by: string[], order: StackOrder, limit: number, offset: number, zone: string, slot: string,
+  queryId = newQueryId(),
+) => call<CommandResult["stack"]>("stack", { queryId, slot, state, by, order, limit, offset, zone } satisfies Args<"stack">);
 /** The stack as one SELECT the analyst can keep and run: every combination, in the stack's order. */
 export const stackSql = (state: GridState, by: string[], order: StackOrder, slot: string, queryId = newQueryId()) =>
   call<CommandResult["stack_sql"]>("stack_sql", { queryId, slot, state, by, order } satisfies Args<"stack_sql">);
@@ -427,9 +430,9 @@ export const notebookRemove = (id: number) =>
 /** Adds a notebook file's queries after the case's own: how many, and each skipped with why. */
 export const notebookImport = (path: string) =>
   call<CommandResult["notebook_import"]>("notebook_import", { path } satisfies Args<"notebook_import">);
-/** Writes the case's queries to a notebook file; how many. */
-export const notebookExport = (path: string) =>
-  call<CommandResult["notebook_export"]>("notebook_export", { path } satisfies Args<"notebook_export">);
+/** Writes the case's queries to a notebook file; how many. A read (no `case-changed`), cancelled by its query id. */
+export const notebookExport = (path: string, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["notebook_export"]>("notebook_export", { queryId, slot, path } satisfies Args<"notebook_export">);
 
 // settings
 export const settingsGet =() => call<CommandResult["settings_get"]>("settings_get");

@@ -31,7 +31,9 @@ pub use around::{
 pub(crate) use fan::in_order;
 #[cfg(feature = "test-support")]
 pub use find::find_row_ids_tested;
-pub use find::{find, find_row_ids, FindHit, FindMode, FindRequest, FindResult, MAX_VALUE};
+pub use find::{
+    find, find_row_ids, FindHit, FindMode, FindRequest, FindResult, FindStep, MAX_VALUE,
+};
 pub(crate) use group::{
     as_count, group_key_sql, group_spans, primary_time_semantics, typed_primary_time,
 };

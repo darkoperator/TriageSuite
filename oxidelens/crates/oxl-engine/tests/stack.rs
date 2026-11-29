@@ -65,7 +65,16 @@ fn long_keys_are_clipped_in_groups_and_stacks() {
     let json = serde_json::to_value(top).unwrap();
     assert!(json.get("full_key").is_none(), "{json}");
 
-    let st = stack(&case, &q("long_csv"), &by, StackOrder::Commonest, 50, 0).unwrap();
+    let st = stack(
+        &case,
+        &q("long_csv"),
+        &by,
+        StackOrder::Commonest,
+        50,
+        0,
+        "UTC",
+    )
+    .unwrap();
     assert!(st.cells_clipped);
     assert_eq!(
         st.rows[0].values[0].as_deref().map(|v| v.chars().count()),
@@ -79,6 +88,7 @@ fn long_keys_are_clipped_in_groups_and_stacks() {
         StackOrder::Commonest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert!(!short.cells_clipped);
@@ -94,6 +104,7 @@ fn rarest_first_with_host_counts() {
         StackOrder::Rarest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert_eq!((st.hosts_total, st.distinct, st.rows_counted), (2, 4, 5));
@@ -129,6 +140,7 @@ fn commonest_first_and_two_columns() {
         StackOrder::Commonest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert_eq!(c.rows[0].values[0].as_deref(), Some("CHROME.EXE"));
@@ -141,6 +153,7 @@ fn commonest_first_and_two_columns() {
         StackOrder::Rarest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert_eq!(two.distinct, 7);
@@ -158,16 +171,16 @@ fn a_stack_respects_the_query_filter_and_paging() {
     let mut query = q("petriage_timeline");
     query.hosts = vec!["WS01".into()];
     let by = s(&["ExecutableName"]);
-    let all = stack(&case, &query, &by, StackOrder::Rarest, 50, 0).unwrap();
+    let all = stack(&case, &query, &by, StackOrder::Rarest, 50, 0, "UTC").unwrap();
     assert_eq!((all.distinct, all.hosts_total), (4, 1));
     assert!(all.rows.iter().all(|r| r.hosts == 1));
 
-    let page = stack(&case, &query, &by, StackOrder::Rarest, 2, 0).unwrap();
+    let page = stack(&case, &query, &by, StackOrder::Rarest, 2, 0, "UTC").unwrap();
     assert_eq!(page.rows.len(), 2);
     assert!(page.truncated);
     // The totals describe the whole stack, not the page.
     assert_eq!((page.distinct, page.rows_counted), (4, 4));
-    let rest = stack(&case, &query, &by, StackOrder::Rarest, 2, 2).unwrap();
+    let rest = stack(&case, &query, &by, StackOrder::Rarest, 2, 2, "UTC").unwrap();
     assert_eq!(rest.rows.len(), 2);
     assert!(!rest.truncated);
 }
@@ -188,6 +201,7 @@ fn marks_and_empty_values_are_counted() {
         StackOrder::Commonest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert_eq!(st.rows[0].values[0].as_deref(), Some("CHROME.EXE"));
@@ -202,6 +216,7 @@ fn marks_and_empty_values_are_counted() {
         StackOrder::Commonest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     let absent = r.rows.iter().find(|r| r.values[0].is_none()).unwrap();
@@ -223,6 +238,7 @@ fn no_host_column_and_empty_inputs() {
         StackOrder::Commonest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert_eq!(st.hosts_total, 0);
@@ -244,6 +260,7 @@ fn no_host_column_and_empty_inputs() {
         StackOrder::Rarest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert!(e.rows.is_empty());
@@ -264,6 +281,7 @@ fn bad_arguments_are_invalid() {
             StackOrder::Rarest,
             50,
             0,
+            "UTC",
         )
         .unwrap_err();
         assert!(matches!(e, EngineError::Invalid(_)), "{e}");
@@ -275,6 +293,7 @@ fn bad_arguments_are_invalid() {
         StackOrder::Rarest,
         50,
         0,
+        "UTC",
     )
     .unwrap_err();
     assert!(matches!(e, EngineError::NotFound(_)), "{e}");
@@ -298,6 +317,7 @@ fn a_filter_that_excludes_every_row_gives_an_empty_stack() {
         StackOrder::Rarest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert!(st.rows.is_empty());
@@ -346,6 +366,7 @@ fn stack_counts_an_empty_host_as_no_host() {
         StackOrder::Rarest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert_eq!(st.hosts_total, 1);
@@ -372,6 +393,7 @@ fn multi_column_stack_keeps_empty_cells_apart() {
         StackOrder::Commonest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     let got: Vec<(Vec<Option<&str>>, u64)> = st
@@ -513,6 +535,7 @@ fn stack_keeps_null_and_empty_apart() {
         StackOrder::Commonest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     let got: Vec<(Option<&str>, ValueKind, u64)> = st
@@ -568,7 +591,7 @@ fn stack_counts_marks_per_value() {
     assert!(mark_suspicious(&mut case, &[rclone], &analyst()).unwrap()[0].done);
 
     let by = s(&["MapDescription"]);
-    let st = stack(&case, &q(EVENTS), &by, StackOrder::Commonest, 50, 0).unwrap();
+    let st = stack(&case, &q(EVENTS), &by, StackOrder::Commonest, 50, 0, "UTC").unwrap();
     let marked = |value: &Option<String>, mark: &str| {
         let mut leaves = vec![serde_json::json!({"column": "_mark", "op": "eq", "value": mark})];
         leaves.push(match value {
@@ -693,7 +716,7 @@ fn stack_sql_reproduces_the_stack() {
             let sql = stack_sql(case, state, &by, order).unwrap();
             let check = sql_check(&sql).unwrap();
             assert!(check.ok, "{check:?}\n{sql}");
-            let st = stack(case, &state.query().unwrap(), &by, order, 1000, 0).unwrap();
+            let st = stack(case, &state.query().unwrap(), &by, order, 1000, 0, "UTC").unwrap();
             assert!(!st.rows.is_empty());
             let cancel = AtomicBool::new(false);
             let got = query_sql_on(case, &sql, 1000, 0, SQL_TIME_LIMIT, &cancel).unwrap();
@@ -806,6 +829,7 @@ fn stack_open_chips_open_exactly_the_value() {
             StackOrder::Rarest,
             50,
             0,
+            "UTC",
         )
         .unwrap();
         assert_eq!(st.rows_counted, filtered);
@@ -839,6 +863,7 @@ fn stack_open_chips_open_exactly_the_value() {
         StackOrder::Rarest,
         50,
         0,
+        "UTC",
     )
     .unwrap()
     .rows[0]
@@ -886,6 +911,7 @@ fn stack_open_chips_open_a_value_past_the_cell_cap() {
         StackOrder::Commonest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     assert!(st.cells_clipped);
@@ -927,11 +953,29 @@ fn stack_over_four_columns_truncates_and_says_so() {
     std::fs::write(&p, text).unwrap();
     load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     let by = s(&["a", "b", "c", "d"]);
-    let first = stack(&case, &q("wide_csv"), &by, StackOrder::Rarest, 1000, 0).unwrap();
+    let first = stack(
+        &case,
+        &q("wide_csv"),
+        &by,
+        StackOrder::Rarest,
+        1000,
+        0,
+        "UTC",
+    )
+    .unwrap();
     assert_eq!(first.rows.len(), 1000);
     assert!(first.truncated);
     assert_eq!((first.distinct, first.rows_counted), (1_200, 1_200));
-    let rest = stack(&case, &q("wide_csv"), &by, StackOrder::Rarest, 1000, 1000).unwrap();
+    let rest = stack(
+        &case,
+        &q("wide_csv"),
+        &by,
+        StackOrder::Rarest,
+        1000,
+        1000,
+        "UTC",
+    )
+    .unwrap();
     assert_eq!(rest.rows.len(), 200);
     assert!(!rest.truncated);
     let e = stack(
@@ -941,6 +985,7 @@ fn stack_over_four_columns_truncates_and_says_so() {
         StackOrder::Rarest,
         10,
         0,
+        "UTC",
     )
     .unwrap_err();
     assert!(matches!(e, EngineError::Invalid(_)), "{e}");
@@ -1068,6 +1113,7 @@ fn stack_open_chips_cancel_stops_a_running_read() {
         StackOrder::Rarest,
         50,
         0,
+        "UTC",
     )
     .unwrap();
     let key = st.rows[0].key.clone();
@@ -1125,4 +1171,104 @@ fn stack_open_chips_cancel_stops_a_running_read() {
         after_cancel < Duration::from_secs(10),
         "stopped only {after_cancel:?} after the cancel"
     );
+}
+
+/// Ruling R-11d: a combination's first and last times are also shown on
+/// the request's display zone's clock; a time the catalog cannot place
+/// (`?tz`) is shown as written, whatever the zone.
+#[test]
+fn stack_rows_show_their_times_on_the_display_zone() {
+    let (d, mut case) = loaded();
+    let by = s(&["Channel"]);
+    let madrid = stack(
+        &case,
+        &q("evtxtriage_events"),
+        &by,
+        StackOrder::Rarest,
+        50,
+        0,
+        "Europe/Madrid",
+    )
+    .unwrap();
+    let utc = stack(
+        &case,
+        &q("evtxtriage_events"),
+        &by,
+        StackOrder::Rarest,
+        50,
+        0,
+        "UTC",
+    )
+    .unwrap();
+    // Sysmon, the rarest: 02:15:44.380 to 02:17:02.645 UTC, an hour later
+    // in Madrid in January.
+    let sysmon = &madrid.rows[0];
+    assert_eq!(sysmon.values, [Some("Sysmon".to_string())]);
+    assert_eq!(sysmon.first.as_deref(), Some("2026-01-05T02:15:44.380000Z"));
+    assert_eq!(
+        sysmon.first_shown.as_deref(),
+        Some("2026-01-05 03:15:44.380000")
+    );
+    assert_eq!(
+        sysmon.last_shown.as_deref(),
+        Some("2026-01-05 03:17:02.645000")
+    );
+    assert_eq!(utc.rows[0].first, sysmon.first);
+    assert_eq!(
+        utc.rows[0].first_shown.as_deref(),
+        Some("2026-01-05 02:15:44.380000")
+    );
+    // The firewall log's time has no zone: as written in either zone.
+    load_file(
+        &mut case,
+        &loose_fw_csv(d.path()),
+        FileOptions::default(),
+        None,
+        &analyst(),
+    )
+    .unwrap();
+    let action = s(&["action"]);
+    let fw = |zone: &str| {
+        stack(
+            &case,
+            &q("fw_csv"),
+            &action,
+            StackOrder::Rarest,
+            50,
+            0,
+            zone,
+        )
+        .unwrap()
+    };
+    let (fw_madrid, fw_utc) = (fw("Europe/Madrid"), fw("UTC"));
+    assert!(fw_madrid.rows[0].first_shown.is_some());
+    assert_eq!(
+        fw_madrid
+            .rows
+            .iter()
+            .map(|r| &r.first_shown)
+            .collect::<Vec<_>>(),
+        fw_utc
+            .rows
+            .iter()
+            .map(|r| &r.first_shown)
+            .collect::<Vec<_>>()
+    );
+    assert!(!fw_madrid.rows[0]
+        .first_shown
+        .as_deref()
+        .unwrap()
+        .ends_with('Z'));
+    // A zone this build does not know is refused.
+    let e = stack(
+        &case,
+        &q("evtxtriage_events"),
+        &by,
+        StackOrder::Rarest,
+        50,
+        0,
+        "Not/AZone",
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), "invalid");
 }

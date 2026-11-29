@@ -52,6 +52,7 @@ fn every_paged_call_refuses_a_limit_of_0_or_over_the_maximum() {
                     oxl_engine::StackOrder::Rarest,
                     limit,
                     0,
+                    "UTC",
                 ))
                 .0,
             ),
@@ -109,6 +110,7 @@ fn offset_past_i64_is_invalid() {
                     oxl_engine::StackOrder::Rarest,
                     50,
                     offset,
+                    "UTC",
                 )),
             ),
             ("marks", code(oxl_engine::marks(&case, None, 50, offset))),

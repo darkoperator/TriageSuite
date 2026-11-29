@@ -578,7 +578,7 @@ fn find_run_emits_progress_per_relation_then_the_result() {
     let _serial = serial();
     let l = loaded_with_zones();
     let at = cmd::At::new("f1", "find:t1");
-    let result = cmd::find::find_run(&l.state, at, &find_everywhere()).unwrap();
+    let result = cmd::find::find_run(&l.state, at, &find_everywhere(), "UTC").unwrap();
     assert!(!result.cancelled);
     assert!(result.searched.len() >= 3, "{:?}", result.searched);
     assert!(!result.no_hit.is_empty() && !result.hits.is_empty());
@@ -592,6 +592,20 @@ fn find_run_emits_progress_per_relation_then_the_result() {
         .collect();
     assert_eq!(relations, result.searched);
     let all = serde_json::to_value(&result.hits).unwrap();
+    // Each says how far the find is, of how many it set out to search
+    // (ruling R-11c), and the answer says the same.
+    let counts: Vec<(u64, u64)> = progress
+        .iter()
+        .map(|p| {
+            (
+                p["searched"].as_u64().unwrap(),
+                p["total"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    let n = result.searched.len() as u64;
+    assert_eq!(counts, (1..=n).map(|i| (i, n)).collect::<Vec<_>>());
+    assert_eq!(u64::from(result.total), n);
     for p in &progress {
         assert_eq!(p["queryId"], json!("f1"));
         let own: Vec<&serde_json::Value> = all
@@ -660,7 +674,12 @@ fn a_cancelled_find_stops_and_says_so() {
         let run = {
             let state = state.clone();
             std::thread::spawn(move || {
-                cmd::find::find_run(&state, cmd::At::new("f1", "find:t1"), &find_everywhere())
+                cmd::find::find_run(
+                    &state,
+                    cmd::At::new("f1", "find:t1"),
+                    &find_everywhere(),
+                    "UTC",
+                )
             })
         };
         // Held inside the progress of the first relation searched.
@@ -672,11 +691,24 @@ fn a_cancelled_find_stops_and_says_so() {
         assert!(stopped.cancelled);
         assert_eq!(stopped.searched.len(), 1, "{:?}", stopped.searched);
         assert_eq!(events.named(FIND_PROGRESS).len(), 1);
+        // "stopped after 1 of N": N is known though only one was searched.
+        let first = &events.named(FIND_PROGRESS)[0];
+        assert_eq!(
+            (first["searched"].clone(), first["total"].clone()),
+            (json!(1), json!(stopped.total))
+        );
         // The next find on the slot searches every relation.
-        let whole =
-            cmd::find::find_run(&state, cmd::At::new("f2", "find:t1"), &find_everywhere()).unwrap();
+        let whole = cmd::find::find_run(
+            &state,
+            cmd::At::new("f2", "find:t1"),
+            &find_everywhere(),
+            "UTC",
+        )
+        .unwrap();
         assert!(!whole.cancelled);
         assert!(whole.searched.len() >= 3, "{:?}", whole.searched);
+        assert_eq!(whole.total, stopped.total);
+        assert_eq!(whole.searched.len() as u32, whole.total);
         assert_eq!(whole.searched[0], stopped.searched[0]);
         assert_eq!(events.named(FIND_PROGRESS).len(), 1 + whole.searched.len());
         let _keep = d;

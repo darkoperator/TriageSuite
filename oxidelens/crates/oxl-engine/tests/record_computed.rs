@@ -95,7 +95,8 @@ fn sightings_are_find_exact_for_the_value() {
             from: None,
             to: None,
         },
-        &mut |_, _| true,
+        "UTC",
+        &mut |_| true,
     )
     .unwrap();
     assert_eq!(s.hits, found.hits.iter().map(|h| h.count).sum::<u64>());

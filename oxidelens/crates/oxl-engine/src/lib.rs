@@ -69,9 +69,9 @@ pub use query::{
     anchor_of, around, count, describe, describe_on, find, find_row_ids, group_filter, groups,
     histogram, merged_rows, page, query_sql, query_sql_on, query_sql_within, sql_check, sql_export,
     stack, stack_export, stack_open_chips, stack_sql, AroundCount, Bucket, Cell, Described,
-    DescribedColumn, FindHit, FindMode, FindRequest, FindResult, GridQuery, GroupRow, Histogram,
-    MarkState, MergedRow, MergedSource, Page, RowAnchor, SortKey, SqlCheck, SqlResult, Stack,
-    StackMarks, StackOrder, StackRow, ValueKind, BUCKET_LADDER, CELL_CAP, DEFAULT_LIMIT,
+    DescribedColumn, FindHit, FindMode, FindRequest, FindResult, FindStep, GridQuery, GroupRow,
+    Histogram, MarkState, MergedRow, MergedSource, Page, RowAnchor, SortKey, SqlCheck, SqlResult,
+    Stack, StackMarks, StackOrder, StackRow, ValueKind, BUCKET_LADDER, CELL_CAP, DEFAULT_LIMIT,
     ENGINE_CELL_MAX, MAX_LIMIT, MAX_VALUE, SQL_MEMORY_LIMIT, SQL_TEXT_MAX, SQL_TIME_LIMIT,
     SQL_TIME_LIMIT_MAX,
 };

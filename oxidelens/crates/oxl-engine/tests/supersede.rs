@@ -1094,7 +1094,7 @@ fn a_pivot_reads_a_column_only_a_superseded_run_had_as_empty() {
         from: None,
         to: None,
     };
-    let found = find(&case, &request, &mut |_, _| true).unwrap();
+    let found = find(&case, &request, "UTC", &mut |_| true).unwrap();
     // The prefetch cell that held it is gone; the event log's is not.
     assert_eq!(
         found

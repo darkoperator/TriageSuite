@@ -256,7 +256,8 @@ fn step1_answers(case: &Case) -> serde_json::Value {
             from: None,
             to: None,
         },
-        &mut |_, _| true,
+        "UTC",
+        &mut |_| true,
     )
     .unwrap();
     serde_json::json!({

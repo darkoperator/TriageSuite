@@ -139,7 +139,6 @@ const OTHER_NON_READS: &[&str] = &[
     "notebook_move",
     "notebook_remove",
     "notebook_import",
-    "notebook_export",
     "case_new",
     "case_open",
     "case_close",
