@@ -114,18 +114,28 @@ const RECORDED_ID_SPAN = 10_000;
  * The recorded case's relations, whole (`overview_relations.json`): the recorded Overview names them, so its finding
  * links and coverage counts open tabs the mock fills from the same case.
  */
-const RECORDED: MockRelation[] = fx.FIXTURES.overview_relations().map((r, i) => {
-  const failed = new Map<number, Set<number>>();
-  for (const [row, col] of r.failed) failed.set(row, (failed.get(row) ?? new Set()).add(col));
-  const engine = { primaryTime: r.info.primary_time, summary: r.summary, timeUs: r.time_us };
-  return { info: r.info, columns: r.columns, rows: r.rows, firstId: RECORDED_FIRST_ID + i * RECORDED_ID_SPAN, failed, engine };
-});
+const recordedFrom = (relations: fx.RecordedRelation[]): MockRelation[] =>
+  relations.map((r, i) => {
+    const failed = new Map<number, Set<number>>();
+    for (const [row, col] of r.failed) failed.set(row, (failed.get(row) ?? new Set()).add(col));
+    const engine = { primaryTime: r.info.primary_time, summary: r.summary, timeUs: r.time_us };
+    return { info: r.info, columns: r.columns, rows: r.rows, firstId: RECORDED_FIRST_ID + i * RECORDED_ID_SPAN, failed, engine };
+  });
+let recorded = recordedFrom(fx.FIXTURES.overview_relations());
+
+/**
+ * Serve `relations` as the recorded ones until `resetMock` (tests only): a test gives a row a recorded value its cells
+ * do not say, to show which of the two the mock answers from.
+ */
+export function setMockRecorded(relations: fx.RecordedRelation[]): void {
+  recorded = recordedFrom(relations);
+}
 
 /** Whether cell `col` of row `index` failed to convert (only a recorded relation says; generated cells all convert). */
 const failedAt = (rel: MockRelation, index: number, col: number): boolean => rel.failed?.get(index)?.has(col) ?? false;
 
 function baseRelations(): MockRelation[] {
-  return [...generatedRelations(), ...RECORDED];
+  return [...generatedRelations(), ...recorded];
 }
 
 function generatedRelations(): MockRelation[] {
@@ -192,6 +202,7 @@ export function resetMock(): void {
   listeners.clear();
   latencyMs = 25;
   findDelayMs = FIND_DELAY_MS;
+  recorded = recordedFrom(fx.FIXTURES.overview_relations());
 }
 
 /** Replace the open case's marks outright, whatever its evidence gives them (tests only). */

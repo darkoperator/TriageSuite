@@ -14,7 +14,9 @@ import type { CaseRecord } from "../contract/generated/CaseRecord";
 import type { Entry } from "../contract/generated/Entry";
 import type { Evidence } from "../contract/generated/Evidence";
 import type { PromoteOutcome } from "../contract/generated/PromoteOutcome";
-import { MOCK_COMMANDS, mockCall, mockOn, resetMock, setMockFindDelay, setMockLatency, setMockMarks, utcMicros } from "./backend";
+import {
+  MOCK_COMMANDS, mockCall, mockOn, resetMock, setMockFindDelay, setMockLatency, setMockMarks, setMockRecorded, utcMicros,
+} from "./backend";
 import type { RowView } from "../contract/generated/RowView";
 import type { FindProgress } from "../contract/generated/FindProgress";
 import type { FindRequest } from "../contract/generated/FindRequest";
@@ -250,6 +252,47 @@ describe("the recorded relations in a merged list", () => {
       expect(await rejection(find("1102", bad, null)), bad).toMatchObject({ code: "invalid" });
       expect(await rejection(find("1102", null, bad)), bad).toMatchObject({ code: "invalid" });
     }
+    await mockCall("case_close");
+  });
+
+  it("answers from a row's recorded time, not from what its cell says", async () => {
+    // The recorded case has no row whose cell and recorded time disagree, so this one is patched in memory: three
+    // PETriage rows whose cells say 02:00, 03:00 and 04:00 and whose recorded times are 01:00, 06:00 and 05:00.
+    const relations = FIXTURES.overview_relations();
+    const pe = relations.find((r) => r.info.name === "petriage_timeline")!;
+    const [t, exe] = ["RunTime", "ExecutableName"].map((name) => pe.columns.findIndex((c) => c.name === name));
+    const HOUR = 3_600_000_000;
+    const midnight = 1_767_571_200_000_000; // 2026-01-05T00:00:00Z
+    const patched: Array<[cell: string, hour: number]> = [
+      ["2026-01-05T02:00:00.0000000Z", 1], ["2026-01-05T03:00:00.0000000Z", 6], ["2026-01-05T04:00:00.0000000Z", 5],
+    ];
+    pe.rows = patched.map(([cell]) => pe.rows[0].map((v, i) => (i === t ? cell : i === exe ? "PROBE.EXE" : v)));
+    pe.time_us = patched.map(([, hour]) => midnight + hour * HOUR);
+    pe.summary = patched.map(([cell]) => `PROBE.EXE at ${cell}`);
+    pe.failed = [];
+    pe.info.rows = patched.length;
+    expect(patched.map(([cell]) => utcMicros(cell))).not.toEqual(pe.time_us);
+    setMockRecorded(relations);
+    await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" });
+    const cells = async (from: string | null, to: string | null) =>
+      (await find("PROBE.EXE", from, to)).items.filter((v) => v.row.relation === "petriage_timeline").map((v) => v.row.time!.slice(11, 16));
+
+    // The order is the recorded times' (01:00, 05:00, 06:00); by their cells it would be 02:00, 03:00, 04:00.
+    expect(await cells(null, null)).toEqual(["02:00", "04:00", "03:00"]);
+    // A bound keeps or drops a row by its recorded time. From 01:30 the 02:00 cell (recorded 01:00) is out...
+    expect(await cells("2026-01-05T01:30:00Z", null)).toEqual(["04:00", "03:00"]);
+    // ...and it alone is in up to 01:30, where no cell is, and up to 04:30, where every cell is.
+    expect(await cells(null, "2026-01-05T01:30:00Z")).toEqual(["02:00"]);
+    expect(await cells(null, "2026-01-05T04:30:00Z")).toEqual(["02:00"]);
+    // 05:30 falls between the recorded 05:00 and 06:00, and after every cell.
+    expect(await cells("2026-01-05T05:30:00Z", null)).toEqual(["03:00"]);
+    await mockCall("case_close");
+
+    // The patch lasts until the mock is reset.
+    resetMock();
+    setMockLatency(0);
+    await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" });
+    expect(await cells(null, null)).toEqual([]);
     await mockCall("case_close");
   });
 
