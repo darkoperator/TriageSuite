@@ -14,7 +14,8 @@ import type { CaseRecord } from "../contract/generated/CaseRecord";
 import type { Entry } from "../contract/generated/Entry";
 import type { Evidence } from "../contract/generated/Evidence";
 import type { PromoteOutcome } from "../contract/generated/PromoteOutcome";
-import { MOCK_COMMANDS, mockCall, mockOn, resetMock, setMockFindDelay, setMockLatency, setMockMarks } from "./backend";
+import { MOCK_COMMANDS, mockCall, mockOn, resetMock, setMockFindDelay, setMockLatency, setMockMarks, utcMicros } from "./backend";
+import type { RowView } from "../contract/generated/RowView";
 import type { FindProgress } from "../contract/generated/FindProgress";
 import type { FindRequest } from "../contract/generated/FindRequest";
 import type { FindResult } from "../contract/generated/FindResult";
@@ -155,6 +156,147 @@ describe("the marked worklist", () => {
     const none = await mockCall<GridPage>("grid_page", { ...q("g2"), state: state({ chips: [chip] }), limit: 10, offset: 0, options: opts });
     expect(none.row_ids).toEqual([]);
     await mockCall("case_close");
+  });
+});
+
+describe("the recorded relations in a merged list", () => {
+  const merged = (source: CommandArgs["merged_page"]["source"]) =>
+    mockCall<Listing<MergedView>>("merged_page", { ...q("m"), source, limit: 1000, offset: 0, zone: "UTC" });
+  const find = (value: string, from: string | null, to: string | null) => merged({ find: { value, mode: "exact", hosts: [], from, to } });
+  /** The row ids of a recorded relation, in the recorded rows' order. */
+  const idsOf = async (relation: string) =>
+    (await mockCall<GridPage>("grid_page", { ...q("g"), state: state({ relation }), limit: 1000, offset: 0, options: opts })).row_ids;
+
+  it("says of every row what the engine recorded: its summary, and a time only where the engine has one", async () => {
+    await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" });
+    const recorded = FIXTURES.overview_relations();
+    const expected: Array<{ id: number; relation: string; summary: string; us: number | null }> = [];
+    for (const r of recorded) {
+      const ids = await idsOf(r.info.name);
+      expect([r.summary.length, r.time_us.length, ids.length], r.info.name).toEqual([r.rows.length, r.rows.length, r.rows.length]);
+      ids.forEach((id, i) => expected.push({ id, relation: r.info.name, summary: r.summary[i], us: r.time_us[i] }));
+    }
+    setMockMarks(expected.map((e) => [e.id, "suspicious"]));
+    const listed = (await merged({ marked: { marks: ["suspicious"] } })).items;
+    const byId = new Map(listed.map((v) => [v.row.row_id, v]));
+    for (const e of expected) {
+      const v = byId.get(e.id)!;
+      expect(v.row.summary, `${e.relation} ${e.id}`).toBe(e.summary);
+      expect(v.row.time === null, `${e.relation} ${e.id}`).toBe(e.us === null);
+      expect(v.display_time === null, `${e.relation} ${e.id}`).toBe(e.us === null);
+    }
+    // The engine's order: time ascending, the untimed last, then relation, then row id.
+    const order = [...expected].sort(
+      (x, y) => (x.us === y.us ? 0 : x.us === null ? 1 : y.us === null ? -1 : x.us - y.us) || (x.relation < y.relation ? -1 : x.relation > y.relation ? 1 : x.id - y.id),
+    );
+    expect(listed.map((v) => v.row.row_id)).toEqual(order.map((e) => e.id));
+    // The fixture has what this proves: a time that is written but did not convert, which the engine has as no time.
+    const events = recorded.find((r) => r.info.name === "evtxtriage_events")!;
+    const t = events.columns.findIndex((c) => c.name === "TimeCreated");
+    expect(events.rows.map((row, i) => [row[t], events.time_us[i]])).toContainEqual(["not-a-time", null]);
+    await mockCall("case_close");
+  });
+
+  it("gives the cleared-log row the engine's summary, in a list and in the detail pane", async () => {
+    await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" });
+    const events = FIXTURES.overview_relations().find((r) => r.info.name === "evtxtriage_events")!;
+    const eventId = events.columns.findIndex((c) => c.name === "EventId");
+    const cleared = events.rows.findIndex((row) => row[eventId] === "1102");
+    // The engine's `SUMMARY` columns for this relation (catalog/appmap.rs): Channel, EventId, MapDescription, UserName.
+    expect(events.summary[cleared]).toBe("Security · 1102 · Audit log cleared · svc_backup");
+    const rows = (await find("1102", null, null)).items.filter((v) => v.row.relation === "evtxtriage_events");
+    expect(rows.map((v) => v.row.summary)).toEqual([events.summary[cleared], events.summary[cleared]]);
+    const view = await mockCall<RowView>("row_view", { ...q("d"), rowId: rows[0].row.row_id, zone: "UTC" });
+    expect(view.summary).toBe(events.summary[cleared]);
+    await mockCall("case_close");
+  });
+
+  it("compares a find's bounds with a row's time as instants, not as texts", async () => {
+    await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" });
+    // 1102 at 02:33:20.461: two events (written `.4610000Z`) and one Hayabusa row (`.461000Z`). The generated
+    // relations' hits are left out: theirs are other times.
+    const at = (l: Listing<MergedView>) => l.items.filter((v) => !v.row.relation.startsWith("mock_")).map((v) => [v.row.relation, v.row.time]);
+    const cleared = [
+      ["evtxtriage_events", "2026-01-05T02:33:20.4610000Z"],
+      ["evtxtriage_events", "2026-01-05T02:33:20.4610000Z"],
+      ["ext_hayabusa_csv_timeline", "2026-01-05T02:33:20.461000Z"],
+    ];
+    expect(at(await find("1102", null, null))).toEqual(cleared);
+    // A bound at the start of their second is before them: as text it sorts after (`.` < `Z`).
+    expect(at(await find("1102", "2026-01-05T02:33:20Z", null))).toEqual(cleared);
+    expect(at(await find("1102", null, "2026-01-05T02:33:20Z"))).toEqual([]);
+    // Inclusive at the instant itself, however many digits the bound writes it with.
+    expect(at(await find("1102", "2026-01-05T02:33:20.461Z", "2026-01-05T02:33:20.461Z"))).toEqual(cleared);
+    expect(at(await find("1102", "2026-01-05T02:33:20.461001Z", null))).toEqual([]);
+    expect(at(await find("1102", null, "2026-01-05T02:33:20.460999Z"))).toEqual([]);
+    // A row on the second exactly (`02:33:20.0000000Z`) is within a bound written without a fraction.
+    expect(at(await find("WEVTUTIL.EXE", "2026-01-05T02:33:20Z", "2026-01-05T02:33:20Z"))).toEqual([["petriage_timeline", "2026-01-05T02:33:20.0000000Z"]]);
+    // A row whose time did not convert has none, so no bound holds it; unbounded it is listed, untimed.
+    expect(at(await find("cmd.exe", null, null))).toEqual([["evtxtriage_events", null]]);
+    expect(at(await find("cmd.exe", "2000-01-01T00:00:00Z", null))).toEqual([]);
+    // Nor is it within a window around a time on its host. The untimed sort last, so every page is read.
+    const around: MergedView[] = [];
+    for (let offset = 0, more = true; more; offset += 1000) {
+      const page = await mockCall<Listing<MergedView>>("merged_page", {
+        ...q("a"), source: { around: { host: "WS01", at: "2026-01-05T02:14:00Z", window_seconds: 3600 } }, limit: 1000, offset, zone: "UTC",
+      });
+      around.push(...page.items);
+      more = page.truncated;
+    }
+    expect(around.some((v) => v.row.relation === "evtxtriage_events")).toBe(true);
+    expect(around.filter((v) => v.row.time === null)).toEqual([]);
+    // A bound that is not UTC text is refused, as the engine refuses it.
+    for (const bad of ["2026-01-05", "2026-01-05 02:33:20", "2026-13-05T02:33:20Z"]) {
+      expect(await rejection(find("1102", bad, null)), bad).toMatchObject({ code: "invalid" });
+      expect(await rejection(find("1102", null, bad)), bad).toMatchObject({ code: "invalid" });
+    }
+    await mockCall("case_close");
+  });
+
+  it("works a time out itself once a recorded relation's primary time is changed here", async () => {
+    await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" });
+    // The recorded times are TimeCreated's; with another column as the primary time they say nothing of it.
+    await mockCall("primary_time_set", { relation: "evtxtriage_events", column: "MapDescription", sqlType: "TIMESTAMP", semantics: "utc" });
+    const moved = (await find("1102", null, null)).items.filter((v) => v.row.relation === "evtxtriage_events");
+    expect(moved.map((v) => v.row.time)).toEqual([null, null]);
+    await mockCall("primary_time_set", { relation: "evtxtriage_events", column: "TimeCreated" });
+    const back = (await find("1102", null, null)).items.filter((v) => v.row.relation === "evtxtriage_events");
+    expect(back.map((v) => v.row.time)).toEqual(["2026-01-05T02:33:20.4610000Z", "2026-01-05T02:33:20.4610000Z"]);
+    await mockCall("case_close");
+  });
+});
+
+describe("utcMicros", () => {
+  it("gives every recorded time the microseconds the engine gave it", () => {
+    let timed = 0;
+    for (const r of FIXTURES.overview_relations()) {
+      const t = r.columns.findIndex((c) => c.name === r.info.primary_time);
+      r.rows.forEach((row, i) => {
+        const text = t < 0 ? null : row[t];
+        expect(text === null ? null : utcMicros(text), `${r.info.name} row ${i}: ${text}`).toBe(r.time_us[i]);
+        if (r.time_us[i] !== null) timed += 1;
+      });
+    }
+    // Rows written with seven fractional digits and with six, and rows the engine has no time for.
+    expect(timed).toBe(18);
+  });
+
+  it("is total: UTC text gives a number, anything else null", () => {
+    expect(utcMicros("1970-01-01T00:00:00Z")).toBe(0);
+    expect(utcMicros("2026-01-05T02:33:20Z")).toBe(1_767_580_400_000_000);
+    expect(utcMicros("2026-01-05T02:33:20.4Z")).toBe(1_767_580_400_400_000);
+    expect(utcMicros("2026-01-05T02:33:20.4610009Z")).toBe(1_767_580_400_461_000);
+    expect(utcMicros("1969-12-31T23:59:59.5Z")).toBe(-500_000);
+    expect(utcMicros("2024-02-29T00:00:00Z")).toBe(1_709_164_800_000_000);
+    for (const text of [
+      "", "not-a-time", "2026-01-05", "2026-01-05 02:33:20", "2026-01-05T02:33:20", "2026-01-05T02:33:20+00:00", "2026-01-05t02:33:20z",
+      "2026-01-05T02:33:20.Z", "2026-01-05T02:33:20.46100001Z", " 2026-01-05T02:33:20Z", "2026-01-05T02:33:20Z\n", "0000-01-01T00:00:00Z",
+      "2026-00-05T02:33:20Z", "2026-13-05T02:33:20Z", "2026-01-00T02:33:20Z", "2026-01-32T02:33:20Z", "2026-04-31T02:33:20Z",
+      "2026-02-29T02:33:20Z", "2100-02-29T00:00:00Z", "2026-01-05T24:00:00Z", "2026-01-05T02:60:00Z", "2026-01-05T02:33:60Z",
+      "٢٠٢٦-01-05T02:33:20Z",
+    ]) {
+      expect(utcMicros(text), JSON.stringify(text)).toBeNull();
+    }
   });
 });
 

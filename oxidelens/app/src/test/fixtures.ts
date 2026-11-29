@@ -86,6 +86,10 @@ export interface RecordedRelation {
   rows: Array<Array<string | null>>;
   /** The cells whose text did not convert, as [row, column] indices: the engine's own judgement. */
   failed: Array<[number, number]>;
+  /** Per row, its summary as the engine's merged list gives it (`MergedRow.summary`). */
+  summary: string[];
+  /** Per row, its primary time as the engine's merged list has it, in UTC microseconds; null when the row has none. */
+  time_us: Array<number | null>;
 }
 
 /** One loader per recorded file (by its name without `.json`). */

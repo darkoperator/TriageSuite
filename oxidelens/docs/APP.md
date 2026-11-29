@@ -52,6 +52,9 @@ fixtures (whose relations are the engine fixtures', `evtxtriage_events` and the
 rest), `find_run` streaming its `find-progress` events a relation at a time
 (`setMockFindDelay` sets the pause; tests set 0 unless they cancel mid-stream),
 and the notebook's case queries, an analyst's and an agent's, change in memory.
+The recorded relations' rows carry what the engine's merged list says of each
+(`overview_relations.json`: its summary, and its primary time in UTC
+microseconds), and the mock repeats that instead of working it out.
 It is a compile-time switch
 (`__OXL_MOCK__`, true only for that dev server), so no other build holds any of
 it. The mock holds no rules and shows every time in UTC: use it for layout and

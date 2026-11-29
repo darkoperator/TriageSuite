@@ -22,9 +22,10 @@
 //!
 //! The data is the synthetic two-host run and host-zones run of
 //! `oxl-fixtures`. `overview_relations.json` holds that case's relations
-//! whole (their catalog entry, columns, rows and which cells failed to
-//! convert), which the mock serves
-//! beside its own, so the recorded Overview's links open tabs it can fill. Beside the answers it writes
+//! whole (their catalog entry, columns, rows, which cells failed to convert,
+//! and each row's summary and primary time as the engine's merged list gives
+//! them), which the mock serves beside its own, so the recorded Overview's
+//! links open tabs it can fill. Beside the answers it writes
 //! `hostile_record_values.json`, `oxl_fixtures::hostile_record_values()`,
 //! which the mock's `HOSTILE_RECORD` is checked against.
 
@@ -32,8 +33,9 @@ mod common;
 
 use common::{grid, state};
 use oxl_app::cmd::{self, case, grid as g, load, row, views, At};
-use oxl_engine::{PageOptions, ValueOrder, ViewDoc, ViewKind};
+use oxl_engine::{MarkState, MergedRow, MergedSource, PageOptions, ValueOrder, ViewDoc, ViewKind};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The clock every engine write sees.
@@ -268,40 +270,6 @@ fn record_fixtures() {
         "attention",
         &cmd::overview::attention(&state, at("overview:attention"), "UTC").unwrap(),
     );
-    // The relations those three answers name, whole, so the mock serves the
-    // tabs their links open from the same case (`dev:mock`).
-    let relations: Vec<Value> = case::case_summary(&state, at("summary"))
-        .unwrap()
-        .relations
-        .into_iter()
-        .map(|info| {
-            let page =
-                g::grid_page(&state, at("rel"), &grid(&info.name), 1000, 0, &utc_page()).unwrap();
-            assert!(!page.truncated, "{} has more than one page", info.name);
-            let rows: Vec<Vec<Option<String>>> = page
-                .cells
-                .iter()
-                .map(|row| row.iter().map(|c| c.text.clone()).collect())
-                .collect();
-            // The cells whose text did not convert, as [row, column] indices:
-            // the engine's own judgement, which the mock's conversion-failure
-            // filter answers from.
-            let failed: Vec<[usize; 2]> = page
-                .cells
-                .iter()
-                .enumerate()
-                .flat_map(|(r, row)| {
-                    row.iter()
-                        .enumerate()
-                        .filter(|(_, c)| c.failed)
-                        .map(move |(c, _)| [r, c])
-                })
-                .collect();
-            json!({ "info": info, "columns": page.columns, "rows": rows, "failed": failed })
-        })
-        .collect();
-    write(&scrub, "overview_relations", &relations);
-
     // Find everywhere: the address both hosts' events name.
     let find: oxl_engine::FindRequest = serde_json::from_value(json!({
         "value": "203.0.113.7", "mode": "contains", "hosts": [], "from": null, "to": null,
@@ -400,9 +368,105 @@ fn record_fixtures() {
         &oxl_fixtures::hostile_record_values(),
     );
 
+    // The relations the Overview's answers name, whole, so the mock serves the
+    // tabs their links open from the same case (`dev:mock`). Recorded last:
+    // to read every row as a merged list shows it, every row is marked, which
+    // nothing recorded above may see.
+    let relations: Vec<(oxl_engine::RelationInfo, oxl_engine::GridPage)> =
+        case::case_summary(&state, at("summary"))
+            .unwrap()
+            .relations
+            .into_iter()
+            .map(|info| {
+                let page = g::grid_page(&state, at("rel"), &grid(&info.name), 1000, 0, &utc_page())
+                    .unwrap();
+                assert!(!page.truncated, "{} has more than one page", info.name);
+                (info, page)
+            })
+            .collect();
+    let every_row: Vec<i64> = relations
+        .iter()
+        .flat_map(|(_, page)| page.row_ids.iter().copied())
+        .collect();
+    state
+        .write(&["marks"], |c| {
+            oxl_engine::mark_suspicious(
+                c,
+                &every_row,
+                &oxl_engine::Actor::Analyst(ANALYST.to_string()),
+            )
+        })
+        .unwrap();
+    let marked = MergedSource::Marked {
+        marks: vec![MarkState::Suspicious],
+    };
+    let merged = row::merged_page(&state, at("merged"), &marked, 1000, 0, "UTC").unwrap();
+    assert!(!merged.truncated, "the case has more than one merged page");
+    let merged: BTreeMap<i64, MergedRow> = merged
+        .items
+        .into_iter()
+        .map(|view| (view.row.row_id, view.row))
+        .collect();
+    let relations: Vec<Value> = relations
+        .into_iter()
+        .map(|(info, page)| {
+            let rows: Vec<Vec<Option<String>>> = page
+                .cells
+                .iter()
+                .map(|row| row.iter().map(|c| c.text.clone()).collect())
+                .collect();
+            // The cells whose text did not convert, as [row, column] indices:
+            // the engine's own judgement, which the mock's conversion-failure
+            // filter answers from.
+            let failed: Vec<[usize; 2]> = page
+                .cells
+                .iter()
+                .enumerate()
+                .flat_map(|(r, row)| {
+                    row.iter()
+                        .enumerate()
+                        .filter(|(_, c)| c.failed)
+                        .map(move |(c, _)| [r, c])
+                })
+                .collect();
+            // Per row, what the engine's merged list (`query/around.rs`) says
+            // of it: its summary, and its primary time as UTC microseconds
+            // (null when it has none), so the mock repeats the engine's
+            // answer and makes neither itself.
+            let listed: Vec<&MergedRow> = page
+                .row_ids
+                .iter()
+                .map(|id| {
+                    merged
+                        .get(id)
+                        .unwrap_or_else(|| panic!("row {id} of {} is not listed", info.name))
+                })
+                .collect();
+            let summary: Vec<&str> = listed.iter().map(|row| row.summary.as_str()).collect();
+            let time_us: Vec<Option<i64>> = listed
+                .iter()
+                .map(|row| row.time.as_deref().map(epoch_us))
+                .collect();
+            json!({
+                "info": info, "columns": page.columns, "rows": rows, "failed": failed,
+                "summary": summary, "time_us": time_us,
+            })
+        })
+        .collect();
+    write(&scrub, "overview_relations", &relations);
+
     cmd::case::case_close(&state).unwrap();
 }
 
 fn utc_page() -> PageOptions {
     serde_json::from_value(json!({})).unwrap()
+}
+
+/// A merged row's time (`MergedRow::time`, UTC text of the engine's own
+/// writing) as microseconds since 1970-01-01T00:00:00Z. A time whose zone is
+/// unknown is rendered as written, which is how the engine compares it too.
+fn epoch_us(time: &str) -> i64 {
+    chrono::DateTime::parse_from_rfc3339(time)
+        .unwrap_or_else(|e| panic!("the engine wrote the time {time:?}: {e}"))
+        .timestamp_micros()
 }

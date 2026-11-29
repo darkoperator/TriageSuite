@@ -15,7 +15,9 @@
 // per relation of the recorded find, `setMockFindDelay` apart, and stops after the relation it is on when its query is
 // cancelled or superseded, answering what it found with `cancelled: true`, as the app does; each event says how many
 // relations are searched of the recorded `total`. Times come as recorded, shown in UTC whatever zone is asked. The notebook keeps the
-// recorded case queries (an analyst's and an agent's) and changes them in memory.
+// recorded case queries (an analyst's and an agent's) and changes them in memory. The recorded relations' rows carry
+// what the engine's merged list says of each (`overview_relations.json`: its summary, and its primary time in
+// microseconds), which the mock repeats in its merged lists, the detail pane and the case record, and does not work out.
 //
 // What it does NOT do: it holds no rules. Filters, sorts and groups are only as faithful as a screen needs; times are
 // always shown in UTC whatever zone is asked (the answer says `UTC`); a regex is JavaScript's. Do not test engine
@@ -82,6 +84,11 @@ interface MockRelation {
   firstId: number;
   /** The cells whose text did not convert, by row index: a recorded relation's, as the engine flagged them. */
   failed?: ReadonlyMap<number, ReadonlySet<number>>;
+  /**
+   * A recorded relation's rows as the engine's merged list gives them, by row index: each one's summary, and its time
+   * in UTC microseconds (null: none) on `primaryTime`, the primary time the relation was recorded with.
+   */
+  engine?: { primaryTime: string | null; summary: readonly string[]; timeUs: ReadonlyArray<number | null> };
 }
 
 /** The relations as the case's catalog writes left them (`column_declare`, `primary_time_set`). */
@@ -110,7 +117,8 @@ const RECORDED_ID_SPAN = 10_000;
 const RECORDED: MockRelation[] = fx.FIXTURES.overview_relations().map((r, i) => {
   const failed = new Map<number, Set<number>>();
   for (const [row, col] of r.failed) failed.set(row, (failed.get(row) ?? new Set()).add(col));
-  return { info: r.info, columns: r.columns, rows: r.rows, firstId: RECORDED_FIRST_ID + i * RECORDED_ID_SPAN, failed };
+  const engine = { primaryTime: r.info.primary_time, summary: r.summary, timeUs: r.time_us };
+  return { info: r.info, columns: r.columns, rows: r.rows, firstId: RECORDED_FIRST_ID + i * RECORDED_ID_SPAN, failed, engine };
 });
 
 /** Whether cell `col` of row `index` failed to convert (only a recorded relation says; generated cells all convert). */
@@ -458,25 +466,68 @@ function gridCell(col: ColumnMeta, v: string | null, iocs: ReadonlySet<string>, 
 
 const rowIdOf = (rel: MockRelation, index: number) => rel.firstId + index;
 
-function findRow(rowId: number): { rel: MockRelation; row: Row } {
+function findRow(rowId: number): { rel: MockRelation; row: Row; index: number } {
   for (const rel of relations()) {
     const index = rowId - rel.firstId;
-    if (index >= 0 && index < rel.rows.length) return { rel, row: rel.rows[index] };
+    if (index >= 0 && index < rel.rows.length) return { rel, row: rel.rows[index], index };
   }
   return fail("not_found", `no row ${rowId}`);
+}
+
+/** The days of each month of a common year. */
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/**
+ * UTC text as the engine takes it (`YYYY-MM-DDTHH:MM:SS[.f]Z`, one to seven fractional digits, every field in range:
+ * `parse_utc_text` in the engine's time.rs) as microseconds since 1970, the seventh digit dropped; null for any other
+ * text. The arithmetic is `records.ts`'s `epochMicros`.
+ */
+export function utcMicros(text: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,7})?Z$/.exec(text);
+  if (m === null) return null;
+  const [year, month, day, hour, minute, second] = m.slice(1).map(Number);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = month === 2 && leap ? 29 : (MONTH_DAYS[month - 1] ?? 0);
+  if (year === 0 || day === 0 || day > days || hour > 23 || minute > 59 || second > 59) return null;
+  return rec.epochMicros(text);
+}
+
+/**
+ * Row `index`'s primary time, as written and in UTC microseconds, or null when it has none. A recorded relation's is
+ * the engine's (`engine.timeUs`), so a cell that did not convert is no time, as in the engine's lists; the mock works
+ * one out only for a generated relation, and for a recorded one whose primary time was changed here
+ * (`primary_time_set`): the cell's text when it is UTC text.
+ */
+function timeOf(rel: MockRelation, index: number): { text: string; us: number } | null {
+  const text = rel.rows[index][rel.columns.findIndex((c) => c.name === rel.info.primary_time)] ?? null;
+  if (text === null) return null;
+  const us = rel.engine && rel.engine.primaryTime === rel.info.primary_time ? rel.engine.timeUs[index] : utcMicros(text);
+  return us === null ? null : { text, us };
+}
+
+/** A generated relation's summary is cut to this, as the engine cuts one (query/around.rs `SUMMARY_CAP`). */
+const SUMMARY_CAP = 300;
+
+/**
+ * Row `index`'s one-line summary. A recorded relation's is the engine's own, as recorded (`engine.summary`); a
+ * generated relation's is its `Message` or `Details` cell, cut to 300 characters.
+ */
+function summaryOf(rel: MockRelation, index: number): string {
+  if (rel.engine) return rel.engine.summary[index];
+  const text = rel.rows[index][rel.columns.findIndex((c) => c.name === "Message" || c.name === "Details")] ?? "";
+  return text.length <= SUMMARY_CAP ? text : [...text].slice(0, SUMMARY_CAP).join("");
 }
 
 /** The record's view of the mock's rows (`records.ts`): relation, host, primary time as an entry's, summary, cells. */
 function factsOf(rel: MockRelation, index: number): rec.RowFacts {
   const row = rel.rows[index];
-  const at = (pred: (c: ColumnMeta) => boolean) => row[rel.columns.findIndex(pred)] ?? null;
-  const time = at((c) => c.name === rel.info.primary_time);
+  const time = timeOf(rel, index);
   return {
     relation: rel.info.name,
-    host: at((c) => c.role === "host"),
+    host: row[rel.columns.findIndex((c) => c.role === "host")] ?? null,
     // The engine writes an entry's time with six fractional digits; the mock's rows have seven.
-    time: time === null ? null : time.replace(/(\.\d{6})\d(Z)$/, "$1$2"),
-    summary: (at((c) => c.name === "Message" || c.name === "Details") ?? "").slice(0, 300),
+    time: time === null ? null : time.text.replace(/(\.\d{6})\d(Z)$/, "$1$2"),
+    summary: summaryOf(rel, index),
     cells: rel.columns.map((c, i) => [c.name, row[i]] as const),
   };
 }
@@ -664,28 +715,6 @@ function declareInMock(relation: string, column: string, sqlType: SqlType, seman
   const e = c.catalog.get(relation) ?? { columns: {} };
   e.columns[column] = { sql_type: sqlType, time_semantics: semantics, origin: "analyst" };
   c.catalog.set(relation, e);
-}
-
-/** The engine's summary cap and its fallback's value count (query/around.rs `SUMMARY_CAP`, `FALLBACK_VALUES`). */
-const SUMMARY_CAP = 300;
-const FALLBACK_VALUES = 4;
-
-/**
- * A row's summary as the engine makes it (query/around.rs `summary_sql`, a rule the engine has only as code, so it is
- * mirrored here): the relation's summary column (the mock's stand-in for the `SUMMARY` table is `Message` or
- * `Details`), or, without one, the first four non-empty values among its data columns that are not timestamps, in
- * catalog order; joined by ` · ` and cut to 300 characters.
- */
-function summaryOf(rel: MockRelation, row: Row): string {
-  const listed = rel.columns.findIndex((c) => c.name === "Message" || c.name === "Details");
-  const values =
-    listed >= 0
-      ? [row[listed]].filter((v): v is string => v !== null && v !== "")
-      : rel.columns
-          .map((c, i) => (c.role === "data" && c.sql_type !== "TIMESTAMP" ? row[i] : null))
-          .filter((v): v is string => v !== null && v !== "")
-          .slice(0, FALLBACK_VALUES);
-  return [...values.join(" · ")].slice(0, SUMMARY_CAP).join("");
 }
 
 type Handlers = { [C in keyof CommandArgs]: (a: CommandArgs[C]) => Promise<CommandResult[C]> | CommandResult[C] };
@@ -957,7 +986,7 @@ const handlers: Handlers = {
   // one row
   row_view: (a) =>
     read(a.slot, a.queryId, () => {
-      const { rel, row } = findRow(a.rowId);
+      const { rel, row, index } = findRow(a.rowId);
       const hostIx = rel.columns.findIndex((c) => c.role === "host");
       const fileIx = rel.columns.findIndex((c) => c.name === rel.info.evidence_path_column);
       const outIx = rel.columns.findIndex((c) => c.role === "output_file");
@@ -975,10 +1004,10 @@ const handlers: Handlers = {
           host: row[hostIx], source_id: 1, run_id: row[0], evidence_path: fileIx >= 0 ? row[fileIx] : null,
           locator: ["row", String(a.rowId - rel.firstId + 2)], output_file: row[outIx], output_file_listed: true,
         },
-        summary: row[rel.columns.findIndex((c) => c.name === "Message" || c.name === "Details")]?.slice(0, 300) || null, // the engine cuts at 300
+        summary: summaryOf(rel, index) || null,
         anchor: (() => {
-          const time = row[rel.columns.findIndex((c) => c.name === rel.info.primary_time)];
-          return time && row[hostIx] ? { host: row[hostIx]!, at: time } : null;
+          const time = timeOf(rel, index);
+          return time && row[hostIx] ? { host: row[hostIx]!, at: time.text } : null;
         })(),
         zone: "UTC",
       };
@@ -999,52 +1028,58 @@ const handlers: Handlers = {
   merged_page: (a) =>
     read(a.slot, a.queryId, () => {
       const marks = theCase().marks;
-      const out: MergedView[] = [];
+      // A find's bounds, each in microseconds once; one that is not UTC text is refused, as the engine refuses it.
+      const [from, to] = ("find" in a.source ? [a.source.find.from, a.source.find.to] : [null, null]).map((bound) =>
+        bound === null ? null : (utcMicros(bound) ?? fail("invalid", `${JSON.stringify(bound)} is not UTC text (YYYY-MM-DDTHH:MM:SS[.f]Z)`)),
+      );
+      const bounded = from !== null || to !== null;
+      const out: Array<{ view: MergedView; us: number | null }> = [];
       for (const rel of relations()) {
-        const timeIx = rel.columns.findIndex((c) => c.name === rel.info.primary_time);
-        const timeCol = timeIx < 0 ? null : rel.columns[timeIx];
+        const timeCol = rel.columns.find((c) => c.name === rel.info.primary_time) ?? null;
         // A row with no time is never within a window around one, nor within a find's time bounds (either bound leaves
         // out the relations with no primary time: query/find.rs); an unbounded find or a mark lists it with a null
         // time, last.
-        const bounded = "find" in a.source && (a.source.find.from !== null || a.source.find.to !== null);
-        if (timeCol === null && ("around" in a.source || bounded)) continue;
+        const timed = "around" in a.source || bounded;
+        if (timeCol === null && timed) continue;
         const hostIx = rel.columns.findIndex((c) => c.role === "host");
         for (let i = 0; i < rel.rows.length; i++) {
           const row = rel.rows[i];
           const id = rowIdOf(rel, i);
           if ("find" in a.source) {
-            const f = a.source.find;
-            const needle = f.value.toLowerCase();
-            const hit = row.some((v) => v !== null && (f.mode === "exact" ? v.toLowerCase() === needle : v.toLowerCase().includes(needle)));
-            if (!hit || (f.hosts.length && !f.hosts.includes(row[hostIx] ?? ""))) continue;
-            // The bounds are inclusive UTC text; the mock compares the texts (every mock time is UTC text).
-            const t = timeCol === null ? null : row[timeIx];
-            if (bounded && (t === null || (f.from !== null && t < f.from) || (f.to !== null && t > f.to))) continue;
+            const find = a.source.find;
+            const needle = find.value.toLowerCase();
+            const hit = row.some((v) => v !== null && (find.mode === "exact" ? v.toLowerCase() === needle : v.toLowerCase().includes(needle)));
+            if (!hit || (find.hosts.length && !find.hosts.includes(row[hostIx] ?? ""))) continue;
           } else if ("around" in a.source) {
             if (row[hostIx] !== a.source.around.host) continue;
           } else {
             const mark = marks.get(id);
             if (!mark || !a.source.marked.marks.includes(mark)) continue;
           }
-          const time = timeCol === null ? null : row[timeIx];
+          const time = timeOf(rel, i);
+          if (time === null && timed) continue;
+          // The bounds are inclusive, and compared as numbers: a time's text has six or seven fractional digits and a
+          // bound's any number up to seven, so their texts do not order as their instants do.
+          if (time !== null && ((from !== null && time.us < from) || (to !== null && time.us > to))) continue;
           out.push({
-            row: {
-              row_id: id, relation: rel.info.name, time, time_semantics: timeCol?.time_semantics ?? null,
-              host: row[hostIx], summary: summaryOf(rel, row), mark: marks.get(id) ?? null,
+            us: time?.us ?? null,
+            view: {
+              row: {
+                row_id: id, relation: rel.info.name, time: time?.text ?? null, time_semantics: timeCol?.time_semantics ?? null,
+                host: row[hostIx], summary: summaryOf(rel, i), mark: marks.get(id) ?? null,
+              },
+              display_time: timeCol === null || time === null ? null : shown(timeCol, time.text),
             },
-            display_time: timeCol === null ? null : shown(timeCol, time),
           });
         }
       }
-      // The engine's order over the whole list, then the page: time ascending (every mock time is UTC text of one
-      // width, so text order is time order), untimed last, then relation, then row id.
+      // The engine's order over the whole list, then the page: time ascending, untimed last, then relation, then row id.
       out.sort((x, y) => {
-        const [tx, ty] = [x.row.time, y.row.time];
-        if (tx !== ty) return tx === null ? 1 : ty === null ? -1 : tx < ty ? -1 : 1;
-        if (x.row.relation !== y.row.relation) return x.row.relation < y.row.relation ? -1 : 1;
-        return x.row.row_id - y.row.row_id;
+        if (x.us !== y.us) return x.us === null ? 1 : y.us === null ? -1 : x.us - y.us;
+        if (x.view.row.relation !== y.view.row.relation) return x.view.row.relation < y.view.row.relation ? -1 : 1;
+        return x.view.row.row_id - y.view.row.row_id;
       });
-      return { items: out.slice(a.offset, a.offset + a.limit), truncated: out.length > a.offset + a.limit };
+      return { items: out.slice(a.offset, a.offset + a.limit).map((o) => o.view), truncated: out.length > a.offset + a.limit };
     }),
 
   // saved views and presets

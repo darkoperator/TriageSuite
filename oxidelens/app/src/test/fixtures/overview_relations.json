@@ -278,6 +278,32 @@
         9,
         4
       ]
+    ],
+    "summary": [
+      "Security · 4625 · Failed logon · Administrator",
+      "Security · 4624 · Successful logon · svc_backup",
+      "Sysmon · 1 · Process creation · svc_backup",
+      "Sysmon · 3 · Network connection · svc_backup",
+      "Sysmon · 1 · Process creation · svc_backup",
+      "Security · 4624 · Successful logon · svc_backup",
+      "Security · 5140 · Network share accessed · svc_backup",
+      "Security · 1102 · Audit log cleared · svc_backup",
+      "Security · 1102 · Audit log cleared · svc_backup",
+      "Security · 4688 · Process creation · SYSTEM",
+      "Security · 4624 · Successful logon · svc_backup"
+    ],
+    "time_us": [
+      1767579238204000,
+      1767579247911000,
+      1767579344380000,
+      1767579346018000,
+      1767579422645000,
+      1767579723118000,
+      1767579724551000,
+      1767580400461000,
+      1767580400461000,
+      null,
+      null
     ]
   },
   {
@@ -444,6 +470,20 @@
         4,
         4
       ]
+    ],
+    "summary": [
+      "med · Logon Failure (Wrong Password) · User: Administrator ¦ SrcIP: 203.0.113.7",
+      "high · Proc Exec · Proc: svch0st.exe ¦ User: svc_backup",
+      "crit · Rclone Execution · Proc: rclone.exe ¦ User: svc_backup",
+      "crit · Security Log Cleared · User: svc_backup",
+      "info · Logon (Network) · User: svc_backup"
+    ],
+    "time_us": [
+      1767579238204000,
+      1767579344380000,
+      1767579422645000,
+      1767580400461000,
+      null
     ]
   },
   {
@@ -558,7 +598,21 @@
         "2"
       ]
     ],
-    "failed": []
+    "failed": [],
+    "summary": [
+      "CHROME.EXE · 9",
+      "CHROME.EXE · 412",
+      "SVCH0ST.EXE · 1",
+      "RCLONE.EXE · 3",
+      "WEVTUTIL.EXE · 2"
+    ],
+    "time_us": [
+      1767427200000000,
+      1767517200000000,
+      1767579344412000,
+      1767579422701000,
+      1767580400000000
+    ]
   },
   {
     "info": {
@@ -644,6 +698,16 @@
         "UTC"
       ]
     ],
-    "failed": []
+    "failed": [],
+    "summary": [
+      "TimeZoneKeyName · Eastern Standard Time",
+      "Bias · 300",
+      "TimeZoneKeyName · UTC"
+    ],
+    "time_us": [
+      null,
+      null,
+      null
+    ]
   }
 ]
