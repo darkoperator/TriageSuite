@@ -5,12 +5,15 @@
 mod common;
 
 use common::{analyst, n};
+use duckdb::types::Value;
 use oxl_engine::{
-    count_view, coverage, host_cards, load_file, load_run, mark_suspicious, relation,
-    set_primary_time, upsert_host, Case, Coverage, CoverageRow, FileOptions, GridState, HostCard,
-    HostCell, HostSpec, RelationKind, RunState, TimeSemantics,
+    count_view, coverage, coverage_tested, host_cards, host_cards_within, load_file, load_run,
+    mark_suspicious, relation, set_primary_time, upsert_host, Case, Coverage, CoverageRow,
+    FileOptions, GridState, HostCard, HostCell, HostSpec, RelationKind, RunState, TimeSemantics,
 };
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use triage_core::output::duckdb::sql::quote_ident;
 
 fn go() -> AtomicBool {
     AtomicBool::new(false)
@@ -62,14 +65,21 @@ fn rows(n: u64) -> HostCell {
 /// column not held as text, the suite's and the engine's own metadata
 /// (`_triage_*`, `_ox_*`) aside.
 fn view_typed(case: &Case, relation: &str) -> i64 {
-    n(
-        case,
-        &format!(
-            "SELECT count(*) FROM information_schema.columns \
-             WHERE table_schema = 'main' AND table_name = '{relation}' \
-               AND data_type <> 'VARCHAR' AND NOT starts_with(column_name, '_')"
-        ),
+    case.scalar_i64_with(
+        "SELECT count(*) FROM information_schema.columns \
+         WHERE table_schema = 'main' AND table_name = ? \
+           AND data_type <> 'VARCHAR' AND NOT starts_with(column_name, '_')",
+        &[Value::Text(relation.to_string())],
     )
+    .unwrap()
+}
+
+/// The host cards of `case`, all of them (the case is far under the cap).
+fn cards_of(case: &Case, zone: &str) -> Vec<HostCard> {
+    let cards = host_cards(case, zone).unwrap();
+    assert!(!cards.truncated);
+    assert_eq!(cards.total, cards.cards.len() as u64);
+    cards.cards
 }
 
 #[test]
@@ -90,14 +100,19 @@ fn cards_carry_the_manifest_and_the_hosts_sheet() {
         .unwrap()
         .host_column
         .unwrap();
-    let first = n(
-        &case,
-        &format!("SELECT min(_ox_row) FROM evtxtriage_events WHERE \"{host}\" = 'WS01'"),
-    );
+    let first = case
+        .scalar_i64_with(
+            &format!(
+                "SELECT min(_ox_row) FROM evtxtriage_events WHERE {} = ?",
+                quote_ident(&host)
+            ),
+            &[Value::Text("WS01".into())],
+        )
+        .unwrap();
     let mft = n(&case, "SELECT min(_ox_row) FROM mftriage_mft");
     mark_suspicious(&mut case, &[first, first + 1, mft], &analyst()).unwrap();
 
-    let cards = host_cards(&case, "America/New_York").unwrap();
+    let cards = cards_of(&case, "America/New_York");
     assert_eq!(
         cards.iter().map(|c| c.host.as_str()).collect::<Vec<_>>(),
         ["SRV01", "WS01"]
@@ -331,12 +346,14 @@ fn loose_files_have_their_own_column_and_tz_flag() {
     assert_eq!(fw.earliest.as_deref(), Some("2026-01-04T23:41:00.000000Z"));
     assert_eq!(fw.earliest_shown.as_deref(), Some("2026-01-04 23:41:00"));
     assert_eq!(fw.latest_shown.as_deref(), Some("2026-01-05 02:20:00"));
+    // With no known offset, it has no place on the shared axis (R-7c).
+    assert_eq!((fw.earliest_us, fw.latest_us), (None, None));
     // The run's relations have nothing in the loose-file column.
     let evtx = row(&cov, "evtxtriage_events");
     assert_eq!(evtx.loose, HostCell::NotRun);
     assert_eq!(evtx.time_semantics, Some(TimeSemantics::Utc));
     // And a loose file has no card: it is no host.
-    let cards = host_cards(&case, "UTC").unwrap();
+    let cards = cards_of(&case, "UTC");
     assert_eq!(
         cards.iter().map(|c| c.host.as_str()).collect::<Vec<_>>(),
         ["SRV01", "WS01"]
@@ -358,8 +375,19 @@ fn loose_files_have_their_own_column_and_tz_flag() {
     assert_eq!(cov.hosts, ["SRV01", "WS01", "WS02"]);
     let notes = row(&cov, "notes_csv");
     assert_eq!(cell(&cov, notes, "WS02"), rows(2));
+    // Its `?tz` 10:00 is after every UTC time of the case, and still the
+    // axis ends at the event log's last event: a time with no known offset
+    // does not stretch it.
+    assert_eq!(notes.time_semantics, Some(TimeSemantics::Unknown));
+    assert_eq!(notes.latest.as_deref(), Some("2026-01-05T10:00:00.000000Z"));
+    assert_eq!(notes.latest_us, None);
+    assert_eq!(cov.axis_to.as_deref(), Some("2026-01-05T02:33:20.461000Z"));
+    assert_eq!(
+        cov.axis_from.as_deref(),
+        Some("2026-01-03T08:00:00.000000Z")
+    );
     assert_eq!(notes.loose, HostCell::NotRun);
-    let cards = host_cards(&case, "UTC").unwrap();
+    let cards = cards_of(&case, "UTC");
     let ws02 = card(&cards, "WS02");
     assert_eq!(ws02.run_state, RunState::Loose);
     assert_eq!(ws02.run_id, None);
@@ -444,7 +472,7 @@ fn superseded_rows_are_left_out() {
     // WS01's MFT is the first run's still: the later run had none.
     assert_eq!(cell(&cov, row(&cov, "mftriage_mft"), "WS01"), rows(4));
 
-    let cards = host_cards(&case, "UTC").unwrap();
+    let cards = cards_of(&case, "UTC");
     let ws = card(&cards, "WS01");
     // 8 events, 4 prefetch, 5 Hayabusa and the first run's 4 MFT entries.
     assert_eq!((ws.datasets, ws.rows), (4, 21));
@@ -470,4 +498,119 @@ fn a_cancelled_coverage_reads_nothing() {
         coverage(&case, "UTC", &stop).unwrap_err().to_string(),
         "invalid: cancelled"
     );
+}
+
+/// A run loaded later whose dataset of a host is empty does not become the
+/// host's run: the card describes the run that holds its rows. A host whose
+/// only datasets are empty has that run, no rows, and says it is unchecked.
+#[test]
+fn a_later_empty_dataset_is_not_the_hosts_run() {
+    let (d, mut case) = attention_case();
+    load_run(
+        &mut case,
+        &oxl_fixtures::empty_dataset(d.path()),
+        &analyst(),
+    )
+    .unwrap();
+    let cards = cards_of(&case, "UTC");
+    let ws = card(&cards, "WS01");
+    assert_eq!(ws.run_id.as_deref(), Some("20260120000000-nnnn"));
+    assert_eq!(
+        ws.collected_at.as_deref(),
+        Some("2026-01-20T00:00:00.000000Z")
+    );
+    assert_eq!((ws.datasets, ws.rows), (2, 52));
+
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(
+        &mut case,
+        &oxl_fixtures::empty_dataset(d.path()),
+        &analyst(),
+    )
+    .unwrap();
+    let cards = cards_of(&case, "UTC");
+    let ws = card(&cards, "WS01");
+    assert_eq!(ws.run_id.as_deref(), Some("20260103000000-cccc"));
+    assert_eq!((ws.datasets, ws.rows), (0, 0));
+    assert_eq!(ws.collected_at, None);
+    assert_eq!(ws.run_state, RunState::Unchecked);
+}
+
+/// Cancelling while a relation's statement runs stops it there: each
+/// statement is made to run for minutes, and the call ends soon after the
+/// flag is set.
+#[test]
+fn cancel_stops_a_running_scan() {
+    let (_d, case) = attention_case();
+    let cancel = go();
+    let started = Instant::now();
+    let e = std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            cancel.store(true, Ordering::SeqCst);
+        });
+        coverage_tested(&case, "UTC", &cancel, 1000, true).unwrap_err()
+    });
+    let took = started.elapsed();
+    assert_eq!(e.to_string(), "invalid: cancelled");
+    assert!(took >= Duration::from_millis(300), "{took:?}");
+    assert!(
+        took < Duration::from_secs(10),
+        "stopped only after {took:?}"
+    );
+}
+
+/// Ruling R-7b: at most the limit of hosts, relations and tools, each cut
+/// saying so with its total. A cut host list keeps the kept hosts' counts
+/// exact and the relation's span whole.
+#[test]
+fn coverage_and_cards_are_bounded() {
+    let (_d, case) = attention_case();
+    let cov = coverage_tested(&case, "UTC", &go(), 1, false).unwrap();
+    assert_eq!(cov.hosts, ["SRV01"]);
+    assert_eq!((cov.hosts_total, cov.hosts_truncated), (2, true));
+    assert_eq!(
+        cov.rows
+            .iter()
+            .map(|r| r.relation.as_str())
+            .collect::<Vec<_>>(),
+        ["evtxtriage_events"]
+    );
+    assert_eq!((cov.relations_total, cov.relations_truncated), (2, true));
+    assert_eq!(
+        cov.tools
+            .iter()
+            .map(|t| t.tool.as_str())
+            .collect::<Vec<_>>(),
+        ["PETriage"]
+    );
+    assert_eq!((cov.tools_total, cov.tools_truncated), (2, true));
+    let evtx = &cov.rows[0];
+    assert_eq!(evtx.cells, [rows(10)]);
+    assert_eq!(evtx.loose, HostCell::NotRun);
+    // WS01, cut, still counts toward the span: its Application event of
+    // 2025-10-01 is the earliest.
+    assert_eq!(
+        evtx.earliest.as_deref(),
+        Some("2025-10-01T00:00:00.000000Z")
+    );
+    assert_eq!(cov.tools[0].cells, [HostCell::NotRun]);
+
+    // At the limit, nothing is cut.
+    let cov = coverage_tested(&case, "UTC", &go(), 2, false).unwrap();
+    assert!(!cov.hosts_truncated && !cov.relations_truncated && !cov.tools_truncated);
+    assert_eq!(cov.hosts.len(), 2);
+
+    let cards = host_cards_within(&case, "UTC", 1).unwrap();
+    assert_eq!((cards.total, cards.truncated), (2, true));
+    assert_eq!(
+        cards
+            .cards
+            .iter()
+            .map(|c| c.host.as_str())
+            .collect::<Vec<_>>(),
+        ["SRV01"]
+    );
+    assert_eq!((cards.cards[0].datasets, cards.cards[0].rows), (1, 10));
 }

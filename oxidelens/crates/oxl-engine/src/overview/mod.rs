@@ -40,9 +40,21 @@
 //! **Times follow the display zone.** Every UTC time carries a `*_shown`
 //! text on `zone`'s clock (`view::instant_shown`, as findings and entries
 //! show theirs); a time whose column is not UTC (`?tz`) is shown as
-//! written, and its `time_semantics` says so. Each also carries its
+//! written, and its `time_semantics` says so. A UTC time also carries its
 //! microseconds since the epoch, so the front end places a span bar
-//! without reading a date.
+//! without reading a date. A time that is not UTC has none (ruling R-7c):
+//! it has no known instant, so it has no place on the shared axis and does
+//! not stretch it; its row shows its text, `?tz`, and no bar.
+//!
+//! **Reads are bounded, not paged (ruling R-7b).** `host_cards` returns at
+//! most `MAX_LIMIT` cards; `coverage` at most `MAX_LIMIT` hosts, relations
+//! and tools. Each says whether it was cut and how many there were. A cut
+//! host list narrows each relation's read to the hosts kept, so a statement
+//! returns at most one row per kept host and one for the rest.
+//!
+//! **Cancel reaches a running read.** Each relation's statement runs under
+//! the SQL path's watchdog on its own worker connection
+//! (`query::interruptible`), which interrupts it once `cancel` is set.
 
 use crate::case::Case;
 use crate::catalog::{self, RelationKind, TimeSemantics};
@@ -50,8 +62,8 @@ use crate::error::{EngineError, Result};
 use crate::load::conversion_counts;
 use crate::notebook::manifest_tools;
 use crate::query::{
-    as_count, check_zone, in_order, read_mark, scope_of, subjects, typed_primary_time, GridQuery,
-    MarkState, Scope, Subject, ISO_FORMAT, ROW_ALIAS,
+    as_count, check_zone, in_order, interruptible, read_mark, scope_of, subjects,
+    typed_primary_time, GridQuery, MarkState, Scope, Subject, ISO_FORMAT, MAX_LIMIT, ROW_ALIAS,
 };
 use crate::record::{has_records, marks_relation};
 use crate::time::parse_utc_text;
@@ -112,9 +124,9 @@ pub struct HostCard {
     pub datasets: u32,
     /// Its active rows, over every relation.
     pub rows: u64,
-    /// Its run: the latest loaded run holding active rows of the host, or
-    /// with none, the latest whose manifest lists it. `None` for a loose
-    /// host.
+    /// Its run: the latest loaded run holding active rows of the host;
+    /// when no run holds any, the latest run that lists it in its manifest
+    /// or loaded a dataset of it with no rows. `None` for a loose host.
     pub run_id: Option<String>,
     pub run_state: RunState,
     pub marks: HostMarks,
@@ -160,7 +172,8 @@ pub struct CoverageRow {
     pub earliest_shown: Option<String>,
     pub latest_shown: Option<String>,
     /// `earliest` and `latest` as microseconds since the epoch, where the
-    /// span bar sits on the axis.
+    /// span bar sits on the axis; `None` when `time_semantics` is not `utc`
+    /// (ruling R-7c): a time with no known offset has no bar.
     pub earliest_us: Option<i64>,
     pub latest_us: Option<i64>,
     /// How the primary time is zoned; anything but `utc` is shown `?tz`.
@@ -187,37 +200,90 @@ pub struct ToolRow {
     pub cells: Vec<HostCell>,
 }
 
-/// The coverage table.
+/// The host cards, at most `MAX_LIMIT` (ruling R-7b).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct HostCards {
+    /// The first hosts, sorted.
+    pub cards: Vec<HostCard>,
+    /// The case's hosts, all of them.
+    pub total: u64,
+    /// `cards` holds fewer than `total`.
+    pub truncated: bool,
+}
+
+/// The coverage table, at most `MAX_LIMIT` hosts, relations and tools
+/// (ruling R-7b).
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Coverage {
-    /// The case's hosts, sorted: the cell columns, before the loose-file
-    /// column.
+    /// The first of the case's hosts, sorted: the cell columns, before the
+    /// loose-file column.
     pub hosts: Vec<String>,
+    /// The case's hosts, all of them.
+    pub hosts_total: u64,
+    /// `hosts` holds fewer than `hosts_total`.
+    pub hosts_truncated: bool,
+    /// The case's relations, all of them.
+    pub relations_total: u64,
+    /// `rows` holds fewer than `relations_total`.
+    pub relations_truncated: bool,
+    /// The manifest's tools without a relation, all of them.
+    pub tools_total: u64,
+    /// `tools` holds fewer than `tools_total`.
+    pub tools_truncated: bool,
     /// The span bars' shared axis: the earliest `earliest` and the latest
-    /// `latest` of any row, with their shown texts and microseconds.
+    /// `latest` of any row with a UTC time, with their shown texts and
+    /// microseconds; a `?tz` row counts for neither end (ruling R-7c).
     pub axis_from: Option<String>,
     pub axis_to: Option<String>,
     pub axis_from_shown: Option<String>,
     pub axis_to_shown: Option<String>,
     pub axis_from_us: Option<i64>,
     pub axis_to_us: Option<i64>,
-    /// One per relation, by name.
+    /// One per relation, by name: the first `MAX_LIMIT`.
     pub rows: Vec<CoverageRow>,
-    /// The manifest's tools without a relation, by name.
+    /// The manifest's tools without a relation, by name: the first
+    /// `MAX_LIMIT`.
     pub tools: Vec<ToolRow>,
 }
 
-/// A card for each of the case's hosts, sorted by host, its times shown in
-/// `zone`. `Invalid` for a zone this build does not know.
-pub fn host_cards(case: &Case, zone: &str) -> Result<Vec<HostCard>> {
+/// How much one call returns: `MAX_LIMIT` outside tests.
+fn limit() -> usize {
+    usize::try_from(MAX_LIMIT).unwrap_or(usize::MAX)
+}
+
+/// The first `limit` of `all`, how many there were, and whether it was cut.
+fn bounded<T>(mut all: Vec<T>, limit: usize) -> (Vec<T>, u64, bool) {
+    let total = all.len() as u64;
+    let cut = all.len() > limit;
+    all.truncate(limit);
+    (all, total, cut)
+}
+
+/// A card for each of the case's first `MAX_LIMIT` hosts, sorted by host,
+/// its times shown in `zone`. `Invalid` for a zone this build does not
+/// know.
+pub fn host_cards(case: &Case, zone: &str) -> Result<HostCards> {
+    cards_within(case, zone, limit())
+}
+
+/// `host_cards` with at most `limit` cards in place of `MAX_LIMIT`: a test
+/// cuts a small case. Built only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn host_cards_within(case: &Case, zone: &str, limit: usize) -> Result<HostCards> {
+    cards_within(case, zone, limit)
+}
+
+fn cards_within(case: &Case, zone: &str, limit: usize) -> Result<HostCards> {
     check_zone(zone)?;
     let facts = Facts::read(case)?;
-    let marks = host_marks(case)?;
+    let (hosts, total, truncated) = bounded(facts.hosts.clone(), limit);
+    let marks = host_marks(case, truncated.then_some(hosts.as_slice()))?;
     let roles = roles(case)?;
     let zones = host_zones(case)?;
     let mut cards = Vec::new();
-    for host in &facts.hosts {
+    for host in &hosts {
         let mine: Vec<&Dataset> = facts
             .datasets
             .iter()
@@ -234,18 +300,21 @@ pub fn host_cards(case: &Case, zone: &str) -> Result<Vec<HostCard>> {
             .iter()
             .filter(|m| m.host == *host)
             .collect();
-        // The latest run with active rows of the host, else the latest
-        // whose manifest lists it.
+        // The latest run with active rows of the host. With none, the
+        // latest run that knows it at all: its manifest lists it, or it
+        // loaded a dataset of it that has no rows.
         let run = mine
             .iter()
-            .filter(|d| d.run)
+            .filter(|d| d.run && d.rows > 0)
             .max_by_key(|d| d.source_id)
             .map(|d| (d.source_id, d.run_id.clone()))
             .or_else(|| {
-                listed
+                let empty = mine
                     .iter()
-                    .max_by_key(|m| m.source_id)
-                    .map(|m| (m.source_id, m.run_id.clone()))
+                    .filter(|d| d.run)
+                    .map(|d| (d.source_id, d.run_id.clone()));
+                let listed = listed.iter().map(|m| (m.source_id, m.run_id.clone()));
+                empty.chain(listed).max_by_key(|(source, _)| *source)
             });
         let entry = run
             .as_ref()
@@ -288,7 +357,11 @@ pub fn host_cards(case: &Case, zone: &str) -> Result<Vec<HostCard>> {
             marks: marks.get(host).copied().unwrap_or_default(),
         });
     }
-    Ok(cards)
+    Ok(HostCards {
+        cards,
+        total,
+        truncated,
+    })
 }
 
 /// The coverage table of `case`, its times shown in `zone`: one statement
@@ -296,20 +369,51 @@ pub fn host_cards(case: &Case, zone: &str) -> Result<Vec<HostCard>> {
 /// is read and after each is done; once it is set the call stops with
 /// `Invalid` "cancelled". `Invalid` for a zone this build does not know.
 pub fn coverage(case: &Case, zone: &str, cancel: &AtomicBool) -> Result<Coverage> {
+    coverage_within(case, zone, cancel, limit(), false)
+}
+
+/// `coverage` with at most `limit` hosts, relations and tools in place of
+/// `MAX_LIMIT`, and with `slow` set, each relation's statement made to run
+/// for minutes (joined to a large range), so a test cancels it while it
+/// runs. Built only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn coverage_tested(
+    case: &Case,
+    zone: &str,
+    cancel: &AtomicBool,
+    limit: usize,
+    slow: bool,
+) -> Result<Coverage> {
+    coverage_within(case, zone, cancel, limit, slow)
+}
+
+fn coverage_within(
+    case: &Case,
+    zone: &str,
+    cancel: &AtomicBool,
+    limit: usize,
+    slow: bool,
+) -> Result<Coverage> {
     check_zone(zone)?;
     let stopped = || cancel.load(Ordering::SeqCst);
     if stopped() {
         return Err(cancelled());
     }
-    let facts = Facts::read(case)?;
+    let mut facts = Facts::read(case)?;
+    let (hosts, hosts_total, hosts_truncated) = bounded(std::mem::take(&mut facts.hosts), limit);
+    facts.hosts = hosts;
     let mut failures: BTreeMap<String, u64> = BTreeMap::new();
     for c in conversion_counts(case)? {
         *failures.entry(c.relation).or_default() += c.failures;
     }
-    let subjects = subjects(case)?;
+    let all = subjects(case)?;
+    let tools = tool_rows(&facts, &all);
+    let (subjects, relations_total, relations_truncated) = bounded(all, limit);
+    let (tools, tools_total, tools_truncated) = bounded(tools, limit);
+    let kept = hosts_truncated.then_some(facts.hosts.as_slice());
     let reads = subjects
         .iter()
-        .map(|subject| scan_read(case, subject))
+        .map(|subject| scan_read(case, subject, kept, slow))
         .collect::<Result<Vec<_>>>()?;
     let mut rows = Vec::new();
     let finished = in_order(
@@ -319,7 +423,7 @@ pub fn coverage(case: &Case, zone: &str, cancel: &AtomicBool) -> Result<Coverage
             if stopped() {
                 return Err(cancelled());
             }
-            scan(conn, read)
+            interruptible(conn, cancel, || scan(conn, read))
         },
         |read, scanned| {
             let subject = read.subject;
@@ -336,7 +440,6 @@ pub fn coverage(case: &Case, zone: &str, cancel: &AtomicBool) -> Result<Coverage
     if !finished {
         return Err(cancelled());
     }
-    let tools = tool_rows(&facts, &subjects);
     let from = rows
         .iter()
         .filter_map(|r| Some((r.earliest_us?, r)))
@@ -349,6 +452,12 @@ pub fn coverage(case: &Case, zone: &str, cancel: &AtomicBool) -> Result<Coverage
         .map(|(_, r)| r);
     Ok(Coverage {
         hosts: facts.hosts.clone(),
+        hosts_total,
+        hosts_truncated,
+        relations_total,
+        relations_truncated,
+        tools_total,
+        tools_truncated,
         axis_from: from.and_then(|r| r.earliest.clone()),
         axis_to: to.and_then(|r| r.latest.clone()),
         axis_from_shown: from.and_then(|r| r.earliest_shown.clone()),
@@ -526,7 +635,10 @@ fn read_tools(conn: &Connection, block: &str) -> Result<Vec<ToolEntry>> {
 
 /// A relation's rows of one host (`None`: no host) and their span.
 struct Scanned {
+    /// `None` too for the group of hosts a cut left out (`kept` false).
     host: Option<String>,
+    /// False for that group, which counts toward the span alone.
+    kept: bool,
     rows: i64,
     earliest: Option<String>,
     latest: Option<String>,
@@ -550,9 +662,18 @@ struct Read<'a> {
 }
 
 /// The statement reading `subject`'s rows by host, with the span of its
-/// primary time, over the grid's own scope of the relation.
-fn scan_read<'a>(case: &Case, subject: &'a Subject) -> Result<Read<'a>> {
+/// primary time, over the grid's own scope of the relation. With `kept`,
+/// the rows of any other host are one group, `ox_kept` false, whose host
+/// is not read back: they count toward the span alone. `slow` joins each
+/// row to a large range, for a test to cancel the statement as it runs.
+fn scan_read<'a>(
+    case: &Case,
+    subject: &'a Subject,
+    kept: Option<&[String]>,
+    slow: bool,
+) -> Result<Read<'a>> {
     let scope = whole(case, subject)?;
+    let mut params = scope.params;
     let host = match &subject.relation.host_column {
         Some(h) => format!("CAST({ROW_ALIAS}.{} AS VARCHAR)", quote_ident(h)),
         None => "CAST(NULL AS VARCHAR)".into(),
@@ -561,15 +682,38 @@ fn scan_read<'a>(case: &Case, subject: &'a Subject) -> Result<Read<'a>> {
         Some(t) => format!("{ROW_ALIAS}.{}", quote_ident(t)),
         None => "CAST(NULL AS TIMESTAMP)".into(),
     };
+    let kept_sql = match kept {
+        Some(hosts) if !hosts.is_empty() => {
+            params.extend(hosts.iter().map(|h| SqlValue::Text(h.clone())));
+            format!(
+                "(ox_h IS NULL OR ox_h IN ({}))",
+                vec!["?"; hosts.len()].join(", ")
+            )
+        }
+        Some(_) => "(ox_h IS NULL)".to_string(),
+        None => "TRUE".to_string(),
+    };
+    let from = if slow {
+        format!(
+            "{} CROSS JOIN range(100000000000) AS ox_slow",
+            scope.from_sql
+        )
+    } else {
+        scope.from_sql
+    };
     let sql = format!(
-        "SELECT ox_h, count(*), strftime(min(ox_t), '{ISO_FORMAT}'),                 strftime(max(ox_t), '{ISO_FORMAT}'), epoch_us(min(ox_t)), epoch_us(max(ox_t))          FROM (SELECT {host} AS ox_h, {time} AS ox_t FROM {from} WHERE {where_sql})          GROUP BY ox_h ORDER BY ox_h NULLS LAST",
-        from = scope.from_sql,
+        "SELECT CASE WHEN ox_kept THEN ox_h END, count(*), \
+                strftime(min(ox_t), '{ISO_FORMAT}'), strftime(max(ox_t), '{ISO_FORMAT}'), \
+                epoch_us(min(ox_t)), epoch_us(max(ox_t)), ox_kept \
+         FROM (SELECT ox_h, ox_t, {kept_sql} AS ox_kept \
+               FROM (SELECT {host} AS ox_h, {time} AS ox_t FROM {from} WHERE {where_sql})) \
+         GROUP BY 1, ox_kept ORDER BY 1 NULLS LAST",
         where_sql = scope.where_sql,
     );
     Ok(Read {
         subject,
         sql,
-        params: scope.params,
+        params,
     })
 }
 
@@ -593,6 +737,7 @@ fn scan(conn: &Connection, read: &Read<'_>) -> Result<Vec<Scanned>> {
             latest: r.get(3)?,
             earliest_us: r.get(4)?,
             latest_us: r.get(5)?,
+            kept: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -609,7 +754,7 @@ fn coverage_row(
     let relation = &subject.relation;
     let known: Vec<String> = facts.hosts.clone();
     let mut counts: BTreeMap<Option<String>, u64> = BTreeMap::new();
-    for s in scanned {
+    for s in scanned.iter().filter(|s| s.kept) {
         let host = s.host.as_deref().map(|h| spelled(&known, h));
         *counts.entry(host).or_default() += as_count(s.rows);
     }
@@ -678,8 +823,8 @@ fn coverage_row(
         latest_shown: shown(&latest),
         earliest,
         latest,
-        earliest_us: first.and_then(|s| s.earliest_us),
-        latest_us: last.and_then(|s| s.latest_us),
+        earliest_us: first.and_then(|s| s.earliest_us).filter(|_| converts),
+        latest_us: last.and_then(|s| s.latest_us).filter(|_| converts),
         time_semantics,
         primary_time,
         typed: u32::try_from(typed).unwrap_or(u32::MAX),
@@ -739,7 +884,9 @@ fn tool_rows(facts: &Facts, subjects: &[Subject]) -> Vec<ToolRow> {
 /// Each host's marked rows in the views of the relations with a host
 /// column, one statement per relation, several at a time. Only the marked
 /// rows are joined: the marks relation is the small side.
-fn host_marks(case: &Case) -> Result<BTreeMap<String, HostMarks>> {
+///
+/// With `kept`, only those hosts' rows are read (a cut card list).
+fn host_marks(case: &Case, kept: Option<&[String]>) -> Result<BTreeMap<String, HostMarks>> {
     let subjects = subjects(case)?;
     let marks = marks_relation(case);
     let mut reads = Vec::new();
@@ -750,9 +897,18 @@ fn host_marks(case: &Case) -> Result<BTreeMap<String, HostMarks>> {
         if subject.present.is_empty() {
             continue;
         }
-        let scope = whole(case, subject)?;
+        let q = GridQuery {
+            relation: subject.relation.name.clone(),
+            hosts: kept.map(<[String]>::to_vec).unwrap_or_default(),
+            ..GridQuery::default()
+        };
+        let scope = scope_of(case, subject, &q)?;
         let sql = format!(
-            "SELECT CAST({ROW_ALIAS}.{host} AS VARCHAR), ox_mk.mark, count(*)              FROM {from}              JOIN (SELECT row_id, max(mark) AS mark FROM {marks} GROUP BY row_id) AS ox_mk                ON ox_mk.row_id = {ROW_ALIAS}._ox_row              WHERE ({where_sql}) AND {ROW_ALIAS}.{host} IS NOT NULL GROUP BY 1, 2",
+            "SELECT CAST({ROW_ALIAS}.{host} AS VARCHAR), ox_mk.mark, count(*) \
+             FROM {from} \
+             JOIN (SELECT row_id, max(mark) AS mark FROM {marks} GROUP BY row_id) AS ox_mk \
+               ON ox_mk.row_id = {ROW_ALIAS}._ox_row \
+             WHERE ({where_sql}) AND {ROW_ALIAS}.{host} IS NOT NULL GROUP BY 1, 2",
             host = quote_ident(host),
             from = scope.from_sql,
             where_sql = scope.where_sql,

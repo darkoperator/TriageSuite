@@ -400,6 +400,23 @@ fn watched<T>(
     })
 }
 
+/// No time limit, for `interruptible`: a year, which no read reaches.
+const NO_TIME_LIMIT: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+
+/// `run` on `conn`, interrupted in the middle of a statement once `cancel`
+/// is set: the SQL path's own watchdog on that connection alone, with no
+/// time limit. For an engine read on a connection of its own (a fan
+/// worker's), which the case's interrupt handle does not reach. A
+/// statement the cancel interrupted ends `Invalid` "cancelled"; any other
+/// outcome is the statement's own.
+pub(crate) fn interruptible<T>(
+    conn: &Connection,
+    cancel: &AtomicBool,
+    run: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    watched(conn, &Budget::new(NO_TIME_LIMIT, Some(cancel)), run)
+}
+
 /// `result` as the call reports it: the time-limit error when the watchdog
 /// interrupted for the time, `cancelled` when it interrupted for the cancel,
 /// and as it is otherwise. A query that finished, or failed on its own, as

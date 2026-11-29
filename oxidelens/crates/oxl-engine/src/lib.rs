@@ -59,8 +59,11 @@ pub use notebook::{
     MAX_NOTEBOOK_QUERIES, MAX_NOTEBOOK_TITLE,
 };
 pub use overview::{
-    coverage, host_cards, Coverage, CoverageRow, HostCard, HostCell, HostMarks, RunState, ToolRow,
+    coverage, host_cards, Coverage, CoverageRow, HostCard, HostCards, HostCell, HostMarks,
+    RunState, ToolRow,
 };
+#[cfg(feature = "test-support")]
+pub use overview::{coverage_tested, host_cards_within};
 pub use query::{
     anchor_of, around, count, describe, find, group_filter, groups, histogram, merged_rows, page,
     query_sql, query_sql_on, query_sql_within, sql_check, sql_export, stack, AroundCount, Bucket,
