@@ -621,13 +621,20 @@ fn columns_of(conn: &Connection, select: &str) -> Result<(Vec<String>, Vec<Strin
     Ok((columns, types))
 }
 
+/// The most characters one cell of an engine-authored query may hold
+/// (`Cells::Whole`): 1 Mi characters. Its cells are read whole because they
+/// become filter values and dialog text that must be exact, so a cell over
+/// this is not cut but refused, `Internal`: a value that long is nothing an
+/// inventory note, a log file path or a tool's error should hold, and a
+/// page of at most `MAX_LIMIT` rows of them stays bounded.
+pub const ENGINE_CELL_MAX: usize = 1 << 20;
+
 /// How a result's cells are read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cells {
     /// Cut to `CELL_CAP` characters, as every caller's page is.
     Clipped,
-    /// Whole: the engine's own checks, whose cells become filter values
-    /// and dialog text that must be exact. Their pages are a few rows.
+    /// Whole, up to `ENGINE_CELL_MAX` characters: the engine's own checks.
     Whole,
 }
 
@@ -668,7 +675,9 @@ fn run_select(
             };
             match cells_read {
                 Cells::Clipped => format!("left({text}, {})", CELL_CAP + 1),
-                Cells::Whole => text,
+                // One past the ceiling, so a cell over it is seen, not
+                // read in full.
+                Cells::Whole => format!("left({text}, {})", ENGINE_CELL_MAX + 1),
             }
         })
         .collect();
@@ -709,7 +718,20 @@ fn run_select(
         for i in 0..width {
             let (text, clipped) = match cells_read {
                 Cells::Clipped => clip_text(r.get(i)?),
-                Cells::Whole => (r.get(i)?, false),
+                Cells::Whole => {
+                    let text: Option<String> = r.get(i)?;
+                    if text
+                        .as_deref()
+                        .is_some_and(|t| t.chars().nth(ENGINE_CELL_MAX).is_some())
+                    {
+                        return Err(EngineError::Internal(format!(
+                            "a cell of column {} is over {ENGINE_CELL_MAX} characters, more \
+                             than an engine query reads",
+                            out.columns[i]
+                        )));
+                    }
+                    (text, false)
+                }
             };
             out.cells_clipped |= clipped;
             row.push(text);
@@ -942,5 +964,37 @@ mod tests {
             );
         });
         drop(conn);
+    }
+
+    /// An engine query's cell is read whole up to `ENGINE_CELL_MAX`
+    /// characters and refused past it, never cut; a caller's page cuts it.
+    #[test]
+    fn whole_cells_stop_at_their_ceiling() {
+        let conn = Connection::open_in_memory().unwrap();
+        let budget = Budget::new(Duration::from_secs(60), None);
+        let at = |n: usize| format!("SELECT repeat('é', {n}) AS v");
+        let whole = run_select(&conn, &at(ENGINE_CELL_MAX), 1, 0, &budget, Cells::Whole).unwrap();
+        let cell = whole.rows[0][0].as_deref().unwrap();
+        assert_eq!(cell.chars().count(), ENGINE_CELL_MAX);
+        assert!(!whole.cells_clipped);
+        let over = run_select(&conn, &at(ENGINE_CELL_MAX + 1), 1, 0, &budget, Cells::Whole);
+        assert!(
+            matches!(&over, Err(EngineError::Internal(m)) if m.contains("column v")),
+            "{over:?}"
+        );
+        let page = run_select(
+            &conn,
+            &at(ENGINE_CELL_MAX + 1),
+            1,
+            0,
+            &budget,
+            Cells::Clipped,
+        )
+        .unwrap();
+        assert!(page.cells_clipped);
+        assert_eq!(
+            page.rows[0][0].as_deref().unwrap().chars().count(),
+            CELL_CAP
+        );
     }
 }

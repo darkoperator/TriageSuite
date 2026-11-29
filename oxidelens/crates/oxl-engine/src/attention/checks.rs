@@ -9,7 +9,7 @@
 use super::{Finding, FindingOpen, Severity};
 use crate::error::{EngineError, Result};
 use crate::filter::{FilterNode, Leaf, Op};
-use crate::query::{SqlResult, MAX_LIMIT};
+use crate::query::{SqlResult, ENGINE_CELL_MAX, MAX_LIMIT};
 use crate::view::{instant_range_chip, instant_shown, Chip, ChipOrigin, MAX_CHIP_LABEL};
 use serde_json::Value;
 
@@ -772,7 +772,11 @@ fn inventory_notes(ctx: &Ctx<'_>, rows: &[Row<'_>]) -> Result<Vec<Finding>> {
                 .get("run_id")
                 .map_or_else(|| format!("source {source_id}"), |id| format!("run {id}"));
             // Text the generator wrote: read for its fields, and shown as it
-            // is when it has none of them.
+            // is when it has none of them. Bounded before it is parsed; the
+            // SQL path already refuses a longer cell.
+            if detail_json.chars().nth(ENGINE_CELL_MAX).is_some() {
+                return Err(r.bad("detail_json", "is over ENGINE_CELL_MAX characters"));
+            }
             let detail: Value = serde_json::from_str(detail_json).unwrap_or(Value::Null);
             let field = |name: &str| detail.get(name).and_then(Value::as_str);
             let text = match (r.text("kind")?, &detail) {

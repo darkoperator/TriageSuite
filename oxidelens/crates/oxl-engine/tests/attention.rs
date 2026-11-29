@@ -702,3 +702,69 @@ fn a_run_without_a_manifest_is_listed_as_unchecked() {
         assert!(run.unchecked.is_empty(), "{}", run.check);
     }
 }
+
+#[test]
+fn an_engine_cell_over_its_ceiling_is_refused_not_cut() {
+    let quoted = "\"EvtxTriage / events: 1 file was skipped: no header\"";
+    let tail = |len: usize| "x".repeat(len - quoted.chars().count());
+    // At the ceiling, the note's text is read whole.
+    let (_d, case, _) = long_values_case(100, &tail(oxl_engine::ENGINE_CELL_MAX));
+    let runs = run_all(&case, "UTC");
+    let FindingOpen::Inventory { detail_json, .. } = &findings(&runs, "inventory_notes")[1].open
+    else {
+        panic!("not an inventory note");
+    };
+    assert_eq!(detail_json.chars().count(), oxl_engine::ENGINE_CELL_MAX);
+    // One character over it: an engine fault naming the check, never a
+    // note cut short.
+    let (_d, case, _) = long_values_case(100, &tail(oxl_engine::ENGINE_CELL_MAX + 1));
+    match attention(&case, "UTC", &go()) {
+        Err(oxl_engine::EngineError::Internal(m)) => {
+            assert!(m.contains("inventory_notes"), "{m}");
+            assert!(m.contains("detail_json"), "{m}");
+        }
+        other => panic!("{:?}", other.map(|r| r.len())),
+    }
+}
+
+#[test]
+fn unchecked_runs_past_twenty_are_one_line() {
+    let (d, mut case) = attention_case();
+    // 22 runs with no manifest: `empty_dataset`, each copy given its own
+    // run id, since a case takes a run once.
+    let built = oxl_fixtures::empty_dataset(&d.path().join("built"));
+    for i in 0..22 {
+        let root = d.path().join(format!("plain{i}"));
+        copy_tree(&built, &root);
+        rename_run(
+            &root,
+            "20260103000000-cccc",
+            &format!("202601030000{i:02}-cccc"),
+        );
+        load_run(&mut case, &root, &analyst()).unwrap();
+    }
+    let runs = run_all(&case, "UTC");
+    for id in ["tool_failed", "tool_empty"] {
+        let unchecked = &check(&runs, id).unchecked;
+        assert_eq!(unchecked.len(), 21, "{id}: {unchecked:?}");
+        assert!(unchecked[..20]
+            .iter()
+            .zip(0..)
+            .all(|(l, i)| *l
+                == format!("run 202601030000{i:02}-cccc (WS01) has no run_manifest.json")));
+        assert_eq!(unchecked[20], "and 2 more runs have no run_manifest.json");
+    }
+}
+
+/// Every file under `root` with `from` written `to`: a copied run given
+/// another run id.
+fn rename_run(root: &std::path::Path, from: &str, to: &str) {
+    for entry in std::fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rename_run(&path, from, to);
+        } else if let Ok(text) = std::fs::read_to_string(&path) {
+            std::fs::write(&path, text.replace(from, to)).unwrap();
+        }
+    }
+}

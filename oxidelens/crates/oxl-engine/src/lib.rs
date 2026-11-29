@@ -62,8 +62,9 @@ pub use query::{
     query_sql, query_sql_on, query_sql_within, sql_check, sql_export, stack, AroundCount, Bucket,
     Cell, Described, DescribedColumn, FindHit, FindMode, FindRequest, FindResult, GridQuery,
     GroupRow, Histogram, MarkState, MergedRow, MergedSource, Page, RowAnchor, SortKey, SqlCheck,
-    SqlResult, Stack, StackOrder, StackRow, BUCKET_LADDER, CELL_CAP, DEFAULT_LIMIT, MAX_LIMIT,
-    MAX_VALUE, SQL_MEMORY_LIMIT, SQL_TEXT_MAX, SQL_TIME_LIMIT, SQL_TIME_LIMIT_MAX,
+    SqlResult, Stack, StackOrder, StackRow, BUCKET_LADDER, CELL_CAP, DEFAULT_LIMIT,
+    ENGINE_CELL_MAX, MAX_LIMIT, MAX_VALUE, SQL_MEMORY_LIMIT, SQL_TEXT_MAX, SQL_TIME_LIMIT,
+    SQL_TIME_LIMIT_MAX,
 };
 pub use record::{
     account_record, accounts, accounts_matching, accounts_ordered, attach_rows, candidates,

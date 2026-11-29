@@ -201,6 +201,7 @@ fn run(
         .map(|r| r.name)
         .collect();
     let converts = converts(case, &present)?;
+    let mut unchecked: Option<Vec<String>> = None;
     let mut out = Vec::new();
     for query in queries {
         let Some(id) = query.check.as_deref() else {
@@ -238,7 +239,11 @@ fn run(
                     done.findings = mapped.findings;
                     done.truncated = mapped.truncated;
                     if check.also == Also::Manifest {
-                        done.unchecked = without_manifest(case)?;
+                        // Read once, shared by both manifest checks.
+                        if unchecked.is_none() {
+                            unchecked = Some(without_manifest(case)?);
+                        }
+                        done.unchecked = unchecked.clone().unwrap_or_default();
                     }
                 }
                 Ok(Err(SqlStop::Cancelled)) => {
@@ -388,33 +393,53 @@ fn runs(case: &Case) -> Result<(i64, i64)> {
     )?)
 }
 
+/// The runs an `unchecked` list names one by one; past them, one line
+/// counts the rest (the fold Q3 uses for findings).
+const UNCHECKED_LISTED: usize = 20;
+
 /// Each loaded run without a readable `run_manifest.json`, as a line:
 /// "run <run id> (<hosts>) has no run_manifest.json", its hosts those its
-/// datasets were loaded for. In load order.
+/// datasets were loaded for, in load order. At most `UNCHECKED_LISTED`
+/// are read, then one line counts the rest.
 fn without_manifest(case: &Case) -> Result<Vec<String>> {
     let mut stmt = case.conn().prepare(
         "SELECT s.id, s.run_id, \
                 (SELECT string_agg(DISTINCT d.host, ', ' ORDER BY d.host) \
-                 FROM ox.source_dataset d WHERE d.source_id = s.id) \
+                 FROM ox.source_dataset d WHERE d.source_id = s.id), \
+                count(*) OVER () \
          FROM ox.source s \
          WHERE s.kind = 'run' AND NOT s.removed \
            AND NOT coalesce(s.manifest_json IS NOT NULL AND json_valid(s.manifest_json), false) \
-         ORDER BY s.id",
+         ORDER BY s.id LIMIT ?",
     )?;
-    let rows = stmt.query_map([], |r| {
+    let cap = i64::try_from(UNCHECKED_LISTED).unwrap_or(i64::MAX);
+    let rows = stmt.query_map([cap], |r| {
         Ok((
             r.get::<_, i64>(0)?,
             r.get::<_, Option<String>>(1)?,
             r.get::<_, Option<String>>(2)?,
+            r.get::<_, i64>(3)?,
         ))
     })?;
-    rows.map(|row| {
-        let (id, run_id, hosts) = row?;
+    let mut lines = Vec::new();
+    let mut total = 0;
+    for row in rows {
+        let (id, run_id, hosts, all) = row?;
+        total = all;
         let run = run_id.map_or_else(|| format!("source {id}"), |r| format!("run {r}"));
         let hosts = hosts.map_or_else(String::new, |h| format!(" ({h})"));
-        Ok(format!("{run}{hosts} has no run_manifest.json"))
-    })
-    .collect()
+        lines.push(format!("{run}{hosts} has no run_manifest.json"));
+    }
+    let rest = u64::try_from(total)
+        .unwrap_or(0)
+        .saturating_sub(lines.len() as u64);
+    if rest > 0 {
+        lines.push(format!(
+            "and {rest} more {} no run_manifest.json",
+            if rest == 1 { "run has" } else { "runs have" }
+        ));
+    }
+    Ok(lines)
 }
 
 /// Whether the event log's times are UTC, and so shown on the display

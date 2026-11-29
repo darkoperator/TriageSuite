@@ -37,8 +37,8 @@ pub use page::{count, page, Cell, MarkState, Page, CELL_CAP, DEFAULT_LIMIT, MAX_
 pub(crate) use page::{mark_sql, read_mark, MARK_AGENT_MALICIOUS, MARK_MALICIOUS, MARK_SUSPICIOUS};
 pub use sql::{
     describe, query_sql, query_sql_on, query_sql_within, sql_check, sql_export, Described,
-    DescribedColumn, SqlCheck, SqlResult, SQL_MEMORY_LIMIT, SQL_TEXT_MAX, SQL_TIME_LIMIT,
-    SQL_TIME_LIMIT_MAX,
+    DescribedColumn, SqlCheck, SqlResult, ENGINE_CELL_MAX, SQL_MEMORY_LIMIT, SQL_TEXT_MAX,
+    SQL_TIME_LIMIT, SQL_TIME_LIMIT_MAX,
 };
 pub(crate) use sql::{query_sql_engine, SqlStop};
 pub use stack::{stack, Stack, StackOrder, StackRow};
