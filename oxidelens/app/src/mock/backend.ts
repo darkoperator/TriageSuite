@@ -691,10 +691,26 @@ async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
 }
 
 /**
+ * Whether `text` holds more than `max` code points (an astral character is one, and so is a lone surrogate). It reads
+ * at most `max + 1` of them and builds nothing, so a text of any length costs no more than one just over `max`. A text
+ * within `max` UTF-16 units is within it in code points too, and is not read at all.
+ */
+export function moreCodePointsThan(text: string, max: number): boolean {
+  if (text.length <= max) return false;
+  const points = text[Symbol.iterator]();
+  let count = 0;
+  while (points.next().done !== true) {
+    count += 1;
+    if (count > max) return true;
+  }
+  return false;
+}
+
+/**
  * Whether `sql` is over the engine's cap (`SQL_TEXT_MAX`, as recorded beside its refusal in `sql_check_too_long.json`),
  * in characters as the engine counts them. Such a text is refused unscanned: it names no placeholder.
  */
-const tooLong = (sql: string): boolean => sql.length > fx.sqlCheckTooLong().max && [...sql].length > fx.sqlCheckTooLong().max;
+const tooLong = (sql: string): boolean => moreCodePointsThan(sql, fx.sqlCheckTooLong().max);
 
 /**
  * The engine's check of `sql`: its recorded refusal of an over-long text (the length checked first, before any scan),

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import apiSource from "../api.ts?raw";
 import { COMMANDS } from "../contract/generated/commands";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
@@ -15,7 +15,8 @@ import type { Entry } from "../contract/generated/Entry";
 import type { Evidence } from "../contract/generated/Evidence";
 import type { PromoteOutcome } from "../contract/generated/PromoteOutcome";
 import {
-  MOCK_COMMANDS, mockCall, mockOn, resetMock, setMockFindDelay, setMockLatency, setMockMarks, setMockRecorded, utcMicros,
+  MOCK_COMMANDS, mockCall, mockOn, moreCodePointsThan, resetMock, setMockFindDelay, setMockLatency, setMockMarks,
+  setMockRecorded, utcMicros,
 } from "./backend";
 import type { RowView } from "../contract/generated/RowView";
 import type { FindProgress } from "../contract/generated/FindProgress";
@@ -46,6 +47,32 @@ const opts = { zone: "UTC", rules: [] };
 const FIND: FindRequest = { value: "203.0.113.7", mode: "contains", hosts: [], from: null, to: null };
 const q = (slot: string, queryId = `q-${Math.random()}`) => ({ slot, queryId });
 const rejection = async (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
+
+/**
+ * How many code points `work` reads out of `text` by iterating it. A spread, a `for…of` and a hand-driven iterator all
+ * go through `String.prototype[Symbol.iterator]`, so each code point any of them takes is counted.
+ */
+async function codePointsRead(text: string, work: () => unknown): Promise<number> {
+  const iterate = String.prototype[Symbol.iterator];
+  let read = 0;
+  const spy = vi.spyOn(String.prototype, Symbol.iterator).mockImplementation(function (this: string) {
+    const points = iterate.call(this);
+    if (this !== text) return points;
+    const next = points.next.bind(points);
+    points.next = () => {
+      const step = next();
+      if (step.done !== true) read += 1;
+      return step;
+    };
+    return points;
+  });
+  try {
+    await work();
+  } finally {
+    spy.mockRestore();
+  }
+  return read;
+}
 
 describe("mock backend", () => {
   it("answers exactly the commands api.ts calls, each a command of the contract", () => {
@@ -341,6 +368,44 @@ describe("utcMicros", () => {
     ]) {
       expect(utcMicros(text), JSON.stringify(text)).toBeNull();
     }
+  });
+});
+
+describe("moreCodePointsThan", () => {
+  it("counts code points, as a spread of the text does", () => {
+    const texts = [
+      "", "a", "abc", "abcd", "abcde",
+      // Astral characters: two UTF-16 units each, one code point.
+      "\u{1D4B3}", "\u{1D4B3}\u{1D4B3}\u{1D4B3}", "a\u{1D4B3}b\u{1D4B3}", "\u{1D4B3}\u{1D4B3}\u{1D4B3}\u{1D4B3}",
+      // A lone surrogate is one code point, and a reversed pair is two.
+      "ab\uD835", "\uDCB3\uD835cd", "\uD835\uD835\uD835\uD835",
+    ];
+    for (const text of texts) {
+      for (const max of [0, 1, 2, 3, 4, 5, 8]) {
+        expect(moreCodePointsThan(text, max), `${JSON.stringify(text)} over ${max}`).toBe([...text].length > max);
+      }
+    }
+    // At the cap in code points and over it in UTF-16 is not over; one more code point is.
+    expect(moreCodePointsThan("\u{1D4B3}".repeat(4), 4)).toBe(false);
+    expect(moreCodePointsThan("\u{1D4B3}".repeat(5), 4)).toBe(true);
+  });
+
+  it("stops reading one code point past the cap, however long the text", async () => {
+    const long = "x".repeat(1000);
+    expect(await codePointsRead(long, () => expect(moreCodePointsThan(long, 10)).toBe(true))).toBe(11);
+    // The same for astral characters, which the UTF-16 length cannot settle.
+    const astral = "\u{1D4B3}".repeat(1000);
+    expect(await codePointsRead(astral, () => expect(moreCodePointsThan(astral, 10)).toBe(true))).toBe(11);
+    // A text within the cap in UTF-16 is not read at all, and one at the cap in code points is read to its end.
+    const short = "x".repeat(10);
+    expect(await codePointsRead(short, () => expect(moreCodePointsThan(short, 10)).toBe(false))).toBe(0);
+    const atCap = "\u{1D4B3}".repeat(10);
+    expect(await codePointsRead(atCap, () => expect(moreCodePointsThan(atCap, 10)).toBe(false))).toBe(10);
+  });
+
+  it("is measured by a count that sees every code point a spread takes", async () => {
+    const text = "a\u{1D4B3}b";
+    expect(await codePointsRead(text, () => [...text])).toBe(3);
   });
 });
 
@@ -876,6 +941,26 @@ describe("the step 4 commands", () => {
     const id = await mockCall<number>("notebook_add", { title: "Long", sql: over, description: "" });
     const added = (await mockCall<NotebookQuery[]>("notebook_list", q("notebook"))).find((x) => x.id === id)!;
     expect(added.params).toEqual([]);
+  });
+
+  it("sql_check refuses a text ten times the cap the same way, reading no further than one character past the cap", async () => {
+    await open();
+    const recorded = FIXTURES.sql_check_too_long();
+    const huge = `SELECT [host], [n] ${" ".repeat(recorded.max * 10)}`;
+    let check: SqlCheck | undefined;
+    const read = await codePointsRead(huge, async () => {
+      check = await mockCall<SqlCheck>("sql_check", { ...q("sql:check"), sql: huge });
+    });
+    expect(check).toEqual(recorded.check);
+    expect(read).toBe(recorded.max + 1);
+    // The notebook takes the same: no placeholder, and no more read.
+    let id = 0;
+    const readByAdd = await codePointsRead(huge, async () => {
+      id = await mockCall<number>("notebook_add", { title: "Huge", sql: huge, description: "" });
+    });
+    const added = (await mockCall<NotebookQuery[]>("notebook_list", q("notebook"))).find((x) => x.id === id)!;
+    expect(added.params).toEqual([]);
+    expect(readByAdd).toBe(recorded.max + 1);
   });
 
   it("notebook writes emit case-changed with notebook, and the agent's query is labelled", async () => {
