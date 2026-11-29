@@ -42,13 +42,47 @@ pub fn query_sql_on(
 ) -> Result<SqlResult> {
     check_request(sql, limit, offset, time_limit)?;
     let budget = Budget::new(time_limit, Some(cancel));
-    match select_on(case, sql, limit, offset, &budget, Cells::Clipped)? {
+    let ran = select_on(case, sql, limit, offset, &budget, Cells::Clipped)
+        .map_err(|e| unmet_needs(case, sql, e))?;
+    match ran {
         Ok(result) => Ok(result),
         Err(SqlStop::Refused(message) | SqlStop::TimeUp(message)) => {
             Err(EngineError::Invalid(message))
         }
         Err(SqlStop::Cancelled) => Err(cancelled()),
     }
+}
+
+/// `e`, or, when `e` is DuckDB's catalog error for a table it cannot find
+/// and `sql` names its relations in a `-- needs:` line (a starter query's
+/// header, `starter_header`) of which the case lacks some, the refusal
+/// naming those relations: what the analyst can act on, in place of the
+/// name DuckDB tripped over first (final review, T17). The relations the
+/// case has are those with a view in `main`.
+fn unmet_needs(case: &Case, sql: &str, e: EngineError) -> EngineError {
+    let EngineError::Invalid(message) = &e else {
+        return e;
+    };
+    if !message.contains("Catalog Error: Table with name") {
+        return e;
+    }
+    let needs = crate::notebook::starter_header(sql).needs;
+    let lacking: Vec<&str> = needs
+        .iter()
+        .map(String::as_str)
+        .filter(|relation| {
+            crate::catalog::view_column_names(case.conn(), relation)
+                .map(|columns| columns.is_empty())
+                .unwrap_or(false)
+        })
+        .collect();
+    if lacking.is_empty() {
+        return e;
+    }
+    EngineError::Invalid(format!(
+        "the case has no {}, which this query needs (its `-- needs:` line)",
+        lacking.join(", ")
+    ))
 }
 
 /// `describe` over `case`, a case this process holds open: its relation

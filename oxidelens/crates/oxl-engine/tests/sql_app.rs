@@ -528,6 +528,49 @@ fn a_zone_unknown_timestamp_is_shown_without_z_and_a_utc_one_with_it() {
     );
 }
 
+/// Final review Minor (T17): a starter query over a relation the case does
+/// not have says which relation that is, from its own `-- needs:` line (the
+/// starter's `needs`), not DuckDB's catalog error; and the code is said
+/// once. A query without that line, or whose needs the case has, keeps
+/// DuckDB's reason. Turns red if the raw catalog error comes back for a
+/// starter query, or if a relation the case has is named as missing.
+#[test]
+fn a_starter_query_over_a_missing_relation_names_what_the_case_lacks() {
+    let (_d, case) = loaded();
+    let journal = oxl_engine::starter()
+        .into_iter()
+        .find(|q| q.title == "Deletion evidence from the journal")
+        .unwrap();
+    assert_eq!(journal.needs, ["mftriage_usn"]);
+    let params = std::collections::BTreeMap::from([
+        ("from".to_string(), "2026-01-01 00:00:00".to_string()),
+        ("to".to_string(), "2026-01-31 00:00:00".to_string()),
+    ]);
+    let sql = oxl_engine::fill(&journal.sql, &params).unwrap();
+    let e = on(&case, &sql).unwrap_err();
+    assert_eq!(e.code(), "invalid");
+    assert_eq!(
+        e.to_string(),
+        "invalid: the case has no mftriage_usn, which this query needs (its `-- needs:` line)"
+    );
+    assert_eq!(e.to_string().matches("invalid:").count(), 1);
+
+    // Its needs named, but only those the case lacks.
+    let both = "-- needs: evtxtriage_events, mftriage_usn\nSELECT count(*) FROM mftriage_usn, evtxtriage_events";
+    assert_eq!(
+        on(&case, both).unwrap_err().to_string(),
+        "invalid: the case has no mftriage_usn, which this query needs (its `-- needs:` line)"
+    );
+    // No `-- needs:` line: DuckDB's own reason.
+    let plain = on(&case, "SELECT * FROM mftriage_usn").unwrap_err().to_string();
+    assert!(plain.contains("Table with name mftriage_usn does not exist"), "{plain}");
+    // Needs the case has: whatever else is missing is DuckDB's to say.
+    let other = on(&case, "-- needs: evtxtriage_events\nSELECT * FROM not_loaded_yet")
+        .unwrap_err()
+        .to_string();
+    assert!(other.contains("Table with name not_loaded_yet does not exist"), "{other}");
+}
+
 #[test]
 fn export_writes_every_row() {
     let (d, case) = loaded();

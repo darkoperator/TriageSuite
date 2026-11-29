@@ -578,9 +578,12 @@ What that path does not have, the analyst approved (2026-11-28):
 - A view stored in the case runs as stored: the case files are the
   analyst's own.
 - `sql_check` cannot see the case: a text naming `main.csv` passes the check
-  and is refused when it runs, and a relation the case lacks is reported by
-  DuckDB's catalog error when it runs ("Table with name … does not exist"),
-  not by the starter query's `-- needs:` line.
+  and is refused when it runs, and a relation the case lacks is reported
+  when it runs: by DuckDB's catalog error ("Table with name … does not
+  exist") for a query without a `-- needs:` line, and, for one with it (a
+  starter query, or a copy of one), by the engine naming the needed
+  relations the case has no view of ("the case has no mftriage_usn, which
+  this query needs").
 
 The Needs-attention checks run engine-authored SQL through this same path.
 

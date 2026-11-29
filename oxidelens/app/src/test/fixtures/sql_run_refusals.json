@@ -225,5 +225,24 @@
       "code": "invalid",
       "message": "invalid: the query failed: Catalog Error: Table with name not_loaded_yet does not exist!\nDid you mean \"ox.note\"?"
     }
+  },
+  {
+    "name": "missing_needs",
+    "sql": "-- title: Deletion evidence from the journal\n-- needs: mftriage_usn\n-- params: [from] [to]\n-- Files the USN journal saw deleted between [from] and [to] (UTC), newest\n-- first. The journal records deletions the Recycle Bin never sees.\nSELECT UpdateTimestamp, ParentPath, Name, UpdateReasons\nFROM mftriage_usn\nWHERE UpdateReasons LIKE '%FileDelete%'\n  AND UpdateTimestamp BETWEEN TIMESTAMP '[from]' AND TIMESTAMP '[to]'\nORDER BY UpdateTimestamp DESC;\n",
+    "params": [
+      [
+        "from",
+        "2026-01-01 00:00:00"
+      ],
+      [
+        "to",
+        "2026-01-31 00:00:00"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: the case has no mftriage_usn, which this query needs (its `-- needs:` line)"
+    }
   }
 ]

@@ -13,7 +13,7 @@ import * as dialogs from "../dialogs";
 import { HOSTILE } from "../mock/generated";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
-import { schemaDescribe, sqlCheckAnswers, sqlCheckTooLong, sqlRunChannels, sqlRunRefusals, sqlRunTimes } from "../test/fixtures";
+import { notebookList, schemaDescribe, sqlCheckAnswers, sqlCheckTooLong, sqlRunChannels, sqlRunRefusals, sqlRunTimes } from "../test/fixtures";
 import { mockCall } from "../mock/backend";
 import { displaySafe } from "../text";
 import { schemaCompletion } from "./complete";
@@ -509,6 +509,27 @@ describe("the SQL tab's other paths", () => {
     await setText(sql);
     await within(panel()).findByRole("textbox", { name: "[event_id]" });
     expect(within(panel()).getAllByRole("textbox", { name: /^\[/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["[event_id]", "[host_name]"]);
+  });
+
+  // Final review Minor (T17): the shipped starter query over a relation the case lacks is refused in the engine's
+  // recorded words, which name that relation from the query's `-- needs:` line, with the code said once. Turns red if
+  // the raw catalog error comes back, or if the code is doubled.
+  it("a_starter_query_over_a_missing_relation_says_which_relation_the_case_lacks", async () => {
+    const recorded = sqlRunRefusals().find((r) => r.name === "missing_needs")!;
+    const starter = notebookList().find((q) => q.set === "starter" && q.title === "Deletion evidence from the journal")!;
+    expect(recorded.sql).toBe(starter.sql);
+    expect(starter.needs).toEqual(["mftriage_usn"]);
+    const user = await openCase();
+    await openSql(user);
+    await setText(starter.sql);
+    for (const [name, value] of recorded.params) {
+      await user.type(await within(panel()).findByRole("textbox", { name: `[${name}]` }), value);
+    }
+    await user.click(within(panel()).getByRole("button", { name: "Run" }));
+    const refusal = await within(panel()).findByRole("alert", { name: "Run refusal" });
+    expect(refusal).toHaveTextContent("the case has no mftriage_usn, which this query needs (its `-- needs:` line)");
+    expect(refusal.textContent).not.toContain("Catalog Error");
+    expect(refusal.textContent!.match(/invalid:/g) ?? []).toHaveLength(1);
   });
 
   it("a_query_refused_for_a_missing_relation_runs_again_after_a_load", async () => {

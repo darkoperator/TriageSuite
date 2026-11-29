@@ -430,6 +430,16 @@ fn record_fixtures() {
         "host".to_string(),
         "x'); DROP TABLE ox.entry; --".to_string(),
     )]);
+    // A starter query over a relation the case does not have: the engine
+    // names it from the query's `-- needs:` line.
+    let journal = oxl_engine::starter()
+        .into_iter()
+        .find(|q| q.title == "Deletion evidence from the journal")
+        .unwrap();
+    let journal_params = BTreeMap::from([
+        ("from".to_string(), "2026-01-01 00:00:00".to_string()),
+        ("to".to_string(), "2026-01-31 00:00:00".to_string()),
+    ]);
     let hostile: Vec<(&str, &str, &BTreeMap<String, String>)> = vec![
         ("copy", "COPY ox.entry TO 'C:/x.csv'", &no_params),
         ("attach", "ATTACH 'C:/x.duckdb' AS x", &no_params),
@@ -459,6 +469,7 @@ fn record_fixtures() {
             "SELECT * FROM not_loaded_yet",
             &no_params,
         ),
+        ("missing_needs", &journal.sql, &journal_params),
     ];
     let entries_before = cmd::sql::sql_run(
         &state,
