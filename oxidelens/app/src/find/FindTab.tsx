@@ -121,6 +121,11 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   const inflight = useRef(new Set<string>());
   /** Rises with each new run: an action's answer for an earlier one is not drawn. */
   const actionSeq = useRef(0);
+  /**
+   * A refresh waiting for the summary that carries the change (the new zone): the run it repeats, by id, and its
+   * inputs. Any new run and Cancel clear it, so it can never replace a run the analyst started after the change.
+   */
+  const pendingRefresh = useRef<{ of: string; inputs: Inputs } | null>(null);
 
   const onProgress = useCallback((p: FindProgress) => {
     if (p.queryId !== currentId.current) return;
@@ -165,6 +170,7 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
    */
   const start = useCallback(
     async (input: Inputs, keep = false) => {
+      pendingRefresh.current = null;
       stopRunning();
       const id = newQueryId();
       currentId.current = id;
@@ -236,7 +242,6 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   // The run is dropped as soon as the `case-changed` arrives, before the summary that carries the new zone: from then
   // on no progress or answer of it is drawn. The fresh run starts with the next summary, when the zone it must ask in
   // is known.
-  const pendingRefresh = useRef<Inputs | null>(null);
   const seenEpoch = useRef(dataEpoch);
   useEffect(() => {
     if (seenEpoch.current === dataEpoch) return;
@@ -246,13 +251,14 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
     stopRunning();
     currentId.current = null;
     setHeld((h) => h ?? (r.hits.length > 0 || r.result !== null ? r : null));
-    pendingRefresh.current = r.inputs;
+    pendingRefresh.current = { of: r.queryId, inputs: r.inputs };
   }, [dataEpoch, stopRunning]);
   useEffect(() => {
-    const inputs = pendingRefresh.current;
-    if (inputs === null) return;
+    const pending = pendingRefresh.current;
     pendingRefresh.current = null;
-    void startRef.current(inputs, true);
+    // Only the run it repeats, still the one on screen: a run started since then has cleared it already.
+    if (pending === null || runRef.current?.queryId !== pending.of) return;
+    void startRef.current(pending.inputs, true);
   }, [summary]);
   const focused = useRef(false);
   useEffect(() => {
@@ -267,11 +273,14 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
    * engine answers what it searched, cancelled.
    */
   const cancel = () => {
+    // Whatever runs is stopped, and no refresh is asked for afterwards.
+    const pending = pendingRefresh.current;
+    pendingRefresh.current = null;
+    stopRunning();
     const r = runRef.current;
     if (r === null) return;
-    if (pendingRefresh.current !== null) {
-      // Between the change and its summary: no fresh run is asked for, and what is drawn stays as it was.
-      pendingRefresh.current = null;
+    if (pending !== null && pending.of === r.queryId) {
+      // Between the change and its summary: nothing runs; what is drawn stays, an unfinished run marked stopped.
       setHeld(null);
       setRun((x) => (x?.queryId === r.queryId && x.result === null ? { ...x, stopped: true } : x));
       return;
@@ -281,7 +290,6 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       setHeld(null);
       setRun((x) => (x?.queryId === r.queryId ? { ...x, stopped: true } : x));
     }
-    stopRunning();
   };
 
   // ---- the actions ----------------------------------------------------------------------------------------------------

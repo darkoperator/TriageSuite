@@ -468,6 +468,104 @@ describe("find everywhere", () => {
     expect(runs).toHaveLength(2); // one fresh run for the one change
   });
 
+  /** Holds the shell's next `case_summary` read until the returned function is called (later reads pass through). */
+  function holdNextSummary(): { released(): boolean; release(): void } {
+    let release: (() => void) | null = null;
+    overrideCommand("case_summary", (args) =>
+      release === null
+        ? new Promise((resolve) => (release = () => resolve(mockCall("case_summary", args))))
+        : mockCall("case_summary", args),
+    );
+    return { released: () => release !== null, release: () => release!() };
+  }
+
+  /** Find A, one relation drawn, then a zone change whose summary is held: the gap round 2's fix opened. */
+  async function inTheGap() {
+    const user = await openCase();
+    const runs = holdFind();
+    await find(user, IP);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    await progress(runs[0].queryId, "evtxtriage_events", hitsOf("evtxtriage_events"), 1);
+    const summary = holdNextSummary();
+    await act(async () => {
+      await mockCall("display_zone_set", { zone: "America/New_York" });
+    });
+    await waitFor(() => expect(summary.released()).toBe(true));
+    await waitFor(() => expect(footer()).toHaveTextContent("the case changed: finding again…"));
+    return { user, runs, summary };
+  }
+
+  // Review round 3: a refresh waiting on the summary never replaces a find the analyst started after the change.
+  it("a_find_started_in_the_gap_is_not_replaced_by_the_pending_refresh", async () => {
+    const { user, runs, summary } = await inTheGap();
+    const a = runs[0].queryId;
+    const input = within(findPanel()).getByRole("textbox", { name: "Find value" });
+    await user.clear(input);
+    await user.type(input, "WS01");
+    await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(runs).toHaveLength(2));
+    const b = runs[1].queryId;
+    expect(runs[1].request.value).toBe("WS01");
+
+    // The summary answers: A is not asked again, and B stays the find on screen.
+    await act(async () => summary.release());
+    await settle();
+    expect(runs).toHaveLength(2);
+    expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).not.toContain(b);
+    expect(screen.getByRole("tab", { name: "Find: WS01", selected: true })).toBeInTheDocument();
+
+    // A's late events are not drawn; B's are.
+    await progress(a, "ext_hayabusa_csv_timeline", hitsOf("ext_hayabusa_csv_timeline"), 2);
+    await act(async () => runs[0].answer(whole));
+    const mine: FindHit = { ...hitsOf("evtxtriage_events")[0], column: "Computer", count: 7 };
+    await progress(b, "evtxtriage_events", [mine], 1);
+    expect(footer()).toHaveTextContent("searching 1 of 4");
+    await act(async () => runs[1].answer({ ...whole, hits: [mine], no_hit: whole.searched.slice(1) }));
+    await waitFor(() => expect(footer()).toHaveTextContent("7 hits in 1 dataset"));
+    expect(resultLines()).toEqual(["evtxtriage_events Computer WS01 7"]);
+    expect(runs).toHaveLength(2);
+  });
+
+  it("cancel_in_the_gap_leaves_nothing_running_and_draws_no_late_event", async () => {
+    const { user, runs, summary } = await inTheGap();
+    const a = runs[0].queryId;
+    expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(a);
+    await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(footer()).toHaveTextContent("stopped after 1 of 4 datasets"));
+    expect(within(footer()).queryByRole("button", { name: "Cancel" })).toBeNull();
+
+    // The summary answers: no refresh is asked for.
+    await act(async () => summary.release());
+    await settle();
+    expect(runs).toHaveLength(1);
+
+    // A's late progress and answer are not drawn.
+    const late: FindHit = { ...hitsOf("ext_hayabusa_csv_timeline")[0], column: "LateColumn" };
+    await progress(a, "ext_hayabusa_csv_timeline", [late], 2);
+    await act(async () => runs[0].answer({ ...whole, hits: [...whole.hits, late] }));
+    await settle();
+    expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
+    expect(footer()).toHaveTextContent("stopped after 1 of 4 datasets");
+    expect(runs).toHaveLength(1);
+  });
+
+  it("cancel_after_a_find_started_in_the_gap_stops_that_find", async () => {
+    const { user, runs, summary } = await inTheGap();
+    const input = within(findPanel()).getByRole("textbox", { name: "Find value" });
+    await user.clear(input);
+    await user.type(input, "WS01");
+    await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(runs).toHaveLength(2));
+    const b = runs[1].queryId;
+    await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(b));
+    await act(async () => runs[1].answer({ ...whole, hits: [], searched: [], no_hit: [], hosts_not_seen: [], cancelled: true }));
+    await waitFor(() => expect(footer()).toHaveTextContent("stopped after 0 of 4 datasets"));
+    await act(async () => summary.release());
+    await settle();
+    expect(runs).toHaveLength(2); // nothing asked again
+  });
+
   // Review F3: Escape closes a picker and gives focus back to the button that opened it.
   it("escape_closes_the_hosts_picker_and_focus_returns_to_its_button", async () => {
     const user = await openCase();
