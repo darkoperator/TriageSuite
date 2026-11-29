@@ -28,6 +28,12 @@ const CHECKS: [&str; 9] = [
     "inventory_notes",
 ];
 
+/// The guard of an export whose case's sources cannot change meanwhile: no
+/// load runs in these tests while a file is written.
+fn no_gate(_: &Case) -> oxl_engine::Result<()> {
+    Ok(())
+}
+
 fn go() -> AtomicBool {
     AtomicBool::new(false)
 }
@@ -379,22 +385,51 @@ fn fill_quotes_inside_literals_and_refuses_text_outside() {
 
 /// The scanner's view of DuckDB's lexer, pinned against DuckDB itself: block
 /// comments nest, an escape string ends past `\'`, a dollar-quoted string
-/// holds a `'`. If any of these changed, a value the scanner thinks is
-/// inside a literal could land in code.
+/// holds a `'`. Each case goes through `params_of` and `fill`, and the filled
+/// query runs, so DuckDB's answer shows it read the text the way the scanner
+/// did: a placeholder the scanner put in code or in a literal is exactly
+/// where DuckDB evaluates it.
 #[test]
 fn the_scanner_reads_quotes_and_comments_as_duckdb_does() {
-    for sql in [
-        "SELECT 1 /* a /* b */ c */",
-        r"SELECT E'a\'b'",
-        "SELECT $$it's$$",
-        "SELECT $q$it's$q$",
-    ] {
-        let check = sql_check(sql).unwrap();
-        assert!(check.ok, "{sql}: {:?}", check.message);
-    }
-    // Not nested would leave `c */` as code; an escape string read plainly
-    // would end at `\'`.
+    let d = tempfile::tempdir().unwrap();
+    let case = new_case(d.path());
+    let run = |sql: &str, pairs: &[(&str, &str)]| -> Vec<String> {
+        let filled = fill(sql, &values(pairs)).unwrap_or_else(|e| panic!("{sql}: {e}"));
+        table(&on(&case, &filled).unwrap_or_else(|e| panic!("{filled}: {e}")))
+    };
+    // Nested block comments: [x] is inside the comment, [y] past its end.
+    let nested = "SELECT 1 /* a /* b */ [x] */ + [y] AS v";
+    assert_eq!(params_of(nested), ["y"]);
+    assert_eq!(run(nested, &[("y", "2")]), ["3"]);
+    // Not nested, the same text would end the comment early and leave `c */`
+    // as code, which DuckDB refuses.
     assert!(!sql_check("SELECT 1 /* a /* b */ c").unwrap().ok);
+    // An escape string ends past `\'`: [x] inside it is sealed, [y] after it
+    // is code.
+    let escaped = r"SELECT E'a\'[x]' AS s, E'a\'b' || [y] AS v";
+    assert_eq!(params_of(escaped), ["x", "y"]);
+    let e = fill(escaped, &values(&[("x", "1"), ("y", "5")])).unwrap_err();
+    assert!(
+        e.to_string().contains("[x] is inside an escape string"),
+        "{e}"
+    );
+    assert_eq!(run(r"SELECT E'a\'b' || [y] AS v", &[("y", "5")]), ["a'b5"]);
+    // A dollar-quoted string holds a `'` without opening a literal, so the
+    // literal after it is where the scanner says it is.
+    for sql in [
+        "SELECT $$it's$$ || '[x]' AS v",
+        "SELECT $q$it's$q$ || '[x]' AS v",
+    ] {
+        assert_eq!(params_of(sql), ["x"], "{sql}");
+        assert_eq!(run(sql, &[("x", "o'k")]), ["it'so'k"], "{sql}");
+    }
+    // A placeholder inside a dollar-quoted string is sealed.
+    let e = fill("SELECT $q$ '[x]' $q$", &values(&[("x", "1")])).unwrap_err();
+    assert!(e.to_string().contains("dollar-quoted"), "{e}");
+    // A line comment runs to the end of its line only.
+    let line = "SELECT [y] -- [x]\n + 1 AS v";
+    assert_eq!(params_of(line), ["y"]);
+    assert_eq!(run(line, &[("y", "1")]), ["2"]);
 }
 
 /// Ruling R-P2: a hostile value in a literal placeholder stays inside the
@@ -814,7 +849,7 @@ fn export_then_import_round_trips() {
     notebook_remove(&mut case, &analyst(), gone).unwrap();
     notebook_move(&mut case, &analyst(), a, 2).unwrap();
     let path = d.path().join("notebook.json");
-    assert_eq!(notebook_export(&case, &path).unwrap(), 3);
+    assert_eq!(notebook_export(&case, &path, no_gate).unwrap(), 3);
     let file: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(file["format"], "oxidelens-notebook");
@@ -844,13 +879,15 @@ fn export_then_import_round_trips() {
     // An export never lands inside a loaded run.
     let root = oxl_fixtures::two_hosts(d.path());
     load_run(&mut case, &root, &analyst()).unwrap();
-    let e = notebook_export(&case, &root.join("notebook.json")).unwrap_err();
+    let e = notebook_export(&case, &root.join("notebook.json"), no_gate).unwrap_err();
     assert_eq!(e.code(), "refused");
     // Nor over something at its partial name.
     let blocked = d.path().join("blocked.json");
     std::fs::write(format!("{}.partial", blocked.display()), "keep").unwrap();
     assert_eq!(
-        notebook_export(&case, &blocked).unwrap_err().code(),
+        notebook_export(&case, &blocked, no_gate)
+            .unwrap_err()
+            .code(),
         "invalid"
     );
     assert!(!blocked.exists());
@@ -938,4 +975,186 @@ fn fill_and_params_are_total() {
     let big = "x".repeat(oxl_engine::SQL_TEXT_MAX);
     let e = fill("SELECT '[a]'", &values(&[("a", &big)])).unwrap_err();
     assert_eq!(e.code(), "invalid");
+}
+
+/// The SQL of the starter query that is check `check`.
+fn check_query(check: &str) -> String {
+    starter()
+        .into_iter()
+        .find(|q| q.check.as_deref() == Some(check))
+        .unwrap_or_else(|| panic!("no check {check}"))
+        .sql
+}
+
+/// Check `check` run on `case`, each row cut to the cells at `cells`.
+fn check_rows(case: &Case, check: &str, cells: &[usize]) -> Vec<String> {
+    let result = on(case, &check_query(check)).unwrap_or_else(|e| panic!("{check}: {e}"));
+    result
+        .rows
+        .iter()
+        .map(|r| {
+            cells
+                .iter()
+                .map(|&i| r[i].clone().unwrap_or_else(|| "∅".into()))
+                .collect::<Vec<_>>()
+                .join("|")
+        })
+        .collect()
+}
+
+/// A case with `attention_run` (source 1), then `attention_rerun` of each
+/// host in `reruns`, in order (sources 2, 3).
+fn superseded_case(reruns: &[&str]) -> (tempfile::TempDir, Case) {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(
+        &mut case,
+        &oxl_fixtures::attention_run(d.path()),
+        &analyst(),
+    )
+    .unwrap();
+    for host in reruns {
+        load_run(
+            &mut case,
+            &oxl_fixtures::attention_rerun(d.path(), host),
+            &analyst(),
+        )
+        .unwrap();
+    }
+    (d, case)
+}
+
+/// Supersession is per host (R-3a): once a later run supersedes a host, the
+/// manifest checks stop reporting the earlier run's tools for that host and
+/// keep reporting its other hosts; a host a run produced no dataset for is
+/// kept. An inventory note goes once everything it is about is superseded.
+/// A tool with no records, no error and failed inputs is in both manifest
+/// checks (Q3 as written).
+#[test]
+fn the_attention_checks_follow_supersession() {
+    // source_id, host, tool, error
+    let tool_cells = [0, 2, 3, 4];
+    let note_cells = [0, 2, 3];
+
+    // WS01 rerun: source 1's WS01 PETriage and SrumETriage are gone. Source
+    // 2's SRV01, which it has no dataset for, is kept, and its SrumETriage
+    // (failed 1, records 0, no error) is both failed and empty.
+    let (_d, case) = superseded_case(&["WS01"]);
+    assert_eq!(
+        check_rows(&case, "tool_failed", &tool_cells),
+        ["2|SRV01|SrumETriage|∅", "2|WS01|PETriage|exit 7"]
+    );
+    assert_eq!(
+        check_rows(&case, "tool_empty", &tool_cells),
+        ["2|SRV01|SrumETriage|∅"]
+    );
+    // The dropped override is about mftriage_mft, all of whose WS01 rows
+    // are superseded; the warning names no view, and SRV01 is still active.
+    assert_eq!(
+        check_rows(&case, "inventory_notes", &note_cells),
+        ["1|warning|∅"]
+    );
+
+    // SRV01 rerun: source 1's WS01 tools still report, beside source 2's.
+    let (_d, case) = superseded_case(&["SRV01"]);
+    assert_eq!(
+        check_rows(&case, "tool_failed", &tool_cells),
+        ["1|WS01|PETriage|exit 5", "2|SRV01|PETriage|exit 7"]
+    );
+    assert_eq!(
+        check_rows(&case, "tool_empty", &tool_cells),
+        ["1|WS01|SrumETriage|∅"]
+    );
+    assert_eq!(
+        check_rows(&case, "inventory_notes", &note_cells),
+        ["1|dropped_override|mftriage_mft", "1|warning|∅"]
+    );
+
+    // Both hosts rerun: nothing of source 1 is active, so none of its notes
+    // or tools report.
+    let (_d, case) = superseded_case(&["WS01", "SRV01"]);
+    assert!(check_rows(&case, "inventory_notes", &note_cells).is_empty());
+    let failed = check_rows(&case, "tool_failed", &tool_cells);
+    assert!(failed.iter().all(|r| !r.starts_with("1|")), "{failed:?}");
+    // The checks that read the relation views already see only active rows:
+    // source 1's 1102 left with WS01.
+    assert!(check_rows(&case, "log_cleared", &[0]).is_empty());
+    assert!(check_rows(&case, "conversion_failures", &[0]).is_empty());
+}
+
+/// The lines from `-- begin shared: <name>` to `-- end shared: <name>`, both
+/// included.
+fn shared_block<'a>(sql: &'a str, name: &str) -> &'a str {
+    let begin = format!("-- begin shared: {name}");
+    let end = format!("-- end shared: {name}");
+    let start = sql.find(&begin).unwrap_or_else(|| panic!("no {begin}"));
+    let stop = sql[start..]
+        .find(&end)
+        .unwrap_or_else(|| panic!("no {end}"))
+        + start;
+    &sql[start..stop + end.len()]
+}
+
+/// Ruling R-5b: each starter file stands alone, and the manifest-to-tools
+/// decoding both manifest checks carry is the same text in each.
+#[test]
+fn the_manifest_checks_share_one_decoding() {
+    let failed = check_query("tool_failed");
+    let empty = check_query("tool_empty");
+    let block = shared_block(&failed, "manifest tools");
+    assert_eq!(block, shared_block(&empty, "manifest tools"));
+    // It is the whole query but each check's own last SELECT.
+    assert!(block.contains("WITH m AS") && block.contains("tools AS"));
+    assert!(
+        block.contains("d.active"),
+        "the supersession filter is shared"
+    );
+    for sql in [&failed, &empty] {
+        let after = &sql[sql.find(block).unwrap() + block.len()..];
+        assert!(after.trim_start().starts_with("SELECT"), "{after}");
+        assert_eq!(sql.matches("-- begin shared:").count(), 1);
+    }
+}
+
+/// Ruling R-5c: the guard is taken once the file is written, before the
+/// rename; its error ends the export with the partial file removed and the
+/// target as it was.
+#[test]
+fn the_export_guard_is_held_across_the_rename() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = new_case(d.path());
+    notebook_add(&mut case, &analyst(), "Q", "SELECT 1", "").unwrap();
+    let path = d.path().join("notebook.json");
+    let partial = std::path::PathBuf::from(format!("{}.partial", path.display()));
+    std::fs::write(&path, "before").unwrap();
+    let mut saw = None;
+    let e = notebook_export(&case, &path, |_| {
+        saw = Some((
+            std::fs::read_to_string(&partial).unwrap_or_default(),
+            std::fs::read_to_string(&path).unwrap(),
+        ));
+        Err::<(), _>(oxl_engine::EngineError::Refused("a load is running".into()))
+    })
+    .unwrap_err();
+    assert_eq!(e.code(), "refused");
+    let (written, target) = saw.expect("the guard was taken");
+    assert!(
+        written.contains("oxidelens-notebook"),
+        "taken after the write"
+    );
+    assert_eq!(target, "before", "taken before the rename");
+    assert!(!partial.exists());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "before");
+    // A guard that lets it through publishes the file.
+    let mut taken = false;
+    assert_eq!(
+        notebook_export(&case, &path, |_| {
+            taken = true;
+            Ok(())
+        })
+        .unwrap(),
+        1
+    );
+    assert!(taken);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("\"Q\""));
 }

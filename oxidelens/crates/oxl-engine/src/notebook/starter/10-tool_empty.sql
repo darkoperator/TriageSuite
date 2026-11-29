@@ -2,8 +2,12 @@
 -- check: tool_empty
 -- columns: source_id, run_id, host, tool, error, records, parsed, failed, reason_samples
 -- From each run's run_manifest.json: a tool that wrote no record and gave no
--- error. One the "Tools that failed" check lists (no records, some inputs
--- failed) is left out here. A run loaded without a manifest has no row here.
+-- error. One whose inputs failed too is also listed by "Tools that failed".
+-- A host a later run superseded is left out; a run loaded without a
+-- manifest has no row here. The block between the shared markers is the
+-- same in 09-tool_failed.sql, and a test holds the two to it.
+
+-- begin shared: manifest tools
 WITH m AS (
   SELECT id AS source_id, run_id, CAST(manifest_json AS JSON) AS doc
   FROM ox.source
@@ -28,8 +32,15 @@ tools AS (
          TRY_CAST(tool_doc ->> 'failed' AS BIGINT) AS failed,
          CAST(json_extract(tool_doc, '$.reason_samples') AS VARCHAR) AS reason_samples
   FROM t
+  -- A host a later run superseded is left out: the run has datasets for it
+  -- and none still active. A host the run produced no dataset for is kept.
+  WHERE NOT EXISTS (SELECT 1 FROM ox.source_dataset d
+                     WHERE d.source_id = t.source_id AND d.host = t.host)
+     OR EXISTS (SELECT 1 FROM ox.source_dataset d
+                 WHERE d.source_id = t.source_id AND d.host = t.host AND d.active)
 )
+-- end shared: manifest tools
 SELECT source_id, run_id, host, tool, error, records, parsed, failed, reason_samples
 FROM tools
-WHERE records = 0 AND error IS NULL AND NOT coalesce(failed > 0, false)
+WHERE records = 0 AND error IS NULL
 ORDER BY source_id, host, tool;

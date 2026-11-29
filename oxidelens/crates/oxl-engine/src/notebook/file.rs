@@ -13,7 +13,8 @@
 //! written for the screen to render inert.
 //!
 //! An export is the case set in order, written whole or not at all as every
-//! export is (`write_guarded`). The notebook holds at most as many queries as
+//! export is (`write_guarded`, with the caller's guard held across the last
+//! check and the rename). The notebook holds at most as many queries as
 //! an import takes, and the export is written compact when indenting would
 //! pass the import's size cap, so what exports imports; a notebook whose
 //! text passes the cap even compact is refused rather than written as a file
@@ -103,11 +104,20 @@ struct QueryIn {
 /// at `path` is left as it was. `Invalid` too for a notebook whose text is
 /// over `MAX_NOTEBOOK_FILE_BYTES` even compact, which no import would read.
 ///
-/// It takes no guard against a load that makes `path` part of a source
-/// while the file is written: the file is a few hundred kilobytes written in
-/// one call, and the app runs it on its writer, where no load runs beside
-/// it.
-pub fn notebook_export(case: &Case, path: &Path) -> Result<u32> {
+/// `guard` is taken once the file is written and held across the second
+/// check of `path` and the rename over it, as `sql_export` holds its guard
+/// (ruling R-5c). A caller in which the case's sources can change meanwhile
+/// (the app) passes a guard that keeps them from changing, its write gate,
+/// so a load that made `path` part of a source after the first check is
+/// seen and the export is `Refused`. There is no form without a guard; a
+/// caller whose sources cannot change (the CLI, which holds the case alone)
+/// passes `|_| Ok(())` and says why. `guard`'s error ends the export as any
+/// other does.
+pub fn notebook_export<G>(
+    case: &Case,
+    path: &Path,
+    guard: impl FnOnce(&Case) -> Result<G>,
+) -> Result<u32> {
     let queries = if case.format() < super::FORMAT_4 {
         Vec::new()
     } else {
@@ -151,8 +161,7 @@ pub fn notebook_export(case: &Case, path: &Path) -> Result<u32> {
             out.sync_all()?;
             Ok(u64::from(count))
         },
-        // No guard: see the doc above.
-        |_| Ok(()),
+        guard,
     )?;
     Ok(count)
 }

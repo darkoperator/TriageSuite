@@ -1761,6 +1761,112 @@ pub fn attention_run(dir: &Path) -> PathBuf {
     root
 }
 
+/// A later run of one host of [`attention_run`], `WS01` or `SRV01`, holding
+/// one row of every relation that host has there (WS01: `evtxtriage_events`
+/// and `mftriage_mft`; SRV01: `evtxtriage_events`), typed as
+/// `attention_run` types them, so loading it after `attention_run`
+/// supersedes that host entirely and leaves the other active. Run id
+/// `20260125000000-rrrr` for WS01, `20260126000000-ssss` for SRV01; no
+/// inventory notes.
+///
+/// Its `run_manifest.json` gives `host` one tool, `PETriage`, with `error:
+/// "exit 7"` and 0 records. The WS01 run's manifest also lists SRV01, for
+/// which this run has no dataset at all, with one tool, `SrumETriage`, 0
+/// records, no error and `failed: 1`: a host a run produced nothing for,
+/// and a tool that is both failed and empty under Q3.
+pub fn attention_rerun(dir: &Path, host: &str) -> PathBuf {
+    let run_id = match host {
+        "WS01" => "20260125000000-rrrr",
+        "SRV01" => "20260126000000-ssss",
+        other => panic!("attention_rerun covers WS01 and SRV01, not {other}"),
+    };
+    let root = dir.join(format!("run-{run_id}"));
+    let out = format!("Processed-{host}-{}", &run_id[..14]);
+    let event = vec![format!(
+        r"1,2026-01-25T00:00:00.0000000Z,4624,Microsoft-Windows-Security-Auditing,Security,{host},Successful logon,,C:\Windows\System32\winevt\Logs\Security.evtx"
+    )];
+    let mft = vec![csv_line(
+        MFT_REAL_HEADER,
+        &[
+            ("EntryNumber", "41"),
+            ("FileName", "rclone.exe"),
+            ("Created0x10", "2026-01-25T00:00:00.0000000Z"),
+            ("SourceFile", r"C:\$MFT"),
+        ],
+    )];
+    let evtx_path = format!("{out}/EventLogs/evtx.csv");
+    let mft_path = format!("{out}/FileSystem/mft.csv");
+    let (event_rows, mft_rows) = (refs(&event), refs(&mft));
+    let mut specs = vec![DatasetSpec {
+        tool: "EvtxTriage",
+        dataset_id: "events",
+        view: "evtxtriage_events",
+        source: "internal",
+        evidence_path_column: Some("SourceFile"),
+        typed: &[
+            ("EventRecordId", SqlType::UBigInt, None),
+            ("TimeCreated", SqlType::Timestamp, Some(TimeSemantics::Utc)),
+            ("EventId", SqlType::BigInt, None),
+        ],
+        files: vec![FileSpec {
+            host,
+            path: &evtx_path,
+            header: ATTENTION_EVTX_HEADER,
+            rows: &event_rows,
+        }],
+    }];
+    if host == "WS01" {
+        specs.push(DatasetSpec {
+            tool: "MFTriage",
+            dataset_id: "mft",
+            view: "mftriage_mft",
+            source: "internal",
+            evidence_path_column: Some("SourceFile"),
+            typed: &[
+                ("EntryNumber", SqlType::UBigInt, None),
+                ("Created0x10", SqlType::Timestamp, Some(TimeSemantics::Utc)),
+            ],
+            files: vec![FileSpec {
+                host,
+                path: &mft_path,
+                header: MFT_REAL_HEADER,
+                rows: &mft_rows,
+            }],
+        });
+    }
+    write_run(&root, run_id, specs);
+    let tool = |name: &str, error: Option<&str>, failed: u64| {
+        let mut entry = serde_json::json!({
+            "tool": name, "key": name.to_lowercase(), "time_filter": null,
+            "files_matched": 1, "discovered_candidates": 1, "supported": 1,
+            "unsupported": 0, "corrupt": 0, "unreadable": 0, "parsed": 0,
+            "failed": failed, "deduplicated": 0, "records": 0,
+            "output_paths": [], "reason_samples": [],
+        });
+        if let Some(error) = error {
+            entry["error"] = serde_json::json!(error);
+        }
+        entry
+    };
+    let host_entry = |name: &str, tools: Vec<serde_json::Value>| {
+        serde_json::json!({
+            "host": name,
+            "output_id": format!("Processed-{name}-{}", &run_id[..14]),
+            "os": "Windows 11",
+            "collection": format!("Collection-{name}"),
+            "inaccessible_entries": 0,
+            "tools": tools,
+            "external_tools": [],
+        })
+    };
+    let mut hosts = vec![host_entry(host, vec![tool("PETriage", Some("exit 7"), 0)])];
+    if host == "WS01" {
+        hosts.push(host_entry("SRV01", vec![tool("SrumETriage", None, 1)]));
+    }
+    write_manifest_hosts(&root, run_id, hosts);
+    root
+}
+
 /// Hayabusa's `ext_hayabusa_csv_timeline` on WS01 and SRV01 (header
 /// `Timestamp,Computer,Channel,EventID,Level,RuleTitle,Details`, untyped
 /// but for the app's `Timestamp`, every one in the Z form), with a row for

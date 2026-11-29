@@ -3,7 +3,11 @@
 -- columns: source_id, run_id, host, tool, error, records, parsed, failed, reason_samples
 -- From each run's run_manifest.json: a tool with an error, or one that failed
 -- on some input and wrote no record. reason_samples is the manifest's list,
--- as JSON text. A run loaded without a manifest has no row here.
+-- as JSON text. A host a later run superseded is left out; a run loaded
+-- without a manifest has no row here. The block between the shared markers
+-- is the same in 10-tool_empty.sql, and a test holds the two to it.
+
+-- begin shared: manifest tools
 WITH m AS (
   SELECT id AS source_id, run_id, CAST(manifest_json AS JSON) AS doc
   FROM ox.source
@@ -28,7 +32,14 @@ tools AS (
          TRY_CAST(tool_doc ->> 'failed' AS BIGINT) AS failed,
          CAST(json_extract(tool_doc, '$.reason_samples') AS VARCHAR) AS reason_samples
   FROM t
+  -- A host a later run superseded is left out: the run has datasets for it
+  -- and none still active. A host the run produced no dataset for is kept.
+  WHERE NOT EXISTS (SELECT 1 FROM ox.source_dataset d
+                     WHERE d.source_id = t.source_id AND d.host = t.host)
+     OR EXISTS (SELECT 1 FROM ox.source_dataset d
+                 WHERE d.source_id = t.source_id AND d.host = t.host AND d.active)
 )
+-- end shared: manifest tools
 SELECT source_id, run_id, host, tool, error, records, parsed, failed, reason_samples
 FROM tools
 WHERE error IS NOT NULL OR (failed > 0 AND records = 0)
