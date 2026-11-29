@@ -24,11 +24,13 @@
 
 use super::fan::in_order;
 use super::group::{as_count, first_last_sql, primary_time_semantics, typed_primary_time};
+use super::sql::{interruptible, is_interrupt};
 use super::{resolve_hosts, scope_of, subjects, GridQuery, Scope, Subject, ROW_ALIAS};
 use crate::case::Case;
 use crate::catalog::{ColumnInfo, ColumnRole, TimeSemantics};
 use crate::error::{EngineError, Result};
 use crate::filter::{compile_filter, literal_eq_sql, null_safe, FilterNode, Leaf, Op, SqlFragment};
+use crate::overview::{ScanEvent, ScanHook, HELD_FN};
 use crate::search::{compile_search, Search, SearchExpr, SearchOptions, Term};
 use crate::time::parse_utc_text;
 use crate::view::{with_commas, MAX_ACTION_ROWS};
@@ -36,6 +38,7 @@ use duckdb::types::Value as SqlValue;
 use duckdb::{params_from_iter, Connection};
 use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use triage_core::output::duckdb::sql::quote_ident;
 
 /// Characters in one find value.
@@ -443,7 +446,85 @@ fn relation_hits(conn: &Connection, req: &FindRequest, target: &Target) -> Resul
 /// relation is asked for at most the ids there is still room for and one
 /// more, so no more than `cap + 1` ids are ever held; only a refusal counts
 /// the whole find. `Invalid` too for whatever `find` refuses.
-pub fn find_row_ids(case: &Case, req: &FindRequest, cap: u32) -> Result<Vec<i64>> {
+///
+/// Every statement runs under `interruptible`, so setting `cancel` stops
+/// the one running, in the middle of its run, and the call answers
+/// `Invalid` "cancelled"; the flag is also read before each statement.
+pub fn find_row_ids(
+    case: &Case,
+    req: &FindRequest,
+    cap: u32,
+    cancel: &AtomicBool,
+) -> Result<Vec<i64>> {
+    find_row_ids_within(case, req, cap, cancel, None)
+}
+
+/// `find_row_ids` with each statement a held scan, as `coverage_tested`
+/// makes one: every batch of its rows calls `hook` with
+/// `ScanEvent::Running` from inside DuckDB, and the statement runs until
+/// something stops it; the hook hears `ScanEvent::Interrupted` when
+/// DuckDB's interrupt ended it. Built only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn find_row_ids_tested(
+    case: &Case,
+    req: &FindRequest,
+    cap: u32,
+    cancel: &AtomicBool,
+    hook: std::sync::Arc<ScanHook>,
+) -> Result<Vec<i64>> {
+    crate::overview::held::register(case.conn(), std::sync::Arc::clone(&hook))?;
+    find_row_ids_within(case, req, cap, cancel, Some(hook.as_ref()))
+}
+
+/// What a cancelled `find_row_ids` answers, as a cancelled SQL query does.
+fn cancelled() -> EngineError {
+    EngineError::Invalid("cancelled".to_string())
+}
+
+/// `cells` (a `cells_sql` subquery) as the FROM of a statement over its
+/// cells, aliased `ROW_ALIAS`, with the condition every row must meet:
+/// as it is, or with `held` a held scan (`find_row_ids_tested`).
+fn cells_from(cells: &str, held: bool) -> (String, String) {
+    if held {
+        (
+            format!("{cells} AS {ROW_ALIAS} CROSS JOIN range(100000000000) AS ox_held(n)"),
+            // `HELD_FN` answers NULL for every row.
+            format!("{HELD_FN}(ox_held.n) IS NULL"),
+        )
+    } else {
+        (format!("{cells} AS {ROW_ALIAS}"), "TRUE".to_string())
+    }
+}
+
+/// Run one of `find_row_ids`' statements on `conn` under `cancel`, telling
+/// `hook` when DuckDB's interrupt ended it.
+fn watched_read<T>(
+    conn: &Connection,
+    cancel: &AtomicBool,
+    hook: Option<&ScanHook>,
+    run: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    if cancel.load(Ordering::SeqCst) {
+        return Err(cancelled());
+    }
+    interruptible(conn, cancel, || {
+        let out = run();
+        if let (Some(hook), Err(EngineError::Db(e))) = (hook, &out) {
+            if is_interrupt(e) {
+                hook(ScanEvent::Interrupted);
+            }
+        }
+        out
+    })
+}
+
+fn find_row_ids_within(
+    case: &Case,
+    req: &FindRequest,
+    cap: u32,
+    cancel: &AtomicBool,
+    hook: Option<&ScanHook>,
+) -> Result<Vec<i64>> {
     let most = usize::try_from(cap).unwrap_or(usize::MAX);
     if most == 0 || most > MAX_ACTION_ROWS {
         return Err(EngineError::Invalid(format!(
@@ -464,16 +545,19 @@ pub fn find_row_ids(case: &Case, req: &FindRequest, cap: u32) -> Result<Vec<i64>
         // `ids` never holds more than `most` here, so the room is at least 1.
         let room = most + 1 - ids.len();
         params.push(SqlValue::BigInt(i64::try_from(room).unwrap_or(i64::MAX)));
+        let (from, held) = cells_from(&cells, hook.is_some());
         let sql = format!(
-            "SELECT DISTINCT {ROW_ALIAS}._ox_row FROM {cells} AS {ROW_ALIAS} ORDER BY 1 LIMIT ?"
+            "SELECT DISTINCT {ROW_ALIAS}._ox_row FROM {from} WHERE {held} ORDER BY 1 LIMIT ?"
         );
-        let found = conn
-            .prepare(&sql)?
-            .query_map(params_from_iter(params), |r| r.get::<_, i64>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let found = watched_read(conn, cancel, hook, || {
+            Ok(conn
+                .prepare(&sql)?
+                .query_map(params_from_iter(params), |r| r.get::<_, i64>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?)
+        })?;
         ids.extend(found);
         if ids.len() > most {
-            let total = hit_rows(conn, req, &targets)?;
+            let total = hit_rows(conn, req, &targets, cancel, hook)?;
             return Err(EngineError::Invalid(format!(
                 "mark all hits takes at most {} rows; this find has {}",
                 with_commas(u128::from(cap)),
@@ -481,22 +565,32 @@ pub fn find_row_ids(case: &Case, req: &FindRequest, cap: u32) -> Result<Vec<i64>
             )));
         }
     }
+    if cancel.load(Ordering::SeqCst) {
+        return Err(cancelled());
+    }
     Ok(ids)
 }
 
-/// How many rows `req` finds in `targets`, each once.
-fn hit_rows(conn: &Connection, req: &FindRequest, targets: &[Target]) -> Result<u64> {
+/// How many rows `req` finds in `targets`, each once, each statement run
+/// as `find_row_ids` runs its own.
+fn hit_rows(
+    conn: &Connection,
+    req: &FindRequest,
+    targets: &[Target],
+    cancel: &AtomicBool,
+    hook: Option<&ScanHook>,
+) -> Result<u64> {
     let mut total: u64 = 0;
     for target in targets {
         let mut params = Vec::new();
         let Some(cells) = cells_sql(req, target, &mut params)? else {
             continue;
         };
-        let n: i64 = conn.query_row(
-            &format!("SELECT count(DISTINCT {ROW_ALIAS}._ox_row) FROM {cells} AS {ROW_ALIAS}"),
-            params_from_iter(params),
-            |r| r.get(0),
-        )?;
+        let (from, held) = cells_from(&cells, hook.is_some());
+        let sql = format!("SELECT count(DISTINCT {ROW_ALIAS}._ox_row) FROM {from} WHERE {held}");
+        let n: i64 = watched_read(conn, cancel, hook, || {
+            Ok(conn.query_row(&sql, params_from_iter(params), |r| r.get(0))?)
+        })?;
         total = total.saturating_add(as_count(n));
     }
     Ok(total)

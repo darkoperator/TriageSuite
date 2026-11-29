@@ -971,6 +971,11 @@ fn hosts_not_seen_covers_searched_relations_only() {
     assert!(r.hosts_not_seen.contains(&"SRV09".to_string()));
 }
 
+/// `find_row_ids` with a cancel flag nothing sets.
+fn find_ids(case: &oxl_engine::Case, req: &FindRequest, cap: u32) -> oxl_engine::Result<Vec<i64>> {
+    oxl_engine::find_row_ids(case, req, cap, &std::sync::atomic::AtomicBool::new(false))
+}
+
 /// A case of its own holding `csv` loaded as `<name>.csv`, so a test reads
 /// cells it wrote itself; its relation is `<name>_csv`.
 fn csv_case(name: &str, csv: &str) -> (tempfile::TempDir, oxl_engine::Case) {
@@ -1029,7 +1034,7 @@ fn subnet_matches_inside_packed_fields_and_not_lookalikes() {
     let subnet = req("203.0.113.7", FindMode::Subnet24);
     let r = find(&case, &subnet, &mut |_, _| true).unwrap();
     assert_eq!(counts_by_column(&r), [("v".to_string(), 4)]);
-    let mut got = oxl_engine::find_row_ids(&case, &subnet, 100).unwrap();
+    let mut got = find_ids(&case, &subnet, 100).unwrap();
     got.sort_unstable();
     assert_eq!(got, ids_of(&case, "net_csv", &["1", "5", "7", "9"]));
     // Any address of the /24 names the same /24.
@@ -1049,8 +1054,7 @@ fn subnet_matches_inside_packed_fields_and_not_lookalikes() {
     )
     .unwrap();
     assert_eq!(counts_by_column(&contains), [("v".to_string(), 3)]);
-    let mut literal =
-        oxl_engine::find_row_ids(&case, &req("203.0.113.7", FindMode::Contains), 100).unwrap();
+    let mut literal = find_ids(&case, &req("203.0.113.7", FindMode::Contains), 100).unwrap();
     literal.sort_unstable();
     assert_eq!(literal, ids_of(&case, "net_csv", &["2", "6", "9"]));
 }
@@ -1079,7 +1083,7 @@ fn subnet_refuses_non_ipv4() {
             }
             other => panic!("{value:?}: {other}"),
         }
-        let e = oxl_engine::find_row_ids(&case, &req(value, FindMode::Subnet24), 10).unwrap_err();
+        let e = find_ids(&case, &req(value, FindMode::Subnet24), 10).unwrap_err();
         assert!(matches!(e, EngineError::Invalid(_)), "{value:?}: {e}");
     }
 }
@@ -1107,7 +1111,7 @@ fn find_hostile_values_are_literal() {
         r.hits.iter().map(|h| h.count).sum::<u64>()
     };
     let rows_of = |value: &str, mode: FindMode| {
-        let mut ids = oxl_engine::find_row_ids(&case, &req(value, mode), 100).unwrap();
+        let mut ids = find_ids(&case, &req(value, mode), 100).unwrap();
         ids.sort_unstable();
         ids
     };
@@ -1132,7 +1136,7 @@ fn find_hostile_values_are_literal() {
         for value in [long.as_str(), ""] {
             let e = find(&case, &req(value, mode), &mut |_, _| true).unwrap_err();
             assert!(matches!(e, EngineError::Invalid(_)), "{mode:?}: {e}");
-            let e = oxl_engine::find_row_ids(&case, &req(value, mode), 10).unwrap_err();
+            let e = find_ids(&case, &req(value, mode), 10).unwrap_err();
             assert!(matches!(e, EngineError::Invalid(_)), "{mode:?}: {e}");
         }
     }
@@ -1148,11 +1152,11 @@ fn mark_all_refuses_over_the_cap_with_the_count() {
     // Four matching cells in three rows.
     let r = find(&case, &k, &mut |_, _| true).unwrap();
     assert_eq!(r.hits.iter().map(|h| h.count).sum::<u64>(), 4);
-    let mut got = oxl_engine::find_row_ids(&case, &k, 3).unwrap();
+    let mut got = find_ids(&case, &k, 3).unwrap();
     assert_eq!(got.len(), 3);
     got.sort_unstable();
     assert_eq!(got, ids_of(&case, "ks_csv", &["1", "2", "3"]));
-    let e = oxl_engine::find_row_ids(&case, &k, 2).unwrap_err();
+    let e = find_ids(&case, &k, 2).unwrap_err();
     match &e {
         EngineError::Invalid(m) => {
             assert!(m.contains("at most 2 rows"), "{m}");
@@ -1163,16 +1167,14 @@ fn mark_all_refuses_over_the_cap_with_the_count() {
     // The cap is the action cap at most, and at least one row.
     let max = u32::try_from(oxl_engine::MAX_ACTION_ROWS).unwrap();
     for cap in [0, max + 1] {
-        let e = oxl_engine::find_row_ids(&case, &k, cap).unwrap_err();
+        let e = find_ids(&case, &k, cap).unwrap_err();
         assert!(matches!(e, EngineError::Invalid(_)), "{cap}: {e}");
     }
-    assert_eq!(oxl_engine::find_row_ids(&case, &k, max).unwrap().len(), 3);
+    assert_eq!(find_ids(&case, &k, max).unwrap().len(), 3);
     // No hit is no rows, not an error.
-    assert!(
-        oxl_engine::find_row_ids(&case, &req("zz", FindMode::Contains), 3)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(find_ids(&case, &req("zz", FindMode::Contains), 3)
+        .unwrap()
+        .is_empty());
 }
 
 /// The count in the refusal is the whole find's, across relations, not
@@ -1184,7 +1186,109 @@ fn mark_all_counts_every_relation_before_refusing() {
     std::fs::write(&p, "id,a\n1,k\n2,k\n3,k\n").unwrap();
     load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
     let k = req("k", FindMode::Exact);
-    assert_eq!(oxl_engine::find_row_ids(&case, &k, 5).unwrap().len(), 5);
-    let e = oxl_engine::find_row_ids(&case, &k, 1).unwrap_err();
+    assert_eq!(find_ids(&case, &k, 5).unwrap().len(), 5);
+    let e = find_ids(&case, &k, 1).unwrap_err();
     assert!(e.to_string().contains("has 5"), "{e}");
+}
+
+/// Where `mark_all_cancel_stops_a_running_statement`'s hook keeps the
+/// statement, inside DuckDB, until the test lets it go on.
+#[derive(Default)]
+struct Hold {
+    open: std::sync::Mutex<bool>,
+    opened: std::sync::Condvar,
+}
+
+impl Hold {
+    /// Wait until the test opens it; given up after a minute, so a test
+    /// that never opens it ends red instead of hanging.
+    fn wait(&self) {
+        let closed = self.open.lock().unwrap();
+        let _open = self
+            .opened
+            .wait_timeout_while(closed, std::time::Duration::from_secs(60), |open| !*open)
+            .unwrap();
+    }
+
+    fn open(&self) {
+        *self.open.lock().unwrap() = true;
+        self.opened.notify_all();
+    }
+}
+
+/// What the hook hears, in order.
+#[derive(Debug, PartialEq, Eq)]
+enum Heard {
+    Held,
+    Resumed { cancelled: bool },
+    Interrupted,
+}
+
+/// Cancelling mark all hits while its statement runs stops it there, by
+/// DuckDB's interrupt (as `cancel_stops_a_running_scan` proves for the
+/// overview). The case has one relation, so the call runs one statement.
+/// The hook is called from inside it as DuckDB executes it and keeps it
+/// there; only then is the flag set, and only after that is the statement
+/// let go on. Left alone the held statement runs until its own limit fails
+/// it, so only the interrupt ends it in time.
+///
+/// Red without `interruptible` around the statement, however the flag is
+/// read before or after it.
+#[test]
+fn mark_all_cancel_stops_a_running_statement() {
+    use oxl_engine::ScanEvent;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    let (_d, case) = csv_case("ks", "id,a\n1,k\n2,k\n");
+    let k = req("k", FindMode::Exact);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let hold = Arc::new(Hold::default());
+    let (heard, events) = mpsc::channel::<Heard>();
+    let hook: Arc<dyn Fn(ScanEvent) + Send + Sync> = {
+        let (cancel, hold) = (Arc::clone(&cancel), Arc::clone(&hold));
+        let (heard, held) = (Mutex::new(heard), AtomicBool::new(false));
+        let say = move |event: Heard| drop(heard.lock().unwrap().send(event));
+        Arc::new(move |event: ScanEvent| match event {
+            ScanEvent::Running if !held.swap(true, Ordering::SeqCst) => {
+                say(Heard::Held);
+                hold.wait();
+                say(Heard::Resumed {
+                    cancelled: cancel.load(Ordering::SeqCst),
+                });
+            }
+            ScanEvent::Running => hold.wait(),
+            ScanEvent::Interrupted => say(Heard::Interrupted),
+        })
+    };
+    let (e, first, after_cancel, events) = std::thread::scope(|s| {
+        let (cancel, hold) = (&cancel, &hold);
+        let canceller = s.spawn(move || {
+            let first = events.recv_timeout(Duration::from_secs(60));
+            cancel.store(true, Ordering::SeqCst);
+            let cancelled_at = Instant::now();
+            hold.open();
+            (first, cancelled_at, events)
+        });
+        let e = oxl_engine::find_row_ids_tested(&case, &k, 10, cancel, hook).unwrap_err();
+        let ended = Instant::now();
+        let (first, cancelled_at, events) = canceller.join().unwrap();
+        (e, first, ended - cancelled_at, events)
+    });
+    assert_eq!(first, Ok(Heard::Held), "the statement never ran");
+    assert_eq!(e.to_string(), "invalid: cancelled");
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [Heard::Resumed { cancelled: true }, Heard::Interrupted],
+        "the one statement, held until the cancel, then interrupted"
+    );
+    assert!(
+        after_cancel < Duration::from_secs(10),
+        "stopped only {after_cancel:?} after the cancel"
+    );
+    // A flag set before the call stops it before any statement.
+    let set = AtomicBool::new(true);
+    let e = oxl_engine::find_row_ids(&case, &k, 10, &set).unwrap_err();
+    assert_eq!(e.to_string(), "invalid: cancelled");
 }

@@ -6,7 +6,8 @@ use common::{analyst, loaded, n};
 use oxl_engine::{
     count_view, load_file, load_run, mark_suspicious, parse_filter, promote_rows, query_sql_on,
     sql_check, stack, stack_export, stack_open_chips, stack_sql, Chip, ChipOrigin, EngineError,
-    FileOptions, GridQuery, GridState, SearchState, StackOrder, CELL_CAP, SQL_TIME_LIMIT,
+    FileOptions, GridQuery, GridState, SearchState, StackOrder, ValueKind, CELL_CAP,
+    SQL_TIME_LIMIT,
 };
 use oxl_fixtures::{empty_dataset, loose_fw_csv, new_case};
 use std::sync::atomic::AtomicBool;
@@ -460,6 +461,35 @@ fn csv_case(
     (d, oxl_engine::Case::open(&path).unwrap())
 }
 
+/// `case` reopened with the `column` cell of each `(id, value)` row set to
+/// `value`, bound, written into the loaded table with the case closed (the
+/// case's own table, never a source file), for values a CSV cannot carry.
+fn set_cells(case: oxl_engine::Case, column: &str, cells: &[(String, &str)]) -> oxl_engine::Case {
+    let path = case.path().to_path_buf();
+    drop(case);
+    {
+        let conn = duckdb::Connection::open(&path).unwrap();
+        let (schema, table): (String, String) = conn
+            .query_row(
+                "SELECT schema_name, table_name FROM duckdb_tables() \
+                 WHERE schema_name LIKE 'src_%'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        for (id, value) in cells {
+            let changed = conn
+                .execute(
+                    &format!("UPDATE \"{schema}\".\"{table}\" SET \"{column}\" = ? WHERE id = ?"),
+                    duckdb::params![value, id],
+                )
+                .unwrap();
+            assert_eq!(changed, 1, "{id}");
+        }
+    }
+    oxl_engine::Case::open(&path).unwrap()
+}
+
 /// Review Focus 4: a NULL cell and an empty one are two values of a stack,
 /// each said apart in `values_shown`; a cell whose text is "(null)" is
 /// shown as written, and `values` tells it from NULL.
@@ -480,21 +510,35 @@ fn stack_keeps_null_and_empty_apart() {
         0,
     )
     .unwrap();
-    let got: Vec<(Option<&str>, &str, u64)> = st
+    let got: Vec<(Option<&str>, ValueKind, &str, u64)> = st
         .rows
         .iter()
-        .map(|r| (r.values[0].as_deref(), r.values_shown[0].as_str(), r.count))
+        .map(|r| {
+            (
+                r.values[0].as_deref(),
+                r.kinds[0],
+                r.values_shown[0].as_str(),
+                r.count,
+            )
+        })
         .collect();
-    // Count descending, ties by the value ascending with NULL last.
+    // Count descending, ties by the value ascending with NULL last. The
+    // text "(null)" is text, shown as written: its kind, not its text, is
+    // what sets it apart from NULL.
     assert_eq!(
         got,
         [
-            (None, "(null)", 3),
-            (Some(""), "(empty)", 2),
-            (Some("(null)"), "(null)", 1),
-            (Some("x"), "x", 1),
+            (None, ValueKind::Null, "(null)", 3),
+            (Some(""), ValueKind::Empty, "(empty)", 2),
+            (Some("(null)"), ValueKind::Text, "(null)", 1),
+            (Some("x"), ValueKind::Text, "x", 1),
         ]
     );
+    assert_ne!(st.rows[0].kinds, st.rows[2].kinds);
+    let json = serde_json::to_value(&st.rows[0]).unwrap();
+    assert_eq!(json["kinds"], serde_json::json!(["null"]));
+    let json = serde_json::to_value(&st.rows[1]).unwrap();
+    assert_eq!(json["kinds"], serde_json::json!(["empty"]));
     assert_eq!((st.distinct, st.rows_counted), (4, 7));
 }
 
@@ -668,24 +712,63 @@ fn stack_sql_reproduces_the_stack() {
 /// reads as what it does, and it still selects exactly that value.
 #[test]
 fn stack_sql_writes_hostile_values_as_literals() {
-    let (_d, case) = csv_case("v", "id,a\n1,x\n2,y\n", "a", &[]);
-    for value in [
+    let hostile = [
         "a'; DROP TABLE ox.entry; --",
         "line\nbreak",
         "x\u{202E}y",
         "nul\0",
         "'",
-    ] {
+        "x?",
+    ];
+    // Row i holds hostile[i - 1], twice over for the last so counts differ;
+    // two lookalike rows ("x", "line") are near misses of the values.
+    let mut csv = String::from("id,a\n");
+    for i in 1..=hostile.len() + 3 {
+        csv.push_str(&format!("{i},plain\n"));
+    }
+    let (_d, case) = csv_case("v", &csv, "a", &[]);
+    let mut cells: Vec<(String, &str)> = hostile
+        .iter()
+        .enumerate()
+        .map(|(i, v)| ((i + 1).to_string(), *v))
+        .collect();
+    let n = hostile.len();
+    cells.push(((n + 1).to_string(), hostile[n - 1]));
+    cells.push(((n + 2).to_string(), "x"));
+    cells.push(((n + 3).to_string(), "line"));
+    let case = set_cells(case, "a", &cells);
+    let rows = (n + 3) as u64;
+    let cancel = AtomicBool::new(false);
+    let run = |op: &str, value: &str| {
         let mut st = grid("v_csv");
         st.chips.push(chip(
             "c1",
-            serde_json::json!({"column": "a", "op": "ne", "value": value}),
+            serde_json::json!({"column": "a", "op": op, "value": value, "case_sensitive": true}),
         ));
         let sql = stack_sql(&case, &st, &s(&["a"]), StackOrder::Rarest).unwrap();
-        assert!(!sql.contains('\n') && !sql.contains('\u{202E}') && !sql.contains('\0'));
-        let cancel = AtomicBool::new(false);
+        assert!(
+            !sql.contains('\n') && !sql.contains('\u{202E}') && !sql.contains('\0'),
+            "{sql}"
+        );
+        assert!(sql_check(&sql).unwrap().ok, "{sql}");
         let got = query_sql_on(&case, &sql, 1000, 0, SQL_TIME_LIMIT, &cancel).unwrap();
-        assert_eq!(got.rows.len(), 2, "{value:?}: {sql}");
+        // (value, count) per row of the stack.
+        got.rows
+            .iter()
+            .map(|r| (r[0].clone(), r[1].clone().unwrap().parse::<u64>().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    for value in hostile {
+        let want = if value == hostile[n - 1] { 2 } else { 1 };
+        // `eq` selects exactly the rows holding the value, and only them.
+        assert_eq!(
+            run("eq", value),
+            [(Some(value.to_string()), want)],
+            "{value:?}"
+        );
+        // `ne` selects every other row.
+        let others: u64 = run("ne", value).iter().map(|(_, c)| c).sum();
+        assert_eq!(others, rows - want, "{value:?}");
     }
 }
 
@@ -728,7 +811,7 @@ fn stack_open_chips_open_exactly_the_value() {
         assert!(st.rows.iter().any(|r| r.values[0].is_none()));
         assert!(st.rows.iter().any(|r| r.values[0].as_deref() == Some("")));
         for row in &st.rows {
-            let chips = stack_open_chips(&case, &state, &by, &row.values).unwrap();
+            let chips = stack_open_chips(&case, &state, &by, &row.key).unwrap();
             assert_eq!(chips.len(), by.len());
             let mut opened = state.clone();
             opened.chips.extend(chips.iter().cloned());
@@ -745,21 +828,88 @@ fn stack_open_chips_open_exactly_the_value() {
             }
         }
     }
-    // The values must be one per column, of columns the relation has.
+    // A key is 64 lowercase hex digits; one no combination has is not found,
+    // and so is a key of another stack (other columns).
     let by = s(&["user"]);
-    for values in [vec![], vec![Some("x".to_string()), None]] {
-        let e = stack_open_chips(&case, &state, &by, &values).unwrap_err();
-        assert!(matches!(e, EngineError::Invalid(_)), "{e}");
+    let user_key = stack(
+        &case,
+        &state.query().unwrap(),
+        &by,
+        StackOrder::Rarest,
+        50,
+        0,
+    )
+    .unwrap()
+    .rows[0]
+        .key
+        .clone();
+    for bad in ["", "zz", &"A".repeat(64), &"0".repeat(63)] {
+        let e = stack_open_chips(&case, &state, &by, bad).unwrap_err();
+        assert!(matches!(e, EngineError::Invalid(_)), "{bad:?}: {e}");
     }
-    let e = stack_open_chips(&case, &state, &s(&["nope"]), &[None]).unwrap_err();
+    let e = stack_open_chips(&case, &state, &by, &"0".repeat(64)).unwrap_err();
     assert!(matches!(e, EngineError::NotFound(_)), "{e}");
-    // A long value keeps its whole text in the filter and a cut label.
-    let long = "v".repeat(500);
-    let chips = stack_open_chips(&case, &state, &by, &[Some(long.clone())]).unwrap();
-    assert!(chips[0].label.chars().count() <= oxl_engine::MAX_CHIP_LABEL);
-    assert!(serde_json::to_string(&chips[0].filter)
-        .unwrap()
-        .contains(&long));
+    let e = stack_open_chips(&case, &state, &s(&["user", "act"]), &user_key).unwrap_err();
+    assert!(matches!(e, EngineError::NotFound(_)), "{e}");
+    let e = stack_open_chips(&case, &state, &s(&["nope"]), &user_key).unwrap_err();
+    assert!(matches!(e, EngineError::NotFound(_)), "{e}");
+}
+
+/// F1: a value longer than `CELL_CAP` is shown cut, but its key opens
+/// exactly its own rows, never those of another value it shares the cut
+/// prefix with, nor those of the prefix itself.
+#[test]
+fn stack_open_chips_open_a_value_past_the_cell_cap() {
+    let prefix = "p".repeat(CELL_CAP);
+    let a = format!("{prefix}AAAA");
+    let b = format!("{prefix}BB");
+    let (_d, case) = csv_case("long", "id,v\n1,x\n2,x\n3,x\n4,x\n5,x\n6,x\n", "v", &[]);
+    let case = set_cells(
+        case,
+        "v",
+        &[
+            ("1".into(), a.as_str()),
+            ("2".into(), a.as_str()),
+            ("3".into(), a.as_str()),
+            ("4".into(), b.as_str()),
+            ("5".into(), b.as_str()),
+            ("6".into(), prefix.as_str()),
+        ],
+    );
+    let state = grid("long_csv");
+    let by = s(&["v"]);
+    let st = stack(
+        &case,
+        &state.query().unwrap(),
+        &by,
+        StackOrder::Commonest,
+        50,
+        0,
+    )
+    .unwrap();
+    assert!(st.cells_clipped);
+    // Three values, all shown as the same cut text.
+    assert_eq!(
+        st.rows.iter().map(|r| r.count).collect::<Vec<_>>(),
+        [3, 2, 1]
+    );
+    assert!(st
+        .rows
+        .iter()
+        .all(|r| r.values[0].as_deref() == Some(prefix.as_str())));
+    let keys: std::collections::BTreeSet<&str> = st.rows.iter().map(|r| r.key.as_str()).collect();
+    assert_eq!(keys.len(), 3);
+    for (row, whole) in st.rows.iter().zip([&a, &b, &prefix]) {
+        let chips = stack_open_chips(&case, &state, &by, &row.key).unwrap();
+        let mut opened = state.clone();
+        opened.chips.extend(chips.iter().cloned());
+        assert_eq!(count_view(&case, &opened).unwrap().rows, row.count);
+        // The filter holds the whole value; the label is cut.
+        assert!(serde_json::to_string(&chips[0].filter)
+            .unwrap()
+            .contains(whole.as_str()));
+        assert!(chips[0].label.chars().count() <= oxl_engine::MAX_CHIP_LABEL);
+    }
 }
 
 /// Review Focus 4: four columns over more than 1,000 combinations give a

@@ -389,12 +389,12 @@ pub enum ScanEvent {
 
 /// The test hook `coverage_within` and a held scan call with each
 /// `ScanEvent`.
-type ScanHook = dyn Fn(ScanEvent) + Send + Sync;
+pub(crate) type ScanHook = dyn Fn(ScanEvent) + Send + Sync;
 
 /// The scalar function a held scan calls on every batch of its rows
-/// (`held`). Only `coverage_tested` registers it, so no other statement can
-/// name it.
-const HELD_FN: &str = "ox_scan_held";
+/// (`held`). Only the test-support readers (`coverage_tested`,
+/// `find_row_ids_tested`) register it, so no other statement can name it.
+pub(crate) const HELD_FN: &str = "ox_scan_held";
 
 /// `coverage` with at most `limit` hosts, relations and tools in place of
 /// `MAX_LIMIT`. With `hook`, each relation's statement is a held scan: it
@@ -425,7 +425,7 @@ pub fn coverage_tested(
 /// The function a held scan calls from inside its statement, so a test
 /// hears that DuckDB is executing the statement and can hold it there.
 #[cfg(feature = "test-support")]
-mod held {
+pub(crate) mod held {
     use super::{ScanEvent, ScanHook, HELD_FN};
     use crate::error::Result;
     use duckdb::core::{DataChunkHandle, LogicalTypeId};
@@ -492,7 +492,7 @@ mod held {
 
     /// Register the function on `conn`'s database, every connection to
     /// which (a fan worker's too) can then call it; its calls go to `hook`.
-    pub(super) fn register(conn: &Connection, hook: Arc<ScanHook>) -> Result<()> {
+    pub(crate) fn register(conn: &Connection, hook: Arc<ScanHook>) -> Result<()> {
         let state = State {
             hook,
             resumed: Arc::new(OnceLock::new()),

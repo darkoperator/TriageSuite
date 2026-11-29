@@ -11,8 +11,15 @@
 //! value's rows in the grid.
 //!
 //! A cell's value is its text as it is: NULL and the empty string are two
-//! values, shown "(null)" and "(empty)" (`values_shown`), so a stack of a
-//! column that holds both says how many of each there are.
+//! values, each with its own `ValueKind`, so a stack of a column that holds
+//! both says how many of each there are, and a cell whose text is "(null)"
+//! is text.
+//!
+//! A row's values are cut to `CELL_CAP` characters for display, so they
+//! cannot open the row's cells: two values that share their first
+//! `CELL_CAP` characters show the same. Each row carries `key` instead, a
+//! digest of its whole values; `stack_open_chips` reads the whole values
+//! back by it.
 
 use super::group::{as_count, first_last_sql, primary_time_semantics, MAX_BY};
 use super::page::clip_text;
@@ -47,17 +54,40 @@ pub const SHOWN_NULL: &str = "(null)";
 /// What an empty cell is shown as in `StackRow::values_shown`.
 pub const SHOWN_EMPTY: &str = "(empty)";
 
+/// What one value of a stack row is, apart from its text, so the window can
+/// draw NULL and the empty string differently from any text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ValueKind {
+    /// The cell is NULL; shown `SHOWN_NULL`.
+    Null,
+    /// The cell is the empty string; shown `SHOWN_EMPTY`.
+    Empty,
+    /// The cell holds text, shown as written.
+    Text,
+}
+
+/// Hex digits in a `StackRow::key` (a SHA-256 digest).
+const KEY_LEN: usize = 64;
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackRow {
     /// One entry per `by` column, cut to `CELL_CAP` characters; `None` for
     /// a NULL cell, `Some("")` for an empty one.
     pub values: Vec<Option<String>>,
+    /// What each of `values` is. A `text` value is shown as written, even
+    /// one that reads "(null)"; the window draws the other two apart.
+    pub kinds: Vec<ValueKind>,
     /// `values` as the stack shows them: `SHOWN_NULL` for NULL,
-    /// `SHOWN_EMPTY` for the empty string, the text otherwise. A cell whose
-    /// text is one of those words shows the same, so `values` is what tells
-    /// them apart.
+    /// `SHOWN_EMPTY` for the empty string, the text otherwise. `kinds`, not
+    /// this text, says which a value is.
     pub values_shown: Vec<String>,
+    /// Which combination this is, whole values and all: what
+    /// `stack_open_chips` takes to open its rows. SHA-256, in hex, of the
+    /// whole values as a JSON list (`null` for NULL).
+    pub key: String,
     pub count: u64,
     /// Distinct hosts the combination appears on, an empty host cell not
     /// counted; 0 without a host column.
@@ -142,7 +172,10 @@ pub fn stack(
         |r| r.get(0),
     )?;
 
-    let sql = format!("{} LIMIT ? OFFSET ?", stack_select(&scope, &by_cols, order));
+    let sql = format!(
+        "{} LIMIT ? OFFSET ?",
+        stack_select(&scope, &by_cols, order, true)
+    );
     let mut params = scope.params.clone();
     params.push(SqlValue::BigInt(i64::from(limit)));
     params.push(SqlValue::UBigInt(offset));
@@ -165,7 +198,9 @@ pub fn stack(
             agent_malicious: as_count(row.get(n + 6)?),
         };
         out.push(StackRow {
+            kinds: values.iter().map(value_kind).collect(),
             values_shown: values.iter().map(value_shown).collect(),
+            key: row.get(n + 7)?,
             values,
             count: as_count(row.get(n)?),
             hosts: as_count(row.get(n + 1)?),
@@ -211,7 +246,7 @@ pub fn stack_sql(
     order: StackOrder,
 ) -> Result<String> {
     let (scope, by_cols) = stack_scope(case, &state.query()?, by)?;
-    let sql = inline_params(&stack_select(&scope, &by_cols, order), &scope.params)?;
+    let sql = inline_params(&stack_select(&scope, &by_cols, order, false), &scope.params)?;
     let chars = sql.chars().count();
     if chars > SQL_TEXT_MAX {
         return Err(EngineError::Invalid(format!(
@@ -245,32 +280,32 @@ pub fn stack_export<G>(
     sql_export(case, &sql, path, cancel, guard)
 }
 
-/// The chips that open the rows of one stack combination, `values` (one
-/// per `by` column, as `StackRow::values` gives them), for the grid to add
-/// to `state`'s chips: one enabled chip per column, so that with them the
-/// grid shows exactly the rows the stack counted for the combination. A
-/// value is matched as written, case and all (`eq`, case-sensitive); the
-/// empty string is `eq ""`; NULL is `is_empty` and not `""`, since
-/// `is_empty` alone also takes the empty cells, which are a value of their
-/// own. Each filter holds the whole value; each label is cut to
-/// `MAX_CHIP_LABEL` characters. A value cut to `CELL_CAP` in the stack is
-/// a different value, and opens no row.
+/// The chips that open the rows of the stack combination `key`
+/// (`StackRow::key`, from the stack of `by` over `state`), for the grid to
+/// add to `state`'s chips: one enabled chip per column, so that with them
+/// the grid shows exactly the rows the stack counted for the combination.
+/// The whole values are read back by `key` under `state`, so a value cut to
+/// `CELL_CAP` in the stack still opens exactly its own rows, never those of
+/// another value it shares a prefix with. A value is matched as written,
+/// case and all (`eq`, case-sensitive); the empty string is `eq ""`; NULL is
+/// `is_empty` and not `""`, since `is_empty` alone also takes the empty
+/// cells, which are a value of their own. Each filter holds the whole
+/// value; each label is cut to `MAX_CHIP_LABEL` characters.
 ///
-/// `Invalid` for a bad state, a bad column count, a number of values that
-/// is not the number of columns, or chips that would take the state past
-/// `MAX_CHIPS`; `NotFound` for a column the relation lacks.
+/// `Invalid` for a bad state, a bad column count, a key that is not 64
+/// lowercase hex digits, or chips that would take the state past
+/// `MAX_CHIPS`; `NotFound` for a column the relation lacks, or a key no
+/// combination of the stack has (the rows changed since it was read).
 pub fn stack_open_chips(
     case: &Case,
     state: &GridState,
     by: &[String],
-    values: &[Option<String>],
+    key: &str,
 ) -> Result<Vec<Chip>> {
-    let (_, by_cols) = stack_scope(case, &state.query()?, by)?;
-    if values.len() != by.len() {
+    let (scope, by_cols) = stack_scope(case, &state.query()?, by)?;
+    if key.len() != KEY_LEN || !key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         return Err(EngineError::Invalid(format!(
-            "a stack value has one part per column: {} columns, {} parts",
-            by.len(),
-            values.len()
+            "a stack key is {KEY_LEN} lowercase hex digits"
         )));
     }
     if state.chips.len() + by.len() > MAX_CHIPS {
@@ -280,6 +315,7 @@ pub fn stack_open_chips(
             by.len()
         )));
     }
+    let values = whole_values(case, &scope, &by_cols, key)?;
     let base = random_hex()?;
     let leaf = |column: &str, op: Op, value: Value| {
         FilterNode::Leaf(Leaf {
@@ -323,6 +359,53 @@ pub fn stack_open_chips(
         .collect())
 }
 
+/// The whole values of the combination of `by_cols` over `scope` whose
+/// key (`key_sql`) is `key`. `NotFound` when none has it.
+fn whole_values(
+    case: &Case,
+    scope: &Scope,
+    by_cols: &[ColumnInfo],
+    key: &str,
+) -> Result<Vec<Option<String>>> {
+    let keys: Vec<String> = by_cols.iter().map(value_sql).collect();
+    let sql = format!(
+        "SELECT {list} FROM {from} WHERE ({where_sql}) GROUP BY {list} \
+         HAVING {key} = ? LIMIT 2",
+        list = keys.join(", "),
+        from = scope.from_sql,
+        where_sql = scope.where_sql,
+        key = key_sql(&keys),
+    );
+    let mut params = scope.params.clone();
+    params.push(SqlValue::Text(key.to_string()));
+    let n = by_cols.len();
+    let found: Vec<Vec<Option<String>>> = case
+        .conn()
+        .prepare(&sql)?
+        .query_map(params_from_iter(params), |r| {
+            (0..n).map(|i| r.get(i)).collect()
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    match found.len() {
+        1 => Ok(found.into_iter().next().unwrap_or_default()),
+        0 => Err(EngineError::NotFound(
+            "no rows of the grid have this stack value now; read the stack again".to_string(),
+        )),
+        // Two combinations with one SHA-256 digest.
+        _ => Err(EngineError::Internal(
+            "two stack values have the same key".to_string(),
+        )),
+    }
+}
+
+/// The key of a combination whose values are `keys` (SQL): the SHA-256 of
+/// the values as a JSON list, in hex. JSON keeps NULL (`null`), the empty
+/// string (`""`) and the column boundaries apart, so two combinations have
+/// one key only if their digests collide.
+fn key_sql(keys: &[String]) -> String {
+    format!("sha256(CAST(to_json([{}]) AS VARCHAR))", keys.join(", "))
+}
+
 /// The scope of `q` and the `by` columns in it. `Invalid` for a bad column
 /// count; `NotFound` for a column the relation lacks.
 fn stack_scope(case: &Case, q: &GridQuery, by: &[String]) -> Result<(Scope, Vec<ColumnInfo>)> {
@@ -346,6 +429,15 @@ fn value_sql(c: &ColumnInfo) -> String {
         "CAST({ROW_ALIAS}.{} AS VARCHAR)",
         quote_ident(&c.text_column)
     )
+}
+
+/// What a stack value is.
+fn value_kind(value: &Option<String>) -> ValueKind {
+    match value.as_deref() {
+        None => ValueKind::Null,
+        Some("") => ValueKind::Empty,
+        Some(_) => ValueKind::Text,
+    }
 }
 
 /// A stack value as `StackRow::values_shown` shows it.
@@ -377,8 +469,14 @@ const MARK: &str = "_ox_mark";
 /// (count, then the values ascending with NULL last), with no LIMIT. Its
 /// `?`s are the scope's, in order. Each row's mark is read once, in a
 /// subquery over the scope, so the three mark counts do not each look it
-/// up again.
-fn stack_select(scope: &Scope, by_cols: &[ColumnInfo], order: StackOrder) -> String {
+/// up again. `with_key` adds the combination's key (`key_sql`) last, which
+/// `stack` reads and the SQL an analyst keeps leaves out.
+fn stack_select(
+    scope: &Scope,
+    by_cols: &[ColumnInfo],
+    order: StackOrder,
+    with_key: bool,
+) -> String {
     let keys: Vec<String> = by_cols.iter().map(value_sql).collect();
     let named: Vec<String> = keys
         .iter()
@@ -405,9 +503,14 @@ fn stack_select(scope: &Scope, by_cols: &[ColumnInfo], order: StackOrder) -> Str
     let tiebreak: Vec<String> = (1..=by_cols.len())
         .map(|i| format!("{i} ASC NULLS LAST"))
         .collect();
+    let key = if with_key {
+        format!(", {} AS \"_ox_key\"", key_sql(&keys))
+    } else {
+        String::new()
+    };
     format!(
         "SELECT {named}, count(*) AS \"count\", {host} AS \"hosts\", \
-         {first} AS \"first\", {last} AS \"last\", {counts} \
+         {first} AS \"first\", {last} AS \"last\", {counts}{key} \
          FROM (SELECT {ROW_ALIAS}.*, {marked} AS {mark_name} \
                FROM {from} WHERE ({where_sql})) AS {ROW_ALIAS} \
          GROUP BY {keys} ORDER BY count(*) {direction}, {tiebreak}",

@@ -29,6 +29,8 @@ pub use around::{
     RowAnchor,
 };
 pub(crate) use fan::in_order;
+#[cfg(feature = "test-support")]
+pub use find::find_row_ids_tested;
 pub use find::{find, find_row_ids, FindHit, FindMode, FindRequest, FindResult, MAX_VALUE};
 pub(crate) use group::{
     as_count, group_key_sql, group_spans, primary_time_semantics, typed_primary_time,
@@ -46,6 +48,7 @@ pub use sql::{
 pub(crate) use sql::{interruptible, is_interrupt, query_sql_engine, SqlStop};
 pub use stack::{
     stack, stack_export, stack_open_chips, stack_sql, Stack, StackMarks, StackOrder, StackRow,
+    ValueKind,
 };
 
 use crate::case::Case;
