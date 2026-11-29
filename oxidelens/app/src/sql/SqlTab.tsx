@@ -1,6 +1,6 @@
 // The SQL tab (screen 05, without the notebook pane): the schema on the left, the editor, the run bar and the result.
-// A SQL tab opens from the top bar's *SQL* (empty), from *Open result as tab* (the text and values that were run, run at
-// once) and from anything else that hands `useShell().openSql` a text. It is not saved with the tabs; its text and
+// A SQL tab opens from the top bar's *SQL* (empty), from *Open result as tab* (the text and values that were run, to run
+// again with *Run*) and from anything else that hands `useShell().openSql` a text. It is not saved with the tabs; its text and
 // placeholder values are its own while the window lives.
 //
 // Every query goes through the engine's one read-only path (`sql_run`: placeholders filled, then `query_sql_on`'s
@@ -141,7 +141,7 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
     const { text: sql, values: params, limit: rows } = latest.current;
     runner.send({ type: "start", id: newQueryId(), request: { sql, params, limit: rows } });
   }, [runner]);
-  // A tab opened to run (*Open result as tab*) runs its text once, as it opens.
+  // A tab opened with `run` set runs its text once, as it opens.
   const runAtOpen = useRef(opening.run);
   useEffect(() => {
     if (!runAtOpen.current) return;
@@ -280,7 +280,7 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
 
   const openResult = () => {
     if (drawn === null) return;
-    openSql?.({ text: drawn.request.sql, params: drawn.request.params, run: true });
+    openSql?.({ text: drawn.request.sql, params: drawn.request.params, run: false });
   };
 
   // ---- drawing --------------------------------------------------------------------------------------------------------

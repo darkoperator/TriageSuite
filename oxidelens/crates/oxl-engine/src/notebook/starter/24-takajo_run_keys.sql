@@ -1,4 +1,5 @@
 -- title: Stack: run keys (Takajo StackRunKeys)
+-- kind: stack
 -- needs: ext_hayabusa_csv_timeline
 -- Registry values set under a Run or RunOnce key, Sysmon 13, stacked per
 -- host, key, value written and the process that wrote it.

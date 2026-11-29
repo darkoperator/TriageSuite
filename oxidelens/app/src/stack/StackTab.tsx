@@ -15,7 +15,7 @@
 // or a new display zone, keeps what is drawn until the stack asked again answers, and while the drawn rows are from
 // before the change a value cannot be opened.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { columns as readColumns, isCmdError, newQueryId, notebookAdd, notebookList, stackExport, stackOpenChips, stackSql } from "../api";
+import { columns as readColumns, isCmdError, newQueryId, notebookAdd, notebookList, queryCancel, stackExport, stackOpenChips, stackSql } from "../api";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
 import type { GridState } from "../contract/generated/GridState";
 import type { NotebookQuery } from "../contract/generated/NotebookQuery";
@@ -44,8 +44,6 @@ const plural = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? 
  * a catalog change, a mark, the display zone, whose `_shown` times the stack gave) makes what is drawn out of date.
  */
 const KEEPS_COUNTS: ReadonlySet<string> = new Set(["tags", "notes", "entries", "records", "views", "notebook"]);
-/** The starter notebook's Takajo stacks, by their keys (`starter:<file stem>`). */
-const isReadyMade = (q: NotebookQuery) => q.set === "starter" && q.key.includes("-takajo_");
 const ORDERS: ReadonlyArray<readonly [StackOrder, string]> = [["rarest", "rarest first"], ["commonest", "commonest first"]];
 const NO_COLUMNS: readonly ColumnMeta[] = [];
 
@@ -147,7 +145,7 @@ export default function StackTab({ tab, active }: { tab: Tab; active: boolean })
   const cols = useCaseRead<ColumnMeta[]>(active ? `cols:${relation}` : null, countsEpoch, (next) => readColumns(relation, `${slot}:cols`, next()), reportError);
   const offered = (cols?.value ?? NO_COLUMNS).filter((c) => !by.includes(c.name));
   const starter = useCaseRead<NotebookQuery[]>(active ? "starter" : null, 0, (next) => notebookList(`${slot}:notebook`, next()), reportError);
-  const readyMade = (starter?.value ?? []).filter(isReadyMade);
+  const readyMade = (starter?.value ?? []).filter((q) => q.stack);
 
   // ---- the actions ----------------------------------------------------------------------------------------------------
   /** What the last action said: a confirmation, or the engine's refusal in its words. */
@@ -176,7 +174,7 @@ export default function StackTab({ tab, active }: { tab: Tab; active: boolean })
   const openAsSql = async () => {
     try {
       const sql = await sqlOf(request);
-      if (mounted.current) openSql?.({ text: sql, run: true });
+      if (mounted.current) openSql?.({ text: sql, run: false });
     } catch (e) {
       if (mounted.current) reportFailure(e, reportError);
     }
@@ -213,26 +211,48 @@ export default function StackTab({ tab, active }: { tab: Tab; active: boolean })
     }
   };
 
+  /**
+   * The `stack_open_chips` read in flight, if any. A new request, a change of the case and leaving the tab cancel it,
+   * and a newer click replaces it; its answer, or its failure, is taken only while it is still the one in flight.
+   */
+  const openCall = useRef<string | null>(null);
+  const dropOpen = useCallback(() => {
+    const id = openCall.current;
+    openCall.current = null;
+    if (id !== null) {
+      void queryCancel([id]).catch((e: unknown) => {
+        if (!isStale(e)) reportError(e);
+      });
+    }
+  }, [reportError]);
+  useEffect(() => dropOpen, [requestKey, countsEpoch, dropOpen]);
   /** A value's rows: the engine's chips for its key, over the filter the drawn stack was asked over. */
-  const openingValue = useRef<string | null>(null);
   const openValue = useCallback(
     async (row: StackRow) => {
       const d = drawnOf(runner.current());
       if (d === null || !drawnIsCurrent(runner.current())) return;
       const asked = d.request;
+      dropOpen();
       const queryId = newQueryId();
-      openingValue.current = queryId;
+      openCall.current = queryId;
+      // Still wanted: the read is the one in flight, and the stack it was clicked in is drawn and is the case's as it is.
+      const mine = () => {
+        const now = runner.current();
+        return mounted.current && openCall.current === queryId && drawnOf(now)?.id === d.id && drawnIsCurrent(now);
+      };
       try {
         const chips = await stackOpenChips(asked.state, asked.by, row.key, `${slot}:open`, queryId);
-        // Opened only while the stack it was clicked in is still what is drawn, and is the case's as it is.
-        const now = runner.current();
-        if (!mounted.current || openingValue.current !== queryId || drawnOf(now)?.id !== d.id || !drawnIsCurrent(now)) return;
+        if (!mine()) return;
+        openCall.current = null;
         openScoped(valueRowsTab(asked.state, chips));
       } catch (e) {
-        if (mounted.current && openingValue.current === queryId) reportFailure(e, reportError);
+        if (!mine()) return;
+        openCall.current = null;
+        // A stale answer is not an error; a refusal is shown in the engine's words, anything else with its code.
+        reportFailure(e, reportError);
       }
     },
-    [runner, slot, openScoped, reportError],
+    [runner, slot, openScoped, reportError, dropOpen],
   );
 
   // ---- drawing --------------------------------------------------------------------------------------------------------
@@ -422,7 +442,7 @@ export default function StackTab({ tab, active }: { tab: Tab; active: boolean })
         <h3>Ready-made stacks <span className="stack-faint">the Takajo stacks as saved queries, across all hosts</span></h3>
         <div className="stack-ready-list">
           {readyMade.map((q) => (
-            <button key={q.key} type="button" onClick={() => openSql?.({ text: q.sql, run: q.params.length === 0 })}>
+            <button key={q.key} type="button" onClick={() => openSql?.({ text: q.sql, run: false })}>
               {displaySafe(q.title)}
             </button>
           ))}

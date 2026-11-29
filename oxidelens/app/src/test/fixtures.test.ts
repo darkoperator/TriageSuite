@@ -48,6 +48,14 @@ describe("recorded fixtures", () => {
       [null, "null"], ["", "empty"], ["(empty)", "text"], ["(null)", "text"], ["it's", "text"], ["x", "text"],
     ]);
     expect(fx.stackOpenChipsGaps().map((o) => o.key)).toEqual(fx.stackGaps().rows.map((r) => r.key));
+    // The stacks the mock replays, each counting the rows its state's count_view counts; a stack longer than a page.
+    for (const a of fx.stackAnswers()) {
+      expect(a.stack.rows_counted, a.by.join()).toBe(a.counts.rows);
+      expect(a.opens.map((o) => o.key)).toEqual(a.stack.rows.map((r) => r.key));
+    }
+    expect(fx.stackAnswers().map((a) => a.by.length)).toContain(4);
+    expect(fx.stackMany().map((p) => [p.offset, p.stack.rows.length, p.stack.truncated])).toEqual([[0, 1000, true], [1000, 5, false]]);
+    expect(fx.notebookList().filter((q) => q.stack).every((q) => q.set === "starter")).toBe(true);
     expect(fx.notebookList().filter((q) => q.set === "case").map((q) => q.agent)).toEqual([false, true]);
     expect(fx.sqlCheckOk().ok).toBe(true);
     expect(fx.sqlCheckRefused().ok).toBe(false);

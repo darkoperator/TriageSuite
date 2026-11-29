@@ -1,4 +1,5 @@
 -- title: Stack: successful logons (Takajo StackSuccessfulLogons)
+-- kind: stack
 -- needs: ext_hayabusa_csv_timeline
 -- Security 4624, stacked per host, target user, logon type and source. The
 -- two filter lines are Takajo's default filter, which drops SYSTEM, anonymous

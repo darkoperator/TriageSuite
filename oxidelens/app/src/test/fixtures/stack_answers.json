@@ -1,0 +1,1917 @@
+[
+  {
+    "state": {
+      "relation": "evtxtriage_events",
+      "chips": [],
+      "search": {
+        "text": "",
+        "regex": false,
+        "case_sensitive": false,
+        "mode": "filter"
+      },
+      "hosts": [],
+      "sort": [],
+      "columns": null,
+      "highlight": []
+    },
+    "by": [
+      "Channel"
+    ],
+    "order": "rarest",
+    "stack": {
+      "by": [
+        "Channel"
+      ],
+      "hosts_total": 2,
+      "distinct": 2,
+      "rows_counted": 11,
+      "rows": [
+        {
+          "values": [
+            "Sysmon"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "df0e0e7363a327bb179986b9dceff95572f5d616f588567797a67c281fec0469",
+          "count": 3,
+          "hosts": 1,
+          "first": "2026-01-05T02:15:44.380000Z",
+          "last": "2026-01-05T02:17:02.645000Z",
+          "first_shown": "2026-01-05 02:15:44.380000",
+          "last_shown": "2026-01-05 02:17:02.645000",
+          "suspicious": 1,
+          "marks": {
+            "suspicious": 1,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "Security"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "3c97539130e95f558ed462a06e8a015a042b25fbb29a3431d88d5049791426a2",
+          "count": 8,
+          "hosts": 2,
+          "first": "2026-01-05T02:13:58.204000Z",
+          "last": "2026-01-05T02:33:20.461000Z",
+          "first_shown": "2026-01-05 02:13:58.204000",
+          "last_shown": "2026-01-05 02:33:20.461000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        }
+      ],
+      "truncated": false,
+      "cells_clipped": false,
+      "time_semantics": "utc"
+    },
+    "sql": "SELECT CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE (TRUE)) AS ox_r GROUP BY CAST(ox_r.\"Channel\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST",
+    "opens": [
+      {
+        "key": "df0e0e7363a327bb179986b9dceff95572f5d616f588567797a67c281fec0469",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-0-0-0",
+            "label": "Channel = Sysmon",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Sysmon",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "3c97539130e95f558ed462a06e8a015a042b25fbb29a3431d88d5049791426a2",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-0-1-0",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          }
+        ]
+      }
+    ],
+    "counts": {
+      "rows": 11,
+      "total": 11,
+      "failed_values": 1
+    }
+  },
+  {
+    "state": {
+      "relation": "evtxtriage_events",
+      "chips": [
+        {
+          "id": "c1",
+          "label": "Channel equals \"Security\"",
+          "enabled": true,
+          "origin": "cell",
+          "filter": {
+            "column": "Channel",
+            "op": "eq",
+            "value": "Security",
+            "case_sensitive": true
+          }
+        }
+      ],
+      "search": {
+        "text": "",
+        "regex": false,
+        "case_sensitive": false,
+        "mode": "filter"
+      },
+      "hosts": [],
+      "sort": [],
+      "columns": null,
+      "highlight": []
+    },
+    "by": [
+      "EventId"
+    ],
+    "order": "rarest",
+    "stack": {
+      "by": [
+        "EventId"
+      ],
+      "hosts_total": 2,
+      "distinct": 5,
+      "rows_counted": 8,
+      "rows": [
+        {
+          "values": [
+            "4625"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "0392ca6a3aa5c84117c69c8c1941c3764f737feaaac9f63af733907693e1852b",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:13:58.204000Z",
+          "last": "2026-01-05T02:13:58.204000Z",
+          "first_shown": "2026-01-05 02:13:58.204000",
+          "last_shown": "2026-01-05 02:13:58.204000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4688"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "8d9fc633ed56d67a35faf457fde2046a37b658db2086b3d6afba1a9714eb068b",
+          "count": 1,
+          "hosts": 1,
+          "first": null,
+          "last": null,
+          "first_shown": null,
+          "last_shown": null,
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "5140"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "5b019006aa16b09eaa83efdcd7d431a36f472d6aa16f4ad6300716be32902d6c",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:22:04.551000Z",
+          "last": "2026-01-05T02:22:04.551000Z",
+          "first_shown": "2026-01-05 02:22:04.551000",
+          "last_shown": "2026-01-05 02:22:04.551000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "1102"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "f4b79707032357e9f189fd647f251b949494751db92a180ac9e3cd6cbe179754",
+          "count": 2,
+          "hosts": 1,
+          "first": "2026-01-05T02:33:20.461000Z",
+          "last": "2026-01-05T02:33:20.461000Z",
+          "first_shown": "2026-01-05 02:33:20.461000",
+          "last_shown": "2026-01-05 02:33:20.461000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4624"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "3da414d469887d724db832f8ccdf0de35bd021ab44246c69e15c07987aa4165f",
+          "count": 3,
+          "hosts": 2,
+          "first": "2026-01-05T02:14:07.911000Z",
+          "last": "2026-01-05T02:22:03.118000Z",
+          "first_shown": "2026-01-05 02:14:07.911000",
+          "last_shown": "2026-01-05 02:22:03.118000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        }
+      ],
+      "truncated": false,
+      "cells_clipped": false,
+      "time_semantics": "utc"
+    },
+    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST",
+    "opens": [
+      {
+        "key": "0392ca6a3aa5c84117c69c8c1941c3764f737feaaac9f63af733907693e1852b",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-1-0-0",
+            "label": "EventId = 4625",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4625",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "8d9fc633ed56d67a35faf457fde2046a37b658db2086b3d6afba1a9714eb068b",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-1-1-0",
+            "label": "EventId = 4688",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4688",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "5b019006aa16b09eaa83efdcd7d431a36f472d6aa16f4ad6300716be32902d6c",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-1-2-0",
+            "label": "EventId = 5140",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "5140",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "f4b79707032357e9f189fd647f251b949494751db92a180ac9e3cd6cbe179754",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-1-3-0",
+            "label": "EventId = 1102",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "1102",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "3da414d469887d724db832f8ccdf0de35bd021ab44246c69e15c07987aa4165f",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-1-4-0",
+            "label": "EventId = 4624",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4624",
+              "case_sensitive": true
+            }
+          }
+        ]
+      }
+    ],
+    "counts": {
+      "rows": 8,
+      "total": 11,
+      "failed_values": 1
+    }
+  },
+  {
+    "state": {
+      "relation": "evtxtriage_events",
+      "chips": [
+        {
+          "id": "c1",
+          "label": "Channel equals \"Security\"",
+          "enabled": true,
+          "origin": "cell",
+          "filter": {
+            "column": "Channel",
+            "op": "eq",
+            "value": "Security",
+            "case_sensitive": true
+          }
+        }
+      ],
+      "search": {
+        "text": "",
+        "regex": false,
+        "case_sensitive": false,
+        "mode": "filter"
+      },
+      "hosts": [],
+      "sort": [],
+      "columns": null,
+      "highlight": []
+    },
+    "by": [
+      "EventId"
+    ],
+    "order": "commonest",
+    "stack": {
+      "by": [
+        "EventId"
+      ],
+      "hosts_total": 2,
+      "distinct": 5,
+      "rows_counted": 8,
+      "rows": [
+        {
+          "values": [
+            "4624"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "3da414d469887d724db832f8ccdf0de35bd021ab44246c69e15c07987aa4165f",
+          "count": 3,
+          "hosts": 2,
+          "first": "2026-01-05T02:14:07.911000Z",
+          "last": "2026-01-05T02:22:03.118000Z",
+          "first_shown": "2026-01-05 02:14:07.911000",
+          "last_shown": "2026-01-05 02:22:03.118000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "1102"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "f4b79707032357e9f189fd647f251b949494751db92a180ac9e3cd6cbe179754",
+          "count": 2,
+          "hosts": 1,
+          "first": "2026-01-05T02:33:20.461000Z",
+          "last": "2026-01-05T02:33:20.461000Z",
+          "first_shown": "2026-01-05 02:33:20.461000",
+          "last_shown": "2026-01-05 02:33:20.461000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4625"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "0392ca6a3aa5c84117c69c8c1941c3764f737feaaac9f63af733907693e1852b",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:13:58.204000Z",
+          "last": "2026-01-05T02:13:58.204000Z",
+          "first_shown": "2026-01-05 02:13:58.204000",
+          "last_shown": "2026-01-05 02:13:58.204000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4688"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "8d9fc633ed56d67a35faf457fde2046a37b658db2086b3d6afba1a9714eb068b",
+          "count": 1,
+          "hosts": 1,
+          "first": null,
+          "last": null,
+          "first_shown": null,
+          "last_shown": null,
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "5140"
+          ],
+          "kinds": [
+            "text"
+          ],
+          "key": "5b019006aa16b09eaa83efdcd7d431a36f472d6aa16f4ad6300716be32902d6c",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:22:04.551000Z",
+          "last": "2026-01-05T02:22:04.551000Z",
+          "first_shown": "2026-01-05 02:22:04.551000",
+          "last_shown": "2026-01-05 02:22:04.551000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        }
+      ],
+      "truncated": false,
+      "cells_clipped": false,
+      "time_semantics": "utc"
+    },
+    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR) ORDER BY count(*) DESC, 1 ASC NULLS LAST",
+    "opens": [
+      {
+        "key": "3da414d469887d724db832f8ccdf0de35bd021ab44246c69e15c07987aa4165f",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-2-0-0",
+            "label": "EventId = 4624",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4624",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "f4b79707032357e9f189fd647f251b949494751db92a180ac9e3cd6cbe179754",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-2-1-0",
+            "label": "EventId = 1102",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "1102",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "0392ca6a3aa5c84117c69c8c1941c3764f737feaaac9f63af733907693e1852b",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-2-2-0",
+            "label": "EventId = 4625",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4625",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "8d9fc633ed56d67a35faf457fde2046a37b658db2086b3d6afba1a9714eb068b",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-2-3-0",
+            "label": "EventId = 4688",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4688",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "5b019006aa16b09eaa83efdcd7d431a36f472d6aa16f4ad6300716be32902d6c",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-2-4-0",
+            "label": "EventId = 5140",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "5140",
+              "case_sensitive": true
+            }
+          }
+        ]
+      }
+    ],
+    "counts": {
+      "rows": 8,
+      "total": 11,
+      "failed_values": 1
+    }
+  },
+  {
+    "state": {
+      "relation": "evtxtriage_events",
+      "chips": [
+        {
+          "id": "c1",
+          "label": "Channel equals \"Security\"",
+          "enabled": true,
+          "origin": "cell",
+          "filter": {
+            "column": "Channel",
+            "op": "eq",
+            "value": "Security",
+            "case_sensitive": true
+          }
+        }
+      ],
+      "search": {
+        "text": "",
+        "regex": false,
+        "case_sensitive": false,
+        "mode": "filter"
+      },
+      "hosts": [],
+      "sort": [],
+      "columns": null,
+      "highlight": []
+    },
+    "by": [
+      "EventId",
+      "Channel"
+    ],
+    "order": "rarest",
+    "stack": {
+      "by": [
+        "EventId",
+        "Channel"
+      ],
+      "hosts_total": 2,
+      "distinct": 5,
+      "rows_counted": 8,
+      "rows": [
+        {
+          "values": [
+            "4625",
+            "Security"
+          ],
+          "kinds": [
+            "text",
+            "text"
+          ],
+          "key": "659f2bc0ada5c0ecc55b651965beaee838302cf37a87be776f7d8f6e77bfc098",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:13:58.204000Z",
+          "last": "2026-01-05T02:13:58.204000Z",
+          "first_shown": "2026-01-05 02:13:58.204000",
+          "last_shown": "2026-01-05 02:13:58.204000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4688",
+            "Security"
+          ],
+          "kinds": [
+            "text",
+            "text"
+          ],
+          "key": "4173890c1f1a837a7bab53445aa3e5905417836cd7e44673b6465c2513891852",
+          "count": 1,
+          "hosts": 1,
+          "first": null,
+          "last": null,
+          "first_shown": null,
+          "last_shown": null,
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "5140",
+            "Security"
+          ],
+          "kinds": [
+            "text",
+            "text"
+          ],
+          "key": "59a7cb0a94d8980aeec0464a68324802ccdaa84571d14cd9df1adea876f2541a",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:22:04.551000Z",
+          "last": "2026-01-05T02:22:04.551000Z",
+          "first_shown": "2026-01-05 02:22:04.551000",
+          "last_shown": "2026-01-05 02:22:04.551000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "1102",
+            "Security"
+          ],
+          "kinds": [
+            "text",
+            "text"
+          ],
+          "key": "3e1fbf9007fe59044a9b46c57ca791cf837a265e6771bcd545b7d5f535ad5652",
+          "count": 2,
+          "hosts": 1,
+          "first": "2026-01-05T02:33:20.461000Z",
+          "last": "2026-01-05T02:33:20.461000Z",
+          "first_shown": "2026-01-05 02:33:20.461000",
+          "last_shown": "2026-01-05 02:33:20.461000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4624",
+            "Security"
+          ],
+          "kinds": [
+            "text",
+            "text"
+          ],
+          "key": "90ba0eaf6cb0b4d8c5ef7f1df2bc192f45d24f172c4bd4a449b4da2269e1cf71",
+          "count": 3,
+          "hosts": 2,
+          "first": "2026-01-05T02:14:07.911000Z",
+          "last": "2026-01-05T02:22:03.118000Z",
+          "first_shown": "2026-01-05 02:14:07.911000",
+          "last_shown": "2026-01-05 02:22:03.118000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        }
+      ],
+      "truncated": false,
+      "cells_clipped": false,
+      "time_semantics": "utc"
+    },
+    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR), CAST(ox_r.\"Channel\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST, 2 ASC NULLS LAST",
+    "opens": [
+      {
+        "key": "659f2bc0ada5c0ecc55b651965beaee838302cf37a87be776f7d8f6e77bfc098",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-3-0-0",
+            "label": "EventId = 4625",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4625",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-3-0-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "4173890c1f1a837a7bab53445aa3e5905417836cd7e44673b6465c2513891852",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-3-1-0",
+            "label": "EventId = 4688",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4688",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-3-1-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "59a7cb0a94d8980aeec0464a68324802ccdaa84571d14cd9df1adea876f2541a",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-3-2-0",
+            "label": "EventId = 5140",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "5140",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-3-2-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "3e1fbf9007fe59044a9b46c57ca791cf837a265e6771bcd545b7d5f535ad5652",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-3-3-0",
+            "label": "EventId = 1102",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "1102",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-3-3-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "90ba0eaf6cb0b4d8c5ef7f1df2bc192f45d24f172c4bd4a449b4da2269e1cf71",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-3-4-0",
+            "label": "EventId = 4624",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4624",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-3-4-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          }
+        ]
+      }
+    ],
+    "counts": {
+      "rows": 8,
+      "total": 11,
+      "failed_values": 1
+    }
+  },
+  {
+    "state": {
+      "relation": "evtxtriage_events",
+      "chips": [
+        {
+          "id": "c1",
+          "label": "Channel equals \"Security\"",
+          "enabled": true,
+          "origin": "cell",
+          "filter": {
+            "column": "Channel",
+            "op": "eq",
+            "value": "Security",
+            "case_sensitive": true
+          }
+        }
+      ],
+      "search": {
+        "text": "",
+        "regex": false,
+        "case_sensitive": false,
+        "mode": "filter"
+      },
+      "hosts": [],
+      "sort": [],
+      "columns": null,
+      "highlight": []
+    },
+    "by": [
+      "EventId",
+      "Channel",
+      "Computer"
+    ],
+    "order": "rarest",
+    "stack": {
+      "by": [
+        "EventId",
+        "Channel",
+        "Computer"
+      ],
+      "hosts_total": 2,
+      "distinct": 6,
+      "rows_counted": 8,
+      "rows": [
+        {
+          "values": [
+            "4624",
+            "Security",
+            "WS01"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "138caca32761d07a45d74222a2693e3784aca3be366c065dd75565443cd27548",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:14:07.911000Z",
+          "last": "2026-01-05T02:14:07.911000Z",
+          "first_shown": "2026-01-05 02:14:07.911000",
+          "last_shown": "2026-01-05 02:14:07.911000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4625",
+            "Security",
+            "WS01"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "4d8735ed9dbb24fa8a31d03db50468acfdd2c852d11674a760223b2e28bb5918",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:13:58.204000Z",
+          "last": "2026-01-05T02:13:58.204000Z",
+          "first_shown": "2026-01-05 02:13:58.204000",
+          "last_shown": "2026-01-05 02:13:58.204000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4688",
+            "Security",
+            "WS01"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "4d99760bd8df8cdf4f9b68c9077e6d38bc7e2dfc58c4d9c8666da104be0e8a6b",
+          "count": 1,
+          "hosts": 1,
+          "first": null,
+          "last": null,
+          "first_shown": null,
+          "last_shown": null,
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "5140",
+            "Security",
+            "SRV01"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "76808ef5431dbaedd394dd3a53c30428904154ffc5f2e182942b75aaff50d63b",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:22:04.551000Z",
+          "last": "2026-01-05T02:22:04.551000Z",
+          "first_shown": "2026-01-05 02:22:04.551000",
+          "last_shown": "2026-01-05 02:22:04.551000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "1102",
+            "Security",
+            "WS01"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "8313011cfe26d407f761925c40f7a5020d4432e025ae0d531a6d3f0c37d00686",
+          "count": 2,
+          "hosts": 1,
+          "first": "2026-01-05T02:33:20.461000Z",
+          "last": "2026-01-05T02:33:20.461000Z",
+          "first_shown": "2026-01-05 02:33:20.461000",
+          "last_shown": "2026-01-05 02:33:20.461000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4624",
+            "Security",
+            "SRV01"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "718994b3e582063792403b32b544c7176509a772ae3f0af3c026ff81f402d203",
+          "count": 2,
+          "hosts": 1,
+          "first": "2026-01-05T02:22:03.118000Z",
+          "last": "2026-01-05T02:22:03.118000Z",
+          "first_shown": "2026-01-05 02:22:03.118000",
+          "last_shown": "2026-01-05 02:22:03.118000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        }
+      ],
+      "truncated": false,
+      "cells_clipped": false,
+      "time_semantics": "utc"
+    },
+    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", CAST(ox_r.\"Computer\" AS VARCHAR) AS \"Computer\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR), CAST(ox_r.\"Channel\" AS VARCHAR), CAST(ox_r.\"Computer\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST",
+    "opens": [
+      {
+        "key": "138caca32761d07a45d74222a2693e3784aca3be366c065dd75565443cd27548",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-4-0-0",
+            "label": "EventId = 4624",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4624",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-0-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-0-2",
+            "label": "Computer = WS01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "WS01",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "4d8735ed9dbb24fa8a31d03db50468acfdd2c852d11674a760223b2e28bb5918",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-4-1-0",
+            "label": "EventId = 4625",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4625",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-1-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-1-2",
+            "label": "Computer = WS01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "WS01",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "4d99760bd8df8cdf4f9b68c9077e6d38bc7e2dfc58c4d9c8666da104be0e8a6b",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-4-2-0",
+            "label": "EventId = 4688",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4688",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-2-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-2-2",
+            "label": "Computer = WS01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "WS01",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "76808ef5431dbaedd394dd3a53c30428904154ffc5f2e182942b75aaff50d63b",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-4-3-0",
+            "label": "EventId = 5140",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "5140",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-3-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-3-2",
+            "label": "Computer = SRV01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "SRV01",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "8313011cfe26d407f761925c40f7a5020d4432e025ae0d531a6d3f0c37d00686",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-4-4-0",
+            "label": "EventId = 1102",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "1102",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-4-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-4-2",
+            "label": "Computer = WS01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "WS01",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "718994b3e582063792403b32b544c7176509a772ae3f0af3c026ff81f402d203",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-4-5-0",
+            "label": "EventId = 4624",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4624",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-5-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-4-5-2",
+            "label": "Computer = SRV01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "SRV01",
+              "case_sensitive": true
+            }
+          }
+        ]
+      }
+    ],
+    "counts": {
+      "rows": 8,
+      "total": 11,
+      "failed_values": 1
+    }
+  },
+  {
+    "state": {
+      "relation": "evtxtriage_events",
+      "chips": [
+        {
+          "id": "c1",
+          "label": "Channel equals \"Security\"",
+          "enabled": true,
+          "origin": "cell",
+          "filter": {
+            "column": "Channel",
+            "op": "eq",
+            "value": "Security",
+            "case_sensitive": true
+          }
+        }
+      ],
+      "search": {
+        "text": "",
+        "regex": false,
+        "case_sensitive": false,
+        "mode": "filter"
+      },
+      "hosts": [],
+      "sort": [],
+      "columns": null,
+      "highlight": []
+    },
+    "by": [
+      "EventId",
+      "Channel",
+      "Computer",
+      "UserName"
+    ],
+    "order": "rarest",
+    "stack": {
+      "by": [
+        "EventId",
+        "Channel",
+        "Computer",
+        "UserName"
+      ],
+      "hosts_total": 2,
+      "distinct": 6,
+      "rows_counted": 8,
+      "rows": [
+        {
+          "values": [
+            "4624",
+            "Security",
+            "WS01",
+            "svc_backup"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "4b5c6f712480ff24a8cfc3506e37dd6a4bc238b3f6dbe5d81260797e72b05f25",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:14:07.911000Z",
+          "last": "2026-01-05T02:14:07.911000Z",
+          "first_shown": "2026-01-05 02:14:07.911000",
+          "last_shown": "2026-01-05 02:14:07.911000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4625",
+            "Security",
+            "WS01",
+            "Administrator"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "e2bf63a18fcf1db4dc2674eb7106211654730036a1a877de2c83e629b097b0cd",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:13:58.204000Z",
+          "last": "2026-01-05T02:13:58.204000Z",
+          "first_shown": "2026-01-05 02:13:58.204000",
+          "last_shown": "2026-01-05 02:13:58.204000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4688",
+            "Security",
+            "WS01",
+            "SYSTEM"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "528a83685bb69dd7b5ef128b4f48124e24844553ec40182d8c638caca05ff39d",
+          "count": 1,
+          "hosts": 1,
+          "first": null,
+          "last": null,
+          "first_shown": null,
+          "last_shown": null,
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "5140",
+            "Security",
+            "SRV01",
+            "svc_backup"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "c7405440e49f864d9b448c497b44fe3b88c4ad0f0464415f97fc118108ea5825",
+          "count": 1,
+          "hosts": 1,
+          "first": "2026-01-05T02:22:04.551000Z",
+          "last": "2026-01-05T02:22:04.551000Z",
+          "first_shown": "2026-01-05 02:22:04.551000",
+          "last_shown": "2026-01-05 02:22:04.551000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "1102",
+            "Security",
+            "WS01",
+            "svc_backup"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "c743451563321737e3a79b638c8cf415bd1eff97b2b6f554a2a3b012783ed0d8",
+          "count": 2,
+          "hosts": 1,
+          "first": "2026-01-05T02:33:20.461000Z",
+          "last": "2026-01-05T02:33:20.461000Z",
+          "first_shown": "2026-01-05 02:33:20.461000",
+          "last_shown": "2026-01-05 02:33:20.461000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        },
+        {
+          "values": [
+            "4624",
+            "Security",
+            "SRV01",
+            "svc_backup"
+          ],
+          "kinds": [
+            "text",
+            "text",
+            "text",
+            "text"
+          ],
+          "key": "a0b23261e59d249b0941fec9676099e166ad3bd668b7f43ab7a103db28c052d4",
+          "count": 2,
+          "hosts": 1,
+          "first": "2026-01-05T02:22:03.118000Z",
+          "last": "2026-01-05T02:22:03.118000Z",
+          "first_shown": "2026-01-05 02:22:03.118000",
+          "last_shown": "2026-01-05 02:22:03.118000",
+          "suspicious": 0,
+          "marks": {
+            "suspicious": 0,
+            "malicious": 0,
+            "agent_malicious": 0
+          }
+        }
+      ],
+      "truncated": false,
+      "cells_clipped": false,
+      "time_semantics": "utc"
+    },
+    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", CAST(ox_r.\"Computer\" AS VARCHAR) AS \"Computer\", CAST(ox_r.\"UserName\" AS VARCHAR) AS \"UserName\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR), CAST(ox_r.\"Channel\" AS VARCHAR), CAST(ox_r.\"Computer\" AS VARCHAR), CAST(ox_r.\"UserName\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST",
+    "opens": [
+      {
+        "key": "4b5c6f712480ff24a8cfc3506e37dd6a4bc238b3f6dbe5d81260797e72b05f25",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-5-0-0",
+            "label": "EventId = 4624",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4624",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-0-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-0-2",
+            "label": "Computer = WS01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "WS01",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-0-3",
+            "label": "UserName = svc_backup",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "UserName",
+              "op": "eq",
+              "value": "svc_backup",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "e2bf63a18fcf1db4dc2674eb7106211654730036a1a877de2c83e629b097b0cd",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-5-1-0",
+            "label": "EventId = 4625",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4625",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-1-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-1-2",
+            "label": "Computer = WS01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "WS01",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-1-3",
+            "label": "UserName = Administrator",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "UserName",
+              "op": "eq",
+              "value": "Administrator",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "528a83685bb69dd7b5ef128b4f48124e24844553ec40182d8c638caca05ff39d",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-5-2-0",
+            "label": "EventId = 4688",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4688",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-2-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-2-2",
+            "label": "Computer = WS01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "WS01",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-2-3",
+            "label": "UserName = SYSTEM",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "UserName",
+              "op": "eq",
+              "value": "SYSTEM",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "c7405440e49f864d9b448c497b44fe3b88c4ad0f0464415f97fc118108ea5825",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-5-3-0",
+            "label": "EventId = 5140",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "5140",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-3-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-3-2",
+            "label": "Computer = SRV01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "SRV01",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-3-3",
+            "label": "UserName = svc_backup",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "UserName",
+              "op": "eq",
+              "value": "svc_backup",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "c743451563321737e3a79b638c8cf415bd1eff97b2b6f554a2a3b012783ed0d8",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-5-4-0",
+            "label": "EventId = 1102",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "1102",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-4-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-4-2",
+            "label": "Computer = WS01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "WS01",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-4-3",
+            "label": "UserName = svc_backup",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "UserName",
+              "op": "eq",
+              "value": "svc_backup",
+              "case_sensitive": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "a0b23261e59d249b0941fec9676099e166ad3bd668b7f43ab7a103db28c052d4",
+        "chips": [
+          {
+            "id": "st-0123456789abcdef-5-5-0",
+            "label": "EventId = 4624",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "EventId",
+              "op": "eq",
+              "value": "4624",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-5-1",
+            "label": "Channel = Security",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Channel",
+              "op": "eq",
+              "value": "Security",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-5-2",
+            "label": "Computer = SRV01",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "Computer",
+              "op": "eq",
+              "value": "SRV01",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "st-0123456789abcdef-5-5-3",
+            "label": "UserName = svc_backup",
+            "enabled": true,
+            "origin": "values",
+            "filter": {
+              "column": "UserName",
+              "op": "eq",
+              "value": "svc_backup",
+              "case_sensitive": true
+            }
+          }
+        ]
+      }
+    ],
+    "counts": {
+      "rows": 8,
+      "total": 11,
+      "failed_values": 1
+    }
+  }
+]

@@ -103,13 +103,16 @@ pub struct StarterHeader {
     pub params: Vec<String>,
     /// `-- columns: <name>[, <name>]`: a check's result columns, in order.
     pub columns: Vec<String>,
+    /// `-- kind: <kind>`: what the file is beyond a query; `stack` for a
+    /// ready-made stack.
+    pub kind: Option<String>,
     /// The header's other comment lines, joined into one paragraph.
     pub description: String,
 }
 
 /// The header of a starter file's text: its leading `--` comment lines, up
 /// to the first line that is not one. A line `-- <key>: <value>` with one of
-/// the keys `title`, `check`, `needs`, `params` or `columns` sets that
+/// the keys `title`, `check`, `needs`, `params`, `columns` or `kind` sets that
 /// field; every other comment line is description. Total, and lenient: a
 /// text with no header has an empty one.
 pub fn starter_header(sql: &str) -> StarterHeader {
@@ -136,6 +139,7 @@ pub fn starter_header(sql: &str) -> StarterHeader {
             Some(("check", value)) => header.check = Some(value.to_string()),
             Some(("needs", value)) => header.needs = list(value),
             Some(("columns", value)) => header.columns = list(value),
+            Some(("kind", value)) => header.kind = Some(value.to_string()),
             Some(("params", value)) => {
                 header.params = value
                     .split_whitespace()
@@ -169,6 +173,7 @@ pub fn starter() -> Vec<NotebookQuery> {
                 needs: header.needs,
                 agent: false,
                 created_by: None,
+                stack: header.kind.as_deref() == Some("stack"),
             }
         })
         .collect()
@@ -253,6 +258,7 @@ mod tests {
                 needs: vec!["a".into(), "b".into()],
                 params: vec!["x".into(), "y".into()],
                 columns: vec!["p".into(), "q".into()],
+                kind: None,
                 description: "One line, and two.".into(),
             }
         );

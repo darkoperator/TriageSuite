@@ -338,7 +338,7 @@ describe("the SQL tab", () => {
     expect(panel().textContent).not.toContain("\u202E");
   });
 
-  it("open_result_as_tab_runs_the_text_with_its_values", async () => {
+  it("open_result_as_tab_opens_the_text_with_its_values", async () => {
     const user = await openCase();
     await openSql(user);
     const sql = "SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]'";
@@ -348,11 +348,14 @@ describe("the SQL tab", () => {
     await waitFor(() => expect(dataRows().length).toBeGreaterThan(0));
     await user.click(within(panel()).getByRole("button", { name: "Open result as tab" }));
     await screen.findByRole("tab", { name: "SQL 2", selected: true });
-    // A tab of its own, run as soon as it opens, with the text and values that were run.
-    await waitFor(() => expect(callsOf("sql_run")).toHaveLength(2));
-    expect(callsOf("sql_run")[1].args).toMatchObject({ sql, params: { host: "WS01" } });
+    // A tab of its own with the text and values that were run, not run until the analyst runs it (ruling R-14c).
     expect(text()).toBe(sql);
     expect(await within(panel()).findByRole("textbox", { name: "[host]" })).toHaveValue("WS01");
+    await settle();
+    expect(callsOf("sql_run")).toHaveLength(1);
+    await user.click(within(panel()).getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(callsOf("sql_run")).toHaveLength(2));
+    expect(callsOf("sql_run")[1].args).toMatchObject({ sql, params: { host: "WS01" } });
     // The first tab keeps its own text.
     await user.click(screen.getByRole("tab", { name: "SQL" }));
     expect(text()).toBe(sql);

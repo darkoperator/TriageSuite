@@ -33,4 +33,10 @@ agent: boolean,
 /**
  * Who added it (actor label); `None` for a starter query.
  */
-created_by: string | null, };
+created_by: string | null, 
+/**
+ * A ready-made stack: a starter query whose header says `-- kind:
+ * stack` (Takajo's stacks), which the Stack tab lists as a button.
+ * Always false for a case query.
+ */
+stack: boolean, };

@@ -1,4 +1,5 @@
 -- title: Stack: DNS queries (Takajo StackDNS)
+-- kind: stack
 -- needs: ext_hayabusa_csv_timeline
 -- DNS queries, Sysmon 22, stacked per host, name queried and the process
 -- that asked.

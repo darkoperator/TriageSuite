@@ -104,7 +104,7 @@ export interface ShellContext {
   openFind?(value: string): void;
   /**
    * Opens a new SQL tab with `opening`'s text and placeholder values (empty when absent), run at once when `run` is set:
-   * the top bar's *SQL*, *Open result as tab*, and the Stack's "open as SQL".
+   * the top bar's *SQL*, *Open result as tab*, the Stack's *Open as SQL* and its ready-made stacks (none of them runs).
    */
   openSql?(opening?: Partial<SqlOpening>): void;
   /** Opens a new Stack tab on `column` of `source`'s relation, over `source`'s filter as it is now (K on a grid cell). */

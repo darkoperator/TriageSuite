@@ -1,4 +1,5 @@
 -- title: Stack: processes (Takajo StackProcesses)
+-- kind: stack
 -- needs: ext_hayabusa_csv_timeline
 -- Process creation, Sysmon 1 plus Security 4688, stacked per host and image
 -- from Hayabusa's timeline, with the rule levels and titles counted per

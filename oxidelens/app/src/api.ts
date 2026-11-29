@@ -430,7 +430,7 @@ export const schemaDescribe = (slot: string, queryId = newQueryId()) =>
   call<CommandResult["schema_describe"]>("schema_describe", { queryId, slot } satisfies Args<"schema_describe">);
 
 // the notebook (writes: `case-changed` with `notebook`; renaming, reordering, editing and removing are the analyst's)
-/** The starter set (read-only), then the case's own queries by position. */
+/** The starter set (read-only), then the case's own queries by position. `stack` marks the ready-made stacks (Takajo's). */
 export const notebookList = (slot: string, queryId = newQueryId()) =>
   call<CommandResult["notebook_list"]>("notebook_list", { queryId, slot } satisfies Args<"notebook_list">);
 /** Adds a query after the case's last; its id. The SQL is kept as text, not run. */

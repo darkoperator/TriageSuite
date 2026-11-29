@@ -330,6 +330,7 @@ fn record_fixtures() {
         chip.id = format!("st-0123456789abcdef-{i}");
     }
     write(&scrub, "stack_open_chips_channel", &chips);
+    record_stack_answers(&state, &scrub, &first);
 
     // SQL: a query with a placeholder, its check, a refusal, the schema.
     let sql = "SELECT Channel, count(*) AS n FROM evtxtriage_events \
@@ -591,8 +592,129 @@ fn record_fixtures() {
     write(&scrub, "overview_relations", &relations);
 
     record_gaps_stack(&state, &scrub, &dir);
+    record_many_stack(&state, &scrub, &dir);
 
     cmd::case::case_close(&state).unwrap();
+}
+
+/// The stacks the mock answers by request (`stack_answers`): each the
+/// engine's first page (every combination), its `stack_sql`, each key's
+/// `stack_open_chips` and the `count_view` of the state it is over, so the
+/// mock replays the engine for the requests the Stack tab's tests and the
+/// `dev:mock` page make and holds no stack rule of its own:
+///
+/// - the events by Channel, rarest first, unfiltered;
+/// - over the chip a grid's *Filter in* makes on the first row's Channel
+///   cell (`cellChip`: `eq`, case-sensitive), by EventId in both orders,
+///   then by EventId with Channel, Computer and UserName added one by one,
+///   up to the four a stack takes.
+///
+/// `first` is the first page's row ids, in the grid's order.
+fn record_stack_answers(state: &oxl_app::state::AppState, scrub: &Scrub, first: &[i64]) {
+    use oxl_engine::StackOrder::{Commonest, Rarest};
+    let page = g::grid_page(state, at("answers"), &grid(EVENTS), 1, 0, &utc_page()).unwrap();
+    assert_eq!(page.row_ids.first(), first.first());
+    let channel_at = page
+        .columns
+        .iter()
+        .position(|c| c.name == "Channel")
+        .unwrap();
+    let channel = page.cells[0][channel_at].text.clone().unwrap();
+    let filtered: oxl_engine::GridState = serde_json::from_value(json!({
+        "relation": EVENTS,
+        "chips": [{ "id": "c1", "label": format!("Channel equals \"{channel}\""), "enabled": true,
+                    "origin": "cell",
+                    "filter": { "column": "Channel", "op": "eq", "value": channel, "case_sensitive": true } }],
+    }))
+    .unwrap();
+    let by = |cols: &[&str]| -> Vec<String> { cols.iter().map(|c| c.to_string()).collect() };
+    let asks: Vec<(oxl_engine::GridState, Vec<String>, oxl_engine::StackOrder)> = vec![
+        (grid(EVENTS), by(&["Channel"]), Rarest),
+        (filtered.clone(), by(&["EventId"]), Rarest),
+        (filtered.clone(), by(&["EventId"]), Commonest),
+        (filtered.clone(), by(&["EventId", "Channel"]), Rarest),
+        (
+            filtered.clone(),
+            by(&["EventId", "Channel", "Computer"]),
+            Rarest,
+        ),
+        (
+            filtered,
+            by(&["EventId", "Channel", "Computer", "UserName"]),
+            Rarest,
+        ),
+    ];
+    let answers: Vec<Value> = asks
+        .into_iter()
+        .enumerate()
+        .map(|(n, (grid_state, by, order))| {
+            let stack =
+                cmd::stack::stack(state, at("stack"), &grid_state, &by, order, 1000, 0, "UTC")
+                    .unwrap();
+            assert!(!stack.truncated, "{by:?} has more than one page");
+            let counts = g::grid_counts(state, at("count"), &grid_state).unwrap();
+            // The stack counts the rows the state selects, as the status bar does.
+            assert_eq!(stack.rows_counted, counts.rows, "{by:?}");
+            let sql =
+                cmd::stack::stack_sql(state, at("stack:sql"), &grid_state, &by, order).unwrap();
+            let opens: Vec<Value> = stack
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(r, combination)| {
+                    let mut chips = cmd::stack::stack_open_chips(
+                        state,
+                        at("stack:open"),
+                        &grid_state,
+                        &by,
+                        &combination.key,
+                    )
+                    .unwrap();
+                    for (i, chip) in chips.iter_mut().enumerate() {
+                        chip.id = format!("st-0123456789abcdef-{n}-{r}-{i}");
+                    }
+                    json!({ "key": combination.key, "chips": chips })
+                })
+                .collect();
+            json!({
+                "state": grid_state, "by": by, "order": order, "stack": stack, "sql": sql,
+                "opens": opens, "counts": counts,
+            })
+        })
+        .collect();
+    write(scrub, "stack_answers", &answers);
+}
+
+/// More combinations than a page holds: a loaded file of 1,005 distinct
+/// values, its stack read a page at a time as the Stack tab reads it
+/// (`stack_many`: each page with the offset and limit it was asked with).
+fn record_many_stack(state: &oxl_app::state::AppState, scrub: &Scrub, dir: &Path) {
+    let file = dir.join("many.csv");
+    let mut csv = String::from("id,Value\n");
+    for i in 0..1005 {
+        csv.push_str(&format!("{i},v{i:04}\n"));
+    }
+    std::fs::write(&file, csv).unwrap();
+    load::load_file(state, &file, oxl_engine::FileOptions::default()).unwrap();
+    let by = vec!["Value".to_string()];
+    let pages: Vec<Value> = [0u64, 1000]
+        .into_iter()
+        .map(|offset| {
+            let stack = cmd::stack::stack(
+                state,
+                at("stack"),
+                &grid("many_csv"),
+                &by,
+                oxl_engine::StackOrder::Rarest,
+                1000,
+                offset,
+                "UTC",
+            )
+            .unwrap();
+            json!({ "offset": offset, "limit": 1000, "stack": stack })
+        })
+        .collect();
+    write(scrub, "stack_many", &pages);
 }
 
 /// Stack, Review Focus 4: a loaded file whose `Gap` column holds NULL, the

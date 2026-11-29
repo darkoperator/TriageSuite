@@ -100,6 +100,10 @@ pub struct NotebookQuery {
     pub agent: bool,
     /// Who added it (actor label); `None` for a starter query.
     pub created_by: Option<String>,
+    /// A ready-made stack: a starter query whose header says `-- kind:
+    /// stack` (Takajo's stacks), which the Stack tab lists as a button.
+    /// Always false for a case query.
+    pub stack: bool,
 }
 
 /// The starter set, then the case's queries that are not removed, by
@@ -394,6 +398,7 @@ impl Stored {
             needs: Vec::new(),
             agent: self.agent,
             created_by: Some(self.created_by),
+            stack: false,
         }
     }
 

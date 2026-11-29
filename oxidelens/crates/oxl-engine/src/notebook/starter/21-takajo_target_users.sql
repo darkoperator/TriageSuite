@@ -1,4 +1,5 @@
 -- title: Stack: target users (Takajo StackTargetUsers)
+-- kind: stack
 -- needs: ext_hayabusa_csv_timeline
 -- Every event that names a target user (logons, failed logons, explicit
 -- credentials and the rest), stacked per host and user with the event ids

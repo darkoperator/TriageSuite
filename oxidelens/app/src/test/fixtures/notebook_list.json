@@ -10,7 +10,8 @@
     "check": null,
     "needs": [],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -28,7 +29,8 @@
       "petriage_timeline"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -43,7 +45,8 @@
       "evtxtriage_events"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -58,7 +61,8 @@
       "evtxtriage_events"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -73,7 +77,8 @@
       "evtxtriage_events"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -88,7 +93,8 @@
       "evtxtriage_events"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -103,7 +109,8 @@
       "evtxtriage_events"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -116,7 +123,8 @@
     "check": "conversion_failures",
     "needs": [],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -129,7 +137,8 @@
     "check": "tool_failed",
     "needs": [],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -142,7 +151,8 @@
     "check": "tool_empty",
     "needs": [],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -155,7 +165,8 @@
     "check": "undeclared_zone",
     "needs": [],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -168,7 +179,8 @@
     "check": "inventory_notes",
     "needs": [],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -183,7 +195,8 @@
       "evtxtriage_events"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -204,7 +217,8 @@
       "mftriage_usn"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -223,7 +237,8 @@
       "appcompattriage_appcompat"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
@@ -241,14 +256,15 @@
       "mftriage_usn"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": false
   },
   {
     "id": null,
     "set": "starter",
     "key": "starter:17-takajo_processes",
     "title": "Stack: processes (Takajo StackProcesses)",
-    "sql": "-- title: Stack: processes (Takajo StackProcesses)\n-- needs: ext_hayabusa_csv_timeline\n-- Process creation, Sysmon 1 plus Security 4688, stacked per host and image\n-- from Hayabusa's timeline, with the rule levels and titles counted per\n-- process as Takajo's Levels and Alerts columns count them.\nWITH e AS (\n  SELECT _triage_host AS host,\n         trim(regexp_extract(Details, 'Proc: ([^¦]*)', 1)) AS process,\n         Level, RuleTitle\n  FROM ext_hayabusa_csv_timeline\n  WHERE EventID IN ('1', '4688')\n),\nlv AS (SELECT host, process, Level,     count(*) n FROM e GROUP BY ALL),\nal AS (SELECT host, process, RuleTitle, count(*) n FROM e GROUP BY ALL)\nSELECT e.host, count(*) AS \"Count\", e.process AS \"processes\",\n       (SELECT string_agg(Level     || ' (' || n || ')', ' | ' ORDER BY n DESC, Level)\n          FROM lv WHERE lv.host = e.host AND lv.process = e.process) AS \"Levels\",\n       (SELECT string_agg(RuleTitle || ' (' || n || ')', ' | ' ORDER BY n DESC, RuleTitle)\n          FROM al WHERE al.host = e.host AND al.process = e.process) AS \"Alerts\"\nFROM e GROUP BY e.host, e.process\nORDER BY \"Count\" DESC, e.host, e.process;\n",
+    "sql": "-- title: Stack: processes (Takajo StackProcesses)\n-- kind: stack\n-- needs: ext_hayabusa_csv_timeline\n-- Process creation, Sysmon 1 plus Security 4688, stacked per host and image\n-- from Hayabusa's timeline, with the rule levels and titles counted per\n-- process as Takajo's Levels and Alerts columns count them.\nWITH e AS (\n  SELECT _triage_host AS host,\n         trim(regexp_extract(Details, 'Proc: ([^¦]*)', 1)) AS process,\n         Level, RuleTitle\n  FROM ext_hayabusa_csv_timeline\n  WHERE EventID IN ('1', '4688')\n),\nlv AS (SELECT host, process, Level,     count(*) n FROM e GROUP BY ALL),\nal AS (SELECT host, process, RuleTitle, count(*) n FROM e GROUP BY ALL)\nSELECT e.host, count(*) AS \"Count\", e.process AS \"processes\",\n       (SELECT string_agg(Level     || ' (' || n || ')', ' | ' ORDER BY n DESC, Level)\n          FROM lv WHERE lv.host = e.host AND lv.process = e.process) AS \"Levels\",\n       (SELECT string_agg(RuleTitle || ' (' || n || ')', ' | ' ORDER BY n DESC, RuleTitle)\n          FROM al WHERE al.host = e.host AND al.process = e.process) AS \"Alerts\"\nFROM e GROUP BY e.host, e.process\nORDER BY \"Count\" DESC, e.host, e.process;\n",
     "description": "Process creation, Sysmon 1 plus Security 4688, stacked per host and image from Hayabusa's timeline, with the rule levels and titles counted per process as Takajo's Levels and Alerts columns count them.",
     "params": [],
     "check": null,
@@ -256,14 +272,15 @@
       "ext_hayabusa_csv_timeline"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": true
   },
   {
     "id": null,
     "set": "starter",
     "key": "starter:18-takajo_services",
     "title": "Stack: services installed (Takajo StackServices)",
-    "sql": "-- title: Stack: services installed (Takajo StackServices)\n-- needs: ext_hayabusa_csv_timeline\n-- Service installation, System 7045 and Security 4697, stacked per host,\n-- service name and image path.\nSELECT _triage_host AS host, count(*) AS \"Count\", Channel, EventID,\n       trim(regexp_extract(Details, 'Svc: ([^¦]*)',  1)) AS \"ServiceName\",\n       trim(regexp_extract(Details, 'Path: ([^¦]*)', 1)) AS \"Path\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID IN ('7045', '4697')\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"ServiceName\";\n",
+    "sql": "-- title: Stack: services installed (Takajo StackServices)\n-- kind: stack\n-- needs: ext_hayabusa_csv_timeline\n-- Service installation, System 7045 and Security 4697, stacked per host,\n-- service name and image path.\nSELECT _triage_host AS host, count(*) AS \"Count\", Channel, EventID,\n       trim(regexp_extract(Details, 'Svc: ([^¦]*)',  1)) AS \"ServiceName\",\n       trim(regexp_extract(Details, 'Path: ([^¦]*)', 1)) AS \"Path\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID IN ('7045', '4697')\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"ServiceName\";\n",
     "description": "Service installation, System 7045 and Security 4697, stacked per host, service name and image path.",
     "params": [],
     "check": null,
@@ -271,14 +288,15 @@
       "ext_hayabusa_csv_timeline"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": true
   },
   {
     "id": null,
     "set": "starter",
     "key": "starter:19-takajo_successful_logons",
     "title": "Stack: successful logons (Takajo StackSuccessfulLogons)",
-    "sql": "-- title: Stack: successful logons (Takajo StackSuccessfulLogons)\n-- needs: ext_hayabusa_csv_timeline\n-- Security 4624, stacked per host, target user, logon type and source. The\n-- two filter lines are Takajo's default filter, which drops SYSTEM, anonymous\n-- and machine-account logons; drop them for its NoFiltering variant.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) AS \"TgtUser\",\n       Computer                                             AS \"TgtComp\",\n       trim(regexp_extract(Details, 'Type: ([^¦]*)',    1)) AS \"LogonType\",\n       trim(regexp_extract(Details, 'SrcIP: ([^¦]*)',   1)) AS \"SrcIP\",\n       trim(regexp_extract(Details, 'SrcComp: ([^¦]*)', 1)) AS \"SrcComp\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '4624'\n  -- Takajo's default filter. Drop these two lines for its *-NoFiltering variant.\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT IN ('SYSTEM', 'ANONYMOUS LOGON')\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT LIKE '%$'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TgtUser\";\n",
+    "sql": "-- title: Stack: successful logons (Takajo StackSuccessfulLogons)\n-- kind: stack\n-- needs: ext_hayabusa_csv_timeline\n-- Security 4624, stacked per host, target user, logon type and source. The\n-- two filter lines are Takajo's default filter, which drops SYSTEM, anonymous\n-- and machine-account logons; drop them for its NoFiltering variant.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) AS \"TgtUser\",\n       Computer                                             AS \"TgtComp\",\n       trim(regexp_extract(Details, 'Type: ([^¦]*)',    1)) AS \"LogonType\",\n       trim(regexp_extract(Details, 'SrcIP: ([^¦]*)',   1)) AS \"SrcIP\",\n       trim(regexp_extract(Details, 'SrcComp: ([^¦]*)', 1)) AS \"SrcComp\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '4624'\n  -- Takajo's default filter. Drop these two lines for its *-NoFiltering variant.\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT IN ('SYSTEM', 'ANONYMOUS LOGON')\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT LIKE '%$'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TgtUser\";\n",
     "description": "Security 4624, stacked per host, target user, logon type and source. The two filter lines are Takajo's default filter, which drops SYSTEM, anonymous and machine-account logons; drop them for its NoFiltering variant.",
     "params": [],
     "check": null,
@@ -286,14 +304,15 @@
       "ext_hayabusa_csv_timeline"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": true
   },
   {
     "id": null,
     "set": "starter",
     "key": "starter:20-takajo_failed_logons",
     "title": "Stack: failed logons (Takajo StackFailedLogons)",
-    "sql": "-- title: Stack: failed logons (Takajo StackFailedLogons)\n-- needs: ext_hayabusa_csv_timeline\n-- Security 4625, stacked per host, target user, logon type and source. The\n-- two filter lines are Takajo's default filter, which drops SYSTEM, anonymous\n-- and machine-account logons; drop them for its NoFiltering variant.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) AS \"TgtUser\",\n       Computer                                             AS \"TgtComp\",\n       trim(regexp_extract(Details, 'Type: ([^¦]*)',    1)) AS \"LogonType\",\n       trim(regexp_extract(Details, 'SrcIP: ([^¦]*)',   1)) AS \"SrcIP\",\n       trim(regexp_extract(Details, 'SrcComp: ([^¦]*)', 1)) AS \"SrcComp\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '4625'\n  -- Takajo's default filter. Drop these two lines for its *-NoFiltering variant.\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT IN ('SYSTEM', 'ANONYMOUS LOGON')\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT LIKE '%$'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TgtUser\";\n",
+    "sql": "-- title: Stack: failed logons (Takajo StackFailedLogons)\n-- kind: stack\n-- needs: ext_hayabusa_csv_timeline\n-- Security 4625, stacked per host, target user, logon type and source. The\n-- two filter lines are Takajo's default filter, which drops SYSTEM, anonymous\n-- and machine-account logons; drop them for its NoFiltering variant.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) AS \"TgtUser\",\n       Computer                                             AS \"TgtComp\",\n       trim(regexp_extract(Details, 'Type: ([^¦]*)',    1)) AS \"LogonType\",\n       trim(regexp_extract(Details, 'SrcIP: ([^¦]*)',   1)) AS \"SrcIP\",\n       trim(regexp_extract(Details, 'SrcComp: ([^¦]*)', 1)) AS \"SrcComp\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '4625'\n  -- Takajo's default filter. Drop these two lines for its *-NoFiltering variant.\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT IN ('SYSTEM', 'ANONYMOUS LOGON')\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT LIKE '%$'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TgtUser\";\n",
     "description": "Security 4625, stacked per host, target user, logon type and source. The two filter lines are Takajo's default filter, which drops SYSTEM, anonymous and machine-account logons; drop them for its NoFiltering variant.",
     "params": [],
     "check": null,
@@ -301,14 +320,15 @@
       "ext_hayabusa_csv_timeline"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": true
   },
   {
     "id": null,
     "set": "starter",
     "key": "starter:21-takajo_target_users",
     "title": "Stack: target users (Takajo StackTargetUsers)",
-    "sql": "-- title: Stack: target users (Takajo StackTargetUsers)\n-- needs: ext_hayabusa_csv_timeline\n-- Every event that names a target user (logons, failed logons, explicit\n-- credentials and the rest), stacked per host and user with the event ids\n-- seen. The two filter lines are Takajo's default filter; drop them for its\n-- StackTargetUsers-NoFiltering variant, which is mostly machine accounts.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) AS \"TgtUser\",\n       string_agg(DISTINCT EventID, ', ' ORDER BY EventID) AS \"EventIDs\"\nFROM ext_hayabusa_csv_timeline\nWHERE Details LIKE '%TgtUser: %'\n  -- Takajo's default filter. Drop these two lines for its *-NoFiltering variant.\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT IN ('SYSTEM', 'ANONYMOUS LOGON')\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT LIKE '%$'\nGROUP BY host, \"TgtUser\" ORDER BY \"Count\" DESC, host, \"TgtUser\";\n",
+    "sql": "-- title: Stack: target users (Takajo StackTargetUsers)\n-- kind: stack\n-- needs: ext_hayabusa_csv_timeline\n-- Every event that names a target user (logons, failed logons, explicit\n-- credentials and the rest), stacked per host and user with the event ids\n-- seen. The two filter lines are Takajo's default filter; drop them for its\n-- StackTargetUsers-NoFiltering variant, which is mostly machine accounts.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) AS \"TgtUser\",\n       string_agg(DISTINCT EventID, ', ' ORDER BY EventID) AS \"EventIDs\"\nFROM ext_hayabusa_csv_timeline\nWHERE Details LIKE '%TgtUser: %'\n  -- Takajo's default filter. Drop these two lines for its *-NoFiltering variant.\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT IN ('SYSTEM', 'ANONYMOUS LOGON')\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT LIKE '%$'\nGROUP BY host, \"TgtUser\" ORDER BY \"Count\" DESC, host, \"TgtUser\";\n",
     "description": "Every event that names a target user (logons, failed logons, explicit credentials and the rest), stacked per host and user with the event ids seen. The two filter lines are Takajo's default filter; drop them for its StackTargetUsers-NoFiltering variant, which is mostly machine accounts.",
     "params": [],
     "check": null,
@@ -316,14 +336,15 @@
       "ext_hayabusa_csv_timeline"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": true
   },
   {
     "id": null,
     "set": "starter",
     "key": "starter:22-takajo_scheduled_tasks",
     "title": "Stack: scheduled tasks (Takajo StackTasks)",
-    "sql": "-- title: Stack: scheduled tasks (Takajo StackTasks)\n-- needs: ext_hayabusa_csv_timeline\n-- Scheduled task creation, Security 4698, stacked per host, task name, what\n-- it runs and who created it.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'Name: ([^¦]*)',    1)) AS \"TaskName\",\n       trim(regexp_extract(Details, 'Content: ([^¦]*)', 1)) AS \"Content\",\n       trim(regexp_extract(Details, 'User: ([^¦]*)',    1)) AS \"User\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '4698'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TaskName\";\n",
+    "sql": "-- title: Stack: scheduled tasks (Takajo StackTasks)\n-- kind: stack\n-- needs: ext_hayabusa_csv_timeline\n-- Scheduled task creation, Security 4698, stacked per host, task name, what\n-- it runs and who created it.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'Name: ([^¦]*)',    1)) AS \"TaskName\",\n       trim(regexp_extract(Details, 'Content: ([^¦]*)', 1)) AS \"Content\",\n       trim(regexp_extract(Details, 'User: ([^¦]*)',    1)) AS \"User\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '4698'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TaskName\";\n",
     "description": "Scheduled task creation, Security 4698, stacked per host, task name, what it runs and who created it.",
     "params": [],
     "check": null,
@@ -331,14 +352,15 @@
       "ext_hayabusa_csv_timeline"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": true
   },
   {
     "id": null,
     "set": "starter",
     "key": "starter:23-takajo_dns_queries",
     "title": "Stack: DNS queries (Takajo StackDNS)",
-    "sql": "-- title: Stack: DNS queries (Takajo StackDNS)\n-- needs: ext_hayabusa_csv_timeline\n-- DNS queries, Sysmon 22, stacked per host, name queried and the process\n-- that asked.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'Query: ([^¦]*)', 1)) AS \"Query\",\n       trim(regexp_extract(Details, 'Proc: ([^¦]*)',  1)) AS \"Proc\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '22'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"Query\";\n",
+    "sql": "-- title: Stack: DNS queries (Takajo StackDNS)\n-- kind: stack\n-- needs: ext_hayabusa_csv_timeline\n-- DNS queries, Sysmon 22, stacked per host, name queried and the process\n-- that asked.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'Query: ([^¦]*)', 1)) AS \"Query\",\n       trim(regexp_extract(Details, 'Proc: ([^¦]*)',  1)) AS \"Proc\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '22'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"Query\";\n",
     "description": "DNS queries, Sysmon 22, stacked per host, name queried and the process that asked.",
     "params": [],
     "check": null,
@@ -346,14 +368,15 @@
       "ext_hayabusa_csv_timeline"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": true
   },
   {
     "id": null,
     "set": "starter",
     "key": "starter:24-takajo_run_keys",
     "title": "Stack: run keys (Takajo StackRunKeys)",
-    "sql": "-- title: Stack: run keys (Takajo StackRunKeys)\n-- needs: ext_hayabusa_csv_timeline\n-- Registry values set under a Run or RunOnce key, Sysmon 13, stacked per\n-- host, key, value written and the process that wrote it.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtObj: ([^¦]*)',  1)) AS \"TgtObj\",\n       trim(regexp_extract(Details, 'Details: ([^¦]*)', 1)) AS \"Details\",\n       trim(regexp_extract(Details, 'Proc: ([^¦]*)',    1)) AS \"Proc\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '13'\n  AND regexp_matches(Details, 'TgtObj: [^¦]*\\\\CurrentVersion\\\\Run(Once)?\\\\', 'i')\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TgtObj\";\n",
+    "sql": "-- title: Stack: run keys (Takajo StackRunKeys)\n-- kind: stack\n-- needs: ext_hayabusa_csv_timeline\n-- Registry values set under a Run or RunOnce key, Sysmon 13, stacked per\n-- host, key, value written and the process that wrote it.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtObj: ([^¦]*)',  1)) AS \"TgtObj\",\n       trim(regexp_extract(Details, 'Details: ([^¦]*)', 1)) AS \"Details\",\n       trim(regexp_extract(Details, 'Proc: ([^¦]*)',    1)) AS \"Proc\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '13'\n  AND regexp_matches(Details, 'TgtObj: [^¦]*\\\\CurrentVersion\\\\Run(Once)?\\\\', 'i')\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TgtObj\";\n",
     "description": "Registry values set under a Run or RunOnce key, Sysmon 13, stacked per host, key, value written and the process that wrote it.",
     "params": [],
     "check": null,
@@ -361,7 +384,8 @@
       "ext_hayabusa_csv_timeline"
     ],
     "agent": false,
-    "created_by": null
+    "created_by": null,
+    "stack": true
   },
   {
     "id": 1,
@@ -376,7 +400,8 @@
     "check": null,
     "needs": [],
     "agent": false,
-    "created_by": "analyst:analyst01"
+    "created_by": "analyst:analyst01",
+    "stack": false
   },
   {
     "id": 2,
@@ -389,6 +414,7 @@
     "check": null,
     "needs": [],
     "agent": true,
-    "created_by": "agent:triage-bot"
+    "created_by": "agent:triage-bot",
+    "stack": false
   }
 ]

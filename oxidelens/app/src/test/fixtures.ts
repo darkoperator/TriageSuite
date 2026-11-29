@@ -19,6 +19,8 @@ import type { SqlCheck } from "../contract/generated/SqlCheck";
 import type { SqlResult } from "../contract/generated/SqlResult";
 import type { Stack } from "../contract/generated/Stack";
 import type { GridCounts } from "../contract/generated/GridCounts";
+import type { GridState } from "../contract/generated/GridState";
+import type { StackOrder } from "../contract/generated/StackOrder";
 import type { GridPage } from "../contract/generated/GridPage";
 import type { GroupView } from "../contract/generated/GroupView";
 import type { Histogram } from "../contract/generated/Histogram";
@@ -48,6 +50,8 @@ import stackChannelJson from "./fixtures/stack_channel.json";
 import stackOpenChipsChannelJson from "./fixtures/stack_open_chips_channel.json";
 import stackSqlChannelJson from "./fixtures/stack_sql_channel.json";
 import stackGapsJson from "./fixtures/stack_gaps.json";
+import stackAnswersJson from "./fixtures/stack_answers.json";
+import stackManyJson from "./fixtures/stack_many.json";
 import stackOpenChipsGapsJson from "./fixtures/stack_open_chips_gaps.json";
 import caseSummaryJson from "./fixtures/case_summary.json";
 import gridCountsEventsJson from "./fixtures/grid_counts_events.json";
@@ -139,6 +143,27 @@ export interface RecordedOpen {
   chips: Chip[];
 }
 
+/**
+ * One stack the engine answered (`stack_answers`), with everything the Stack tab asks of the same request: the first
+ * page (every combination), its SQL, each key's chips, and the `count_view` of the state it is over.
+ */
+export interface RecordedStack {
+  state: GridState;
+  by: string[];
+  order: StackOrder;
+  stack: Stack;
+  sql: string;
+  opens: RecordedOpen[];
+  counts: GridCounts;
+}
+
+/** One page of a stack, as the engine answered it for this offset and limit. */
+export interface RecordedPage {
+  offset: number;
+  limit: number;
+  stack: Stack;
+}
+
 /** One loader per recorded file (by its name without `.json`). */
 export const FIXTURES = {
   attention: () => copy<CheckRun[]>(attentionJson),
@@ -162,6 +187,10 @@ export const FIXTURES = {
   stack_sql_channel: () => copy<string>(stackSqlChannelJson),
   /** A loaded file's `Gap` column stacked: NULL, the empty string, the texts "(null)" and "(empty)", a quote, each marked apart. */
   stack_gaps: () => copy<Stack>(stackGapsJson),
+  /** The stacks the mock answers by request: the events by Channel, and over a Channel chip by up to four columns. */
+  stack_answers: () => copy<RecordedStack[]>(stackAnswersJson),
+  /** A stack of 1,005 values, a page at a time. */
+  stack_many: () => copy<RecordedPage[]>(stackManyJson),
   /** `stack_open_chips` of each combination of `stack_gaps`, by its key. */
   stack_open_chips_gaps: () => copy<RecordedOpen[]>(stackOpenChipsGapsJson),
   case_summary: () => copy<CaseSummary>(caseSummaryJson),
@@ -201,6 +230,8 @@ export const stackChannel = FIXTURES.stack_channel;
 export const stackOpenChipsChannel = FIXTURES.stack_open_chips_channel;
 export const stackSqlChannel = FIXTURES.stack_sql_channel;
 export const stackGaps = FIXTURES.stack_gaps;
+export const stackAnswers = FIXTURES.stack_answers;
+export const stackMany = FIXTURES.stack_many;
 export const stackOpenChipsGaps = FIXTURES.stack_open_chips_gaps;
 export const caseSummary = FIXTURES.case_summary;
 export const gridCountsEvents = FIXTURES.grid_counts_events;

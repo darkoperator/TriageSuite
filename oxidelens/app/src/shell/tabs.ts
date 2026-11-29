@@ -47,7 +47,7 @@ export interface Tab {
   /** A Find tab (find everywhere): the value it opened with, searched at once unless empty. Not saved, as merged tabs are not. */
   find?: { value: string };
   /**
-   * A SQL tab: the text and placeholder values it opened with, and whether it runs them at once (*Open result as tab*).
+   * A SQL tab: the text and placeholder values it opened with, and whether it runs them at once.
    * Not saved: what the analyst types in it is kept while the window lives.
    */
   sql?: SqlOpening;

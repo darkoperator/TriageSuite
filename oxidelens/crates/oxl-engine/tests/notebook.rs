@@ -153,6 +153,12 @@ fn every_starter_query_passes_the_check() {
         assert_eq!(q.params, header.params, "{}", q.key);
         assert_eq!(q.check, header.check, "{}", q.key);
         assert_eq!(q.needs, header.needs, "{}", q.key);
+        assert_eq!(
+            q.stack,
+            header.kind.as_deref() == Some("stack"),
+            "{}",
+            q.key
+        );
         if let Some(check) = &q.check {
             assert!(CHECKS.contains(&check.as_str()), "{}: {check}", q.key);
             // A check file is <nn>-<id>.sql.
@@ -1200,4 +1206,36 @@ impl Drop for Held {
     fn drop(&mut self) {
         self.published_while_held.set(Some(self.target.exists()));
     }
+}
+
+/// The ready-made stacks the Stack tab lists are exactly the starter files
+/// marked `-- kind: stack`: Takajo's eight stacks, and nothing else.
+#[test]
+fn the_ready_made_stacks_are_takajos() {
+    let stacks: Vec<String> = starter()
+        .into_iter()
+        .filter(|q| q.stack)
+        .map(|q| q.key)
+        .collect();
+    assert_eq!(
+        stacks,
+        [
+            "starter:17-takajo_processes",
+            "starter:18-takajo_services",
+            "starter:19-takajo_successful_logons",
+            "starter:20-takajo_failed_logons",
+            "starter:21-takajo_target_users",
+            "starter:22-takajo_scheduled_tasks",
+            "starter:23-takajo_dns_queries",
+            "starter:24-takajo_run_keys",
+        ]
+    );
+    // A header's kind is read, and a file without one is no stack.
+    assert_eq!(
+        starter_header("-- title: t\n-- kind: stack\nSELECT 1")
+            .kind
+            .as_deref(),
+        Some("stack")
+    );
+    assert_eq!(starter_header("-- title: t\nSELECT 1").kind, None);
 }

@@ -1,4 +1,5 @@
 -- title: Stack: services installed (Takajo StackServices)
+-- kind: stack
 -- needs: ext_hayabusa_csv_timeline
 -- Service installation, System 7045 and Security 4697, stacked per host,
 -- service name and image path.

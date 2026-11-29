@@ -128,9 +128,15 @@ describe("a reveal that has gone stale is dropped", () => {
     // count waits for the gate (not a clock, which a loaded machine can outrun), and the gate opens after the re-sort.
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
+    // Counts settled: answered, or (the first, superseded by the re-sort) refused.
+    let answered = 0;
     overrideCommand("grid_counts", async (a) => {
       await gate;
-      return mockCall("grid_counts", a as Record<string, unknown>);
+      try {
+        return await mockCall("grid_counts", a as Record<string, unknown>);
+      } finally {
+        answered += 1;
+      }
     });
     const { ctx } = await context({ pendingRow: { tabId: events.id, rowId: ROW }, clearPendingRow: vi.fn() });
     const user = userEvent.setup();
@@ -141,8 +147,12 @@ describe("a reveal that has gone stale is dropped", () => {
     await user.click(header);
     await waitFor(() => expect(callsOf("grid_page").some((c) => (c.args as { state: GridState }).state.sort.length > 0)).toBe(true));
     release();
-    await settle(300); // the counts for both states have arrived, in the order asked: 5,000 rows now cover the old offset
-    expect(callsOf("grid_counts").length).toBeGreaterThanOrEqual(2);
+    // Every count asked (for both states) has settled, and the grid has taken the last: 5,000 rows now cover the old offset.
+    await waitFor(() => expect(answered).toBe(callsOf("grid_counts").length));
+    expect(answered).toBeGreaterThanOrEqual(2);
+    await waitFor(() => expect(document.querySelector("[aria-rowcount]")?.getAttribute("aria-rowcount")).toBe("5001"));
+    await settle(50); // the effects that follow the row count have run
+    expect(answered).toBe(callsOf("grid_counts").length);
     expect(focusedRow()).toBeNull();
     expect(scroller().scrollTop).toBe(0);
   });

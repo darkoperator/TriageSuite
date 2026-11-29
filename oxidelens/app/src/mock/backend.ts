@@ -14,7 +14,9 @@
 // relations are the engine fixtures' (`evtxtriage_events`...), not the mock's own. `find_run` streams `find-progress`
 // per relation of the recorded find, `setMockFindDelay` apart, and stops after the relation it is on when its query is
 // cancelled or superseded, answering what it found with `cancelled: true`, as the app does; each event says how many
-// relations are searched of the recorded `total`. Times come as recorded, shown in UTC whatever zone is asked. The notebook keeps the
+// relations are searched of the recorded `total`. A stack is looked up by what it asks (the relation, the enabled chips'
+// filters, search, hosts, columns and order) among the engine's recorded stacks (`stack_answers.json`), and a stack the
+// recorder did not ask is refused, saying so. Times come as recorded, shown in UTC whatever zone is asked. The notebook keeps the
 // recorded case queries (an analyst's and an agent's) and changes them in memory. The recorded relations' rows carry
 // what the engine's merged list says of each (`overview_relations.json`: its summary, and its primary time in
 // microseconds), which the mock repeats in its merged lists, the detail pane and the case record, and does not work out.
@@ -34,6 +36,7 @@ import type { FilterNode } from "../contract/generated/FilterNode";
 import type { FindResult } from "../contract/generated/FindResult";
 import type { GridCell } from "../contract/generated/GridCell";
 import type { GridState } from "../contract/generated/GridState";
+import type { StackOrder } from "../contract/generated/StackOrder";
 import type { GroupView } from "../contract/generated/GroupView";
 import type { Leaf } from "../contract/generated/Leaf";
 import type { MarkCounts } from "../contract/generated/MarkCounts";
@@ -639,6 +642,36 @@ const LINK = ["entries", "records"];
 
 // What every notebook write touches (`cmd/notebook.rs`).
 const NOTEBOOK = ["notebook"];
+
+/**
+ * What a stack request is about, for looking up the engine's recorded answer: the relation, the enabled chips' filters,
+ * the search, the hosts and the columns (chip ids and labels, the sort and the shown columns do not change a stack).
+ */
+const stackRequestKey = (state: GridState, by: string[]): string =>
+  canonical({
+    relation: state.relation, filters: state.chips.filter((c) => c.enabled).map((c) => c.filter), search: state.search,
+    hosts: state.hosts, by,
+  });
+/** JSON with every object's keys in order, so two equal requests read the same whatever order their fields came in. */
+function canonical(value: unknown): string {
+  const sorted = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sorted)
+      : v !== null && typeof v === "object"
+        ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)).map(([k, x]) => [k, sorted(x)]))
+        : v;
+  return JSON.stringify(sorted(value));
+}
+/** The recorded stacks of `by` over `state`, in any order. */
+const recordedStacks = (state: GridState, by: string[]) =>
+  fx.FIXTURES.stack_answers().filter((r) => stackRequestKey(r.state, r.by) === stackRequestKey(state, by));
+/** The engine's recorded stack of `by` over `state` in `order`; refused, naming it, when the recorder did not ask it. */
+function recordedStack(state: GridState, by: string[], order: StackOrder): fx.RecordedStack {
+  return (
+    recordedStacks(state, by).find((r) => r.order === order) ??
+    fail("invalid", `the mock has no recorded stack of ${state.relation} by ${by.join(", ")} (${order}) over this filter`)
+  );
+}
 
 /** A file export that is a read and a job (the SQL and stack exports), as `grid_export` is answered. */
 async function exportJob(a: { slot: string; queryId: string; path: string }, rows: () => number) {
@@ -1340,27 +1373,21 @@ const handlers: Handlers = {
       return ids;
     }),
 
-  // Stack: the recorded stack of evtxtriage_events by Channel, paged
+  // Stack: the engine's recorded answers, looked up by what was asked (`recordedStack`); a request the recorder did not
+  // make is refused, saying so, rather than answered with another stack's numbers.
   stack: (a) =>
     read(a.slot, a.queryId, () => {
-      const s = fx.stackChannel();
+      const s = recordedStack(a.state, a.by, a.order).stack;
       return { ...s, rows: s.rows.slice(a.offset, a.offset + a.limit), truncated: a.offset + a.limit < s.distinct };
     }),
-  stack_sql: (a) => read(a.slot, a.queryId, () => fx.stackSqlChannel()),
+  stack_sql: (a) => read(a.slot, a.queryId, () => recordedStack(a.state, a.by, a.order).sql),
   stack_open_chips: (a) =>
     read(a.slot, a.queryId, () => {
-      const rows = fx.stackChannel().rows;
-      const row = rows.find((r) => r.key === a.key) ?? fail("not_found", "no combination of the stack has that key: its rows changed");
-      // The recorded chips are the first combination's; another's are the same chip with its own value.
-      const [chip] = fx.stackOpenChipsChannel();
-      if (row.key === rows[0].key) return [chip];
-      const value = row.values[0];
-      return [{
-        ...chip, label: `Channel = ${value ?? "(null)"}`,
-        filter: value === null ? { column: "Channel", op: "is_empty", value: null, case_sensitive: true } : { ...chip.filter, value },
-      }];
+      // The chips do not depend on the order: any recorded order of the same columns over the same state has them.
+      const open = recordedStacks(a.state, a.by).flatMap((r) => r.opens).find((o) => o.key === a.key);
+      return open?.chips ?? fail("not_found", "no combination of the stack has that key: its rows changed");
     }),
-  stack_export: (a) => exportJob(a, () => fx.stackChannel().distinct),
+  stack_export: (a) => exportJob(a, () => recordedStack(a.state, a.by, a.order).stack.distinct),
 
   // SQL: the engine's recorded answers, looked up by text. A text the recorder ran (Review Focus 1's forms, a missing
   // relation, a placeholder value bound inert) answers as the engine did; any other answers the recorded query's rows.
@@ -1389,7 +1416,7 @@ const handlers: Handlers = {
       const id = c.nextNotebookId++;
       c.notebook.push({
         id, set: "case", key: `case:${id}`, title: a.title, sql: a.sql, description: a.description, params: recordedParams(a.sql),
-        check: null, needs: [], agent: false, created_by: analyst(),
+        check: null, needs: [], agent: false, created_by: analyst(), stack: false,
       });
       return id;
     }),

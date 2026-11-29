@@ -1,4 +1,5 @@
 -- title: Stack: scheduled tasks (Takajo StackTasks)
+-- kind: stack
 -- needs: ext_hayabusa_csv_timeline
 -- Scheduled task creation, Security 4698, stacked per host, task name, what
 -- it runs and who created it.
