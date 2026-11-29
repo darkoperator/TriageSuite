@@ -3,12 +3,14 @@
 mod common;
 
 use common::{analyst, loaded, n};
+use duckdb::types::Value as SqlValue;
 use oxl_engine::{
     anchor_of, around, find, load_file, load_run, mark_suspicious, merged_rows, set_primary_time,
     EngineError, FileOptions, FindMode, FindRequest, Listing, MarkState, MergedSource,
     TimeSemantics, MAX_VALUE,
 };
 use oxl_fixtures::{empty_dataset, loose_fw_csv, new_case};
+use triage_core::output::duckdb::sql::quote_ident;
 
 fn req(v: &str, mode: FindMode) -> FindRequest {
     FindRequest {
@@ -1422,37 +1424,45 @@ fn opened_ids(case: &oxl_engine::Case, hit: &oxl_engine::FindHit) -> Vec<i64> {
 /// `hit`'s relation is one of the rows `f` counts for it: its cell in the
 /// hit's column matches (exact or contains without regard to case, or the
 /// /24's boundary regex of ruling Q9), its host is the hit's (NULL for
-/// none), and its primary time is within the find's bounds.
-fn expected_sql(case: &oxl_engine::Case, f: &FindRequest, hit: &oxl_engine::FindHit) -> String {
-    let q = |s: &str| {
-        assert!(!s.contains('\''), "{s}");
-        format!("'{s}'")
-    };
-    let id = |s: &str| format!("\"{s}\"");
+/// none), and its primary time is within the find's bounds. Every value is
+/// bound; identifiers come from the catalog through `quote_ident`.
+fn expected_test(
+    case: &oxl_engine::Case,
+    f: &FindRequest,
+    hit: &oxl_engine::FindHit,
+) -> (String, Vec<SqlValue>) {
     let cols = oxl_engine::columns(case, &hit.relation).unwrap();
     let info = oxl_engine::relation(case, &hit.relation).unwrap();
     let text = |name: &str| {
-        cols.iter()
-            .find(|c| c.name == name)
-            .unwrap()
-            .text_column
-            .clone()
+        let c = cols.iter().find(|c| c.name == name).unwrap();
+        quote_ident(&c.text_column)
     };
-    let cell = format!("CAST({} AS VARCHAR)", id(&text(&hit.column)));
+    let mut params = Vec::new();
+    let cell = format!("CAST({} AS VARCHAR)", text(&hit.column));
     let mut tests = vec![match f.mode {
-        FindMode::Exact => format!("lower({cell}) = lower({})", q(&f.value)),
-        FindMode::Contains => format!("instr(lower({cell}), lower({})) > 0", q(&f.value)),
+        FindMode::Exact => {
+            params.push(SqlValue::Text(f.value.clone()));
+            format!("lower({cell}) = lower(?)")
+        }
+        FindMode::Contains => {
+            params.push(SqlValue::Text(f.value.clone()));
+            format!("instr(lower({cell}), lower(?)) > 0")
+        }
         FindMode::Subnet24 => {
             let prefix = f.value.rsplit_once('.').unwrap().0.replace('.', r"\.");
-            format!(
-                r"regexp_matches({cell}, '(^|[^0-9.]){prefix}\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])($|[^0-9.])')"
-            )
+            params.push(SqlValue::Text(format!(
+                r"(^|[^0-9.]){prefix}\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])($|[^0-9.])"
+            )));
+            format!("regexp_matches({cell}, ?)")
         }
     }];
     if let Some(h) = &info.host_column {
-        let host = format!("CAST({} AS VARCHAR)", id(&text(h)));
+        let host = format!("CAST({} AS VARCHAR)", text(h));
         tests.push(match &hit.host {
-            Some(v) => format!("{host} = {}", q(v)),
+            Some(v) => {
+                params.push(SqlValue::Text(v.clone()));
+                format!("{host} = ?")
+            }
             None => format!("{host} IS NULL"),
         });
     }
@@ -1466,15 +1476,12 @@ fn expected_sql(case: &oxl_engine::Case, f: &FindRequest, hit: &oxl_engine::Find
                 let typed = typed
                     .as_deref()
                     .expect("a bounded find searches typed times only");
-                tests.push(format!(
-                    "{} {cmp} CAST({} AS TIMESTAMP)",
-                    id(typed),
-                    q(b.trim_end_matches('Z'))
-                ));
+                params.push(SqlValue::Text(b.trim_end_matches('Z').to_string()));
+                tests.push(format!("{} {cmp} CAST(? AS TIMESTAMP)", quote_ident(typed)));
             }
         }
     }
-    tests.join(" AND ")
+    (tests.join(" AND "), params)
 }
 
 /// Ruling R-13b and review F4: a hit's `open` chips select exactly the rows
@@ -1491,19 +1498,19 @@ fn a_hits_open_chips_select_exactly_its_rows() {
         for hit in &r.hits {
             let opened = opened_ids(case, hit);
             assert_eq!(opened.len() as u64, hit.count, "{f:?}: {hit:?}");
-            let test = expected_sql(case, f, hit);
-            let rel = format!("\"{}\"", hit.relation);
-            assert_eq!(
-                n(case, &format!("SELECT count(*) FROM {rel} WHERE {test}")) as u64,
-                hit.count,
-                "{f:?}: {test}"
-            );
+            let (test, params) = expected_test(case, f, hit);
+            let rel = quote_ident(&hit.relation);
+            let count = |extra: &str, more: &[SqlValue]| {
+                let sql = format!("SELECT count(*) FROM {rel} WHERE {extra}{test}");
+                let all: Vec<SqlValue> =
+                    more.iter().cloned().chain(params.iter().cloned()).collect();
+                case.scalar_i64_with(&sql, &all)
+                    .unwrap_or_else(|e| panic!("{sql}: {e}"))
+            };
+            assert_eq!(count("", &[]) as u64, hit.count, "{f:?}: {test}");
             for row in &opened {
                 assert_eq!(
-                    n(
-                        case,
-                        &format!("SELECT count(*) FROM {rel} WHERE _ox_row = {row} AND {test}")
-                    ),
+                    count("_ox_row = ? AND ", &[SqlValue::BigInt(*row)]),
                     1,
                     "{f:?}: row {row}: {test}"
                 );

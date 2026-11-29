@@ -40,10 +40,10 @@ const plural = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? 
 /** How many rows of the merged list the tab previews under its actions (screen 04). */
 const PREVIEW_ROWS = 8;
 /**
- * The `case-changed` kinds that move nothing a find reads: the analyst's own notes on the data, and the display zone,
- * which the tab follows through the summary's zone itself (the event comes before the summary that carries it).
+ * The `case-changed` kinds that move nothing a find reads: the analyst's own notes on the data. Every other kind (a
+ * load, a catalog change, the display zone, whose `_shown` times the find gave) makes the run on screen out of date.
  */
-const KEEPS_DATA: ReadonlySet<string> = new Set(["marks", "tags", "notes", "entries", "records", "views", "notebook", "display_zone"]);
+const KEEPS_DATA: ReadonlySet<string> = new Set(["marks", "tags", "notes", "entries", "records", "views", "notebook"]);
 const MODES: ReadonlyArray<readonly [FindMode, string]> = [["exact", "exact"], ["contains", "contains"], ["subnet24", "/24"]];
 
 /** What the analyst asked for, as typed (the time range in the display zone). */
@@ -232,15 +232,28 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   // A change that can move what the find read, or a new display zone (its `_shown` times): the run in flight is
   // stopped and dropped, and the same inputs are asked again while what is drawn stays. A run the analyst stopped, or
   // one the engine refused, is left as it is.
-  const changeKey = `${dataEpoch}|${zone}`;
-  const seenChange = useRef(changeKey);
+  //
+  // The run is dropped as soon as the `case-changed` arrives, before the summary that carries the new zone: from then
+  // on no progress or answer of it is drawn. The fresh run starts with the next summary, when the zone it must ask in
+  // is known.
+  const pendingRefresh = useRef<Inputs | null>(null);
+  const seenEpoch = useRef(dataEpoch);
   useEffect(() => {
-    if (seenChange.current === changeKey) return;
-    seenChange.current = changeKey;
+    if (seenEpoch.current === dataEpoch) return;
+    seenEpoch.current = dataEpoch;
     const r = runRef.current;
     if (r === null || r.error !== null || r.stopped || r.result?.cancelled === true) return;
-    void startRef.current(r.inputs, true);
-  }, [changeKey]);
+    stopRunning();
+    currentId.current = null;
+    setHeld((h) => h ?? (r.hits.length > 0 || r.result !== null ? r : null));
+    pendingRefresh.current = r.inputs;
+  }, [dataEpoch, stopRunning]);
+  useEffect(() => {
+    const inputs = pendingRefresh.current;
+    if (inputs === null) return;
+    pendingRefresh.current = null;
+    void startRef.current(inputs, true);
+  }, [summary]);
   const focused = useRef(false);
   useEffect(() => {
     if (!active || focused.current) return;
@@ -256,6 +269,13 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   const cancel = () => {
     const r = runRef.current;
     if (r === null) return;
+    if (pendingRefresh.current !== null) {
+      // Between the change and its summary: no fresh run is asked for, and what is drawn stays as it was.
+      pendingRefresh.current = null;
+      setHeld(null);
+      setRun((x) => (x?.queryId === r.queryId && x.result === null ? { ...x, stopped: true } : x));
+      return;
+    }
     if (r.request === null) {
       currentId.current = null;
       setHeld(null);
@@ -325,8 +345,21 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
     shown === null ? "—" : `${displaySafe(shown)}${semantics !== null && semantics !== "utc" ? " ?tz" : ""}`;
 
 
+  // While a fresh run replaces the held one, the footer follows the fresh run: its progress, and Cancel.
+  const fresh = held !== null && run !== null && run.queryId !== held.queryId ? run : null;
+  /** Whose progress the header counts: the fresh run during a refresh (none before it starts), else what is drawn. */
+  const counted = held !== null ? fresh : view;
   let footer: ReactNode = null;
-  if (view !== null && view.error === null) {
+  if (held !== null) {
+    footer = (
+      <>
+        {"the case changed: finding again…"}
+        {fresh !== null && fresh.total !== null && ` · searching ${fmt(fresh.searched)} of ${fmt(fresh.total)}`}
+        {" · "}
+        <button type="button" className="link-button" onClick={cancel}>Cancel</button>
+      </>
+    );
+  } else if (view !== null && view.error === null) {
     if (running) {
       footer = (
         <>
@@ -358,7 +391,6 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
             </>
           )}
           {done !== null && ` · ${notSeen.length === 0 ? "every host searched was seen" : `${notSeen.map((h) => displaySafe(h)).join(", ")}: not seen`}`}
-          {held !== null && " · the case changed: finding again…"}
         </>
       );
     }
@@ -369,7 +401,9 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       <div className="find-head">
         <h2>Find everywhere</h2>
         <span className="find-tagline">one value, every dataset, every host</span>
-        {view !== null && view.total !== null && <span className="find-counter">{`${fmt(view.searched)} of ${plural(view.total, "dataset", "datasets")} searched`}</span>}
+        {counted !== null && counted.total !== null && (
+          <span className="find-counter">{`${fmt(counted.searched)} of ${plural(counted.total, "dataset", "datasets")} searched`}</span>
+        )}
       </div>
 
       <form

@@ -405,8 +405,9 @@ describe("find everywhere", () => {
     expect(callsOf("find_run")).toHaveLength(0);
   });
 
-  // Review F2: a new display zone mid-run drops the run in flight (its later progress and answer are never drawn),
-  // keeps what is drawn, and draws the fresh run's answer when it comes.
+  // Review F2 (rounds 1 and 2): a new display zone drops the run in flight as soon as its `case-changed` arrives, before
+  // the summary carrying the new zone answers: the old run's progress and answer released in that gap are never drawn.
+  // What is drawn stays; the fresh run starts once the summary gives the zone, and the footer follows its progress.
   it("a_zone_change_mid_run_drops_the_old_run_and_draws_the_fresh_answer", async () => {
     const user = await openCase();
     const runs = holdFind();
@@ -416,29 +417,51 @@ describe("find everywhere", () => {
     await progress(old, "evtxtriage_events", hitsOf("evtxtriage_events"), 1);
     expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
 
+    // The shell's summary read after the change is held, so the window knows of the change but not yet the new zone.
+    let releaseSummary: (() => void) | null = null;
+    overrideCommand("case_summary", (args) =>
+      releaseSummary === null
+        ? new Promise((resolve) => (releaseSummary = () => resolve(mockCall("case_summary", args))))
+        : mockCall("case_summary", args),
+    );
     await act(async () => {
       await mockCall("display_zone_set", { zone: "America/New_York" });
     });
-    await waitFor(() => expect(runs).toHaveLength(2));
-    const fresh = runs[1].queryId;
-    expect((callsOf("find_run")[1].args as { zone: string }).zone).toBe("America/New_York");
-    expect(runs[1].request).toEqual(runs[0].request);
-    expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(old);
-    // What is drawn stays while the fresh run loads.
-    expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
+    await waitFor(() => expect(releaseSummary).not.toBeNull());
+    await waitFor(() => expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(old));
+    expect(runs).toHaveLength(1); // no fresh run before the new zone is known
+    expect(footer()).toHaveTextContent("the case changed: finding again…");
+    expect(within(findPanel()).queryByText(/datasets searched$/)).toBeNull();
 
-    // The old run's late progress and answer are never drawn.
+    // In the gap, the old run's late progress and answer are not drawn; what was drawn stays.
     const late: FindHit = { ...hitsOf("ext_hayabusa_csv_timeline")[0], column: "LateColumn" };
     await progress(old, "ext_hayabusa_csv_timeline", [late], 2);
     await act(async () => runs[0].answer({ ...whole, hits: [...whole.hits, late] }));
     await settle();
     expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
+    expect(footer()).not.toHaveTextContent("hits in");
+    expect(footer()).toHaveTextContent("the case changed: finding again…");
 
-    // The fresh answer replaces it.
+    // The summary answers: the fresh run asks in the new zone, with the same request.
+    await act(async () => releaseSummary!());
+    await waitFor(() => expect(runs).toHaveLength(2));
+    const fresh = runs[1].queryId;
+    expect((callsOf("find_run")[1].args as { zone: string }).zone).toBe("America/New_York");
+    expect(runs[1].request).toEqual(runs[0].request);
+
+    // The footer and the counter follow the fresh run's progress, with the note, while the old lines stay drawn.
     const shown: FindHit = { ...hitsOf("evtxtriage_events")[0], first_shown: "2026-01-04 21:13:58.204000" };
     await progress(fresh, "evtxtriage_events", [shown], 1);
+    expect(footer()).toHaveTextContent("the case changed: finding again… · searching 1 of 4 · Cancel");
+    await progress(fresh, "ext_hayabusa_csv_timeline", hitsOf("ext_hayabusa_csv_timeline"), 2);
+    expect(footer()).toHaveTextContent("the case changed: finding again… · searching 2 of 4");
+    expect(within(findPanel()).getByText("2 of 4 datasets searched")).toBeInTheDocument();
+    expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
+
+    // The fresh answer replaces what was drawn.
     await act(async () => runs[1].answer({ ...whole, hits: [shown, ...hitsOf("ext_hayabusa_csv_timeline")] }));
     await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    expect(footer()).not.toHaveTextContent("finding again");
     expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3", "ext_hayabusa_csv_timeline Details WS01 1"]);
     expect(within(results()).getByText("2026-01-04 21:13:58.204000")).toBeInTheDocument();
     expect(within(results()).queryByText("LateColumn")).toBeNull();
