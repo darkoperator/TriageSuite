@@ -32,7 +32,7 @@ export const sheetTabId = (kind: SheetKind) => `sheet:${kind}`;
 
 export interface Tab {
   id: string;
-  kind: "overview" | "sheet" | "dataset" | "merged" | "find" | "sql";
+  kind: "overview" | "sheet" | "dataset" | "merged" | "find" | "sql" | "stack";
   /** A pinned case sheet: which one. It is never saved (the sheets always exist) and never closed. */
   sheet?: SheetKind;
   /** The relation a dataset tab shows; `null` for the Overview. */
@@ -51,6 +51,14 @@ export interface Tab {
    * Not saved: what the analyst types in it is kept while the window lives.
    */
   sql?: SqlOpening;
+  /** A Stack tab (K on a grid cell): the grid's state when K was pressed, and the cell's column. Not saved. */
+  stack?: StackOpening;
+}
+
+/** What a Stack tab opens with: the source grid's state at the moment K was pressed (the filter it can stack over). */
+export interface StackOpening {
+  source: GridState;
+  column: string;
 }
 
 /** What a SQL tab opens with. */
@@ -93,6 +101,9 @@ export function openScoped(s: TabsState, tab: Tab): TabsState {
 
 /** A Find tab's title: `Find: <value>` (the strip cuts it at 280 px), or `Find` before anything is searched. */
 export const findTitle = (value: string): string => (value === "" ? "Find" : `Find: ${value}`);
+
+/** A Stack tab's title: `Stack: <relation>.<col>[, …]` (the strip cuts it at 280 px). */
+export const stackTitle = (relation: string, by: readonly string[]): string => `Stack: ${relation}.${by.join(", ")}`;
 
 /** A SQL tab's title: `SQL` for the window's first, then `SQL 2`, `SQL 3`… */
 export const sqlTitle = (n: number): string => (n === 1 ? "SQL" : `SQL ${n}`);

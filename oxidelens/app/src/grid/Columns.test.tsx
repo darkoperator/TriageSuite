@@ -117,15 +117,22 @@ describe("columns", () => {
     const before = pages();
     const first = names()[0]!;
     const w0 = parseInt(header("EventId").style.width, 10);
-    dragBefore("EventId", first);
-    expect(names()[0]).toBe("EventId");
-    resize("Channel", 60);
-    expect(parseInt(header("Channel").style.width, 10)).toBe(160 + 60);
-    resize("EventId", -500); // clamped at 40
-    expect(parseInt(header("EventId").style.width, 10)).toBe(40);
-    expect(w0).toBe(100);
-    await settle(100);
-    expect(saveLayout).not.toHaveBeenCalled(); // 250 ms after the last change
+    // The save's 250 ms is counted on a fake clock, from the edits on: a busy machine cannot run it out early.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      dragBefore("EventId", first);
+      expect(names()[0]).toBe("EventId");
+      resize("Channel", 60);
+      expect(parseInt(header("Channel").style.width, 10)).toBe(160 + 60);
+      resize("EventId", -500); // clamped at 40
+      expect(parseInt(header("EventId").style.width, 10)).toBe(40);
+      expect(w0).toBe(100);
+      act(() => void vi.advanceTimersByTime(249));
+      expect(saveLayout).not.toHaveBeenCalled(); // 250 ms after the last change
+      act(() => void vi.advanceTimersByTime(1));
+    } finally {
+      vi.useRealTimers();
+    }
     await waitFor(() => expect(saveLayout).toHaveBeenCalledTimes(1));
     const [relation, layout] = saveLayout.mock.calls[0];
     expect(relation).toBe("mock_events");

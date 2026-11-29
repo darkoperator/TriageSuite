@@ -6,6 +6,7 @@ import type { ColourRule } from "../contract/generated/ColourRule";
 import type { ColumnLayout } from "../contract/generated/ColumnLayout";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { RecordKind } from "../contract/generated/RecordKind";
+import type { GridState } from "../contract/generated/GridState";
 import type { Settings } from "../contract/generated/Settings";
 import type { SheetKind, SqlOpening, Tab } from "./tabs";
 
@@ -106,6 +107,8 @@ export interface ShellContext {
    * the top bar's *SQL*, *Open result as tab*, and the Stack's "open as SQL".
    */
   openSql?(opening?: Partial<SqlOpening>): void;
+  /** Opens a new Stack tab on `column` of `source`'s relation, over `source`'s filter as it is now (K on a grid cell). */
+  openStack?(source: GridState, column: string): void;
   /**
    * The shell's case epoch now: it rises each time a case is entered or closed. A screen's export takes it before its
    * save dialog and goes on only while it still holds, as the top bar's export does.

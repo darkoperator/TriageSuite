@@ -12,6 +12,7 @@
 import type { ReactNode } from "react";
 import FindTab from "../find/FindTab";
 import SqlTab from "../sql/SqlTab";
+import StackTab from "../stack/StackTab";
 import Grid from "../grid/Grid";
 import { MergedTab } from "../grid/MergedTab";
 import AccountsSheet from "../records/AccountsSheet";
@@ -41,6 +42,7 @@ export function TabBody(props: TabBodyProps): ReactNode {
   if (props.tab.kind === "merged") return <MergedTab tab={props.tab} active={props.active} />;
   if (props.tab.kind === "find") return <FindTab tab={props.tab} active={props.active} />;
   if (props.tab.kind === "sql") return <SqlTab tab={props.tab} active={props.active} />;
+  if (props.tab.kind === "stack") return <StackTab tab={props.tab} active={props.active} />;
   return <Grid {...props} />;
 }
 

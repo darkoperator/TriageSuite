@@ -47,6 +47,8 @@ import sqlRunChannelsJson from "./fixtures/sql_run_channels.json";
 import stackChannelJson from "./fixtures/stack_channel.json";
 import stackOpenChipsChannelJson from "./fixtures/stack_open_chips_channel.json";
 import stackSqlChannelJson from "./fixtures/stack_sql_channel.json";
+import stackGapsJson from "./fixtures/stack_gaps.json";
+import stackOpenChipsGapsJson from "./fixtures/stack_open_chips_gaps.json";
 import caseSummaryJson from "./fixtures/case_summary.json";
 import gridCountsEventsJson from "./fixtures/grid_counts_events.json";
 import gridGroupsChannelJson from "./fixtures/grid_groups_channel.json";
@@ -131,6 +133,12 @@ export interface RecordedConversion {
   error: { code: string; message: string } | null;
 }
 
+/** One stack combination's `stack_open_chips`: the chips that select its rows, by the combination's key. */
+export interface RecordedOpen {
+  key: string;
+  chips: Chip[];
+}
+
 /** One loader per recorded file (by its name without `.json`). */
 export const FIXTURES = {
   attention: () => copy<CheckRun[]>(attentionJson),
@@ -152,6 +160,10 @@ export const FIXTURES = {
   stack_channel: () => copy<Stack>(stackChannelJson),
   stack_open_chips_channel: () => copy<Chip[]>(stackOpenChipsChannelJson),
   stack_sql_channel: () => copy<string>(stackSqlChannelJson),
+  /** A loaded file's `Gap` column stacked: NULL, the empty string, the texts "(null)" and "(empty)", a quote, each marked apart. */
+  stack_gaps: () => copy<Stack>(stackGapsJson),
+  /** `stack_open_chips` of each combination of `stack_gaps`, by its key. */
+  stack_open_chips_gaps: () => copy<RecordedOpen[]>(stackOpenChipsGapsJson),
   case_summary: () => copy<CaseSummary>(caseSummaryJson),
   grid_counts_events: () => copy<GridCounts>(gridCountsEventsJson),
   grid_groups_channel: () => copy<Listing<GroupView>>(gridGroupsChannelJson),
@@ -188,6 +200,8 @@ export const sqlRunChannels = FIXTURES.sql_run_channels;
 export const stackChannel = FIXTURES.stack_channel;
 export const stackOpenChipsChannel = FIXTURES.stack_open_chips_channel;
 export const stackSqlChannel = FIXTURES.stack_sql_channel;
+export const stackGaps = FIXTURES.stack_gaps;
+export const stackOpenChipsGaps = FIXTURES.stack_open_chips_gaps;
 export const caseSummary = FIXTURES.case_summary;
 export const gridCountsEvents = FIXTURES.grid_counts_events;
 export const gridGroupsChannel = FIXTURES.grid_groups_channel;

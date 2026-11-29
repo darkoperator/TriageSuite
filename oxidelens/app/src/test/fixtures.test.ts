@@ -43,6 +43,11 @@ describe("recorded fixtures", () => {
     expect(find.no_hit.length).toBeGreaterThan(0);
     expect(fx.stackChannel().rows.length).toBeGreaterThan(1);
     expect(fx.stackOpenChipsChannel().length).toBe(1);
+    // Review Focus 4: NULL and the empty string are two values, apart from the texts that read like them.
+    expect(fx.stackGaps().rows.map((r) => [r.values[0], r.kinds[0]])).toEqual([
+      [null, "null"], ["", "empty"], ["(empty)", "text"], ["(null)", "text"], ["it's", "text"], ["x", "text"],
+    ]);
+    expect(fx.stackOpenChipsGaps().map((o) => o.key)).toEqual(fx.stackGaps().rows.map((r) => r.key));
     expect(fx.notebookList().filter((q) => q.set === "case").map((q) => q.agent)).toEqual([false, true]);
     expect(fx.sqlCheckOk().ok).toBe(true);
     expect(fx.sqlCheckRefused().ok).toBe(false);

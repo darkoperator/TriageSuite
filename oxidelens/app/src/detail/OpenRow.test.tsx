@@ -124,9 +124,12 @@ const realOffset = async (rowId: number, state: GridState = initialGridState("mo
 
 describe("a reveal that has gone stale is dropped", () => {
   it("a_state_change_before_the_row_count_allows_the_scroll_drops_the_target", async () => {
-    // The counts are slow, so the scroll waits; the analyst re-sorts meanwhile: the offset was for the old order.
+    // The counts are held, so the scroll waits; the analyst re-sorts meanwhile: the offset was for the old order. Every
+    // count waits for the gate (not a clock, which a loaded machine can outrun), and the gate opens after the re-sort.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
     overrideCommand("grid_counts", async (a) => {
-      await sleep(400);
+      await gate;
       return mockCall("grid_counts", a as Record<string, unknown>);
     });
     const { ctx } = await context({ pendingRow: { tabId: events.id, rowId: ROW }, clearPendingRow: vi.fn() });
@@ -137,7 +140,9 @@ describe("a reveal that has gone stale is dropped", () => {
     const header = screen.getAllByRole("columnheader").find((h) => h.querySelector(".col-name")?.textContent === "EventId")!;
     await user.click(header);
     await waitFor(() => expect(callsOf("grid_page").some((c) => (c.args as { state: GridState }).state.sort.length > 0)).toBe(true));
-    await settle(1200); // the counts for both states have arrived: 5,000 rows now cover the old offset
+    release();
+    await settle(300); // the counts for both states have arrived, in the order asked: 5,000 rows now cover the old offset
+    expect(callsOf("grid_counts").length).toBeGreaterThanOrEqual(2);
     expect(focusedRow()).toBeNull();
     expect(scroller().scrollTop).toBe(0);
   });

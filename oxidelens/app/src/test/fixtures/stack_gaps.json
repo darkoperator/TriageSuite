@@ -1,0 +1,139 @@
+{
+  "by": [
+    "Gap"
+  ],
+  "hosts_total": 0,
+  "distinct": 6,
+  "rows_counted": 9,
+  "rows": [
+    {
+      "values": [
+        null
+      ],
+      "kinds": [
+        "null"
+      ],
+      "key": "1d8fc6ceb1f94c6326d6d5483d258fcb2e179e9869325b245d105c2219bf69fd",
+      "count": 3,
+      "hosts": 0,
+      "first": null,
+      "last": null,
+      "first_shown": null,
+      "last_shown": null,
+      "suspicious": 2,
+      "marks": {
+        "suspicious": 1,
+        "malicious": 1,
+        "agent_malicious": 0
+      }
+    },
+    {
+      "values": [
+        ""
+      ],
+      "kinds": [
+        "empty"
+      ],
+      "key": "055539df4a0b804c58caf46c0cd2941af10d64c1395ddd8e50b5f55d945841e6",
+      "count": 2,
+      "hosts": 0,
+      "first": null,
+      "last": null,
+      "first_shown": null,
+      "last_shown": null,
+      "suspicious": 0,
+      "marks": {
+        "suspicious": 0,
+        "malicious": 0,
+        "agent_malicious": 0
+      }
+    },
+    {
+      "values": [
+        "(empty)"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "key": "8c3b0cc59abf4c2ec5f2bf876bfcce645c4dc143199d4a3f8027654430c29240",
+      "count": 1,
+      "hosts": 0,
+      "first": null,
+      "last": null,
+      "first_shown": null,
+      "last_shown": null,
+      "suspicious": 0,
+      "marks": {
+        "suspicious": 0,
+        "malicious": 0,
+        "agent_malicious": 0
+      }
+    },
+    {
+      "values": [
+        "(null)"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "key": "7f284501c9998857f26078d464fe49c1075f4954414afb883eddb0f32020e236",
+      "count": 1,
+      "hosts": 0,
+      "first": null,
+      "last": null,
+      "first_shown": null,
+      "last_shown": null,
+      "suspicious": 1,
+      "marks": {
+        "suspicious": 0,
+        "malicious": 0,
+        "agent_malicious": 1
+      }
+    },
+    {
+      "values": [
+        "it's"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "key": "15522db5ef1251f5ead18530c1ba955e6432c427db8f17bb8bcdc884088da3fa",
+      "count": 1,
+      "hosts": 0,
+      "first": null,
+      "last": null,
+      "first_shown": null,
+      "last_shown": null,
+      "suspicious": 0,
+      "marks": {
+        "suspicious": 0,
+        "malicious": 0,
+        "agent_malicious": 0
+      }
+    },
+    {
+      "values": [
+        "x"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "key": "cd65ea2c2ad99e94a85b1b6df72efef9cb2ed0ae933a60c32ce16317f7d7d6aa",
+      "count": 1,
+      "hosts": 0,
+      "first": null,
+      "last": null,
+      "first_shown": null,
+      "last_shown": null,
+      "suspicious": 1,
+      "marks": {
+        "suspicious": 1,
+        "malicious": 0,
+        "agent_malicious": 0
+      }
+    }
+  ],
+  "truncated": false,
+  "cells_clipped": false,
+  "time_semantics": null
+}

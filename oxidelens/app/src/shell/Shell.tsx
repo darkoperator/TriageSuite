@@ -12,6 +12,7 @@ import { sessionTabs } from "../views/sessions";
 import type { ColumnLayout } from "../contract/generated/ColumnLayout";
 import type { ColourRule } from "../contract/generated/ColourRule";
 import type { DamagedSettings } from "../contract/generated/DamagedSettings";
+import type { GridState } from "../contract/generated/GridState";
 import type { Session } from "../contract/generated/Session";
 import type { Settings as SettingsData } from "../contract/generated/Settings";
 import type { SettingsReply } from "../contract/generated/SettingsReply";
@@ -33,7 +34,7 @@ import TabPanel from "./TabPanel";
 import StatusBar from "./StatusBar";
 import TabStrip from "./TabStrip";
 import {
-  activate, closeTab, datasetTabId, findTitle, sqlTitle, initialTabs, loadTabs, SHEETS, openDataset, openScoped, retitle, saveTabs, sheetTabId, OVERVIEW_ID, ScrollStore, type SheetKind, type SqlOpening, type Tab,
+  activate, closeTab, datasetTabId, findTitle, sqlTitle, stackTitle, initialTabs, loadTabs, SHEETS, openDataset, openScoped, retitle, saveTabs, sheetTabId, OVERVIEW_ID, ScrollStore, type SheetKind, type SqlOpening, type Tab,
   type TabsState,
 } from "./tabs";
 import TopBar from "./TopBar";
@@ -475,6 +476,12 @@ export default function Shell() {
     const sql: SqlOpening = { text: opening.text ?? "", params: opening.params ?? {}, run: opening.run ?? false };
     setTabs((t) => openScoped(t, { id: `sql:${n}`, kind: "sql", relation: null, title: sqlTitle(n), sql }));
   }, []);
+  // Stack: a new tab each time K is pressed on a grid cell, numbered for this window, over the grid's state as it was.
+  const stackCount = useRef(0);
+  const openStack = useCallback((source: GridState, column: string) => {
+    const id = `stack:${++stackCount.current}`;
+    setTabs((t) => openScoped(t, { id, kind: "stack", relation: null, title: stackTitle(source.relation, [column]), stack: { source, column } }));
+  }, []);
   const renameTab = useCallback((id: string, title: string) => setTabs((t) => retitle(t, id, title)), []);
   const addHighlight = useCallback(
     (value: string) => {
@@ -523,10 +530,10 @@ export default function Shell() {
         ? {
             summary, settings, change, openDataset: openTab, openScoped: openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setGridStatus, setRightPane, setGrouped, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram,
             activeTab: tabs.tabs.find((t) => t.id === tabs.active) ?? null, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport,
-            highlight, addHighlight, openFind, openSql, renameTab, caseEpoch: caseEpochNow,
+            highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpoch: caseEpochNow,
           }
         : null,
-    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, openSql, renameTab, caseEpochNow],
+    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpochNow],
   );
 
   const dismissNote = damaged && (

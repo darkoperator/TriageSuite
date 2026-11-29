@@ -1,0 +1,114 @@
+[
+  {
+    "key": "1d8fc6ceb1f94c6326d6d5483d258fcb2e179e9869325b245d105c2219bf69fd",
+    "chips": [
+      {
+        "id": "st-0123456789abcdef-0-0",
+        "label": "Gap is (null)",
+        "enabled": true,
+        "origin": "values",
+        "filter": {
+          "and": [
+            {
+              "column": "Gap",
+              "op": "is_empty",
+              "value": null,
+              "case_sensitive": true
+            },
+            {
+              "column": "Gap",
+              "op": "ne",
+              "value": "",
+              "case_sensitive": true
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "key": "055539df4a0b804c58caf46c0cd2941af10d64c1395ddd8e50b5f55d945841e6",
+    "chips": [
+      {
+        "id": "st-0123456789abcdef-1-0",
+        "label": "Gap is (empty)",
+        "enabled": true,
+        "origin": "values",
+        "filter": {
+          "column": "Gap",
+          "op": "eq",
+          "value": "",
+          "case_sensitive": true
+        }
+      }
+    ]
+  },
+  {
+    "key": "8c3b0cc59abf4c2ec5f2bf876bfcce645c4dc143199d4a3f8027654430c29240",
+    "chips": [
+      {
+        "id": "st-0123456789abcdef-2-0",
+        "label": "Gap = (empty)",
+        "enabled": true,
+        "origin": "values",
+        "filter": {
+          "column": "Gap",
+          "op": "eq",
+          "value": "(empty)",
+          "case_sensitive": true
+        }
+      }
+    ]
+  },
+  {
+    "key": "7f284501c9998857f26078d464fe49c1075f4954414afb883eddb0f32020e236",
+    "chips": [
+      {
+        "id": "st-0123456789abcdef-3-0",
+        "label": "Gap = (null)",
+        "enabled": true,
+        "origin": "values",
+        "filter": {
+          "column": "Gap",
+          "op": "eq",
+          "value": "(null)",
+          "case_sensitive": true
+        }
+      }
+    ]
+  },
+  {
+    "key": "15522db5ef1251f5ead18530c1ba955e6432c427db8f17bb8bcdc884088da3fa",
+    "chips": [
+      {
+        "id": "st-0123456789abcdef-4-0",
+        "label": "Gap = it's",
+        "enabled": true,
+        "origin": "values",
+        "filter": {
+          "column": "Gap",
+          "op": "eq",
+          "value": "it's",
+          "case_sensitive": true
+        }
+      }
+    ]
+  },
+  {
+    "key": "cd65ea2c2ad99e94a85b1b6df72efef9cb2ed0ae933a60c32ce16317f7d7d6aa",
+    "chips": [
+      {
+        "id": "st-0123456789abcdef-5-0",
+        "label": "Gap = x",
+        "enabled": true,
+        "origin": "values",
+        "filter": {
+          "column": "Gap",
+          "op": "eq",
+          "value": "x",
+          "case_sensitive": true
+        }
+      }
+    ]
+  }
+]

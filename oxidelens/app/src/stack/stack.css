@@ -1,0 +1,45 @@
+/* Stack (screen 04, right half). Colours are theme tokens only: the mark glyphs keep their reserved colours, the
+   "one host of many" amber is the colour rules' amber, never the Suspicious one, and nothing from the data becomes a
+   class name or a style value (the count bar's width is a number the screen works out from the counts). */
+.stack { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 16px; min-width: 0; outline: none; }
+
+.stack-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.stack-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.stack-tagline { flex: 1 1 240px; color: var(--muted); }
+.stack-counter { color: var(--muted); font: var(--cell-font); }
+
+.stack-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.stack-cols { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.stack-col { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 8px; border: 1px solid var(--line-faint); border-radius: 4px; background: var(--raised-2); font: var(--cell-font); overflow-wrap: anywhere; }
+.stack-add { color: var(--muted); }
+
+/* The filter the stack is over: the source grid's chips, read-only. */
+.stack-over { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.stack-over-chip { padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; color: var(--text-2); font: var(--cell-font); overflow-wrap: anywhere; }
+.stack-over-off { color: var(--faint); }
+
+.stack-note { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.stack-error { margin: 0; color: var(--danger); overflow-wrap: anywhere; }
+.stack-faint { color: var(--faint); font-weight: 400; letter-spacing: 0; text-transform: none; }
+
+.stack-panel { min-width: 0; overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.stack-table { width: 100%; border-collapse: collapse; font: var(--cell-font); color: var(--text-2); }
+.stack-table th { text-align: left; font: var(--ui-font); color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.stack-table td { padding: 3px 10px; height: calc(var(--row-h) + 4px); border-top: 1px solid var(--line); vertical-align: top; }
+.stack-table tbody tr:first-child td { border-top: 0; }
+.stack-glyph { width: 18px; }
+.stack-num { text-align: right; white-space: nowrap; }
+.stack-hosts { white-space: nowrap; }
+.stack-value { min-width: 12ch; overflow-wrap: break-word; }
+.stack-time { overflow-wrap: normal; }
+.stack-open { padding: 0; text-align: left; color: var(--text); font: var(--cell-font); overflow-wrap: break-word; }
+.stack-open:disabled { color: var(--text-2); cursor: default; }
+.stack-placeholder { color: var(--faint); font-style: italic; }
+.stack-one-host { color: var(--rule-amber-bar); }
+.stack-bar { width: 20%; min-width: 60px; }
+.stack-bar-fill { display: block; height: 8px; margin-top: 4px; min-width: 2px; background: var(--accent); border-radius: 1px; }
+.stack-footer { margin: 0; padding: 6px 12px; color: var(--muted); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.stack-footer:empty { display: none; }
+
+.stack-ready h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.stack-ready-list { display: flex; flex-wrap: wrap; gap: 6px; }

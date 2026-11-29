@@ -101,7 +101,7 @@ interface Focus {
 export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyProps): ReactNode {
   const {
     summary, settings, change, setGridStatus, setGrouped, reportError, saveLayout, saveColourRules, openScoped, setHistogram, setRightPane, pendingRow, clearPendingRow,
-    pendingApply, clearPendingApply, exportJob, exportRunning, beginExport, endExport, highlight = NO_HIGHLIGHT, openFind,
+    pendingApply, clearPendingApply, exportJob, exportRunning, beginExport, endExport, highlight = NO_HIGHLIGHT, openFind, openStack,
   } = useShell();
   const relation = tab.relation ?? "";
 
@@ -1007,6 +1007,12 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
   };
   const isFindKey = (e: KeyboardEvent) => !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "f" && openFind !== undefined;
 
+  /** K: a Stack tab on the focused cell's column, over the grid's state as it is at this moment. */
+  const stackColumn = (column: string | undefined) => {
+    if (openStack && column !== undefined) openStack(state, column);
+  };
+  const isStackKey = (e: KeyboardEvent) => !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "k" && openStack !== undefined;
+
   /** Moves the grouped list's focus to the next or previous data row (`dr`) or column (`dc`). */
   const moveGroupFocus = (dr: number, dc: number) => {
     const rows = tree.items.flatMap((it, i) => (it.kind === "row" ? [{ i, rowId: it.page.row_ids[it.k] }] : []));
@@ -1034,6 +1040,9 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
       } else if (isFindKey(e)) {
         e.preventDefault();
         findFocused();
+      } else if (isStackKey(e)) {
+        e.preventDefault();
+        if (groupFocus) stackColumn(names[groupFocus.col]);
       } else rowActions.onKey(e);
       return;
     }
@@ -1050,6 +1059,11 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
     if (isFindKey(e)) {
       e.preventDefault();
       if (focus) findFocused();
+      return;
+    }
+    if (isStackKey(e)) {
+      e.preventDefault();
+      if (focus) stackColumn(names[focus.col]);
       return;
     }
     switch (e.key) {

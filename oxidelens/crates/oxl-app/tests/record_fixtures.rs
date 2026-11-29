@@ -590,7 +590,108 @@ fn record_fixtures() {
         .collect();
     write(&scrub, "overview_relations", &relations);
 
+    record_gaps_stack(&state, &scrub, &dir);
+
     cmd::case::case_close(&state).unwrap();
+}
+
+/// Stack, Review Focus 4: a loaded file whose `Gap` column holds NULL, the
+/// empty string, the texts "(null)" and "(empty)", and a value with a
+/// quote, its values' rows marked Suspicious, Malicious and Agent:
+/// malicious; the stack of it, and each combination's `stack_open_chips`
+/// by key (`stack_gaps`, `stack_open_chips_gaps`). Recorded last: the file
+/// adds a relation, and its marks, that no answer above may see.
+///
+/// A CSV file reads an empty field as NULL, so the empty string is written
+/// into the loaded table by hand with the case closed (the case's own
+/// table, never a source file), as `oxl-engine`'s stack tests do.
+fn record_gaps_stack(state: &oxl_app::state::AppState, scrub: &Scrub, dir: &Path) {
+    let file = dir.join("gaps.csv");
+    std::fs::write(
+        &file,
+        "id,Gap\n1,x\n2,x\n3,x\n4,\n5,\n6,(null)\n7,\n8,(empty)\n9,it's\n",
+    )
+    .unwrap();
+    load::load_file(state, &file, oxl_engine::FileOptions::default()).unwrap();
+    let path = dir.join("case.duckdb");
+    cmd::case::case_close(state).unwrap();
+    {
+        let conn = duckdb::Connection::open(&path).unwrap();
+        let (schema, table): (String, String) = conn
+            .query_row(
+                "SELECT schema_name, table_name FROM duckdb_columns() \
+                 WHERE schema_name LIKE 'src_%' AND column_name = 'Gap'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        let blanked = conn
+            .execute(
+                &format!("UPDATE \"{schema}\".\"{table}\" SET \"Gap\" = '' WHERE id IN ('1', '2')"),
+                [],
+            )
+            .unwrap();
+        assert_eq!(blanked, 2);
+    }
+    case::case_open(state, &path).unwrap();
+
+    const GAPS: &str = "gaps_csv";
+    let page = g::grid_page(state, at("gaps"), &grid(GAPS), 50, 0, &utc_page()).unwrap();
+    let id_at = page.columns.iter().position(|c| c.name == "id").unwrap();
+    let row = |id: &str| -> i64 {
+        let at = page
+            .cells
+            .iter()
+            .position(|cells| cells[id_at].text.as_deref() == Some(id))
+            .unwrap_or_else(|| panic!("no row with id {id}"));
+        page.row_ids[at]
+    };
+    let analyst = oxl_engine::Actor::Analyst(ANALYST.to_string());
+    let agent = oxl_engine::Actor::Agent("triage-bot".to_string());
+    // "x": Suspicious. NULL: one row Malicious, one Suspicious. "(null)":
+    // Agent: malicious. The rest unmarked.
+    state
+        .write(&["marks"], |c| {
+            oxl_engine::mark_suspicious(c, &[row("3"), row("5")], &analyst)
+        })
+        .unwrap();
+    state
+        .write(&["entries", "marks"], |c| {
+            oxl_engine::promote_rows(c, &[row("4")], &analyst)
+        })
+        .unwrap();
+    state
+        .write(&["entries", "marks"], |c| {
+            oxl_engine::promote_rows(c, &[row("6")], &agent)
+        })
+        .unwrap();
+
+    let by = vec!["Gap".to_string()];
+    let order = oxl_engine::StackOrder::Commonest;
+    let stack =
+        cmd::stack::stack(state, at("stack"), &grid(GAPS), &by, order, 50, 0, "UTC").unwrap();
+    let opens: Vec<Value> = stack
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(r, combination)| {
+            let mut chips = cmd::stack::stack_open_chips(
+                state,
+                at("stack:open"),
+                &grid(GAPS),
+                &by,
+                &combination.key,
+            )
+            .unwrap();
+            // A chip's id is random; pinned so the file is the same every run.
+            for (i, chip) in chips.iter_mut().enumerate() {
+                chip.id = format!("st-0123456789abcdef-{r}-{i}");
+            }
+            json!({ "key": combination.key, "chips": chips })
+        })
+        .collect();
+    write(scrub, "stack_gaps", &stack);
+    write(scrub, "stack_open_chips_gaps", &opens);
 }
 
 fn utc_page() -> PageOptions {
