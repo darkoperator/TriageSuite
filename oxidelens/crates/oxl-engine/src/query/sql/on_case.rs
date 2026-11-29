@@ -10,7 +10,7 @@ use super::{
 };
 use crate::case::Case;
 use crate::error::{EngineError, Result};
-use crate::view::{check_export_target, create_export_partial};
+use crate::view::write_guarded;
 use duckdb::arrow::array::{Array, AsArray};
 use duckdb::arrow::compute::cast;
 use duckdb::arrow::datatypes::DataType;
@@ -65,51 +65,66 @@ const CANCEL_EVERY: u64 = 1_000;
 ///
 /// The query goes through `query_sql_on`'s checks, connection and
 /// transaction, with `SQL_TIME_LIMIT_MAX` as its time and `cancel` read
-/// throughout. The target is checked as the grid's export checks it
-/// (`check_export_target`: `Refused` inside a source or over the case file),
+/// throughout. The file is written as the grid's export writes one
+/// (`write_guarded`): `Refused` inside a source or over the case file,
 /// written to `<path>.partial`, created new, checked again and renamed over
 /// `path` once complete; on any failure the partial file is removed and
 /// what was at `path` is left as it was.
 pub fn sql_export(case: &Case, sql: &str, path: &Path, cancel: &AtomicBool) -> Result<u64> {
+    sql_export_guarded(case, sql, path, cancel, |_| Ok(()))
+}
+
+/// `sql_export`, with `guard` taken once every row is written and held
+/// across the second check of the target and the rename, as
+/// `export_csv_guarded` holds it. The app passes its write gate, so that a
+/// load which made the target part of a source while the rows were written
+/// is seen and the export is `Refused`, its partial file removed. `guard`'s
+/// error ends the export the same way.
+pub fn sql_export_guarded<G>(
+    case: &Case,
+    sql: &str,
+    path: &Path,
+    cancel: &AtomicBool,
+    guard: impl FnOnce(&Case) -> Result<G>,
+) -> Result<u64> {
     check_text(sql)?;
     let admitted = the_select(sql)?;
     if cancel.load(Ordering::SeqCst) {
         return Err(cancelled());
     }
-    check_export_target(case, path)?;
     let own = case.try_clone()?;
     let conn = own.conn();
     let budget = Budget::new(SQL_TIME_LIMIT_MAX, Some(cancel));
-    let (partial, file) = create_export_partial(path)?;
-    let written = rolled_back(conn, || {
-        watched(conn, &budget, || {
-            check_catalogued(conn, &admitted.qualified)?;
-            write_csv(conn, &admitted.select, file, &budget)
-        })
-    })
-    .and_then(|rows| {
-        budget.check()?;
-        check_export_target(case, path)?;
-        std::fs::rename(&partial, path)?;
-        Ok(rows)
-    });
-    if written.is_err() {
-        // The partial file is this export's own; the error that ended the
-        // export is the one worth reporting.
-        let _ = std::fs::remove_file(&partial);
-    }
-    written
+    write_guarded(
+        case,
+        path,
+        |file| {
+            rolled_back(conn, || {
+                watched(conn, &budget, || {
+                    check_catalogued(conn, &admitted.qualified)?;
+                    write_csv(conn, &admitted.select, file, &budget)
+                })
+            })
+        },
+        guard,
+    )
 }
 
 /// `run` inside a transaction on `conn` that is rolled back whatever it
-/// does: nothing a query did can be committed.
+/// does: nothing a query did can be committed. A rollback that fails is an
+/// `internal` error, which names the run's own error too when it failed.
 fn rolled_back<T>(conn: &Connection, run: impl FnOnce() -> Result<T>) -> Result<T> {
     conn.execute_batch("BEGIN TRANSACTION")?;
     let out = run();
-    let rolled = conn.execute_batch("ROLLBACK");
-    let out = out?;
-    rolled?;
-    Ok(out)
+    match (out, conn.execute_batch("ROLLBACK")) {
+        (out, Ok(())) => out,
+        (Ok(_), Err(left)) => Err(EngineError::Internal(format!(
+            "the query's transaction could not be rolled back ({left})"
+        ))),
+        (Err(e), Err(left)) => Err(EngineError::Internal(format!(
+            "{e}; and the query's transaction could not be rolled back ({left})"
+        ))),
+    }
 }
 
 /// Stream every row of `select` into `file` as CSV, each value cast to text
@@ -172,4 +187,33 @@ fn write_csv(conn: &Connection, select: &str, file: File, budget: &Budget<'_>) -
 
 fn csv_error(e: csv::Error) -> EngineError {
     EngineError::Io(e.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rollback that fails is reported, beside the query's own error when
+    /// the query failed too, never dropped.
+    #[test]
+    fn a_rollback_that_fails_is_reported() {
+        let conn = Connection::open_in_memory().unwrap();
+        // The run ends the transaction itself, so the ROLLBACK after it fails.
+        let e = rolled_back(&conn, || -> Result<()> {
+            conn.execute_batch("ROLLBACK")?;
+            Err(EngineError::Invalid("the query failed".into()))
+        })
+        .unwrap_err();
+        let text = e.to_string();
+        assert!(text.contains("the query failed"), "{text}");
+        assert!(text.contains("could not be rolled back"), "{text}");
+        let e = rolled_back(&conn, || -> Result<i32> {
+            conn.execute_batch("ROLLBACK")?;
+            Ok(1)
+        })
+        .unwrap_err();
+        assert!(e.to_string().contains("could not be rolled back"), "{e}");
+        // And a rollback that works leaves the run's outcome as it was.
+        assert_eq!(rolled_back(&conn, || Ok(2)).unwrap(), 2);
+    }
 }

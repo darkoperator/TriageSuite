@@ -100,9 +100,10 @@
 //! for that one call, used for nothing else, with layers 1 and 2 as above
 //! and the statement inside `BEGIN … ROLLBACK`. Its time limit and its
 //! cancel interrupt that connection only (DuckDB's interrupt is per
-//! connection). Memory is the instance's `memory_limit`, as the case was
-//! opened with it. Every case open turns extension auto-install,
-//! auto-load and community extensions off (`case::connect`), so no query
+//! connection). Memory is the instance's `memory_limit`, which every case
+//! open sets to `CASE_MEMORY_LIMIT`, with spill to the case's own temporary
+//! directory bounded by `CASE_SPILL_MAX`. Every case open turns extension
+//! auto-install, auto-load and community extensions off (`case::connect`), so no query
 //! can bring in code that reads the network. External access stays on and
 //! the configuration unlocked, because loading reads the run's CSV files on
 //! the writer; layer 2 is therefore all that stands between an app query
@@ -163,10 +164,11 @@ mod on_case;
 mod walk;
 
 pub use locked::{describe, query_sql, query_sql_within};
-pub use on_case::{query_sql_on, sql_export};
+pub use on_case::{query_sql_on, sql_export, sql_export_guarded};
 
 use super::page::clip_text;
 use super::{check_offset, ISO_FORMAT};
+use crate::case::CASE_MEMORY_LIMIT;
 use crate::error::{EngineError, Result};
 use crate::listing::check_limit;
 use crate::query::CELL_CAP;
@@ -570,8 +572,8 @@ fn query_failure(e: duckdb::Error) -> EngineError {
     if message.starts_with("Out of Memory Error") {
         return EngineError::Invalid(format!(
             "the query needs more memory than a query may use here ({SQL_MEMORY_LIMIT} on the \
-             command line's path, the case's memory limit in the app); narrow it or aggregate \
-             it further"
+             command line's path, {CASE_MEMORY_LIMIT} for the whole case in the app); narrow \
+             it or aggregate it further"
         ));
     }
     let kind = message.split_once(" Error: ").map(|(kind, _)| kind);

@@ -8,8 +8,8 @@ mod common;
 
 use common::{analyst, loaded, n};
 use oxl_engine::{
-    mark_suspicious, new_entry, query_sql, query_sql_on, sources, sql_check, sql_export, Case,
-    EntryEdit, SqlResult, SQL_TIME_LIMIT,
+    load_run, mark_suspicious, new_entry, query_sql, query_sql_on, sources, sql_check, sql_export,
+    sql_export_guarded, Case, EntryEdit, SqlResult, SQL_TIME_LIMIT,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -479,6 +479,58 @@ fn export_stops_when_cancelled_while_it_runs() {
     assert!(!path.exists() && !partial(&path).exists());
 }
 
+/// The app holds its write gate as the export's guard, across the second
+/// check of the target and the rename. A load that made the target's folder
+/// a source before the gate was taken is seen there: the export is refused
+/// and nothing lands inside the run. The guard here is that load.
+#[test]
+fn an_export_refuses_a_target_a_load_made_part_of_a_source_meanwhile() {
+    let (d, mut case) = loaded();
+    let reader = case.try_clone().unwrap();
+    let run = oxl_fixtures::app_timed(&d.path().join("later"));
+    let target = run.join("rows.csv");
+    let e = sql_export_guarded(&reader, "select 1 as n", &target, &go(), |_| {
+        load_run(&mut case, &run, &analyst())
+    })
+    .unwrap_err();
+    assert_eq!(e.code(), "refused", "{e}");
+    assert!(!target.exists() && !partial(&target).exists());
+    // The guard's own error ends the export the same way.
+    let elsewhere = d.path().join("rows.csv");
+    let e = sql_export_guarded(&reader, "select 1 as n", &elsewhere, &go(), |_| {
+        Err::<(), _>(oxl_engine::EngineError::Invalid("cancelled".into()))
+    })
+    .unwrap_err();
+    assert!(e.to_string().contains("cancelled"), "{e}");
+    assert!(!elsewhere.exists() && !partial(&elsewhere).exists());
+    // With nothing in the way it lands.
+    let rows = sql_export_guarded(&reader, "select 1 as n", &elsewhere, &go(), |_| Ok(()));
+    assert_eq!(rows.unwrap(), 1);
+}
+
+/// A partial file the export cannot remove is reported beside the error that
+/// ended the export, not dropped.
+#[test]
+fn an_export_says_when_its_partial_file_could_not_be_removed() {
+    let (d, case) = loaded();
+    let target = d.path().join("stuck.csv");
+    let stuck = partial(&target);
+    let e = sql_export_guarded(&case, "select 1 as n", &target, &go(), |_| {
+        // Something else takes the partial file's name meanwhile, and a
+        // folder with a file in it is not removed as a file.
+        std::fs::remove_file(&stuck).unwrap();
+        std::fs::create_dir(&stuck).unwrap();
+        std::fs::write(stuck.join("theirs"), b"not ours").unwrap();
+        Err::<(), _>(oxl_engine::EngineError::Invalid("the guard said no".into()))
+    })
+    .unwrap_err();
+    let text = e.to_string();
+    assert!(text.contains("the guard said no"), "{text}");
+    assert!(text.contains("could not be removed"), "{text}");
+    assert_eq!(std::fs::read(stuck.join("theirs")).unwrap(), b"not ours");
+    assert!(!target.exists());
+}
+
 #[test]
 fn a_result_with_the_row_id_says_which_column() {
     let (_d, case) = loaded();
@@ -535,6 +587,35 @@ fn the_extension_settings_are_off_on_every_open() {
     assert_eq!(settings(&Case::open_read_only(&path).unwrap()), OFF);
 }
 
+/// The instance's memory and spill bounds (ruling R-4a) are set on every
+/// open, not left at DuckDB's defaults (80% of memory, 90% of the free
+/// disk). Spilling into the case's own temporary directory stays allowed:
+/// loads need it.
+#[test]
+fn the_memory_and_spill_limits_are_set_on_every_open() {
+    let (_d, case) = loaded();
+    let path = case.path().to_path_buf();
+    let limits = |case: &Case| {
+        case.scalar_text(
+            "SELECT string_agg(name || '=' || value, ',' ORDER BY name) FROM duckdb_settings()              WHERE name IN ('memory_limit', 'max_temp_directory_size')",
+        )
+        .unwrap()
+        .unwrap()
+    };
+    const SET: &str = "max_temp_directory_size=100.0 GiB,memory_limit=8.0 GiB";
+    assert_eq!(limits(&case), SET);
+    assert_eq!(limits(&case.try_clone().unwrap()), SET);
+    // The temporary directory is DuckDB's own beside the case, not none.
+    let temp = case
+        .scalar_text("SELECT value FROM duckdb_settings() WHERE name = 'temp_directory'")
+        .unwrap()
+        .unwrap();
+    assert!(temp.ends_with(".tmp"), "{temp}");
+    drop(case);
+    assert_eq!(limits(&Case::open(&path).unwrap()), SET);
+    assert_eq!(limits(&Case::open_read_only(&path).unwrap()), SET);
+}
+
 /// The SQL statements of the repo's `docs/DuckDB.md`, in order: every
 /// statement of every `sql` block that is a SELECT (or a WITH … SELECT).
 fn documented_selects() -> Vec<String> {
@@ -582,10 +663,73 @@ fn selects_of(block: &str) -> Vec<String> {
 /// The doc's timeline around an anchor, with the two legs the fixture has.
 const AROUND: &str = "WITH anchor AS (SELECT TIMESTAMP '2026-01-05 02:15:44' AS t,                       INTERVAL 1 MINUTE AS w)      SELECT e.ts, e.src, e.what, e.who FROM (        SELECT TimeCreated AS ts, 'EVTX' AS src,               Channel || ' ' || EventId || ' ' || coalesce(MapDescription, '') AS what,               coalesce(UserName, '') AS who FROM evtxtriage_events        UNION ALL SELECT RunTime, 'Prefetch', ExecutableName, '' FROM petriage_timeline      ) e, anchor p      WHERE e.ts BETWEEN p.t - p.w AND p.t + p.w ORDER BY e.ts";
 
+/// The doc's statements the fixture cannot run, each named by text only it
+/// contains, with the error both paths must give: the relation (or column)
+/// the fixture lacks, or the refusal of a statement that reads a file. No
+/// fixture is added for them (ruling R-4b).
+const CANNOT_RUN: [(&str, &str); 14] = [
+    (
+        "WHERE KeyLastWriteTimestamp > TIMESTAMP",
+        "Table with name amcachetriage_device_containers does not exist",
+    ),
+    (
+        "FROM raw_amcachetriage_device_containers",
+        "Table with name raw_amcachetriage_device_containers does not exist",
+    ),
+    (
+        "WHERE \"KeyLastWriteTimestamp\" IS NULL",
+        "Table with name amcachetriage_device_containers does not exist",
+    ),
+    (
+        "SELECT KeyLastWriteTimestamp, KeyLastWriteTimestamp__text",
+        "Table with name amcachetriage_device_containers does not exist",
+    ),
+    (
+        "FROM letriage_main",
+        "Table with name letriage_main does not exist",
+    ),
+    (
+        "read_json('duckdb/datasets.json')",
+        "may not read from the table function read_json",
+    ),
+    (
+        "FROM mftriage_mft",
+        "Table with name mftriage_mft does not exist",
+    ),
+    (
+        "FROM jletriage_auto",
+        "Table with name jletriage_auto does not exist",
+    ),
+    (
+        "lag(EventRecordId)",
+        "Referenced column \"EventRecordId\" not found",
+    ),
+    (
+        "SELECT Provider, EventId",
+        "Referenced column \"Provider\" not found",
+    ),
+    (
+        "FROM rbtriage_main",
+        "Table with name rbtriage_main does not exist",
+    ),
+    (
+        "FROM amcachetriage_unassociated_file_entries",
+        "Table with name amcachetriage_unassociated_file_entries does not exist",
+    ),
+    (
+        "LIKE '%FileDelete%'",
+        "Table with name mftriage_usn does not exist",
+    ),
+    (
+        "FROM some_untyped_view",
+        "Table with name some_untyped_view does not exist",
+    ),
+];
+
 /// Every SELECT of `docs/DuckDB.md` answers the same through `query_sql_on`,
 /// on the case open read-write, as through `query_sql` on the case closed:
-/// the same columns, types and rows, or a refusal of the same kind. A
-/// statement naming a dataset the fixture lacks fails the same way on both.
+/// the same columns, types and rows. A statement the fixture cannot run is
+/// named in `CANNOT_RUN` and fails on both with the error it names.
 #[test]
 fn the_documented_selects_answer_the_same_on_both_paths() {
     let mut selects = documented_selects();
@@ -604,6 +748,7 @@ fn the_documented_selects_answer_the_same_on_both_paths() {
         .map(|sql| query_sql(&path, sql, 100, 0))
         .collect();
     let mut answered = Vec::new();
+    let mut failed = Vec::new();
     for ((sql, app), lock) in selects.iter().zip(&in_app).zip(&locked) {
         match (app, lock) {
             (Ok(a), Ok(l)) => {
@@ -634,7 +779,30 @@ fn the_documented_selects_answer_the_same_on_both_paths() {
                     "{sql}"
                 );
             }
-            (Err(a), Err(l)) => assert_eq!(a.code(), l.code(), "{sql}\napp: {a}\nlocked: {l}"),
+            (Err(a), Err(l)) => {
+                // Exactly one entry of `CANNOT_RUN` names this statement,
+                // and both paths fail it with the error that entry names.
+                let entry: Vec<_> = CANNOT_RUN
+                    .iter()
+                    .filter(|(label, _)| sql.contains(label))
+                    .collect();
+                let [(label, error)] = entry[..] else {
+                    panic!(
+                        "{sql}
+failed on both paths without one CANNOT_RUN entry: {entry:?}
+{a}"
+                    )
+                };
+                for e in [a, l] {
+                    assert_eq!(e.code(), "invalid", "{sql}: {e}");
+                    assert!(
+                        e.to_string().contains(error),
+                        "{sql}
+expected {error:?}: {e}"
+                    );
+                }
+                failed.push(*label);
+            }
             (a, l) => panic!(
                 "{sql}\napp: {:?}\nlocked: {:?}",
                 a.as_ref().map(|_| "ok"),
@@ -643,10 +811,12 @@ fn the_documented_selects_answer_the_same_on_both_paths() {
         }
     }
     // Pinned so that a doc change, or a path that starts refusing what it
-    // answered, is seen: the doc's SELECTs, and those the fixture answers
-    // (by their first line). The rest name a dataset or a column the
-    // fixture lacks, or read a file (`read_json`), and fail alike.
+    // answered, is seen: the doc's SELECTs, every one that cannot run (each
+    // `CANNOT_RUN` entry once, in the doc's order), and those the fixture
+    // answers (by their first line).
     assert_eq!(documented, 21, "{selects:#?}");
+    let expected: Vec<&str> = CANNOT_RUN.iter().map(|(label, _)| *label).collect();
+    assert_eq!(failed, expected);
     assert_eq!(
         answered,
         [

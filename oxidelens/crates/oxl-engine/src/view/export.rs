@@ -95,27 +95,55 @@ pub fn export_csv_guarded<G>(
     let q = state.query()?;
     let scope = scope(case, &q)?;
     let order = order_sql(&scope, &q)?;
-    check_export_target(case, path)?;
+    let rows = write_guarded(
+        case,
+        path,
+        |file| write_rows(case, &scope, &order, zone_times, file, cancel),
+        guard,
+    )?;
+    Ok(ExportReport {
+        rows,
+        path: path.to_path_buf(),
+    })
+}
 
+/// Write a file the analyst asked for at `path`, whole or not at all, as
+/// every guarded export does (the grid's `export_csv_guarded`, the SQL
+/// export): `path` is checked (`check_export_target`), `write` fills
+/// `<path>.partial`, created new beside it, and returns its row count; then
+/// `guard` is taken and held across a second check and the rename over
+/// `path`. On any failure the partial file is removed and what was at
+/// `path` is left as it was; when the partial file cannot be removed
+/// either, the error says so beside the one that ended the export.
+pub(crate) fn write_guarded<G>(
+    case: &Case,
+    path: &Path,
+    write: impl FnOnce(File) -> Result<u64>,
+    guard: impl FnOnce(&Case) -> Result<G>,
+) -> Result<u64> {
+    check_export_target(case, path)?;
     let (partial, file) = create_export_partial(path)?;
-    let written = write_rows(case, &scope, &order, zone_times, file, cancel).and_then(|rows| {
+    let written = write(file).and_then(|rows| {
         let held = guard(case)?;
         check_export_target(case, path)?;
         let renamed = std::fs::rename(&partial, path);
         drop(held);
         renamed.map(|()| rows).map_err(Into::into)
     });
-    match written {
-        Ok(rows) => Ok(ExportReport {
-            rows,
-            path: path.to_path_buf(),
-        }),
-        Err(e) => {
-            // The partial file is this export's own; the error that ended
-            // the export is the one worth reporting.
-            let _ = std::fs::remove_file(&partial);
-            Err(e)
-        }
+    written.map_err(|e| remove_partial(&partial, e))
+}
+
+/// `e`, the error that ended an export, once its partial file is removed;
+/// when it cannot be, an `io` error naming both, as compaction reports a
+/// working copy it could not remove.
+fn remove_partial(partial: &Path, e: EngineError) -> EngineError {
+    match std::fs::remove_file(partial) {
+        Ok(()) => e,
+        Err(left) if left.kind() == std::io::ErrorKind::NotFound => e,
+        Err(left) => EngineError::Io(std::io::Error::other(format!(
+            "{e}; and {} could not be removed ({left}); remove it",
+            partial.display()
+        ))),
     }
 }
 

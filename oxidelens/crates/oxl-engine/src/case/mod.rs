@@ -721,16 +721,41 @@ fn finish_step(conn: &Connection, from: u32, to: u32, by: &str) -> Result<()> {
     Ok(())
 }
 
+/// The most memory a case's instance may use: its loads, the grid's reads
+/// and the analyst's SQL in the app (`query_sql_on`) together. DuckDB's
+/// default is 80% of physical memory, which lets one runaway query take
+/// most of the machine from everything else the analyst runs. DuckDB takes
+/// no share of memory as a setting, and the engine reads no machine's
+/// memory size, so the bound is fixed: 8 GiB holds a load of the largest
+/// runs seen and a busy grid, and what needs more spills to disk
+/// (`CASE_SPILL_MAX`) or, for a query, fails `invalid` asking for less. On a
+/// machine with less memory than this the operating system's paging is the
+/// bound, as it is under DuckDB's default.
+pub const CASE_MEMORY_LIMIT: &str = "8GiB";
+
+/// The most a case's instance may write to its temporary directory, which
+/// is DuckDB's own beside the case file (`<case>.tmp`), never the
+/// evidence. Loads spill there when a run's tables do not fit in
+/// `CASE_MEMORY_LIMIT`, so spilling stays allowed; DuckDB's default is 90%
+/// of the free disk, which a runaway query could fill. 100 GiB is several
+/// times the largest run loaded so far, and a query that would spill more
+/// fails instead.
+pub const CASE_SPILL_MAX: &str = "100GiB";
+
 /// The instance settings every open of a case sets, read-write and
-/// read-only alike: no extension is installed or loaded on demand, and no
-/// community extension at all. The app runs the analyst's SQL on the case's
-/// own instance (`query_sql_on`), whose external access stays on because
-/// loading reads CSV files; with these off, no query can bring in code that
-/// reaches the network or a file the engine's own functions do not.
-const INSTANCE_SETTINGS: [(&str, &str); 3] = [
+/// read-only alike:
+/// - no extension is installed or loaded on demand, and no community
+///   extension at all. The app runs the analyst's SQL on the case's own
+///   instance (`query_sql_on`), whose external access stays on because
+///   loading reads CSV files; with these off, no query can bring in code
+///   that reaches the network or a file the engine's own functions do not;
+/// - the memory and spill bounds above (ruling R-4a).
+const INSTANCE_SETTINGS: [(&str, &str); 5] = [
     ("autoinstall_known_extensions", "false"),
     ("autoload_known_extensions", "false"),
     ("allow_community_extensions", "false"),
+    ("memory_limit", CASE_MEMORY_LIMIT),
+    ("max_temp_directory_size", CASE_SPILL_MAX),
 ];
 
 /// Open the database with `INSTANCE_SETTINGS`, turning DuckDB's "someone
