@@ -3,7 +3,7 @@ import type { SchemaColumn } from "./SchemaColumn";
 
 /**
  * One relation view or case table the SQL tab can name, as
- * `describe_on` reads it, with what the catalog adds to its columns.
+ * `describe_case` reads it, with what the catalog adds to its columns.
  */
 export type SchemaRelation = { 
 /**
@@ -13,7 +13,12 @@ schema: string, name: string,
 /**
  * `table` or `view`.
  */
-kind: string, comment: string | null, rows: number | null, 
+kind: string, comment: string | null, 
+/**
+ * A relation view's stored active row count (the Datasets list's);
+ * a case table's count; `None` for a case view.
+ */
+rows: number | null, 
 /**
  * Every column DuckDB says it has, in its order.
  */

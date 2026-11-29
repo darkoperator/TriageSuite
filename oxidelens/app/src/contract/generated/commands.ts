@@ -54,7 +54,7 @@ import type { RecordStatus } from "./RecordStatus";
 import type { RowOutcome } from "./RowOutcome";
 import type { RowView } from "./RowView";
 import type { SavedView } from "./SavedView";
-import type { SchemaRelation } from "./SchemaRelation";
+import type { SchemaListing } from "./SchemaListing";
 import type { Session } from "./Session";
 import type { Settings } from "./Settings";
 import type { SettingsReply } from "./SettingsReply";
@@ -376,7 +376,7 @@ export type CommandResult = {
   sql_run: SqlResult;
   sql_check: SqlCheck;
   sql_export: ExportReport;
-  schema_describe: Array<SchemaRelation>;
+  schema_describe: SchemaListing;
   notebook_list: Array<NotebookQuery>;
   notebook_add: number;
   notebook_edit: null;

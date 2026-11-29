@@ -161,11 +161,15 @@
 
 mod locked;
 mod on_case;
+mod schema;
 mod walk;
 
 pub use locked::{describe, query_sql, query_sql_within};
 pub use on_case::{describe_on, query_sql_on, sql_export};
 pub(crate) use on_case::{query_sql_engine, SqlStop};
+#[cfg(feature = "test-support")]
+pub use schema::describe_case_bounded;
+pub use schema::{describe_case, DescribedCase};
 
 use super::page::clip_text;
 use super::{check_offset, ISO_FORMAT};

@@ -1084,7 +1084,10 @@ fn sql_run_works_while_the_app_holds_the_case() {
 #[test]
 fn schema_describe_lists_the_columns_each_view_really_has() {
     let l = loaded();
-    let schema = cmd::sql::schema_describe(&l.state, at("sql:schema")).unwrap();
+    let listing = cmd::sql::schema_describe(&l.state, at("sql:schema")).unwrap();
+    // Bounded as the Overview is (ruling R-11e); the fixture's three are all in.
+    assert_eq!((listing.total, listing.truncated), (3, false));
+    let schema = &listing.items;
     let events = schema
         .iter()
         .find(|r| r.schema == "main" && r.name == EVENTS)

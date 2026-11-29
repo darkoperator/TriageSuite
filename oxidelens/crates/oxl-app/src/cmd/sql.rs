@@ -24,8 +24,18 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// What `schema_describe` answers (ruling R-11e): the first `MAX_LIMIT`
+/// relations' views and the case's own tables, how many relations the case
+/// has, and whether some were left out, as `describe_case` reads them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct SchemaListing {
+    pub items: Vec<SchemaRelation>,
+    pub total: u64,
+    pub truncated: bool,
+}
+
 /// One relation view or case table the SQL tab can name, as
-/// `describe_on` reads it, with what the catalog adds to its columns.
+/// `describe_case` reads it, with what the catalog adds to its columns.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct SchemaRelation {
     /// `main` (a relation's views) or `ox` (the case's own tables).
@@ -34,6 +44,8 @@ pub struct SchemaRelation {
     /// `table` or `view`.
     pub kind: String,
     pub comment: Option<String>,
+    /// A relation view's stored active row count (the Datasets list's);
+    /// a case table's count; `None` for a case view.
     pub rows: Option<u64>,
     /// Every column DuckDB says it has, in its order.
     pub columns: Vec<SchemaColumn>,
@@ -121,19 +133,27 @@ pub fn sql_export(
     })
 }
 
-/// Every relation view and case table of the open case with its columns,
-/// for the SQL tab's completion (`describe_on`, on the reader). The columns
+/// The relation views of the open case's first `MAX_LIMIT` relations and
+/// its own tables, with their columns, for the SQL tab's completion
+/// (`describe_case`, on the reader): bounded, said so when cut, and with no
+/// view scanned for its count (ruling R-11e). The columns
 /// are the ones each view really has, as DuckDB describes it: a typed
 /// column, its `__text` companion and the engine's `_ox_*` columns
 /// included, which the catalog does not list as columns of their own. To
 /// each the catalog adds how its time is zoned; a relation's other views
 /// (`raw_<name>`, all text) and the case tables have none.
-pub fn schema_describe(state: &AppState, at: At<'_>) -> Result<Vec<SchemaRelation>, CmdError> {
+pub fn schema_describe(state: &AppState, at: At<'_>) -> Result<SchemaListing, CmdError> {
     at.read(state, |c| {
-        oxl_engine::describe_on(c, None)?
-            .into_iter()
-            .map(|d| schema_relation(c, d))
-            .collect()
+        let described = oxl_engine::describe_case(c)?;
+        Ok(SchemaListing {
+            items: described
+                .items
+                .into_iter()
+                .map(|d| schema_relation(c, d))
+                .collect::<oxl_engine::Result<_>>()?,
+            total: described.total,
+            truncated: described.truncated,
+        })
     })
 }
 
@@ -182,7 +202,7 @@ fn schema_relation(case: &oxl_engine::Case, d: Described) -> oxl_engine::Result<
 // window sends them; Tauri takes them one by one, not as a struct.
 #[allow(clippy::too_many_arguments)]
 pub mod commands {
-    use super::SchemaRelation;
+    use super::SchemaListing;
     use crate::cmd::At;
     use crate::error::CmdError;
     use crate::state::AppState;
@@ -233,7 +253,7 @@ pub mod commands {
         app: State<'_, AppState>,
         query_id: String,
         slot: String,
-    ) -> Result<Vec<SchemaRelation>, CmdError> {
+    ) -> Result<SchemaListing, CmdError> {
         super::schema_describe(&app, At::new(&query_id, &slot))
     }
 }

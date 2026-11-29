@@ -28,7 +28,7 @@
 
 use crate::cmd::case::CaseSummary;
 use crate::cmd::record::{CaseRecord, EntryChanges, RecordQuery, RecordSpec};
-use crate::cmd::sql::SchemaRelation;
+use crate::cmd::sql::SchemaListing;
 use crate::error::CmdError;
 use crate::events::{
     CaseChanged, FindProgress, JobFinished, JobStarted, CASE_CHANGED, FIND_PROGRESS, JOB_FINISHED,
@@ -518,7 +518,7 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
             c,
             sql_export(sql: String, params: BTreeMap<String, String>, path: String) -> ExportReport
         ),
-        read!(c, schema_describe() -> Vec<SchemaRelation>),
+        read!(c, schema_describe() -> SchemaListing),
         read!(c, notebook_list() -> Vec<NotebookQuery>),
         cmd!(
             c,

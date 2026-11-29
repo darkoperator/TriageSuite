@@ -555,6 +555,45 @@ describe("the step 4 commands", () => {
     expect((await newer).cancelled).toBe(false);
   });
 
+  it("a find that outlives its case stops: no progress once another case is open, and no answer", async () => {
+    setMockFindDelay(5);
+    await open();
+    const progress: FindProgress[] = [];
+    mockOn("find-progress", (p) => progress.push(p));
+    const old = rejection(mockCall<FindResult>("find_run", { ...q("find:t1", "fa"), request: FIND, zone: "UTC" }));
+    await mockCall("case_open", { path: "/cases/other.case.duckdb" });
+    expect(await old).toMatchObject({ code: "no_case" });
+    expect(progress).toHaveLength(0);
+    // The new case's find on the same slot runs whole.
+    const fresh = await mockCall<FindResult>("find_run", { ...q("find:t1", "fb"), request: FIND, zone: "UTC" });
+    expect(fresh.cancelled).toBe(false);
+    expect(progress.every((p) => p.queryId === "fb")).toBe(true);
+  });
+
+  it("a SQL or stack export is a job from before its read: cancelled during the read, it still finishes, failed", async () => {
+    setMockLatency(5);
+    await open();
+    const jobs: string[] = [];
+    mockOn("job-started", (p) => jobs.push(`start ${p.kind} ${p.label}`));
+    mockOn("job-finished", (p) => jobs.push(`end ${p.kind} ${p.ok}`));
+    const sql = rejection(mockCall("sql_export", { ...SAMPLES.sql_export, queryId: "x1" }));
+    expect(jobs).toEqual(["start export query.csv"]);
+    await mockCall("query_cancel", { queryIds: ["x1"] });
+    expect(await sql).toMatchObject({ code: "interrupted" });
+    const stacked = rejection(mockCall("stack_export", { ...SAMPLES.stack_export, queryId: "x2" }));
+    await mockCall("query_cancel", { queryIds: ["x2"] });
+    expect(await stacked).toMatchObject({ code: "interrupted" });
+    expect(jobs).toEqual(["start export query.csv", "end export false", "start export stack.csv", "end export false"]);
+    // A finished one: started, then finished well.
+    jobs.length = 0;
+    await mockCall("sql_export", SAMPLES.sql_export);
+    expect(jobs).toEqual(["start export query.csv", "end export true"]);
+    // The notebook's export is a plain read (ruling R-11a): no job at all.
+    jobs.length = 0;
+    await mockCall("notebook_export", SAMPLES.notebook_export);
+    expect(jobs).toEqual([]);
+  });
+
   it("notebook writes emit case-changed with notebook, and the agent's query is labelled", async () => {
     await open();
     const changed: string[][] = [];

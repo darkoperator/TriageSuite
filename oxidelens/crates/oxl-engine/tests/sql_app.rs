@@ -1000,3 +1000,70 @@ expected {error:?}: {e}"
         ]
     );
 }
+
+/// Ruling R-11e: the SQL tab's schema carries each relation view's stored
+/// active row count, which is what the grid counts, and the columns DuckDB
+/// says the view has, as `describe_on` reads them; the case tables come
+/// after.
+#[test]
+fn describe_case_counts_from_the_catalog_and_lists_the_real_columns() {
+    let (_d, case) = loaded();
+    let described = oxl_engine::describe_case(&case).unwrap();
+    assert_eq!((described.total, described.truncated), (3, false));
+    let views: Vec<&oxl_engine::Described> = described
+        .items
+        .iter()
+        .filter(|d| d.schema == "main")
+        .collect();
+    assert_eq!(views.len(), 6, "each relation's view and its raw view");
+    for d in &views {
+        let relation = d.name.strip_prefix("raw_").unwrap_or(&d.name);
+        let grid: oxl_engine::GridState =
+            serde_json::from_value(serde_json::json!({ "relation": relation })).unwrap();
+        let counted = oxl_engine::count_view(&case, &grid).unwrap().rows;
+        assert_eq!(d.rows, Some(counted), "{}", d.name);
+        let real = describe_on(&case, Some(&d.name)).unwrap();
+        assert_eq!(
+            serde_json::to_value(&d.columns).unwrap(),
+            serde_json::to_value(&real[0].columns).unwrap(),
+            "{}",
+            d.name
+        );
+    }
+    let entry = described
+        .items
+        .iter()
+        .find(|d| d.schema == "ox" && d.name == "entry")
+        .unwrap();
+    assert_eq!(entry.rows, Some(0));
+    assert!(
+        described.items.iter().rposition(|d| d.schema == "main")
+            < described.items.iter().position(|d| d.schema == "ox")
+    );
+}
+
+/// Ruling R-11e: bounded as the Overview is, by relation name, saying how
+/// many there are and that some were left out; the case tables are always
+/// listed.
+#[test]
+fn describe_case_is_bounded_by_relations() {
+    let (_d, case) = loaded();
+    let cut = oxl_engine::describe_case_bounded(&case, 2).unwrap();
+    assert_eq!((cut.total, cut.truncated), (3, true));
+    let relations: std::collections::BTreeSet<&str> = cut
+        .items
+        .iter()
+        .filter(|d| d.schema == "main")
+        .map(|d| d.name.strip_prefix("raw_").unwrap_or(&d.name))
+        .collect();
+    let mut first_two: Vec<String> = oxl_engine::relations(&case)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    first_two.truncate(2);
+    assert_eq!(relations.into_iter().collect::<Vec<_>>(), first_two);
+    assert!(cut.items.iter().any(|d| d.schema == "ox"));
+    let whole = oxl_engine::describe_case_bounded(&case, 3).unwrap();
+    assert_eq!((whole.total, whole.truncated), (3, false));
+}

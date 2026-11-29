@@ -209,6 +209,8 @@ function theCase(): MockCase {
 
 function openMock(path: string, name: string): CaseSummary {
   const base = path.split(/[\\/]/).pop() ?? path;
+  // Opening closes the case before: as `case_close`, nothing registered on it keeps its slot.
+  slotQuery.clear();
   const suspicious = [5, 41, 902];
   current = {
     path, name: name || base.replace(/\.duckdb$/, "").replace(/\.case$/, ""), displayZone: "UTC",
@@ -535,17 +537,25 @@ const NOTEBOOK = ["notebook"];
 
 /** A file export that is a read and a job (the SQL and stack exports), as `grid_export` is answered. */
 async function exportJob(a: { slot: string; queryId: string; path: string }, rows: () => number) {
-  const n = await read(a.slot, a.queryId, rows);
+  // As the app's: no job without a case; otherwise `job-started` before the read and `job-finished` after it, failed or not.
+  if (!current) fail("no_case", "no case is open");
   mockEmit("job-started", { kind: "export", label: a.path.split(/[\\/]/).pop() ?? a.path });
-  mockEmit("job-finished", { kind: "export", ok: true, message: null });
-  return { rows: n, path: a.path };
+  try {
+    const n = await read(a.slot, a.queryId, rows);
+    mockEmit("job-finished", { kind: "export", ok: true, message: null });
+    return { rows: n, path: a.path };
+  } catch (e) {
+    mockEmit("job-finished", { kind: "export", ok: false, message: (e as { message?: string }).message ?? null });
+    throw e;
+  }
 }
 
 /** The recorded find, streamed: after each relation's delay its `find-progress`, then, unless the query was cancelled
  *  or superseded meanwhile, the next. Stopped, it answers what it searched with `cancelled: true`, as the app does; the
  *  mock does not work out `hosts_not_seen` for a cut find and answers none. */
 async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
-  if (!current) fail("no_case", "no case is open");
+  // The case the find runs on: once another is open (or none), it says nothing more about it.
+  const onCase = current ?? fail("no_case", "no case is open");
   slotQuery.set(a.slot, a.queryId);
   const whole = fx.findRunIp();
   const searched: string[] = [];
@@ -553,7 +563,7 @@ async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
   try {
     for (const relation of whole.searched) {
       await new Promise<void>((resolve) => setTimeout(resolve, findDelayMs));
-      if (!current) fail("no_case", "no case is open");
+      if (current !== onCase) fail("no_case", "the case the find ran on is closed");
       searched.push(relation);
       mockEmit("find-progress", {
         queryId: a.queryId, relation, hits: whole.hits.filter((h) => h.relation === relation), searched: searched.length,

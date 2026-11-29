@@ -248,6 +248,12 @@ stops after the relation it is on and still answers what it found, with
 `cancelled: true` and the relations it searched, so the tab can say how far
 it got.
 
+**`schema_describe`** is bounded as the Overview is (ruling R-11e): the
+views of the first `MAX_LIMIT` relations by name and the case's own tables,
+with `total` and `truncated`. A view's row count is the stored count of its
+active datasets, the Datasets list's, so no view is scanned; its columns are
+the ones DuckDB says it has.
+
 **`sql_export` and `stack_export`** are reads and jobs as `grid_export` is:
 the rows are written beside any write, and the target's second check and the
 rename wait for the write gate (the guard the engine's guarded exports take).

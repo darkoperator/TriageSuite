@@ -14,7 +14,7 @@ import type { Coverage } from "../contract/generated/Coverage";
 import type { FindResult } from "../contract/generated/FindResult";
 import type { HostCards } from "../contract/generated/HostCards";
 import type { NotebookQuery } from "../contract/generated/NotebookQuery";
-import type { SchemaRelation } from "../contract/generated/SchemaRelation";
+import type { SchemaListing } from "../contract/generated/SchemaListing";
 import type { SqlCheck } from "../contract/generated/SqlCheck";
 import type { SqlResult } from "../contract/generated/SqlResult";
 import type { Stack } from "../contract/generated/Stack";
@@ -84,7 +84,7 @@ export const FIXTURES = {
   find_run_ip: () => copy<FindResult>(findRunIpJson),
   host_cards: () => copy<HostCards>(hostCardsJson),
   notebook_list: () => copy<NotebookQuery[]>(notebookListJson),
-  schema_describe: () => copy<SchemaRelation[]>(schemaDescribeJson),
+  schema_describe: () => copy<SchemaListing>(schemaDescribeJson),
   sql_check_ok: () => copy<SqlCheck>(sqlCheckOkJson),
   sql_check_refused: () => copy<SqlCheck>(sqlCheckRefusedJson),
   sql_run_channels: () => copy<SqlResult>(sqlRunChannelsJson),
