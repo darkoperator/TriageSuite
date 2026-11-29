@@ -538,6 +538,7 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   grid_row_positions: { ...q("g"), state: state(), ids: [1, 2] },
   grid_export: { ...q("e"), state: state(), path: "/out/events.csv", zoneTimes: null },
   date_range_chip: { ...q("d"), relation: "mock_events", column: "TimeCreated", from: "2026-01-05", to: null, zone: "UTC" },
+  zone_to_utc: { ...q("u"), text: "2026-01-05 02:15:00", zone: "UTC", end: false },
   default_colour_rules: { ...q("r"), relation: "mock_hayabusa" },
   row_view: { ...q("r"), rowId: 3, zone: "UTC" },
   cell_value: { ...q("r"), rowId: 3, column: "Message" },

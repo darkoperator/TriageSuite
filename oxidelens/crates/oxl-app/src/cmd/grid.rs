@@ -232,6 +232,20 @@ pub fn date_range_chip(
     })
 }
 
+/// A wall time on `zone`'s clock as UTC text, by the date-range chip's own
+/// conversion (`zone_to_utc`, ruling R-13a); with `end`, the last instant
+/// of that second, the chip's upper bound made inclusive. A read, so it
+/// is cancellable like any other, though it reads nothing of the case.
+pub fn zone_to_utc(
+    state: &AppState,
+    at: At<'_>,
+    text: &str,
+    zone: &str,
+    end: bool,
+) -> Result<String, CmdError> {
+    at.read(state, |_| oxl_engine::zone_to_utc(text, zone, end))
+}
+
 /// The colour rules `relation` starts with (`default_colour_rules`).
 pub fn default_colour_rules(
     state: &AppState,
@@ -443,6 +457,18 @@ pub mod commands {
             to.as_deref(),
             &zone,
         )
+    }
+
+    #[tauri::command(async)]
+    pub fn zone_to_utc(
+        app: State<'_, AppState>,
+        query_id: String,
+        slot: String,
+        text: String,
+        zone: String,
+        end: bool,
+    ) -> Result<String, CmdError> {
+        super::zone_to_utc(&app, At::new(&query_id, &slot), &text, &zone, end)
     }
 
     #[tauri::command(async)]

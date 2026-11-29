@@ -174,7 +174,7 @@ fn sample(cmd: &str, arg: &str, dir: &Path) -> Value {
         "parent" | "exceptChips" => json!([]),
         "order" => json!("commonest"),
         "after" | "contains" | "zoneTimes" | "from" | "to" => Value::Null,
-        "backward" => json!(false),
+        "backward" | "end" => json!(false),
         "windows" => json!([60]),
         "ranges" => json!([[0, 1]]),
         "ids" => json!([1]),

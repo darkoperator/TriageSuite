@@ -9,7 +9,33 @@
       "last": "2026-01-05T02:15:46.018000Z",
       "first_shown": "2026-01-05 02:13:58.204000",
       "last_shown": "2026-01-05 02:15:46.018000",
-      "time_semantics": "utc"
+      "time_semantics": "utc",
+      "open": [
+        {
+          "id": "find-match",
+          "label": "RemoteHost contains \"203.0.113.7\"",
+          "enabled": true,
+          "origin": "cell",
+          "filter": {
+            "column": "RemoteHost",
+            "op": "contains",
+            "value": "203.0.113.7",
+            "case_sensitive": false
+          }
+        },
+        {
+          "id": "find-host",
+          "label": "_triage_host = WS01",
+          "enabled": true,
+          "origin": "cell",
+          "filter": {
+            "column": "_triage_host",
+            "op": "eq",
+            "value": "WS01",
+            "case_sensitive": true
+          }
+        }
+      ]
     },
     {
       "relation": "ext_hayabusa_csv_timeline",
@@ -20,7 +46,33 @@
       "last": "2026-01-05T02:13:58.204000Z",
       "first_shown": "2026-01-05 02:13:58.204000",
       "last_shown": "2026-01-05 02:13:58.204000",
-      "time_semantics": "utc"
+      "time_semantics": "utc",
+      "open": [
+        {
+          "id": "find-match",
+          "label": "Details contains \"203.0.113.7\"",
+          "enabled": true,
+          "origin": "cell",
+          "filter": {
+            "column": "Details",
+            "op": "contains",
+            "value": "203.0.113.7",
+            "case_sensitive": false
+          }
+        },
+        {
+          "id": "find-host",
+          "label": "_triage_host = WS01",
+          "enabled": true,
+          "origin": "cell",
+          "filter": {
+            "column": "_triage_host",
+            "op": "eq",
+            "value": "WS01",
+            "case_sensitive": true
+          }
+        }
+      ]
     }
   ],
   "searched": [

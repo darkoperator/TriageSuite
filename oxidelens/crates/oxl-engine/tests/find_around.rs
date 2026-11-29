@@ -1399,3 +1399,57 @@ fn find_hits_show_their_times_on_the_display_zone() {
     let e = find(&case, &ip, "Not/AZone", &mut |_| true).unwrap_err();
     assert_eq!(e.code(), "invalid");
 }
+
+/// Each hit's rows, opened by its `open` chips in its relation's grid.
+fn opened_rows(case: &oxl_engine::Case, hit: &oxl_engine::FindHit) -> u64 {
+    let state: oxl_engine::GridState = serde_json::from_value(serde_json::json!({
+        "relation": hit.relation,
+        "chips": hit.open,
+    }))
+    .unwrap();
+    oxl_engine::count_view(case, &state).unwrap().rows
+}
+
+/// Ruling R-13b: a hit's `open` chips select exactly the rows it counts,
+/// for an exact, a contains and a /24 find, with and without a host or
+/// time scope, and on a relation with no host column.
+#[test]
+fn a_hits_open_chips_select_exactly_its_rows() {
+    let (_d, case) = loaded();
+    let mut scoped = req("203.0.113.7", FindMode::Contains);
+    scoped.from = Some("2026-01-05T02:15:00Z".into());
+    scoped.to = Some("2026-01-05T02:16:00Z".into());
+    let mut by_host = req("svc_backup", FindMode::Exact);
+    by_host.hosts = s(&["SRV01"]);
+    let finds = [
+        req("svc_backup", FindMode::Exact),
+        req("203.0.113.7", FindMode::Contains),
+        req("203.0.113.7", FindMode::Subnet24),
+        scoped,
+        by_host,
+    ];
+    for f in &finds {
+        let r = find(&case, f, "UTC", &mut |_| true).unwrap();
+        assert!(!r.hits.is_empty(), "{f:?} found nothing");
+        for hit in &r.hits {
+            assert_eq!(opened_rows(&case, hit), hit.count, "{f:?}: {hit:?}");
+        }
+    }
+    // A /24 opens what it matches and not its lookalikes, on a relation
+    // with no host column.
+    let (_d, net) = csv_case(
+        "net",
+        "id,v\n1,x 203.0.113.250:443\n2,1203.0.113.7\n3,203.0.113.256\n4,(203.0.113.9)\n5,203.0.113.7.5\n",
+    );
+    let r = find(
+        &net,
+        &req("203.0.113.7", FindMode::Subnet24),
+        "UTC",
+        &mut |_| true,
+    )
+    .unwrap();
+    assert_eq!(r.hits.len(), 1);
+    assert_eq!(r.hits[0].count, 2);
+    assert!(r.hits[0].open.iter().all(|c| c.id != "find-host"));
+    assert_eq!(opened_rows(&net, &r.hits[0]), 2);
+}

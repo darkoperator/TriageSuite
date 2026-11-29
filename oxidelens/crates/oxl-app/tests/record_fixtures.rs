@@ -286,6 +286,28 @@ fn record_fixtures() {
         &cmd::find::find_row_ids(&state, at("find:ids"), &find, 10_000).unwrap(),
     );
 
+    // The engine's wall-time conversions (ruling R-13a), the table the mock's
+    // `zone_to_utc` answers from: a start and an end on the mock's UTC and on
+    // Madrid's clock, and the hour Madrid's clocks went back, refused.
+    let conversions: Vec<Value> = [
+        ("2026-01-05 02:15:00", "UTC", false),
+        ("2026-01-05 02:16:00", "UTC", true),
+        ("2026-01-05 03:14:00", "Europe/Madrid", false),
+        ("2026-01-05 03:14:00", "Europe/Madrid", true),
+        ("2025-10-26 02:30:00", "Europe/Madrid", false),
+    ]
+    .into_iter()
+    .map(|(text, zone, end)| {
+        let answer = g::zone_to_utc(&state, at("utc"), text, zone, end);
+        json!({
+            "text": text, "zone": zone, "end": end,
+            "utc": answer.as_ref().ok(),
+            "error": answer.as_ref().err().map(|e| json!({ "code": e.code, "message": e.message })),
+        })
+    })
+    .collect();
+    write(&scrub, "zone_to_utc", &conversions);
+
     // Stack: the events by Channel, as SQL, and the chips of its rarest.
     let by = vec!["Channel".to_string()];
     let order = oxl_engine::StackOrder::Rarest;

@@ -103,6 +103,7 @@ export const COMMANDS = [
   "grid_row_positions",
   "grid_export",
   "date_range_chip",
+  "zone_to_utc",
   "default_colour_rules",
   "row_view",
   "cell_value",
@@ -215,6 +216,7 @@ export type CommandArgs = {
   grid_row_positions: { queryId: string; slot: string; state: GridState; ids: Array<number> };
   grid_export: { queryId: string; slot: string; state: GridState; path: string; zoneTimes?: string | null };
   date_range_chip: { queryId: string; slot: string; relation: string; column: string; from?: string | null; to?: string | null; zone: string };
+  zone_to_utc: { queryId: string; slot: string; text: string; zone: string; end: boolean };
   default_colour_rules: { queryId: string; slot: string; relation: string };
   row_view: { queryId: string; slot: string; rowId: number; zone: string };
   cell_value: { queryId: string; slot: string; rowId: number; column: string };
@@ -324,6 +326,7 @@ export type CommandResult = {
   grid_row_positions: Array<[number, number | null]>;
   grid_export: ExportReport;
   date_range_chip: Chip;
+  zone_to_utc: string;
   default_colour_rules: Array<ColourRule>;
   row_view: RowView;
   cell_value: CellValue;

@@ -244,7 +244,12 @@ relation, that relation's hits (exactly the hits the answer holds for it),
 set out to search, known before the first. The command's answer is the whole
 `FindResult` after the last, with the same `total`. Each hit's `first` and
 `last` come with `first_shown` and `last_shown` on the zone the window
-sends, as a stack row's do; a `?tz` time is shown as written.
+sends, as a stack row's do; a `?tz` time is shown as written. Each hit also
+carries `open`, the chips that select exactly its rows (ruling R-13b),
+which the window applies as given. A Find's time range is typed on the
+display zone's clock and converted by `zone_to_utc` (ruling R-13a), the
+date-range chip's own conversion: a start as the instant typed, an end as
+the last instant of its second, so a find keeps the rows a chip would.
 It is the one event that carries case text, and the window draws it through
 `displaySafe` and only while its `queryId` is the find the tab shows.
 Stopped (`query_cancel`, a newer find on its slot, the case closing), it

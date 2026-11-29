@@ -67,6 +67,7 @@ handlers![
     [cmd::grid::commands] grid_row_positions,
     [cmd::grid::commands] grid_export,
     [cmd::grid::commands] date_range_chip,
+    [cmd::grid::commands] zone_to_utc,
     [cmd::grid::commands] default_colour_rules,
     [cmd::row::commands] row_view,
     [cmd::row::commands] cell_value,

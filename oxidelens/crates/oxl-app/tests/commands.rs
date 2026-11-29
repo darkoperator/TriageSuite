@@ -674,6 +674,39 @@ fn date_range_chip_converts_from_the_zone() {
     assert_eq!(err.code, "invalid");
 }
 
+/// Ruling R-13a: a Find's typed bounds go through the date-range chip's own
+/// conversion. Madrid is UTC+1 in January; a start is the instant itself,
+/// an end the last instant of its second, as the chip's `lt to + 1 s`; the
+/// hour the clocks went back (2025-10-26 02:00-03:00 in Madrid) is refused
+/// with the engine's words.
+#[test]
+fn zone_to_utc_converts_as_the_date_range_chip_does() {
+    let l = loaded();
+    let madrid = "Europe/Madrid";
+    let start = g::zone_to_utc(&l.state, at("utc"), "2026-01-05 03:14:00", madrid, false).unwrap();
+    assert_eq!(start, "2026-01-05T02:14:00.000000Z");
+    let end = g::zone_to_utc(&l.state, at("utc"), "2026-01-05 03:14:00", madrid, true).unwrap();
+    assert_eq!(end, "2026-01-05T02:14:00.999999Z");
+    let err =
+        g::zone_to_utc(&l.state, at("utc"), "2025-10-26 02:30:00", madrid, false).unwrap_err();
+    assert_eq!(err.code, "invalid");
+    assert!(
+        err.message.contains(
+            "2025-10-26 02:30:00 happened twice in Europe/Madrid, at 2025-10-26T00:30:00.000000Z and at 2025-10-26T01:30:00.000000Z UTC"
+        ),
+        "{}",
+        err.message
+    );
+    assert!(
+        err.message
+            .contains("choose a time outside the repeated hour"),
+        "{}",
+        err.message
+    );
+    let err = g::zone_to_utc(&l.state, at("utc"), "not a time", madrid, false).unwrap_err();
+    assert_eq!(err.code, "invalid");
+}
+
 #[test]
 fn default_colour_rules_for_hayabusa_only() {
     let l = loaded();

@@ -226,6 +226,12 @@ export const dateRangeChip = (
   call<CommandResult["date_range_chip"]>(
     "date_range_chip", { queryId, slot, relation, column, from, to, zone } satisfies Args<"date_range_chip">,
   );
+/**
+ * A wall time typed on `zone`'s clock as UTC text, by the date-range chip's own conversion; `end` gives the last instant
+ * of that second (the chip's upper bound, made inclusive). A time the clock showed twice or skipped is refused.
+ */
+export const zoneToUtc = (text: string, zone: string, end: boolean, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["zone_to_utc"]>("zone_to_utc", { queryId, slot, text, zone, end } satisfies Args<"zone_to_utc">);
 export const defaultColourRules = (relation: string, slot: string, queryId = newQueryId()) =>
   call<CommandResult["default_colour_rules"]>(
     "default_colour_rules", { queryId, slot, relation } satisfies Args<"default_colour_rules">,

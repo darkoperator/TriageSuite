@@ -992,6 +992,15 @@ const handlers: Handlers = {
         : { column: a.column, op: a.from ? "gte" : "lte", value: (a.from ?? a.to)!, case_sensitive: false };
       return { id: `range-${a.column}`, label: `${a.column}: ${a.from ?? "…"} to ${a.to ?? "…"}`, enabled: true, origin: "date_range", filter };
     }),
+  // The engine's recorded conversions (`zone_to_utc.json`), looked up as asked: the mock converts no time itself.
+  zone_to_utc: (a) =>
+    read(a.slot, a.queryId, () => {
+      const hit =
+        fx.zoneToUtc().find((c) => c.text === a.text && c.zone === a.zone && c.end === a.end) ??
+        fail("invalid", `the mock has no recorded conversion of ${JSON.stringify(a.text)} on ${a.zone}`);
+      if (hit.error !== null) fail(hit.error.code as CmdCode, hit.error.message);
+      return hit.utc!;
+    }),
   default_colour_rules: (a) => read(a.slot, a.queryId, () => colourRulesFor(a.relation)),
 
   // one row

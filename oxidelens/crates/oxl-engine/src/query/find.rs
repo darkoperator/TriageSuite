@@ -33,7 +33,7 @@ use crate::filter::{compile_filter, literal_eq_sql, null_safe, FilterNode, Leaf,
 use crate::overview::{ScanEvent, ScanHook, HELD_FN};
 use crate::search::{compile_search, Search, SearchExpr, SearchOptions, Term};
 use crate::time::parse_utc_text;
-use crate::view::{instant_shown, with_commas, MAX_ACTION_ROWS};
+use crate::view::{instant_shown, with_commas, Chip, ChipOrigin, MAX_ACTION_ROWS, MAX_CHIP_LABEL};
 use duckdb::types::Value as SqlValue;
 use duckdb::{params_from_iter, Connection};
 use std::collections::BTreeSet;
@@ -98,6 +98,11 @@ pub struct FindHit {
     /// `unknown` time was compared with `from`/`to` as written.
     #[cfg_attr(feature = "ts", ts(as = "Option<crate::ts::TimeSemanticsTs>"))]
     pub time_semantics: Option<TimeSemantics>,
+    /// The chips that open exactly this hit's rows in the relation's grid
+    /// (ruling R-13b): the cell match on `column` as the find tests it, the
+    /// host (or no host), and the find's time bounds on the primary time.
+    /// Applied as given, they select `count` rows.
+    pub open: Vec<Chip>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -394,20 +399,7 @@ pub(super) fn cells_sql(
         time_semantics: None,
         origin: None,
     };
-    let (op, value, case_sensitive) = match (req.mode, prefix) {
-        (FindMode::Subnet24, Some(prefix)) => (Op::Regex, subnet_pattern(&prefix), true),
-        (FindMode::Exact, _) => (Op::Eq, req.value.clone(), false),
-        (FindMode::Contains | FindMode::Subnet24, _) => (Op::Contains, req.value.clone(), false),
-    };
-    let test = compile_filter(
-        &FilterNode::Leaf(Leaf {
-            column: CELL.into(),
-            op,
-            value: serde_json::Value::String(value),
-            case_sensitive,
-        }),
-        &[cell],
-    )?;
+    let test = compile_filter(&FilterNode::Leaf(cell_test(req, CELL)?), &[cell])?;
 
     params.extend(scope.params.iter().cloned());
     params.extend(rows.params);
@@ -426,6 +418,119 @@ pub(super) fn cells_sql(
         rows_sql = rows.sql,
         test_sql = test.sql,
     )))
+}
+
+/// The leaf a cell of `column` matches `req` by: `eq` (`Exact`) or
+/// `contains` (`Contains`) without regard to case, or the /24's boundary
+/// regex (`Subnet24`). The find's second stage and a hit's `open` chips
+/// both take it from here, so the rows a hit opens are the rows it counts.
+fn cell_test(req: &FindRequest, column: &str) -> Result<Leaf> {
+    let (op, value, case_sensitive) = match req.mode {
+        FindMode::Subnet24 => (Op::Regex, subnet_pattern(&subnet_prefix(&req.value)?), true),
+        FindMode::Exact => (Op::Eq, req.value.clone(), false),
+        FindMode::Contains => (Op::Contains, req.value.clone(), false),
+    };
+    Ok(Leaf {
+        column: column.to_string(),
+        op,
+        value: serde_json::Value::String(value),
+        case_sensitive,
+    })
+}
+
+/// `text` cut to `MAX_CHIP_LABEL` characters, with an ellipsis when cut.
+fn chip_label(text: String) -> String {
+    if text.chars().count() <= MAX_CHIP_LABEL {
+        return text;
+    }
+    let mut cut: String = text.chars().take(MAX_CHIP_LABEL - 1).collect();
+    cut.push('…');
+    cut
+}
+
+fn chip(id: &str, label: String, origin: ChipOrigin, filter: FilterNode) -> Chip {
+    Chip {
+        id: id.to_string(),
+        label: chip_label(label),
+        enabled: true,
+        origin,
+        filter,
+    }
+}
+
+/// The chips that open exactly the rows of one hit (`FindHit::open`): the
+/// cell match on `column`; on a relation with a host column, that host, or
+/// for a hit with no host the rows whose host is NULL (an empty text is a
+/// host of its own, as the find groups them); and the find's time bounds
+/// on the primary time, as it applied them.
+fn hit_chips(
+    req: &FindRequest,
+    scope: &Scope,
+    column: &str,
+    host: Option<&str>,
+) -> Result<Vec<Chip>> {
+    let leaf = |column: &str, op: Op, value: serde_json::Value, case_sensitive: bool| {
+        FilterNode::Leaf(Leaf {
+            column: column.to_string(),
+            op,
+            value,
+            case_sensitive,
+        })
+    };
+    let text = |v: &str| serde_json::Value::String(v.to_string());
+    let matched = match req.mode {
+        FindMode::Exact => format!("{column} = \"{}\"", req.value),
+        FindMode::Contains => format!("{column} contains \"{}\"", req.value),
+        FindMode::Subnet24 => format!("{column} in {}.0/24", subnet_prefix(&req.value)?),
+    };
+    let mut out = vec![chip(
+        "find-match",
+        matched,
+        ChipOrigin::Cell,
+        FilterNode::Leaf(cell_test(req, column)?),
+    )];
+    if let Some(h) = &scope.relation.host_column {
+        out.push(match host {
+            Some(host) => chip(
+                "find-host",
+                format!("{h} = {host}"),
+                ChipOrigin::Cell,
+                leaf(h, Op::Eq, text(host), true),
+            ),
+            None => chip(
+                "find-host",
+                format!("{h} has no host"),
+                ChipOrigin::Cell,
+                FilterNode::And(vec![
+                    leaf(h, Op::IsEmpty, serde_json::Value::Null, false),
+                    leaf(h, Op::Ne, text(""), true),
+                ]),
+            ),
+        });
+    }
+    let from = req.from.as_deref().map(utc_bound).transpose()?;
+    let to = req.to.as_deref().map(utc_bound).transpose()?;
+    if let (Some(time), true) = (&scope.relation.primary_time, from.is_some() || to.is_some()) {
+        let mut bounds = Vec::new();
+        if let Some(from) = &from {
+            bounds.push(leaf(time, Op::Gte, text(from), false));
+        }
+        if let Some(to) = &to {
+            bounds.push(leaf(time, Op::Lte, text(to), false));
+        }
+        let label = format!(
+            "{time} {} → {} UTC",
+            from.as_deref().unwrap_or("…"),
+            to.as_deref().unwrap_or("…")
+        );
+        let filter = if bounds.len() == 1 {
+            bounds.remove(0)
+        } else {
+            FilterNode::And(bounds)
+        };
+        out.push(chip("find-time", label, ChipOrigin::DateRange, filter));
+    }
+    Ok(out)
 }
 
 /// The hits of `req` in one relation, ordered by column and host.
@@ -462,10 +567,12 @@ fn relation_hits(
                 EngineError::Internal(format!("find produced an unknown cell index {index}"))
             })?;
         let (first, last): (Option<String>, Option<String>) = (row.get(3)?, row.get(4)?);
+        let host: Option<String> = row.get(1)?;
         out.push(FindHit {
+            open: hit_chips(req, scope, &column.name, host.as_deref())?,
             relation: scope.relation.name.clone(),
             column: column.name.clone(),
-            host: row.get(1)?,
+            host,
             count: as_count(row.get(2)?),
             first_shown: shown(&first),
             last_shown: shown(&last),

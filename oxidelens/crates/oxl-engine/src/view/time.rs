@@ -106,6 +106,34 @@ pub fn groups_view(
     })
 }
 
+/// `text`, a wall time `YYYY-MM-DD HH:MM:SS` on `zone`'s clock, as UTC R1
+/// text, by the conversion a date-range chip makes of its bounds
+/// (`zone::local_to_utc`): a time the clock showed twice, or skipped, is
+/// refused with the chip's own words, never resolved by guessing. With
+/// `end`, the answer is the last instant of that second, the inclusive
+/// form of the chip's upper bound (`lt to + 1 s`), so a find bounded by it
+/// keeps the same rows the chip does; at 9999-12-31 23:59:59, where the
+/// chip bounds by the second itself, so does this.
+///
+/// `Invalid` for an unknown zone or text that is not such a time.
+pub fn zone_to_utc(text: &str, zone: &str, end: bool) -> Result<String> {
+    check_zone(zone)?;
+    let at = instant(text, true, zone)?;
+    if !end {
+        return Ok(at);
+    }
+    Ok(next_second(&at)
+        .and_then(|next| just_before(&next))
+        .unwrap_or(at))
+}
+
+/// R1 text one microsecond before `r1` (R1 text keeps microseconds).
+fn just_before(r1: &str) -> Option<String> {
+    let at = NaiveDateTime::parse_from_str(r1, "%Y-%m-%dT%H:%M:%S%.fZ").ok()?;
+    let before = at.checked_sub_signed(TimeDelta::microseconds(1))?;
+    crate::time::parse_utc_text(&before.format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string())
+}
+
 /// A date-range chip on the timestamp `column` of `relation`, from `from`
 /// to `to` inclusive of its whole last second, both `YYYY-MM-DD HH:MM:SS`
 /// on the display zone's clock; at least one is needed. A `utc` column's

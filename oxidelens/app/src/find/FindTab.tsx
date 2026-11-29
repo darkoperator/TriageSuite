@@ -2,8 +2,8 @@
 // *Find…* (empty) or from F on a grid cell (that cell's value, exact, searched at once). It is not saved with the tabs.
 //
 // Inputs: the value, exact / contains / /24, the hosts (all, or some of the case's), and a time range typed in the
-// display zone. The range is sent as UTC text: the engine converts each bound through the date-range chip's own
-// command (`date_range_chip` on a UTC timestamp column, one bound at a time), and the screen reads the bound it wrote.
+// display zone. The range is sent as UTC text the engine converts (`zone_to_utc`, ruling R-13a): the start as the
+// instant typed, the end as the last instant of its second, as a date-range chip bounds it.
 //
 // The find streams (ruling Q8): `find_run` on the tab's slot sends `find-progress` after each relation, drawn only while
 // its query id is the find shown, and answers the whole `FindResult` last. A newer find, or *Cancel*, stops the one
@@ -14,7 +14,7 @@
 // A write to the case keeps what is drawn: a change that can move the data (a load, a catalog change, the zone) says
 // the lines may be out of date and offers to find again; the preview of the merged list follows every write.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { columns as readColumns, dateRangeChip, findRowIds, findRun, isCmdError, markSet, mergedPage, newQueryId, onFindProgress, queryCancel } from "../api";
+import { findRowIds, findRun, isCmdError, markSet, mergedPage, newQueryId, onFindProgress, queryCancel, zoneToUtc } from "../api";
 import type { FindHit } from "../contract/generated/FindHit";
 import type { FindMode } from "../contract/generated/FindMode";
 import type { FindProgress } from "../contract/generated/FindProgress";
@@ -78,18 +78,6 @@ function useDataEpoch(change: { generation: number; kinds: string[] }): number {
   const epoch = change.kinds.every((k) => KEEPS_DATA.has(k)) ? seen.epoch : seen.epoch + 1;
   setSeen({ generation: change.generation, epoch });
   return epoch;
-}
-
-/** The UTC timestamp column the engine converts typed bounds on: the first relation whose primary time is one. */
-async function conversionColumn(relations: ReadonlyArray<{ name: string; primary_time: string | null }>, slot: string, live: () => boolean) {
-  for (const r of relations) {
-    if (r.primary_time === null) continue;
-    const cols = await readColumns(r.name, slot);
-    if (!live()) return null;
-    const c = cols.find((x) => x.name === r.primary_time);
-    if (c && c.sql_type === "TIMESTAMP" && c.time_semantics === "utc") return { relation: r.name, column: c.name };
-  }
-  throw new Error("no dataset has a UTC primary time to convert the time range with");
 }
 
 export default function FindTab({ tab, active }: { tab: Tab; active: boolean }): ReactNode {
@@ -180,17 +168,10 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       let request: FindRequest;
       try {
         const bounds: Array<string | null> = [null, null];
-        if (input.from !== "" || input.to !== "") {
-          const on = await conversionColumn(summary.relations, `${slot}:time`, mine);
-          if (on === null) return;
-          for (const [i, text] of [input.from, input.to].entries()) {
-            if (text === "") continue;
-            const chip = await dateRangeChip(on.relation, on.column, text, null, zone, `${slot}:time`);
-            if (!mine()) return;
-            const f = chip.filter;
-            if (!("op" in f) || f.op !== "gte" || typeof f.value !== "string") throw new Error("the engine gave no UTC time for the range");
-            bounds[i] = f.value;
-          }
+        for (const [i, text] of [input.from, input.to].entries()) {
+          if (text === "") continue;
+          bounds[i] = await zoneToUtc(text, zone, i === 1, `${slot}:time`);
+          if (!mine()) return;
         }
         request = { value: input.value, mode: input.mode, hosts: input.hosts, from: bounds[0], to: bounds[1] };
         setRun((r) => (r?.queryId === id ? { ...r, request } : r));
@@ -211,7 +192,7 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
         fail(e);
       }
     },
-    [stopRunning, renameTab, tab.id, summary.relations, slot, zone],
+    [stopRunning, renameTab, tab.id, slot, zone],
   );
   const findNow = () => void start({ value, mode, hosts, from, to });
 
@@ -284,7 +265,6 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   const shownPreview = preview !== null && preview.base === previewBase ? preview : null;
 
   // ---- drawing -------------------------------------------------------------------------------------------------------------
-  const relationInfo = (name: string) => summary.relations.find((r) => r.name === name);
   const running = run !== null && run.result === null && run.error === null && !run.stopped;
   const stoppedEarly = run !== null && (run.stopped || run.result?.cancelled === true);
   const hitRelations = new Set((run?.hits ?? []).map((h) => h.relation)).size;
@@ -443,7 +423,7 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
           </thead>
           <tbody>
             {(run?.hits ?? []).map((h) => {
-              const rows = request === null ? null : hitRowsTab(h, request, relationInfo(h.relation));
+              const rows = hitRowsTab(h);
               return (
                 <tr key={`${h.relation}\u0000${h.column}\u0000${h.host ?? ""}`}>
                   <td className="find-name">{displaySafe(h.relation)}</td>
@@ -453,11 +433,9 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
                   <td>{time(h.first_shown, h.time_semantics)}</td>
                   <td>{time(h.last_shown, h.time_semantics)}</td>
                   <td className="find-open">
-                    {rows !== null ? (
-                      <button type="button" className="link-button" aria-label={`rows of ${displaySafe(h.relation)} ${displaySafe(h.column)}`} onClick={() => openScoped(rows)}>rows →</button>
-                    ) : allOfThem !== null ? (
-                      <button type="button" className="link-button" title="A /24 find's rows are listed with every hit" onClick={() => openScoped(allOfThem)}>in all hits →</button>
-                    ) : null}
+                    <button type="button" className="link-button" aria-label={`rows of ${displaySafe(h.relation)} ${displaySafe(h.column)} ${h.host === null ? "no host" : displaySafe(h.host)}`} onClick={() => openScoped(rows)}>
+                      rows →
+                    </button>
                   </td>
                 </tr>
               );

@@ -14,7 +14,7 @@ import type { MergedSource } from "../contract/generated/MergedSource";
 import { MAX_ACTION_ROWS } from "../contract/generated/limits";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
-import { findRowIdsIp, findRunIp } from "../test/fixtures";
+import { findRowIdsIp, findRunIp, zoneToUtc } from "../test/fixtures";
 
 vi.mock("../grid/measure", () => ({ measureText: vi.fn(() => 50) }));
 vi.mock("../dialogs", () => ({ pickNewCasePath: vi.fn(), pickCaseFile: vi.fn(), pickRunFolder: vi.fn(), pickCsvFile: vi.fn() }));
@@ -333,5 +333,48 @@ describe("find everywhere", () => {
     const opened = callsOf("merged_page").at(-1)!.args as { source: MergedSource; slot: string };
     expect(opened.source).toEqual({ find: { value: IP, mode: "exact", hosts: [], from: null, to: null } });
     expect(opened.slot).toMatch(/:merged:0$/);
+  });
+
+  it("rows_opens_exactly_the_chips_the_engine_gave_the_hit", async () => {
+    const user = await openCase();
+    await find(user, IP);
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    const hit = hitsOf("evtxtriage_events")[0];
+    expect(hit.open.length).toBeGreaterThan(0);
+    await user.click(within(results()).getByRole("button", { name: "rows of evtxtriage_events RemoteHost WS01" }));
+    await screen.findByRole("tab", { name: /^evtxtriage_events · /, selected: true });
+    await waitFor(() => expect(callsOf("grid_page").some((c) => (c.args as { state: GridState }).state.relation === "evtxtriage_events")).toBe(true));
+    const state = callsOf("grid_page").map((c) => (c.args as { state: GridState }).state).find((st) => st.relation === "evtxtriage_events")!;
+    // Applied exactly as given: no chip added, dropped or rebuilt, and no host scope of the screen's own.
+    expect(state.chips).toEqual(hit.open);
+    expect(state.hosts).toEqual([]);
+  });
+
+  it("a_time_range_is_sent_as_the_engines_utc", async () => {
+    const user = await openCase();
+    await user.click(screen.getByRole("button", { name: "Find…" }));
+    await screen.findByRole("tab", { name: "Find", selected: true });
+    await user.type(within(findPanel()).getByRole("textbox", { name: "Find value" }), IP);
+    await user.click(within(findPanel()).getByRole("button", { name: "time: any ▾" }));
+    const range = within(findPanel()).getByRole("group", { name: "Time range" });
+    await user.type(within(range).getByRole("textbox", { name: "From" }), "2026-01-05 02:15:00");
+    await user.type(within(range).getByRole("textbox", { name: "To" }), "2026-01-05 02:16:00");
+    await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(callsOf("find_run")).toHaveLength(1));
+    // The engine converts both bounds: the start as typed, the end to the last instant of its second.
+    expect(callsOf("zone_to_utc").map((c) => { const a = c.args as { text: string; zone: string; end: boolean }; return [a.text, a.zone, a.end]; })).toEqual([
+      ["2026-01-05 02:15:00", "UTC", false],
+      ["2026-01-05 02:16:00", "UTC", true],
+    ]);
+    const table = zoneToUtc();
+    const request = (callsOf("find_run")[0].args as { request: FindRequest }).request;
+    expect([request.from, request.to]).toEqual([table[0].utc, table[1].utc]);
+
+    // A time the engine refuses (the clocks went back) is shown in its words, and nothing is searched.
+    const refused = table.find((c) => c.error !== null)!;
+    overrideCommand("zone_to_utc", () => Promise.reject(refused.error));
+    await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("happened twice in Europe/Madrid"));
+    expect(callsOf("find_run")).toHaveLength(1);
   });
 });

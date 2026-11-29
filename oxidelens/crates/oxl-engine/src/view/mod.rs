@@ -46,7 +46,7 @@ pub use saved::{
     MAX_VIEW_PATTERN, MIN_COLUMN_WIDTH,
 };
 pub use split::{split_value, ValuePart, MAX_PARTS};
-pub use time::{date_range_chip, groups_view, histogram_view, GroupView};
+pub use time::{date_range_chip, groups_view, histogram_view, zone_to_utc, GroupView};
 pub(crate) use time::{instant_range_chip, instant_shown, random_hex};
 pub use values::{values, ValueCount, ValueOrder};
 

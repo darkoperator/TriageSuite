@@ -80,6 +80,7 @@ pub const COMMANDS: &[&str] = &[
     "grid_row_positions",
     "grid_export",
     "date_range_chip",
+    "zone_to_utc",
     "default_colour_rules",
     "row_view",
     "cell_value",
@@ -374,6 +375,10 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
                 to: Option<String>,
                 zone: String,
             ) -> Chip
+        ),
+        read!(
+            c,
+            zone_to_utc(text: String, zone: String, end: bool) -> String
         ),
         read!(c, default_colour_rules(relation: String) -> Vec<ColourRule>),
         read!(c, row_view(rowId: i64, zone: String) -> RowView),

@@ -58,6 +58,7 @@ import rowViewFirstJson from "./fixtures/row_view_first.json";
 import sessionsJson from "./fixtures/sessions.json";
 import viewsListJson from "./fixtures/views_list.json";
 import overviewRelationsJson from "./fixtures/overview_relations.json";
+import zoneToUtcJson from "./fixtures/zone_to_utc.json";
 
 /** `T` with string literals widened to `string`, number and boolean literals likewise, and tuples as arrays: what JSON infers. */
 type Widen<T> = T extends string
@@ -92,6 +93,15 @@ export interface RecordedRelation {
   time_us: Array<number | null>;
 }
 
+/** One wall-time conversion the engine made (`zone_to_utc`): its UTC text, or its refusal. */
+export interface RecordedConversion {
+  text: string;
+  zone: string;
+  end: boolean;
+  utc: string | null;
+  error: { code: string; message: string } | null;
+}
+
 /** One loader per recorded file (by its name without `.json`). */
 export const FIXTURES = {
   attention: () => copy<CheckRun[]>(attentionJson),
@@ -123,6 +133,8 @@ export const FIXTURES = {
   row_view_first: () => copy<RowView>(rowViewFirstJson),
   sessions: () => copy<Session[]>(sessionsJson),
   views_list: () => copy<ViewListing<SavedView>>(viewsListJson),
+  /** The engine's answers to `zone_to_utc` for a few wall times: the table the mock answers from. */
+  zone_to_utc: () => copy<RecordedConversion[]>(zoneToUtcJson),
 } as const;
 
 export const attention = FIXTURES.attention;
@@ -151,3 +163,4 @@ export const hostileRecordValues = FIXTURES.hostile_record_values;
 export const rowViewFirst = FIXTURES.row_view_first;
 export const sessions = FIXTURES.sessions;
 export const viewsList = FIXTURES.views_list;
+export const zoneToUtc = FIXTURES.zone_to_utc;
