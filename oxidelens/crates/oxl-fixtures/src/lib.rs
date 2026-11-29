@@ -1399,9 +1399,10 @@ pub fn empty_dataset(dir: &Path) -> PathBuf {
 }
 
 /// The header of [`attention_run`]'s event files: the columns of
-/// [`EVTX_REAL_HEADER`] the Needs-attention checks read.
+/// [`EVTX_REAL_HEADER`] the Needs-attention checks and the notebook's
+/// starter queries read, in its order.
 pub const ATTENTION_EVTX_HEADER: &str =
-    "EventRecordId,TimeCreated,EventId,Channel,Computer,MapDescription,SourceFile";
+    "EventRecordId,TimeCreated,EventId,Provider,Channel,Computer,MapDescription,UserName,SourceFile";
 
 /// The channel EvtxTriage names Sysmon's log by, as a real run has it.
 pub const SYSMON_CHANNEL: &str = "Microsoft-Windows-Sysmon/Operational";
@@ -1478,7 +1479,10 @@ const ATTENTION_APPLICATION: [&str; 12] = [
 ///
 /// **WS01 `evtxtriage_events`**, 48 events, typed `EventRecordId`
 /// (UBIGINT), `TimeCreated` (TIMESTAMP, UTC) and `EventId` (BIGINT), every
-/// value converting. Each channel has its own `SourceFile` under
+/// value converting. `Provider` names each event's provider and `UserName`
+/// is `ACME\svc_backup` on each 4624 and empty otherwise, for the notebook's
+/// starter queries that read them; no check reads either. Each channel has
+/// its own `SourceFile` under
 /// `C:\Windows\System32\winevt\Logs\`, its `EventRecordId`s rising with time:
 ///
 /// - `Security` (`Security.evtx`), 12 events, EventId 4624 except one 1102:
@@ -1557,14 +1561,21 @@ pub fn attention_run(dir: &Path) -> PathBuf {
     let srv = "Processed-SRV01-20260120000000";
     let logs = r"C:\Windows\System32\winevt\Logs";
     let event = |id: u32, time: &str, event_id: u32, channel: &str, host: &str, file: &str| {
-        let description = match event_id {
-            1102 => "Audit log cleared",
-            4624 => "Successful logon",
-            7036 => "Service state changed",
-            1 => "Process creation",
-            _ => "Application event",
+        let (provider, description) = match event_id {
+            1102 => ("Microsoft-Windows-Eventlog", "Audit log cleared"),
+            4624 => ("Microsoft-Windows-Security-Auditing", "Successful logon"),
+            7036 => ("Service Control Manager", "Service state changed"),
+            1 => ("Microsoft-Windows-Sysmon", "Process creation"),
+            _ => ("Application Error", "Application event"),
         };
-        format!(r"{id},{time}.0000000Z,{event_id},{channel},{host},{description},{logs}\{file}")
+        let user = if event_id == 4624 {
+            r"ACME\svc_backup"
+        } else {
+            ""
+        };
+        format!(
+            r"{id},{time}.0000000Z,{event_id},{provider},{channel},{host},{description},{user},{logs}\{file}"
+        )
     };
     let mut ws01: Vec<String> = ATTENTION_SECURITY
         .iter()

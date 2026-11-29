@@ -14,6 +14,7 @@ pub mod error;
 pub mod filter;
 pub mod listing;
 pub mod load;
+pub mod notebook;
 pub mod query;
 pub mod record;
 pub mod search;
@@ -45,6 +46,12 @@ pub use load::{
     conversion_counts, load_file, load_run, load_run_with, relation_name_for_file, remove_source,
     sessions, sources, ConversionCount, FileOptions, LoadReport, LoadedRelation, RemoveReport,
     RunOptions, Session, SessionRelation, SkippedDataset, SourceInfo, Superseded,
+};
+pub use notebook::{
+    fill, notebook_add, notebook_edit, notebook_export, notebook_import, notebook_list,
+    notebook_move, notebook_remove, params_of, starter, starter_header, ImportReport, ImportSkip,
+    NotebookQuery, NotebookSet, StarterHeader, MAX_NOTEBOOK_DESCRIPTION, MAX_NOTEBOOK_FILE_BYTES,
+    MAX_NOTEBOOK_QUERIES, MAX_NOTEBOOK_TITLE,
 };
 pub use query::{
     anchor_of, around, count, describe, find, group_filter, groups, histogram, merged_rows, page,
