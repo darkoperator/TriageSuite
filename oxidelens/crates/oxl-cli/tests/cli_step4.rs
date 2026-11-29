@@ -396,13 +396,121 @@ fn notebook_edit_move_export_and_import_round_trip() {
         (v["data"]["added"].as_i64(), v["data"]["skipped"].as_i64()),
         (Some(2), Some(0))
     );
-    let (_, shown) = ox(&["--case", &q, "notebook", "show", "case:1"]);
-    assert_eq!(shown["data"]["agent"], true);
-    assert_eq!(inner(&shown["data"]["untrusted"])["title"], "Second");
-    assert_eq!(
-        inner(&shown["data"]["untrusted"])["description"],
-        "about two"
+    // The whole ordered list, both sides: title, SQL and description.
+    let want = vec![
+        (
+            "Second".to_string(),
+            "SELECT 2 AS two".to_string(),
+            "about two".to_string(),
+        ),
+        (
+            "One".to_string(),
+            "SELECT 1 AS one".to_string(),
+            String::new(),
+        ),
+    ];
+    assert_eq!(case_queries(&p), want);
+    assert_eq!(case_queries(&q), want);
+    // Everything the agent imported is labelled.
+    let (_, list) = ox(&["--case", &q, "notebook", "list", "--limit", "1000"]);
+    let agent: Vec<bool> = list["data"]["queries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["set"] == "case")
+        .map(|x| x["agent"].as_bool().unwrap())
+        .collect();
+    assert_eq!(agent, [true, true]);
+}
+
+/// The case's own queries in order, as (title, SQL, description).
+fn case_queries(p: &str) -> Vec<(String, String, String)> {
+    let (_, list) = ox(&["--case", p, "notebook", "list", "--limit", "1000"]);
+    let keys: Vec<String> = list["data"]["queries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|q| q["set"] == "case")
+        .map(|q| q["key"].as_str().unwrap().to_string())
+        .collect();
+    keys.iter()
+        .map(|k| {
+            let (code, shown) = ox(&["--case", p, "notebook", "show", k]);
+            assert_eq!(code, 0, "{shown}");
+            let t = inner(&shown["data"]["untrusted"]);
+            let get = |f: &str| t[f].as_str().unwrap().to_string();
+            (get("title"), get("sql"), get("description"))
+        })
+        .collect()
+}
+
+#[test]
+fn notebook_export_over_an_existing_file_replaces_it_and_leaves_no_partial() {
+    let (d, p) = two_hosts_case();
+    let out = d.path().join("book.json");
+    std::fs::write(&out, "old content, not a notebook").unwrap();
+    add_query(&p, &[], "Fresh", "SELECT 1 AS one");
+    let (code, v) = ox(&["--case", &p, "notebook", "export", &out.to_string_lossy()]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["queries"], 1);
+    let text = std::fs::read_to_string(&out).unwrap();
+    assert!(!text.contains("old content"), "{text}");
+    assert!(
+        text.contains("Fresh") && text.contains("SELECT 1 AS one"),
+        "{text}"
     );
+    assert!(!d.path().join("book.json.partial").exists());
+    // And the file reads back.
+    let q = d
+        .path()
+        .join("c.case.duckdb")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(ox(&["case", "new", &q, "--name", "C"]).0, 0);
+    let (code, v) = ox(&["--case", &q, "notebook", "import", &out.to_string_lossy()]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["added"], 1);
+}
+
+#[test]
+fn stack_sql_refuses_limit_and_offset() {
+    let (_d, p) = two_hosts_case();
+    for extra in [["--limit", "1"], ["--offset", "1"]] {
+        let mut args = vec![
+            "--case",
+            p.as_str(),
+            "stack",
+            "evtxtriage_events",
+            "--by",
+            "UserName",
+            "--sql",
+        ];
+        args.extend(extra);
+        let (code, v) = ox(&args);
+        assert_eq!(
+            (code, v["error"]["code"].as_str()),
+            (2, Some("invalid")),
+            "{v}"
+        );
+        let msg = inner(&v["error"]["untrusted"])["message"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(msg.contains(extra[0]), "{msg}");
+    }
+    // Without --sql they still page.
+    let (code, v) = ox(&[
+        "--case",
+        &p,
+        "stack",
+        "evtxtriage_events",
+        "--by",
+        "UserName",
+        "--limit",
+        "1",
+    ]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["rows"], 1);
 }
 
 #[test]

@@ -170,7 +170,7 @@ pub fn execute(cli: &Cli) -> Result<Reply> {
             query,
             page,
             ..
-        } => read::stack(&ctx, relation, by, *order, query, page),
+        } => read::stack(&ctx, relation, by, *order, query, &page.page()),
         Command::Find(args) => read::find(&ctx, args),
         Command::Around(args) => read::around(&ctx, args),
         Command::Row { id } => read::row(&ctx, *id),

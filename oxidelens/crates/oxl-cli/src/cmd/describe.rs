@@ -67,7 +67,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "stack",
-        "Distinct value combinations and their host spread: stack <relation> --by a,b [--order rarest|commonest] [--sql] [QUERY] [--limit N] [--offset N]. Values longer than cell_chars are cut (cells_clipped). --sql prints the SELECT that gives the whole stack, every combination, to keep or run with query; --limit and --offset do not apply to it",
+        "Distinct value combinations and their host spread: stack <relation> --by a,b [--order rarest|commonest] [--sql] [QUERY] [--limit N] [--offset N]. Values longer than cell_chars are cut (cells_clipped). --sql prints the SELECT that gives the whole stack, every combination, to keep or run with query; it takes no --limit or --offset (refused with --sql)",
     ),
     (
         "find",

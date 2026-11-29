@@ -109,13 +109,13 @@ pub enum Command {
         #[arg(long, value_enum, default_value_t = StackOrderArg::Rarest)]
         order: StackOrderArg,
         /// Print the SELECT that gives the stack, every combination and not
-        /// a page, to keep or run with `query`; --limit and --offset do not apply.
+        /// a page, to keep or run with `query`; it takes no --limit or --offset.
         #[arg(long)]
         sql: bool,
         #[command(flatten)]
         query: QueryArgs,
         #[command(flatten)]
-        page: PageArgs,
+        page: StackPageArgs,
     },
     /// Find a value in every relation.
     Find(FindArgs),
@@ -278,6 +278,27 @@ pub struct RowsPageArgs {
 
 impl RowsPageArgs {
     /// The page asked for, the defaults where a flag was left out.
+    pub fn page(&self) -> PageArgs {
+        PageArgs {
+            limit: self.limit.unwrap_or(DEFAULT_LIMIT),
+            offset: self.offset.unwrap_or(0),
+        }
+    }
+}
+
+/// `--limit` and `--offset` of `stack`: refused with `--sql`, which prints
+/// every combination and so has no page.
+#[derive(Args, Debug)]
+pub struct StackPageArgs {
+    /// Rows to return, at least 1; not with --sql.
+    #[arg(long, conflicts_with = "sql", value_parser = clap::value_parser!(u32).range(1..))]
+    limit: Option<u32>,
+    /// Rows to skip; not with --sql.
+    #[arg(long, conflicts_with = "sql")]
+    offset: Option<u64>,
+}
+
+impl StackPageArgs {
     pub fn page(&self) -> PageArgs {
         PageArgs {
             limit: self.limit.unwrap_or(DEFAULT_LIMIT),
