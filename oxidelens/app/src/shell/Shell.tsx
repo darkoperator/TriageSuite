@@ -328,7 +328,7 @@ export default function Shell() {
       const sentAt = recentGen.current;
       settingsGet().then((r) => (adoptSettings(r.settings, sentAt), setActor(r.actor)), reportError); // the open put the case first in `recent`
     },
-    [adoptSettings, putHighlight, readSessionsNow, reportError, store],
+    [adoptSettings, putHighlight, readSessionsNow, reportError, setRightPane, store],
   );
 
   // A write changed the case: re-read what is shown. Tabs, filters, selection and scroll are not touched.
@@ -538,7 +538,7 @@ export default function Shell() {
             highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpoch: caseEpochNow,
           }
         : null,
-    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpochNow],
+    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setRightPane, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpochNow],
   );
 
   const dismissNote = damaged && (
