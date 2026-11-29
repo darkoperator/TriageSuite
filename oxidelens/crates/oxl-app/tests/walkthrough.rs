@@ -65,20 +65,22 @@ mod common;
 use common::{grid, state, Recorder};
 use oxl_app::cmd::record::{self as r, CaseRecord, NameQuery, RecordQuery, RecordSpec};
 use oxl_app::cmd::{self, case, grid as g, load, row, views, At};
-use oxl_app::events::{FIND_PROGRESS, JOB_FINISHED, JOB_STARTED};
+use oxl_app::events::{EventSink, FIND_PROGRESS, JOB_FINISHED, JOB_STARTED};
+use oxl_app::settings::SettingsStore;
 use oxl_app::state::AppState;
 use oxl_app::CmdError;
 use oxl_engine::{
     AccountSpec, Bucket, Candidate, CheckState, Chip, ChipOrigin, ColumnRole, Entry, EntryQuery,
     EntryStatus, EvidenceStanding, FindMode, FindRequest, FindResult, FindingOpen, GridState,
-    IocQuery, IocSpec, IocType, MarkState, NotebookSet, PageOptions, Privilege, RecordKind,
-    RunState, Severity, Sightings, StackOrder, TimeSemantics, ValueOrder, ViewDoc, ViewKind,
-    MAX_ACTION_ROWS,
+    HostCell, IocQuery, IocSpec, IocType, MarkState, NotebookSet, PageOptions, Privilege,
+    RecordKind, RunState, Severity, Sightings, StackOrder, TimeSemantics, ValueOrder, ViewDoc,
+    ViewKind, MAX_ACTION_ROWS,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// What the walk does, by name: the relation, columns and values the
@@ -1467,13 +1469,21 @@ type Hit = (String, String, Option<String>, u64);
 /// malicious, agent: malicious).
 type Stacked = (Vec<Option<String>>, u64, u64, [u64; 3]);
 
+/// One host card: its host, run state, datasets, rows and marks
+/// (suspicious, malicious, agent: malicious).
+type Card = (String, RunState, u32, u64, [u64; 3]);
+
 /// What the step 4 walk saw.
 #[derive(Default)]
 struct FocusSeen {
     seen: Seen,
     /// The host cards' hosts with their run state, and the coverage's hosts.
-    cards: Vec<(String, RunState)>,
+    cards: Vec<Card>,
     coverage_hosts: Vec<String>,
+    /// Each coverage row: its relation, its cell per host, its loose-file
+    /// cell; then each tool row: its tool and its cell per host.
+    coverage: Vec<(String, Vec<HostCell>, HostCell)>,
+    tools: Vec<(String, Vec<HostCell>)>,
     /// Each check by id: ran (with its findings' count) or the reason not.
     checks: Vec<(String, Result<usize, String>)>,
     findings: Vec<Listed>,
@@ -1485,6 +1495,9 @@ struct FocusSeen {
     subnet: Vec<Hit>,
     searched: usize,
     no_hit: usize,
+    /// For contains and /24: where the find was when its first progress
+    /// event with a hit was held (searched, total), before its answer.
+    streamed: [Option<(u32, u32)>; 2],
     hosts_not_seen: Vec<String>,
     /// Mark all of the /24's hits: the rows named, or the refusal; then the
     /// left pane's counts before and after.
@@ -1506,8 +1519,11 @@ struct FocusSeen {
     around_params: Vec<String>,
     around: Vec<Vec<Option<String>>>,
     around_truncated: bool,
-    /// The export of that result: rows.
+    /// The export of that result: rows, and its lines' fields.
     exported: u64,
+    exported_fields: Vec<Vec<String>>,
+    /// The other case's query, as that case's notebook held it.
+    other_sql: String,
     /// The notebook import: added, skipped; then the case set's titles.
     imported: (u32, usize),
     case_set: Vec<(String, String)>,
@@ -1523,41 +1539,129 @@ fn find_request(value: &str, mode: FindMode) -> FindRequest {
     }
 }
 
-/// `find_run` as the Find tab runs it, on a thread of its own: its answer,
-/// and how long until the first `find-progress` that carried a hit (the
-/// first line the tab draws) and until the whole answer.
-fn find_streamed(
-    state: &Arc<AppState>,
-    events: &Recorder,
-    request: &FindRequest,
-) -> (FindResult, Option<Duration>, Duration) {
-    events.clear();
+/// Where the hold on a find's progress is.
+#[derive(Debug, Clone, PartialEq)]
+enum Hold {
+    Idle,
+    /// A `find-progress` with a hit was emitted and is held there: its
+    /// payload.
+    Reached(serde_json::Value),
+    Released,
+}
+
+/// The events the walks read (`recorder`), with a hold point: while
+/// `armed`, the first `find-progress` that carries a hit stops the find
+/// inside its progress callback, before the find can answer, until the
+/// test releases it. A hit seen there was streamed while the find's work
+/// was still pending, whatever the clock says.
+struct Held {
+    recorder: Recorder,
+    armed: AtomicBool,
+    hold: Mutex<Hold>,
+    changed: Condvar,
+}
+
+impl EventSink for Held {
+    fn emit(&self, event: &str, payload: serde_json::Value) {
+        let hit =
+            event == FIND_PROGRESS && payload["hits"].as_array().is_some_and(|h| !h.is_empty());
+        self.recorder.emit(event, payload.clone());
+        if hit && self.armed.swap(false, Ordering::SeqCst) {
+            let mut hold = self.hold.lock().unwrap();
+            *hold = Hold::Reached(payload);
+            self.changed.notify_all();
+            while *hold != Hold::Released {
+                hold = self.changed.wait(hold).unwrap();
+            }
+        }
+    }
+}
+
+/// A new app state whose events go to a `Held`.
+fn held_state() -> (Arc<Held>, Arc<AppState>) {
+    let held = Arc::new(Held {
+        recorder: Recorder::default(),
+        armed: AtomicBool::new(false),
+        hold: Mutex::new(Hold::Idle),
+        changed: Condvar::new(),
+    });
+    let state = AppState::new(SettingsStore::in_memory(), held.clone());
+    (held, Arc::new(state))
+}
+
+/// What one streamed find gave: its answer; when its first hit was
+/// streamed (the first `find-progress` with a hit, held before the find
+/// answered) and where the find was then (searched, total); and how long
+/// the whole find took. `first` is `None` when no hit was streamed before
+/// the find completed: never the completion time in its place.
+struct Streamed {
+    result: FindResult,
+    first: Option<(Duration, u32, u32)>,
+    all: Duration,
+}
+
+/// `find_run` as the Find tab runs it, on a thread of its own, its first
+/// hit-bearing progress event held (`Held`) until it is timed.
+fn find_streamed(state: &Arc<AppState>, events: &Held, request: &FindRequest) -> Streamed {
+    events.recorder.clear();
+    *events.hold.lock().unwrap() = Hold::Idle;
+    events.armed.store(true, Ordering::SeqCst);
     let start = Instant::now();
     let worker = {
         let state = state.clone();
         let request = request.clone();
         std::thread::spawn(move || {
-            cmd::find::find_run(&state, At::new("walk-find", "find:walk"), &request, "UTC").unwrap()
+            cmd::find::find_run(&state, At::new(FIND_QUERY, "find:walk"), &request, "UTC").unwrap()
         })
     };
     let mut first = None;
-    while !worker.is_finished() {
-        if first.is_none()
-            && events
-                .named(FIND_PROGRESS)
-                .iter()
-                .any(|p| p["hits"].as_array().is_some_and(|h| !h.is_empty()))
-        {
-            first = Some(start.elapsed());
+    {
+        let mut hold = events.hold.lock().unwrap();
+        loop {
+            if let Hold::Reached(payload) = &*hold {
+                let took = start.elapsed();
+                // Held inside the find's callback: the find has not
+                // answered, and its read is still running on its reader, so
+                // the hit was sent while the find's work was pending, not
+                // replayed after it.
+                assert!(!worker.is_finished(), "a held find answered");
+                assert!(
+                    state.queries.running().iter().any(|q| q == FIND_QUERY),
+                    "a hit was sent after the find's read had ended"
+                );
+                let at = |k: &str| u32::try_from(payload[k].as_u64().unwrap()).unwrap();
+                first = Some((took, at("searched"), at("total")));
+                *hold = Hold::Released;
+                events.changed.notify_all();
+                break;
+            }
+            if worker.is_finished() {
+                break;
+            }
+            hold = events
+                .changed
+                .wait_timeout(hold, Duration::from_millis(5))
+                .unwrap()
+                .0;
         }
-        std::thread::sleep(Duration::from_millis(1));
     }
+    events.armed.store(false, Ordering::SeqCst);
     let result = worker.join().unwrap();
     let all = start.elapsed();
-    if first.is_none() && !result.hits.is_empty() {
-        first = Some(all);
+    Streamed { result, first, all }
+}
+
+/// The query id a streamed find runs under.
+const FIND_QUERY: &str = "walk-find";
+
+/// A streamed find's first line as the tables print it.
+fn first_line(first: Option<(Duration, u32, u32)>) -> String {
+    match first {
+        Some((took, searched, total)) => {
+            format!("{} ms ({searched} of {total} searched)", ms(took))
+        }
+        None => "no streamed hit before completion".to_string(),
     }
-    (result, first, all)
 }
 
 fn hits(result: &FindResult) -> Vec<Hit> {
@@ -1613,6 +1717,58 @@ fn around_sql(sql: &str, present: &[String]) -> Option<(String, Vec<String>)> {
     Some((format!("{head}{open}  {legs}{close}{tail}"), kept))
 }
 
+/// A SQL result's UTC time text (`YYYY-MM-DDTHH:MM:SS.ffffffZ`) as DuckDB
+/// writes the same TIMESTAMP as text: a space for the `T`, no `Z`, the
+/// fraction without its trailing zeros, and none when it is all zeros.
+fn duckdb_time_text(utc: &str) -> String {
+    let plain = utc.strip_suffix('Z').unwrap_or(utc).replacen('T', " ", 1);
+    match plain.split_once('.') {
+        Some((whole, fraction)) => {
+            let fraction = fraction.trim_end_matches('0');
+            if fraction.is_empty() {
+                whole.to_string()
+            } else {
+                format!("{whole}.{fraction}")
+            }
+        }
+        None => plain,
+    }
+}
+
+/// The records of a CSV text as the exports write it: comma-separated,
+/// a field quoted when it holds a comma, a quote or a line break, a quote
+/// inside doubled; lines end in `\n` or `\r\n`.
+fn csv_records(text: &str) -> Vec<Vec<String>> {
+    let mut records = Vec::new();
+    let mut record = Vec::new();
+    let mut field = String::new();
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quoted, c) {
+            (true, '"') if chars.peek() == Some(&'"') => {
+                chars.next();
+                field.push('"');
+            }
+            (true, '"') => quoted = false,
+            (true, c) => field.push(c),
+            (false, '"') => quoted = true,
+            (false, ',') => record.push(std::mem::take(&mut field)),
+            (false, '\r') => {}
+            (false, '\n') => {
+                record.push(std::mem::take(&mut field));
+                records.push(std::mem::take(&mut record));
+            }
+            (false, c) => field.push(c),
+        }
+    }
+    if !field.is_empty() || !record.is_empty() {
+        record.push(field);
+        records.push(record);
+    }
+    records
+}
+
 /// The step 4 walk over the case at `case_path` open in `state`, writing
 /// into `out`: the Overview's three reads and its first log-clearing
 /// finding opened; F on a value, then its /24, every hit marked; K on a
@@ -1622,7 +1778,7 @@ fn around_sql(sql: &str, present: &[String]) -> Option<(String, Vec<String>)> {
 /// data; the caller checks the numbers.
 fn focus_walk(
     state: &Arc<AppState>,
-    events: &Recorder,
+    events: &Held,
     case_path: &Path,
     out: &Path,
     plan: &FocusPlan,
@@ -1642,7 +1798,19 @@ fn focus_walk(
     fs.cards = cards
         .cards
         .iter()
-        .map(|c| (c.host.clone(), c.run_state.clone()))
+        .map(|c| {
+            (
+                c.host.clone(),
+                c.run_state.clone(),
+                c.datasets,
+                c.rows,
+                [
+                    c.marks.suspicious,
+                    c.marks.malicious,
+                    c.marks.agent_malicious,
+                ],
+            )
+        })
         .collect();
     let coverage = seen.step("overview: coverage", || {
         cmd::overview::coverage(state, at("overview:coverage"), "UTC").unwrap()
@@ -1659,6 +1827,16 @@ fn focus_walk(
         coverage.tools.len()
     ));
     fs.coverage_hosts = coverage.hosts.clone();
+    fs.coverage = coverage
+        .rows
+        .iter()
+        .map(|r| (r.relation.clone(), r.cells.clone(), r.loose.clone()))
+        .collect();
+    fs.tools = coverage
+        .tools
+        .iter()
+        .map(|t| (t.tool.clone(), t.cells.clone()))
+        .collect();
     let checks = seen.step("overview: needs attention", || {
         cmd::overview::attention(state, at("overview:attention"), "UTC").unwrap()
     });
@@ -1724,39 +1902,43 @@ fn focus_walk(
     }
 
     // F on the value: contains, every relation, streamed; then its /24.
-    let (found, first, all) =
-        find_streamed(state, events, &find_request(&plan.find, FindMode::Contains));
-    seen.steps.push(("F: contains", all, String::new()));
+    let streamed = find_streamed(state, events, &find_request(&plan.find, FindMode::Contains));
+    let found = streamed.result;
+    seen.steps
+        .push(("F: contains", streamed.all, String::new()));
     assert!(!found.cancelled);
     assert_eq!(found.searched.len() as u32, found.total);
     assert_eq!(
-        events.named(FIND_PROGRESS).len() as u32,
+        events.recorder.named(FIND_PROGRESS).len() as u32,
         found.total,
         "one find-progress per relation searched"
     );
     hits_open_their_rows(state, &found, 20);
     seen.saw(format!(
-        "{} hits in {} lines; first line at {} ms; {} of {} relations without a hit",
+        "{} hits in {} lines; first line {}; {} of {} relations without a hit",
         found.hits.iter().map(|h| h.count).sum::<u64>(),
         found.hits.len(),
-        first.map_or("-".to_string(), ms),
+        first_line(streamed.first),
         found.no_hit.len(),
         found.searched.len()
     ));
+    fs.streamed[0] = streamed.first.map(|(_, s, t)| (s, t));
     fs.contains = hits(&found);
     fs.searched = found.searched.len();
     fs.no_hit = found.no_hit.len();
     fs.hosts_not_seen = found.hosts_not_seen.clone();
     let subnet_request = find_request(&plan.find, FindMode::Subnet24);
-    let (subnet, first, all) = find_streamed(state, events, &subnet_request);
-    seen.steps.push(("F: /24", all, String::new()));
+    let streamed = find_streamed(state, events, &subnet_request);
+    let subnet = streamed.result;
+    seen.steps.push(("F: /24", streamed.all, String::new()));
+    fs.streamed[1] = streamed.first.map(|(_, s, t)| (s, t));
     assert!(!subnet.cancelled);
     hits_open_their_rows(state, &subnet, 20);
     let subnet_rows = subnet.hits.iter().map(|h| h.count).sum::<u64>();
     seen.saw(format!(
-        "{subnet_rows} hits in {} lines; first line at {} ms",
+        "{subnet_rows} hits in {} lines; first line {}",
         subnet.hits.len(),
-        first.map_or("-".to_string(), ms)
+        first_line(streamed.first)
     ));
     fs.subnet = hits(&subnet);
 
@@ -1939,7 +2121,7 @@ fn focus_walk(
         // Export the result: every row, as a job, to a new file.
         let path = out.join("walk-around.csv");
         assert!(!path.exists());
-        events.clear();
+        events.recorder.clear();
         let report = seen.step("export the result", || {
             cmd::sql::sql_export(state, at("sql:export"), &sql, &params, &path).unwrap()
         });
@@ -1947,13 +2129,58 @@ fn focus_walk(
             assert_eq!(report.rows, result.rows.len() as u64);
         }
         let jobs: Vec<String> = events
+            .recorder
             .names()
             .into_iter()
             .filter(|n| n == JOB_STARTED || n == JOB_FINISHED)
             .collect();
         assert_eq!(jobs, [JOB_STARTED, JOB_FINISHED]);
-        let lines = std::fs::read_to_string(&path).unwrap().lines().count() as u64;
-        assert_eq!(lines, report.rows + 1, "a header and a line per row");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let lines = csv_records(&text);
+        assert_eq!(
+            lines.len() as u64,
+            report.rows + 1,
+            "a header and a line per row"
+        );
+        assert_eq!(
+            lines[0], result.columns,
+            "the header is the result's columns"
+        );
+        // The rows the tab shows are the export's rows, field for field (a
+        // NULL as an empty field). The export writes each value as DuckDB's
+        // text of it (`sql_export`), so a timestamp the result renders as
+        // UTC text is compared in DuckDB's form. The query orders by time
+        // alone, so rows of one time may come in either order: a whole
+        // result is compared as a multiset, a page by each of its rows
+        // being exported.
+        let shown: Vec<Vec<String>> = result
+            .rows
+            .iter()
+            .map(|cells| {
+                cells
+                    .iter()
+                    .zip(&result.types)
+                    .map(|(c, t)| match c {
+                        Some(v) if t.starts_with("TIMESTAMP") => duckdb_time_text(v),
+                        Some(v) => v.clone(),
+                        None => String::new(),
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut written = lines[1..].to_vec();
+        if result.truncated {
+            assert!(
+                shown.iter().all(|r| written.contains(r)),
+                "every row shown is exported"
+            );
+        } else {
+            let mut shown = shown;
+            shown.sort();
+            written.sort();
+            assert_eq!(written, shown, "the export is the result");
+        }
+        fs.exported_fields = lines[1..].to_vec();
         seen.saw(format!(
             "{} rows, {} bytes",
             report.rows,
@@ -1968,7 +2195,7 @@ fn focus_walk(
     std::fs::create_dir_all(&other_dir).unwrap();
     let file = other_dir.join("other.notebook.json");
     case::case_new(state, &other_dir.join("other.case.duckdb"), "SRV01 triage").unwrap();
-    cmd::notebook::notebook_add(
+    let other_id = cmd::notebook::notebook_add(
         state,
         "Logons per host",
         "SELECT _triage_host, count(*) AS n FROM evtxtriage_events \
@@ -1976,6 +2203,12 @@ fn focus_walk(
         "Logons per host, for an event id.",
     )
     .unwrap();
+    fs.other_sql = cmd::notebook::notebook_list(state, at("notebook"))
+        .unwrap()
+        .into_iter()
+        .find(|q| q.id == Some(other_id))
+        .expect("the other case lists its query")
+        .sql;
     assert_eq!(
         cmd::notebook::notebook_export(state, at("notebook:export"), &file).unwrap(),
         1
@@ -2015,7 +2248,7 @@ fn step3_case(dir: &Path, runs: &[PathBuf]) -> PathBuf {
 
 #[test]
 fn the_overview_find_stack_and_sql_walkthrough() {
-    let (events, state) = state();
+    let (events, state) = held_state();
     let scratch = tempfile::tempdir().unwrap();
     let attention = oxl_fixtures::attention_run(scratch.path());
     let hayabusa = oxl_fixtures::hayabusa_stacks_run(scratch.path());
@@ -2093,19 +2326,50 @@ fn check_focus_walk(fs: &FocusSeen) {
     // Both hosts carded. WS01's PETriage failed (`exit 5`); SRV01's newest
     // rows are Hayabusa's, from a run with no manifest, so whether a tool
     // failed there is not known.
+    // SRV01: 10 events and 5 Hayabusa rows, 2 datasets. WS01: 48 events,
+    // 4 MFT entries and 12 Hayabusa rows, 3 datasets. No mark yet.
     assert_eq!(
         fs.cards,
         [
-            ("SRV01".to_string(), RunState::Unchecked),
+            ("SRV01".to_string(), RunState::Unchecked, 2, 15, [0, 0, 0]),
             (
                 "WS01".to_string(),
                 RunState::Partial {
                     failed: vec!["PETriage".to_string()]
-                }
+                },
+                3,
+                64,
+                [0, 0, 0]
             )
         ]
     );
     assert_eq!(fs.coverage_hosts, ["SRV01", "WS01"]);
+    // Coverage, per host (SRV01, WS01): the events 10 and 48, Hayabusa 5
+    // and 12, the MFT only on WS01 (4; SRV01's manifest ran no MFTriage),
+    // and no loose file anywhere. The manifest's tools that wrote no
+    // relation: PETriage failed on WS01 and SrumETriage ran there and
+    // wrote nothing; SRV01's manifest ran neither.
+    use HostCell::{Failed, NotRun};
+    let rows = |n: u64| HostCell::Rows { rows: n };
+    assert_eq!(
+        fs.coverage,
+        [
+            (
+                "evtxtriage_events".to_string(),
+                vec![rows(10), rows(48)],
+                NotRun
+            ),
+            (HAYABUSA.to_string(), vec![rows(5), rows(12)], NotRun),
+            ("mftriage_mft".to_string(), vec![NotRun, rows(4)], NotRun),
+        ]
+    );
+    assert_eq!(
+        fs.tools,
+        [
+            ("PETriage".to_string(), vec![NotRun, Failed]),
+            ("SrumETriage".to_string(), vec![NotRun, HostCell::None]),
+        ]
+    );
     // Every Q3 check ran; only `undeclared_zone` found nothing (no loose
     // file). Ten findings, as `attention_run`'s doc comment gives them.
     let ran = |id: &str, n: usize| (id.to_string(), Ok(n));
@@ -2212,6 +2476,14 @@ fn check_focus_walk(fs: &FocusSeen) {
     assert_eq!(fs.contains, [hayabusa("WS01", 2)]);
     assert_eq!(fs.subnet, [hayabusa("WS01", 2)]);
     assert_eq!((fs.searched, fs.no_hit), (3, 2));
+    // Each find's first hit was streamed: its progress event was held
+    // inside the find's callback, and the find had not answered, so the
+    // line was drawn while the find's work was still pending. Where it
+    // stood then depends on which relation finished first.
+    for streamed in fs.streamed {
+        let (searched, total) = streamed.expect("a hit streamed before the find answered");
+        assert!((1..=3).contains(&searched) && total == 3, "{streamed:?}");
+    }
     assert_eq!(fs.hosts_not_seen, ["SRV01"]);
     // Mark all: both rows Suspicious, none Malicious.
     assert_eq!(fs.mark_all, Some(Ok(2)));
@@ -2279,6 +2551,30 @@ fn check_focus_walk(fs: &FocusSeen) {
         ]
     );
     assert_eq!(fs.exported, 5);
+    // The export holds the same five rows, its times in DuckDB's text; rows
+    // of one time in either order, so both are compared sorted.
+    let mut fields: Vec<Vec<String>> = fs
+        .around
+        .iter()
+        .map(|r| {
+            r.iter()
+                .enumerate()
+                .map(|(i, c)| match c {
+                    Some(v) if i == 0 => duckdb_time_text(v),
+                    Some(v) => v.clone(),
+                    None => String::new(),
+                })
+                .collect()
+        })
+        .collect();
+    fields.sort();
+    let mut exported = fs.exported_fields.clone();
+    exported.sort();
+    assert_eq!(fs.exported_fields[4][0], "2026-01-03 02:33:20");
+    assert_eq!(
+        exported, fields,
+        "the export is the result, field for field"
+    );
     // The other case's one query added; the case's set is the saved stack,
     // then it.
     assert_eq!(fs.imported, (1, 0));
@@ -2289,6 +2585,13 @@ fn check_focus_walk(fs: &FocusSeen) {
             "Stack: ext_hayabusa_csv_timeline.RuleTitle",
             "Logons per host"
         ]
+    );
+    // The imported query's SQL is the other case's, unchanged.
+    assert_eq!(fs.case_set[1].1, fs.other_sql);
+    assert_eq!(
+        fs.other_sql,
+        "SELECT _triage_host, count(*) AS n FROM evtxtriage_events \
+         WHERE EventId = [event_id] GROUP BY 1 ORDER BY 1"
     );
 }
 
@@ -2309,7 +2612,8 @@ fn case_from_env(var: &str) -> std::path::PathBuf {
 #[ignore = "needs a copy of a real case in OXL_WALKTHROUGH_CASE"]
 fn real_case_walkthrough() {
     let case_path = case_from_env("OXL_WALKTHROUGH_CASE");
-    let (events, state) = state();
+    let (held, state) = held_state();
+    let events = &held.recorder;
     // The format it starts at, read without upgrading it.
     let from = oxl_engine::Case::open_read_only(&case_path)
         .unwrap()
@@ -2366,7 +2670,7 @@ fn real_case_walkthrough() {
     }
 
     // The case record, walked as on the fixture.
-    let rs = record_walk(&state, &events, out, &RECORD_PLAN);
+    let rs = record_walk(&state, events, out, &RECORD_PLAN);
     rs.seen.print("real case: the case record");
     let entry = rs.entry.as_ref().unwrap();
     println!(
@@ -2394,7 +2698,7 @@ fn real_case_walkthrough() {
 
     // The Overview, Find, Stack and SQL, walked as on the fixture.
     let plan = real_focus_plan(&state);
-    let fs = focus_walk(&state, &events, &case_path, out, &plan);
+    let fs = focus_walk(&state, &held, &case_path, out, &plan);
     fs.seen
         .print("real case: the Overview, Find, Stack and SQL");
     println!("cards {:?}", fs.cards);
@@ -2438,7 +2742,7 @@ fn real_case_walkthrough() {
         fs.imported,
         fs.case_set.iter().map(|q| &q.0).collect::<Vec<_>>()
     );
-    focus_costs(&state, &events, &plan);
+    focus_costs(&state, &held, &plan);
     catalog_against_views(&state);
     reopen_profile(&state, &case_path);
 }
@@ -2454,10 +2758,19 @@ fn catalog_against_views(state: &AppState) {
 catalog against views"
     );
     let mut differ = 0;
-    for rel in schema.items.iter().filter(|r| r.schema == "main") {
-        let Ok(catalogued) = case::columns(state, at("cols"), &rel.name) else {
-            continue;
-        };
+    // Every relation of the case: its view found in the schema listing and
+    // its catalogued columns read; either failing fails the diagnostic, so
+    // no relation is left out of the count.
+    assert!(!schema.truncated, "the schema listing was cut");
+    let relations = case::case_summary(state, at("summary")).unwrap().relations;
+    for info in &relations {
+        let rel = schema
+            .items
+            .iter()
+            .find(|r| r.schema == "main" && r.name == info.name)
+            .unwrap_or_else(|| panic!("{}: no view in the schema listing", info.name));
+        let catalogued = case::columns(state, at("cols"), &rel.name)
+            .unwrap_or_else(|e| panic!("{}: its catalogued columns: {e:?}", rel.name));
         let viewed: Vec<&str> = rel.columns.iter().map(|c| c.name.as_str()).collect();
         let missing: Vec<&str> = catalogued
             .iter()
@@ -2485,7 +2798,7 @@ catalog against views"
             );
         }
     }
-    println!("{differ} relations differ");
+    println!("{differ} of {} relations differ", relations.len());
     let fold = |names: Vec<String>| {
         let mut seen: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for n in names {
@@ -2555,7 +2868,7 @@ fn real_focus_plan(state: &AppState) -> FocusPlan {
 /// all) and its /24, the stack over `evtxtriage_events.EventId`, and each
 /// starter query. A read is warm (one call, then 5 timed); a find runs 3
 /// times, each timed.
-fn focus_costs(state: &Arc<AppState>, events: &Recorder, plan: &FocusPlan) {
+fn focus_costs(state: &Arc<AppState>, events: &Held, plan: &FocusPlan) {
     println!(
         "\nstep 4 costs (find {:?}, anchor {:?})",
         plan.find, plan.anchor
@@ -2614,21 +2927,38 @@ fn focus_costs(state: &Arc<AppState>, events: &Recorder, plan: &FocusPlan) {
         let mut firsts = Vec::new();
         let mut alls = Vec::new();
         let mut last = None;
+        let mut unstreamed = 0;
         for _ in 0..3 {
-            let (result, first, all) = find_streamed(state, events, &request);
-            firsts.push(first.unwrap_or(all));
-            alls.push(all);
-            last = Some(result);
+            let streamed = find_streamed(state, events, &request);
+            match streamed.first {
+                Some((took, _, _)) => firsts.push(took),
+                None => unstreamed += 1,
+            }
+            alls.push(streamed.all);
+            last = Some(streamed.result);
         }
         firsts.sort();
         alls.sort();
         let result = last.unwrap();
-        row(
-            &format!("{label}: first line"),
-            [firsts[0], firsts[1], firsts[2]],
-            "",
-            "",
-        );
+        if firsts.is_empty() {
+            println!("| {label}: first line | - | - | - |  | no streamed hit before completion |");
+        } else {
+            let note = if unstreamed > 0 {
+                format!("{unstreamed} of 3 runs: no streamed hit before completion")
+            } else {
+                "held at the first hit-bearing progress event".to_string()
+            };
+            row(
+                &format!("{label}: first line"),
+                [
+                    firsts[0],
+                    firsts[firsts.len() / 2],
+                    firsts[firsts.len() - 1],
+                ],
+                "",
+                &note,
+            );
+        }
         row(
             &format!("{label}: all relations"),
             [alls[0], alls[1], alls[2]],
