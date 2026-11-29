@@ -1769,11 +1769,14 @@ pub fn attention_run(dir: &Path) -> PathBuf {
 /// `20260125000000-rrrr` for WS01, `20260126000000-ssss` for SRV01; no
 /// inventory notes.
 ///
-/// Its `run_manifest.json` gives `host` one tool, `PETriage`, with `error:
+/// Its `run_manifest.json` gives `host` the tool `PETriage`, with `error:
 /// "exit 7"` and 0 records. The WS01 run's manifest also lists SRV01, for
 /// which this run has no dataset at all, with one tool, `SrumETriage`, 0
 /// records, no error and `failed: 1`: a host a run produced nothing for,
-/// and a tool that is both failed and empty under Q3.
+/// and a tool that is both failed and empty under Q3. The SRV01 run's
+/// manifest gives SRV01 `SrumETriage` too, which ran cleanly (5 records, no
+/// error, none failed), so it replaces the WS01 run's failed SRV01 entry.
+/// Neither run lists WS01's `SrumETriage`.
 pub fn attention_rerun(dir: &Path, host: &str) -> PathBuf {
     let run_id = match host {
         "WS01" => "20260125000000-rrrr",
@@ -1835,12 +1838,12 @@ pub fn attention_rerun(dir: &Path, host: &str) -> PathBuf {
         });
     }
     write_run(&root, run_id, specs);
-    let tool = |name: &str, error: Option<&str>, failed: u64| {
+    let tool = |name: &str, error: Option<&str>, failed: u64, records: u64| {
         let mut entry = serde_json::json!({
             "tool": name, "key": name.to_lowercase(), "time_filter": null,
             "files_matched": 1, "discovered_candidates": 1, "supported": 1,
             "unsupported": 0, "corrupt": 0, "unreadable": 0, "parsed": 0,
-            "failed": failed, "deduplicated": 0, "records": 0,
+            "failed": failed, "deduplicated": 0, "records": records,
             "output_paths": [], "reason_samples": [],
         });
         if let Some(error) = error {
@@ -1859,9 +1862,13 @@ pub fn attention_rerun(dir: &Path, host: &str) -> PathBuf {
             "external_tools": [],
         })
     };
-    let mut hosts = vec![host_entry(host, vec![tool("PETriage", Some("exit 7"), 0)])];
+    let mut tools = vec![tool("PETriage", Some("exit 7"), 0, 0)];
+    if host == "SRV01" {
+        tools.push(tool("SrumETriage", None, 0, 5));
+    }
+    let mut hosts = vec![host_entry(host, tools)];
     if host == "WS01" {
-        hosts.push(host_entry("SRV01", vec![tool("SrumETriage", None, 1)]));
+        hosts.push(host_entry("SRV01", vec![tool("SrumETriage", None, 1, 0)]));
     }
     write_manifest_hosts(&root, run_id, hosts);
     root

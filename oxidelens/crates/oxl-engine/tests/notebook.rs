@@ -79,22 +79,19 @@ fn table(result: &SqlResult) -> Vec<String> {
         .collect()
 }
 
-/// A new case with `hayabusa_stacks_run` then `attention_run` loaded.
+/// A new case with `attention_run` then `hayabusa_stacks_run` loaded.
 fn fixture_case() -> (tempfile::TempDir, Case) {
     let d = tempfile::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
-    // `attention_run` last (source 2): a later run of a host ends an earlier
-    // run's manifest report for it, and the Hayabusa run has datasets for
-    // both hosts.
     load_run(
         &mut case,
-        &oxl_fixtures::hayabusa_stacks_run(d.path()),
+        &oxl_fixtures::attention_run(d.path()),
         &analyst(),
     )
     .unwrap();
     load_run(
         &mut case,
-        &oxl_fixtures::attention_run(d.path()),
+        &oxl_fixtures::hayabusa_stacks_run(d.path()),
         &analyst(),
     )
     .unwrap();
@@ -214,9 +211,9 @@ fn expected_check_rows(check: &str) -> Vec<&'static str> {
         ],
         "conversion_failures" => vec!["mftriage_mft|Created0x10|3"],
         "tool_failed" => vec![
-            r#"2|20260120000000-nnnn|WS01|PETriage|exit 5|0|0|0|["PETriage exited with status 5"]"#,
+            r#"1|20260120000000-nnnn|WS01|PETriage|exit 5|0|0|0|["PETriage exited with status 5"]"#,
         ],
-        "tool_empty" => vec!["2|20260120000000-nnnn|WS01|SrumETriage|∅|0|0|0|[]"],
+        "tool_empty" => vec!["1|20260120000000-nnnn|WS01|SrumETriage|∅|0|0|0|[]"],
         "undeclared_zone" => vec![],
         "inventory_notes" => vec!["dropped_override|mftriage_mft|mft", "warning|∅|∅"],
         other => panic!("no expectation for {other}"),
@@ -1029,21 +1026,32 @@ fn superseded_case(reruns: &[&str]) -> (tempfile::TempDir, Case) {
     (d, case)
 }
 
-/// Supersession is per host (R-3a): once a later run supersedes a host, the
-/// manifest checks stop reporting the earlier run's tools for that host and
-/// keep reporting its other hosts; a host a run produced no dataset for is
-/// kept. An inventory note goes once everything it is about is superseded.
-/// A tool with no records, no error and failed inputs is in both manifest
-/// checks (Q3 as written).
+/// Ruling R-5e: a run's manifest entry for a tool on a host reports until a
+/// later run lists the same tool for the same host, which replaces it
+/// whatever its own outcome; a later run without that tool there (another
+/// tool's run, a Hayabusa-only run, a host it does not list) leaves it
+/// reporting. An inventory note goes once the datasets it is about are all
+/// superseded. A tool with no records, no error and failed inputs is in both
+/// manifest checks (Q3 as written).
 #[test]
 fn the_attention_checks_follow_supersession() {
     // source_id, host, tool, error
     let tool_cells = [0, 2, 3, 4];
     let note_cells = [0, 2, 3];
 
-    // WS01 rerun: source 1's WS01 PETriage and SrumETriage are gone. Source
-    // 2's SRV01, which it has no dataset for, is kept, and its SrumETriage
-    // (failed 1, records 0, no error) is both failed and empty.
+    // A later run that lists no PETriage for WS01, the Hayabusa run (no
+    // manifest, datasets for both hosts): source 1's failure still reports.
+    let (_d, case) = fixture_case();
+    assert_eq!(
+        check_rows(&case, "tool_failed", &tool_cells),
+        ["1|WS01|PETriage|exit 5"]
+    );
+
+    // WS01 rerun (source 2) lists PETriage for WS01: it replaces source 1's,
+    // so source 1's "exit 5" is gone and source 2's "exit 7" reports. It
+    // lists no SrumETriage for WS01, so source 1's empty SrumETriage stays.
+    // It lists SRV01 with a SrumETriage that has failed inputs and no
+    // records: in both checks.
     let (_d, case) = superseded_case(&["WS01"]);
     assert_eq!(
         check_rows(&case, "tool_failed", &tool_cells),
@@ -1051,7 +1059,7 @@ fn the_attention_checks_follow_supersession() {
     );
     assert_eq!(
         check_rows(&case, "tool_empty", &tool_cells),
-        ["2|SRV01|SrumETriage|∅"]
+        ["1|WS01|SrumETriage|∅", "2|SRV01|SrumETriage|∅"]
     );
     // The dropped override is about mftriage_mft, all of whose WS01 rows
     // are superseded; the warning names no view, and SRV01 is still active.
@@ -1060,7 +1068,8 @@ fn the_attention_checks_follow_supersession() {
         ["1|warning|∅"]
     );
 
-    // SRV01 rerun: source 1's WS01 tools still report, beside source 2's.
+    // SRV01 rerun: a later manifest that does not list WS01 at all leaves
+    // source 1's WS01 PETriage failure and empty SrumETriage reporting.
     let (_d, case) = superseded_case(&["SRV01"]);
     assert_eq!(
         check_rows(&case, "tool_failed", &tool_cells),
@@ -1075,19 +1084,19 @@ fn the_attention_checks_follow_supersession() {
         ["1|dropped_override|mftriage_mft", "1|warning|∅"]
     );
 
-    // Both hosts rerun: nothing of source 1 is active, so none of its notes
-    // or tools report.
+    // Both reruns: source 3 lists SrumETriage for SRV01, which ran cleanly,
+    // so it replaces source 2's failed one, which no longer reports in
+    // either check; source 3's own PETriage failure does.
     let (_d, case) = superseded_case(&["WS01", "SRV01"]);
     assert!(check_rows(&case, "inventory_notes", &note_cells).is_empty());
-    // Source 3 is the latest run of SRV01 (it names SRV01 by a dataset and
-    // in its manifest), so source 2's SRV01 SrumETriage, for which source 2
-    // has no dataset, no longer reports; source 3's SRV01 tools and source
-    // 2's WS01 tools (still the latest of WS01) do.
     assert_eq!(
         check_rows(&case, "tool_failed", &tool_cells),
         ["2|WS01|PETriage|exit 7", "3|SRV01|PETriage|exit 7"]
     );
-    assert!(check_rows(&case, "tool_empty", &tool_cells).is_empty());
+    assert_eq!(
+        check_rows(&case, "tool_empty", &tool_cells),
+        ["1|WS01|SrumETriage|∅"]
+    );
     // The checks that read the relation views already see only active rows:
     // source 1's 1102 left with WS01.
     assert!(check_rows(&case, "log_cleared", &[0]).is_empty());
@@ -1118,8 +1127,8 @@ fn the_manifest_checks_share_one_decoding() {
     // It is the whole query but each check's own last SELECT.
     assert!(block.contains("WITH m AS") && block.contains("tools AS"));
     assert!(
-        block.contains("d.active"),
-        "the supersession filter is shared"
+        block.contains("later.tool_doc"),
+        "the later-run filter (R-5e) is shared"
     );
     for sql in [&failed, &empty] {
         let after = &sql[sql.find(block).unwrap() + block.len()..];
