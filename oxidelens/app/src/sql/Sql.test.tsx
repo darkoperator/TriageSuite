@@ -318,6 +318,46 @@ describe("the SQL tab", () => {
     expect(within(resultGrid()).queryByText("second again")).toBeNull();
   });
 
+  // Final review I2: while the rows drawn are from before a change of the case, S, U, M and Export CSV (which act on the
+  // case as it is now) are off; the fresh answer turns them on again. Turns red if either acts on the held rows.
+  it("row_actions_and_export_are_off_while_the_rows_are_from_before_the_change", async () => {
+    vi.mocked(dialogs.pickCsvSavePath).mockResolvedValue("/out/query.csv");
+    const runs = holdRuns();
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT Channel, _ox_row FROM evtxtriage_events");
+    await ctrlEnter();
+    await waitFor(() => expect(runs).toHaveLength(1));
+    act(() => runs[0].answer(result(["Channel", "_ox_row"], [["Security", "3"], ["Sysmon", "7"]], 1)));
+    await waitFor(() => expect(dataRows()).toHaveLength(2));
+    const exportButton = () => within(panel()).getByRole("button", { name: "Export CSV" });
+    expect(exportButton()).toBeEnabled();
+    await user.click(within(dataRows()[1]).getAllByRole("gridcell")[1]);
+
+    act(() => emitEvent("case-changed", { kinds: ["records"], generation: 60 }));
+    await waitFor(() => expect(runs).toHaveLength(2));
+    expect(runStatus()).toHaveTextContent("the case changed: running again…");
+    expect(within(resultGrid()).getByText("Sysmon")).toBeInTheDocument();
+    expect(exportButton()).toBeDisabled();
+    await user.click(within(dataRows()[1]).getAllByRole("gridcell")[1]);
+    await user.keyboard("s");
+    await user.keyboard("m");
+    await settle();
+    expect(callsOf("mark_set")).toHaveLength(0);
+    expect(callsOf("rows_promote")).toHaveLength(0);
+    expect(callsOf("sql_export")).toHaveLength(0);
+    expect(await screen.findByRole("alert")).toHaveTextContent("the case changed: wait for the query to answer again");
+
+    // The fresh answer, of the case as it is: S marks its rows, and the export is on again.
+    act(() => runs[1].answer(result(["Channel", "_ox_row"], [["Security", "3"], ["Sysmon", "7"]], 1)));
+    await waitFor(() => expect(runStatus()).toHaveTextContent(/^2 rows/));
+    expect(exportButton()).toBeEnabled();
+    await user.click(within(dataRows()[1]).getAllByRole("gridcell")[1]);
+    await user.keyboard("s");
+    await waitFor(() => expect(callsOf("mark_set")).toHaveLength(1));
+    expect(callsOf("mark_set")[0].args).toEqual({ rows: [7] });
+  });
+
   it("hostile_cell_text_renders_as_text", async () => {
     const rows = [[HOSTILE.html], [HOSTILE.bidi], [HOSTILE.bell], [HOSTILE.joiner], [HOSTILE.formula]];
     overrideCommand("sql_run", () => result([HOSTILE.html], rows));

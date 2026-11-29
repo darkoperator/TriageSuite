@@ -46,6 +46,8 @@ const plural = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? 
 const KEEPS_COUNTS: ReadonlySet<string> = new Set(["tags", "notes", "entries", "records", "views", "notebook"]);
 const ORDERS: ReadonlyArray<readonly [StackOrder, string]> = [["rarest", "rarest first"], ["commonest", "commonest first"]];
 const NO_COLUMNS: readonly ColumnMeta[] = [];
+/** Why a value click and the export are off while the values drawn are from before a change of the case (final review I2). */
+const STALE_VALUES = "the case changed: wait for the stack to be counted again";
 
 /** A counter that rises with each `case-changed` that can move what a stack counts (as the Find tab's). */
 function useCountsEpoch(change: { generation: number; kinds: string[] }): number {
@@ -183,6 +185,7 @@ export default function StackTab({ tab, active }: { tab: Tab; active: boolean })
   /** Every combination of the stack as asked, to a CSV file: a job the status bar cancels. */
   const exportCsv = async () => {
     const r = request;
+    if (!drawnIsCurrent(runner.current())) return;
     const refuse = () => setNote({ text: "An export is running.", error: true });
     if (exportRunning?.()) return refuse();
     // The export belongs to the case and the tab it was asked in (as the SQL tab's).
@@ -196,6 +199,8 @@ export default function StackTab({ tab, active }: { tab: Tab; active: boolean })
       return;
     }
     if (path === null || !holds()) return;
+    // The case changed while the save dialog was up: the values shown are no longer what the export would write.
+    if (!drawnIsCurrent(runner.current())) return setNote({ text: STALE_VALUES, error: true });
     const queryId = newQueryId();
     if (beginExport && !beginExport({ queryId, zoneTimes: false })) return refuse();
     setNote(null);
@@ -342,7 +347,14 @@ export default function StackTab({ tab, active }: { tab: Tab; active: boolean })
           {ORDERS.map(([o, label]) => <option key={o} value={o}>{label}</option>)}
         </select>
         <button type="button" disabled={busy} onClick={() => void saveStack()}>Save stack</button>
-        <button type="button" disabled={exportJob != null} onClick={() => void exportCsv()}>Export CSV</button>
+        <button
+          type="button"
+          disabled={exportJob != null || !current}
+          title={current ? undefined : STALE_VALUES}
+          onClick={() => void exportCsv()}
+        >
+          Export CSV
+        </button>
         <button type="button" onClick={() => void openAsSql()}>Open as SQL</button>
       </div>
 
@@ -397,7 +409,7 @@ export default function StackTab({ tab, active }: { tab: Tab; active: boolean })
                         className="link-button stack-open"
                         aria-label={valueName(v, r.kinds[i])}
                         disabled={!current}
-                        title={current ? "open its rows" : "the case changed: wait for the stack to be counted again"}
+                        title={current ? "open its rows" : STALE_VALUES}
                         onClick={() => void openValue(r)}
                       >
                         <Value value={v} kind={r.kinds[i]} />

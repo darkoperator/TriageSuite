@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { FindHit } from "../contract/generated/FindHit";
 import type { FindResult } from "../contract/generated/FindResult";
-import { drawnOf, IDLE, runOf, step, type Command, type Inputs, type Life, type LifeEvent } from "./lifecycle";
+import { drawnIsCurrent, drawnOf, IDLE, runOf, step, type Command, type Inputs, type Life, type LifeEvent } from "./lifecycle";
 
 const plain: Inputs = { value: "203.0.113.7", mode: "exact", hosts: [], from: "", to: "" };
 const ranged: Inputs = { ...plain, from: "2026-01-05 02:15:00", to: "2026-01-05 02:16:00" };
@@ -186,6 +186,34 @@ describe("find lifecycle", () => {
     // Settled runs take nothing more.
     unchanged("done", after(completedA).life, endings("A"));
     unchanged("stopped", after([...beforeCancel["A converting its bounds"], { type: "cancel" }]).life, endings("A"));
+  });
+
+  // Final review I1: the actions on a find (Mark all, Open all, Add as IOC, Highlight) act on the case as it is now, so
+  // they are on only while what is drawn was found in it. Turns red if a phase that draws lines from before a change
+  // (held through a refresh, out of date waiting for the summary, stopped after the change) says it is current, or if
+  // the fresh answer of the case as it is does not make it current again.
+  it("what_is_drawn_is_current_only_while_it_was_found_in_the_case_as_it_is", () => {
+    const at = (events: LifeEvent[]) => drawnIsCurrent(after(events).life);
+    expect(at([])).toBe(false);
+    expect(at(completedA)).toBe(true);
+    expect(at(beforeCancel["A running"])).toBe(true);
+    // Out of date: the whole answer stays drawn, but it is of the case as it was.
+    expect(at([...completedA, changed])).toBe(false);
+    // Asked again: A is held, drawn, and from before the change, while the refresh streams and after it is stopped.
+    const refreshing = beforeCancel["completed A asked again, running"];
+    expect(at(refreshing)).toBe(false);
+    expect(at([...refreshing, { type: "cancel" }])).toBe(false);
+    expect(at([...refreshing, { type: "cancel" }, { type: "answer", id: "A2", result: result(true) }])).toBe(false);
+    expect(at([...refreshing, { type: "answer", id: "A2", result: result(true) }])).toBe(false);
+    // The refresh's whole answer is of the case as it is: current again, after Cancel too (the stop came too late).
+    expect(at([...refreshing, { type: "answer", id: "A2", result: result(false) }])).toBe(true);
+    expect(at([...refreshing, { type: "cancel" }, { type: "answer", id: "A2", result: result(false) }])).toBe(true);
+    // A run stopped by Cancel is the case's until the case changes after it; then it is not, though nothing asks it again.
+    const stoppedA = [startA, progress("A"), { type: "cancel" }, { type: "answer", id: "A", result: result(true) }] satisfies LifeEvent[];
+    expect(at(stoppedA)).toBe(true);
+    expect(at([...stoppedA, changed])).toBe(false);
+    expect(at([startA, progress("A"), { type: "cancel" }, changed])).toBe(false);
+    expect(at([...completedA, changed, { type: "cancel" }])).toBe(false);
   });
 
   // Turns red if the summary asks in the zone the run had (not the summary's), restarts another run than the one out

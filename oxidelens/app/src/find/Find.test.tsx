@@ -748,6 +748,70 @@ describe("find everywhere", () => {
     expect(runs).toHaveLength(2);
   });
 
+  // Final review I1: while the lines drawn are from before a change of the case, the actions (which act on the case as
+  // it is now) are off, through the refresh and after it is stopped; the fresh whole answer turns them on again. Turns
+  // red if any of the four stays enabled while the held lines are drawn.
+  it("actions_are_off_while_the_lines_are_from_before_the_change", async () => {
+    const user = await openCase();
+    const runs = holdFind();
+    await find(user, IP);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    await act(async () => runs[0].answer(whole));
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    const actions = () => [
+      within(findPanel()).getByRole("button", { name: "Open all hits as one time-ordered tab" }),
+      within(findPanel()).getByRole("button", { name: "Add as IOC…" }),
+      within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" }),
+      within(findPanel()).getByRole("button", { name: "Highlight in every grid" }),
+    ];
+    for (const b of actions()) expect(b).toBeEnabled();
+
+    await act(async () => {
+      await mockCall("display_zone_set", { zone: "America/New_York" });
+    });
+    await waitFor(() => expect(runs).toHaveLength(2));
+    await waitFor(() => expect(footer()).toHaveTextContent("the case changed: finding again…"));
+    expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3", "ext_hayabusa_csv_timeline Details WS01 1"]);
+    for (const b of actions()) expect(b).toBeDisabled();
+    // Clicking one does nothing: no row ids are asked, no tab opens.
+    await user.click(actions()[2]);
+    expect(callsOf("find_row_ids")).toHaveLength(0);
+
+    // The refresh's own answer, of the case as it is: the actions are on again.
+    await act(async () => runs[1].answer(whole));
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    for (const b of actions()) expect(b).toBeEnabled();
+  });
+
+  // Final review I1: a refresh stopped by Cancel leaves the old lines drawn, and the actions stay off until a find of
+  // the case as it is answers.
+  it("actions_stay_off_after_a_refresh_is_cancelled_until_a_fresh_find_answers", async () => {
+    const user = await openCase();
+    const runs = holdFind();
+    await find(user, IP);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    await act(async () => runs[0].answer(whole));
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    await act(async () => {
+      await mockCall("display_zone_set", { zone: "America/New_York" });
+    });
+    await waitFor(() => expect(runs).toHaveLength(2));
+    await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
+    await act(async () =>
+      runs[1].answer({ hits: [], searched: [], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true }),
+    );
+    await waitFor(() => expect(footer()).toHaveTextContent("the case changed: finding again stopped"));
+    const mark = within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" });
+    expect(mark).toBeDisabled();
+    expect(within(findPanel()).getByRole("button", { name: "Highlight in every grid" })).toBeDisabled();
+
+    await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(runs).toHaveLength(3));
+    await act(async () => runs[2].answer(whole));
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    expect(within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" })).toBeEnabled();
+  });
+
   // Review F3: Escape closes a picker and gives focus back to the button that opened it.
   it("escape_closes_the_hosts_picker_and_focus_returns_to_its_button", async () => {
     const user = await openCase();

@@ -2,7 +2,7 @@
 // `Sql.test.tsx` proves the tab sends these events and draws these states.
 import { describe, expect, it } from "vitest";
 import type { SqlResult } from "../contract/generated/SqlResult";
-import { drawnOf, IDLE, runOf, step, type Command, type Life, type LifeEvent, type Request } from "./lifecycle";
+import { drawnIsCurrent, drawnOf, IDLE, runOf, step, type Command, type Life, type LifeEvent, type Request } from "./lifecycle";
 
 const request = (limit = 100): Request => ({ sql: "SELECT _ox_row, Channel FROM evtxtriage_events", params: {}, limit });
 /** A page of `n` rows whose first cell names `tag`, so two runs' rows never look alike. */
@@ -29,6 +29,34 @@ const changed = (id: string, shown = true): LifeEvent => ({ type: "case-changed"
 const drawnTag = (life: Life) => drawnOf(life)?.rows[0]?.[1] ?? null;
 
 describe("sql lifecycle", () => {
+  // Final review I2: the row actions and the CSV export act on the case as it is now, so they are on only while what is
+  // drawn was read from it. Turns red if a held run, an out-of-date one or a stopped one the case changed under says it
+  // is current, or if the fresh answer does not make it current again.
+  it("what_is_drawn_is_current_only_while_it_was_read_from_the_case_as_it_is", () => {
+    const at = (events: LifeEvent[]) => drawnIsCurrent(after(events).life);
+    expect(at([])).toBe(false);
+    expect(at([startA])).toBe(true);
+    expect(at([startA, answerA])).toBe(true);
+    // Shown: asked again at once, A held and drawn, from before the change.
+    const refreshing = [startA, answerA, changed("A2")];
+    expect(drawnTag(after(refreshing).life)).toBe("A-0");
+    expect(at(refreshing)).toBe(false);
+    expect(at([...refreshing, { type: "cancel" }])).toBe(false);
+    expect(at([...refreshing, { type: "refused", id: "A2", reason: null }])).toBe(false);
+    expect(at([...refreshing, { type: "page", id: "A2", offset: 0, result: page("A2", 2, false), ms: 3 }])).toBe(true);
+    // Hidden: out of date until shown, and current once the fresh answer is drawn.
+    const hidden = [startA, answerA, changed("A2", false)];
+    expect(at(hidden)).toBe(false);
+    expect(at([...hidden, { type: "shown", id: "A3" }])).toBe(false);
+    expect(at([...hidden, { type: "shown", id: "A3" }, { type: "page", id: "A3", offset: 0, result: page("A3", 1, false), ms: 3 }])).toBe(true);
+    expect(at([...hidden, { type: "cancel" }])).toBe(false);
+    // Stopped by Cancel: the case's until the case changes after it, which asks nothing again.
+    const stopped = [startA, { type: "page", id: "A", offset: 0, result: page("A", 50, true), ms: 3 }, { type: "cancel" }] satisfies LifeEvent[];
+    expect(at(stopped)).toBe(true);
+    expect(after([...stopped, changed("A2")]).commands).toEqual([]);
+    expect(at([...stopped, changed("A2")])).toBe(false);
+  });
+
   it("clear_stops_the_run_in_flight_and_draws_nothing", () => {
     // A query loaded in place: the run of the text it replaced is stopped, and none of its rows stay drawn.
     const running = after([startA]);
@@ -106,7 +134,9 @@ describe("sql lifecycle", () => {
     ];
     for (const e of late) {
       const next = step(s.life, e);
-      expect(next.life, e.type).toBe(s.life);
+      // A change of the case only says the stopped rows are from before it (final review I2); nothing else moves.
+      if (e.type === "case-changed") expect(next.life, e.type).toEqual({ ...s.life, stale: true });
+      else expect(next.life, e.type).toBe(s.life);
       expect(next.commands, e.type).toEqual([]);
     }
     expect(drawnTag(s.life)).toBe("A-0");

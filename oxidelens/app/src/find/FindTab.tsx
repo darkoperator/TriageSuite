@@ -32,7 +32,7 @@ import { useShell } from "../shell/context";
 import { findTitle, type Tab } from "../shell/tabs";
 import { displaySafe } from "../text";
 import Popover from "../grid/Popover";
-import { heldOf, runOf, type Inputs, type Run } from "./lifecycle";
+import { drawnIsCurrent, heldOf, runOf, type Inputs, type Run } from "./lifecycle";
 import { allHitsTab, hitRowsTab } from "./open";
 import { FindRunner } from "./runner";
 import "./find.css";
@@ -146,6 +146,13 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   const done = view?.result ?? null;
   const hitCount = (view?.hits ?? []).reduce((n, h) => n + h.count, 0);
   /**
+   * Whether what is drawn was found in the case as it is now. The actions act on the case as it is (Mark all names its
+   * rows again, Open all and Highlight search it, Add as IOC records the value in it), so while the lines are from
+   * before a change they are off: the analyst would act on rows other than those shown (final review I1).
+   */
+  const current = drawnIsCurrent(life);
+  const staleTitle = current ? undefined : "The case changed: wait for the find to answer again";
+  /**
    * What the last action said: a confirmation, or the engine's refusal. It belongs to the run it was asked under (`of`):
    * once another run is the machine's, it is no longer shown, and an answer still on its way is not drawn.
    */
@@ -154,7 +161,7 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
 
   /** Mark all hits suspicious: the engine names the rows (refusing past the cap, with the count), then one write. */
   const markAll = async () => {
-    if (!request || run === null || marking) return;
+    if (!request || run === null || marking || !drawnIsCurrent(runner.current())) return;
     const of = run.id;
     const mine = () => live.current && runOf(runner.current())?.id === of;
     setMarking(true);
@@ -398,18 +405,20 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       {done !== null && request !== null && view!.hits.length > 0 && (
         <>
           <div className="find-actions">
-            <button type="button" className="find-primary" onClick={() => allOfThem && openScoped(allOfThem)}>Open all hits as one time-ordered tab</button>
-            <button type="button" onClick={() => setIocOpen(true)}>Add as IOC…</button>
+            <button type="button" className="find-primary" disabled={!current} title={staleTitle} onClick={() => allOfThem && openScoped(allOfThem)}>
+              Open all hits as one time-ordered tab
+            </button>
+            <button type="button" disabled={!current} title={staleTitle} onClick={() => setIocOpen(true)}>Add as IOC…</button>
             <button
               type="button"
               className="find-mark"
-              disabled={marking || stoppedEarly}
-              title={stoppedEarly ? "The find was stopped: find again to mark every hit" : undefined}
+              disabled={marking || stoppedEarly || !current}
+              title={staleTitle ?? (stoppedEarly ? "The find was stopped: find again to mark every hit" : undefined)}
               onClick={() => void markAll()}
             >
               {`Mark all ${fmt(hitCount)} suspicious`}
             </button>
-            <button type="button" disabled={highlighted} onClick={() => addHighlight?.(request.value)}>
+            <button type="button" disabled={highlighted || !current} title={staleTitle} onClick={() => addHighlight?.(request.value)}>
               {highlighted ? "Highlighted in every grid" : "Highlight in every grid"}
             </button>
           </div>
@@ -435,7 +444,7 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
             </table>
             <p className="find-note find-pad">each row keeps its own dataset&apos;s marks and opens in its own grid · ?tz rows sort by the written value and say so</p>
           </div>
-          {iocOpen && <IocForm value={request.value} onClose={() => setIocOpen(false)} />}
+          {iocOpen && current && <IocForm value={request.value} onClose={() => setIocOpen(false)} />}
         </>
       )}
     </div>

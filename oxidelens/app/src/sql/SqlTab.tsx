@@ -31,7 +31,7 @@ import { useShell } from "../shell/context";
 import type { Tab } from "../shell/tabs";
 import { displaySafe } from "../text";
 import Editor, { type EditorHandle } from "./Editor";
-import { drawnOf, heldOf, runOf, type Run } from "./lifecycle";
+import { drawnIsCurrent, drawnOf, heldOf, runOf, type Run } from "./lifecycle";
 import Notebook, { type NotebookHost } from "./Notebook";
 import ResultGrid from "./ResultGrid";
 import { SqlRunner } from "./runner";
@@ -47,6 +47,8 @@ const DEFAULT_LIMIT = 1000;
 const CHECK_DELAY_MS = 400;
 /** Why S, U and M do nothing on a result without a row id. */
 const NO_ROW_ID = "marking needs _ox_row in the result";
+/** Why the row actions and the export are off while the rows drawn are from before a change of the case. */
+const STALE_ROWS = "the case changed: wait for the query to answer again";
 /** The keys of the row actions a SQL result takes: the marks and M. */
 const MARK_KEYS = new Set(["s", "u", "m"]);
 const NO_RELATIONS: readonly SchemaRelation[] = [];
@@ -227,12 +229,15 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
     selRef.current = selection;
   });
 
-  // S, U and M on the selected rows' ids (`_ox_row`), resolved before the write so the re-read keeps them selected.
+  // S, U and M on the selected rows' ids (`_ox_row`), resolved before the write so the re-read keeps them selected. While
+  // the rows drawn are from before a change of the case they are refused: the ids may name rows that moved (final
+  // review I2).
   const rowSource: RowSource = {
     rows: async () => {
       const d = drawnRef.current;
       const s = selRef.current;
       if (d === null || size(s) === 0) return null;
+      if (!drawnIsCurrent(runner.current())) return { refused: STALE_ROWS };
       if (d.rowIdColumn === null) return { refused: NO_ROW_ID };
       if (size(s) > MAX_ACTION_ROWS) return { refused: tooManyRows(size(s)) };
       const col = d.rowIdColumn;
@@ -286,12 +291,14 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
   // ---- the run bar's other actions -----------------------------------------------------------------------------------
   /** A line beside the run bar: an export's or a save's outcome. Neutral, or the engine's refusal. */
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
-  const runnable = drawn !== null && drawn.error === null;
+  /** What is drawn is the case's as it is now: the export (which runs the query again) writes what is shown. */
+  const fresh = drawnIsCurrent(life);
+  const runnable = drawn !== null && drawn.error === null && fresh;
 
   /** Every row of the query that was run, with its values (ruling R-11b), to a CSV file: a job the status bar cancels. */
   const exportCsv = async () => {
     const d = drawnRef.current;
-    if (d === null) return;
+    if (d === null || !drawnIsCurrent(runner.current())) return;
     const refuse = () => setNote({ text: "An export is running.", error: true });
     if (exportRunning?.()) return refuse();
     // The export belongs to the case and the tab it was asked in: once either is gone (the case closed or another
@@ -307,6 +314,8 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
       return;
     }
     if (path === null || !holds()) return;
+    // The case changed while the save dialog was up: the rows shown are no longer what the export would write.
+    if (!drawnIsCurrent(runner.current())) return setNote({ text: STALE_ROWS, error: true });
     const queryId = newQueryId();
     if (beginExport && !beginExport({ queryId, zoneTimes: false })) return refuse();
     setNote(null);
@@ -360,7 +369,7 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
   } else if (life.phase === "stopped" && current !== null) {
     status = held !== null
       ? "the case changed: running again was stopped · the rows are from before the change"
-      : `stopped after ${plural(current.rows.length, "row", "rows")}`;
+      : `stopped after ${plural(current.rows.length, "row", "rows")}${life.stale ? " · the case changed since: the rows are from before the change" : ""}`;
   } else if (life.phase === "done") {
     const secs = ((current!.ms ?? 0) / 1000).toFixed(2);
     status = `${plural(current!.rows.length, "row", "rows")} · ${secs} s · read-only connection${current!.truncated ? " · more rows past the limit" : ""}`;
@@ -423,7 +432,15 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
             }} />}
           </span>
           <button type="button" className="link-button" disabled={drawn === null} onClick={openResult}>Open result as tab</button>
-          <button type="button" className="link-button" disabled={!runnable || exportJob != null} onClick={() => void exportCsv()}>Export CSV</button>
+          <button
+            type="button"
+            className="link-button"
+            disabled={!runnable || exportJob != null}
+            title={fresh ? undefined : STALE_ROWS}
+            onClick={() => void exportCsv()}
+          >
+            Export CSV
+          </button>
         </div>
         {note !== null && (
           <p className={note.error ? "sql-note-line sql-error" : "sql-note-line"} role={note.error ? "alert" : "status"}>{displaySafe(note.text)}</p>

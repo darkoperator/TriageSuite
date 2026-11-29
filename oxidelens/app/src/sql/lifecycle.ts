@@ -13,7 +13,8 @@
 //   running   pages are being read.
 //   outdated  the case changed while the tab was hidden: what is drawn stays, and the run is asked again when the tab is
 //             shown. Nothing runs meanwhile.
-//   stopped   ended by Cancel, or stopped under it without words. Final: only a new run leaves it.
+//   stopped   ended by Cancel, or stopped under it without words. Final: only a new run leaves it. `stale` says the
+//             case changed after it stopped (or while it waited, out of date), so its rows are no longer the case's.
 //   done      every page the run wanted is drawn. A change of the case asks it again.
 //   refused   the engine refused or failed it, in its words. Only a new run, or a change of the case (which may have
 //             brought what it lacked: a relation loaded), leaves it.
@@ -31,6 +32,9 @@
 // - A refused run is asked again by a change of the case, as a done one is: the relation it named may have been loaded
 //   since. Its refusal stays drawn until the fresh run settles.
 // - Cancel is final. It stops what is in flight, and nothing asks a stopped run again, whatever arrives afterwards.
+// - What is drawn is the case's as it is now (`drawnIsCurrent`) only when no change came after it was read. The row
+//   actions (S, U, M on `_ox_row`) and Export CSV (which runs the query again) act on the case as it is now, so they
+//   are off otherwise (final review I2).
 import type { SqlResult } from "../contract/generated/SqlResult";
 import { MAX_LIMIT } from "../contract/generated/limits";
 
@@ -67,7 +71,7 @@ export type Life =
   | { phase: "running"; run: Run; held: Run | null }
   /** `run` is the out-of-date run the tab asks again once shown; `held`, when set, is what is drawn instead of it. */
   | { phase: "outdated"; run: Run; held: Run | null }
-  | { phase: "stopped"; run: Run; held: Run | null }
+  | { phase: "stopped"; run: Run; held: Run | null; stale: boolean }
   | { phase: "done"; run: Run }
   | { phase: "refused"; run: Run };
 
@@ -107,6 +111,21 @@ export const runOf = (life: Life): Run | null => (life.phase === "idle" ? null :
 export const heldOf = (life: Life): Run | null => (life.phase === "idle" || life.phase === "done" || life.phase === "refused" ? null : life.held);
 /** What is drawn. */
 export const drawnOf = (life: Life): Run | null => heldOf(life) ?? runOf(life);
+
+/** Whether what is drawn was read from the case as it is now, so its rows can be acted on and the query exported. */
+export function drawnIsCurrent(life: Life): boolean {
+  switch (life.phase) {
+    case "running":
+      return life.held === null;
+    case "stopped":
+      return life.held === null && !life.stale;
+    case "done":
+    case "refused":
+      return true;
+    default:
+      return false;
+  }
+}
 
 const same = (life: Life): Step => ({ life, commands: [] });
 /** The cancel of what `life` has in flight. */
@@ -163,10 +182,10 @@ export function step(life: Life, event: LifeEvent): Step {
     case "cancel":
       switch (life.phase) {
         case "running":
-          return { life: { phase: "stopped", run: life.run, held: life.held }, commands: stops(life) };
+          return { life: { phase: "stopped", run: life.run, held: life.held, stale: false }, commands: stops(life) };
         case "outdated":
-          // Nothing runs: the run is not asked again when the tab is shown.
-          return same({ phase: "stopped", run: life.run, held: life.held });
+          // Nothing runs: the run is not asked again when the tab is shown. What is drawn is from before the change.
+          return same({ phase: "stopped", run: life.run, held: life.held, stale: true });
         default:
           return same(life);
       }
@@ -178,8 +197,11 @@ export function step(life: Life, event: LifeEvent): Step {
         case "done":
         case "refused":
           return event.shown ? again(life, event.id) : same({ phase: "outdated", run: life.run, held: null });
+        case "stopped":
+          // Cancel is final: nothing asks it again, but its rows are no longer the case's.
+          return life.stale ? same(life) : same({ ...life, stale: true });
         default:
-          // Outdated already; or stopped (Cancel is final); or nothing drawn.
+          // Outdated already, or nothing drawn.
           return same(life);
       }
 
@@ -200,7 +222,7 @@ export function step(life: Life, event: LifeEvent): Step {
     case "refused":
       if (life.phase !== "running" || life.run.id !== event.id) return same(life);
       // Stopped without words (a newer query, a closed case): a stopped run, never an error.
-      if (event.reason === null) return same({ phase: "stopped", run: life.run, held: life.held });
+      if (event.reason === null) return same({ phase: "stopped", run: life.run, held: life.held, stale: false });
       return same({ phase: "refused", run: { ...life.run, error: event.reason } });
   }
 }

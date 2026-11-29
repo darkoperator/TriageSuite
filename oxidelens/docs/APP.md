@@ -289,6 +289,16 @@ answer arrives after Cancel after all (the stop reached a find that had
 already finished): that answer is what the refresh was asked for, so it
 replaces the held lines. Change a rule there, not in the tab.
 
+The SQL and Stack tabs' runs are machines of the same kind
+(`sql/lifecycle.ts`, `stack/lifecycle.ts`), and all three share one rule:
+while what a tab draws is from before a change of the case (lines held
+through a refresh, a run out of date, a stopped run the case changed under),
+`drawnIsCurrent` is false and every action that acts on the case as it is now
+is off until an answer of the current case is drawn: Find's *Mark all*, *Open
+all hits*, *Add as IOC…* and *Highlight*; the SQL result's S, U and M (refused
+in the status bar) and its *Export CSV*; the Stack's value clicks and its
+*Export CSV*.
+
 **`schema_describe`** is bounded as the Overview is (ruling R-11e): the
 views of the first `MAX_LIMIT` relations by name and the case's own tables,
 with `total` and `truncated`. A view's row count is the stored count of its

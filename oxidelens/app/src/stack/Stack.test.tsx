@@ -438,6 +438,40 @@ describe("the Stack tab", () => {
     expect(status()).not.toHaveTextContent("counting again");
   });
 
+  // Final review I2: Export CSV counts the case as it is now, so while the values drawn are from before a change it is
+  // off, as the value clicks are; the fresh answer turns it on again. Turns red if the export stays enabled then.
+  it("export_is_off_while_the_values_are_from_before_the_change", async () => {
+    const held = holdStacks();
+    const user = await openCase();
+    await stackOnEventId(user);
+    await waitFor(() => expect(held).toHaveLength(1));
+    const recorded = answerOf(["EventId"]).stack;
+    await act(async () => held[0].answer(recorded));
+    await waitFor(() => expect(drawnLines()).toEqual(linesOf(recorded)));
+    const exportButton = () => within(panel()).getByRole("button", { name: "Export CSV" });
+    expect(exportButton()).toBeEnabled();
+
+    await act(async () => {
+      await mockCall("display_zone_set", { zone: "America/New_York" });
+    });
+    await waitFor(() => expect(held).toHaveLength(2));
+    expect(status()).toHaveTextContent("the case changed: counting again…");
+    expect(exportButton()).toBeDisabled();
+    // Stopped, the values stay those from before the change, and so does the export.
+    await user.click(within(status()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(status()).toHaveTextContent("the values are from before the change"));
+    expect(exportButton()).toBeDisabled();
+    await user.click(exportButton());
+    expect(callsOf("stack_export")).toHaveLength(0);
+
+    // A fresh stack of the case as it is: the export is on again.
+    await user.selectOptions(within(panel()).getByRole("combobox", { name: "Order" }), "commonest");
+    await waitFor(() => expect(held).toHaveLength(3));
+    await act(async () => held[2].answer(answerOf(["EventId"], "commonest").stack));
+    await waitFor(() => expect(drawnLines()).toEqual(linesOf(answerOf(["EventId"], "commonest").stack)));
+    expect(exportButton()).toBeEnabled();
+  });
+
   it("a_value_opening_is_cancelled_when_the_stack_moves_on", async () => {
     // `stack_open_chips` held: its query id and a way to settle it.
     const opens: Array<{ queryId: string; answer(v: unknown): void; fail(e: unknown): void }> = [];
