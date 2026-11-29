@@ -13,7 +13,7 @@ use oxl_engine::{
     TimeSemantics,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use triage_core::output::duckdb::sql::quote_ident;
 
@@ -539,47 +539,122 @@ fn a_later_empty_dataset_is_not_the_hosts_run() {
     assert_eq!(ws.run_state, RunState::Unchecked);
 }
 
+/// Where `cancel_stops_a_running_scan`'s hook keeps a statement, inside
+/// DuckDB, until the test lets it go on.
+#[derive(Default)]
+struct Hold {
+    open: Mutex<bool>,
+    opened: Condvar,
+}
+
+impl Hold {
+    /// Wait until the test opens it. Given up after a minute, so a test
+    /// that never opens it ends red instead of hanging.
+    fn wait(&self) {
+        let closed = self.open.lock().unwrap();
+        let _open = self
+            .opened
+            .wait_timeout_while(closed, Duration::from_secs(60), |open| !*open)
+            .unwrap();
+    }
+
+    fn open(&self) {
+        *self.open.lock().unwrap() = true;
+        self.opened.notify_all();
+    }
+}
+
+/// What `cancel_stops_a_running_scan` hears from its hook, in this order.
+#[derive(Debug, PartialEq, Eq)]
+enum Heard {
+    /// DuckDB is executing the statement, which now waits in the hook.
+    Held,
+    /// The hook let the statement go on; whether the cancel flag was set
+    /// by then.
+    Resumed { cancelled: bool },
+    /// The statement ended with DuckDB's interrupt error.
+    Interrupted,
+}
+
 /// Cancelling while a relation's statement runs stops it there, by
-/// DuckDB's interrupt: each statement is made to run for minutes, the hook
-/// says when the first has begun (the flag already read for the last time
-/// before it), the flag is set a moment later, and the hook hears that the
-/// statement itself ended interrupted, which no check of the flag before or
-/// after it could cause. The call ends soon after the cancel.
+/// DuckDB's interrupt. The case has one relation, so the call runs one
+/// statement. The hook is called from inside that statement as DuckDB
+/// executes it and keeps it there; only then does the test set the flag,
+/// and only after that does it let the statement go on. So the statement
+/// was already running when the cancel landed, the flag was never read
+/// before it, and nothing but an interrupt can end it: left alone it runs
+/// until its own limit fails it. The hook hears that it ended interrupted,
+/// and the call answers `cancelled` soon after the cancel.
+///
+/// Red without the watchdog on the worker's connection (`interruptible` in
+/// `coverage_within`), however the flag is checked before or after the
+/// statement, and red when the watchdog does not look at the flag.
 #[test]
 fn cancel_stops_a_running_scan() {
-    let (_d, case) = attention_case();
-    let cancel = go();
-    let (heard, events) = mpsc::channel::<ScanEvent>();
-    let heard = Mutex::new(heard);
-    let hook = |event: ScanEvent| {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_file(
+        &mut case,
+        &oxl_fixtures::loose_fw_csv(d.path()),
+        FileOptions::default(),
+        &analyst(),
+    )
+    .unwrap();
+    let relations: Vec<String> = coverage(&case, "UTC", &go())
+        .unwrap()
+        .rows
+        .into_iter()
+        .map(|r| r.relation)
+        .collect();
+    assert_eq!(relations, ["fw_csv"], "one relation, so one statement");
+
+    let cancel = Arc::new(go());
+    let hold = Arc::new(Hold::default());
+    let (heard, events) = mpsc::channel::<Heard>();
+    let hook: Arc<dyn Fn(ScanEvent) + Send + Sync> = {
+        let (cancel, hold) = (Arc::clone(&cancel), Arc::clone(&hold));
+        let (heard, held) = (Mutex::new(heard), AtomicBool::new(false));
         // An event after the test stopped listening is not an error.
-        let _ = heard.lock().unwrap().send(event);
+        let say = move |event: Heard| drop(heard.lock().unwrap().send(event));
+        Arc::new(move |event: ScanEvent| match event {
+            // The statement's first batch of rows: it waits here.
+            ScanEvent::Running if !held.swap(true, Ordering::SeqCst) => {
+                say(Heard::Held);
+                hold.wait();
+                say(Heard::Resumed {
+                    cancelled: cancel.load(Ordering::SeqCst),
+                });
+            }
+            // Its later batches, which wait only while the first does.
+            ScanEvent::Running => hold.wait(),
+            ScanEvent::Interrupted => say(Heard::Interrupted),
+        })
     };
-    let cancel_ref = &cancel;
-    let (e, after_cancel, events) = std::thread::scope(|s| {
+    let (e, first, after_cancel, events) = std::thread::scope(|s| {
+        let (cancel, hold) = (&cancel, &hold);
         let canceller = s.spawn(move || {
-            // Generous: the scan only has to start, which takes a moment.
-            let first = events.recv_timeout(Duration::from_secs(60)).unwrap();
-            assert_eq!(first, ScanEvent::Began);
-            // Well inside a statement that runs for minutes.
-            std::thread::sleep(Duration::from_millis(200));
-            cancel_ref.store(true, Ordering::SeqCst);
-            (Instant::now(), events)
+            // Generous: the statement only has to reach its first batch.
+            let first = events.recv_timeout(Duration::from_secs(60));
+            cancel.store(true, Ordering::SeqCst);
+            let cancelled_at = Instant::now();
+            hold.open();
+            (first, cancelled_at, events)
         });
-        let e = coverage_tested(&case, "UTC", &cancel, 1000, Some(&hook)).unwrap_err();
+        let e = coverage_tested(&case, "UTC", cancel, 1000, Some(hook)).unwrap_err();
         let ended = Instant::now();
-        let (cancelled_at, events) = canceller.join().unwrap();
-        (e, ended - cancelled_at, events)
+        let (first, cancelled_at, events) = canceller.join().unwrap();
+        (e, first, ended - cancelled_at, events)
     });
+    assert_eq!(first, Ok(Heard::Held), "the statement never ran");
     assert_eq!(e.to_string(), "invalid: cancelled");
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [Heard::Resumed { cancelled: true }, Heard::Interrupted],
+        "the one statement, held until the cancel, then interrupted"
+    );
     assert!(
         after_cancel < Duration::from_secs(10),
         "stopped only {after_cancel:?} after the cancel"
-    );
-    let rest: Vec<ScanEvent> = events.try_iter().collect();
-    assert!(
-        rest.contains(&ScanEvent::Interrupted),
-        "no statement ended interrupted: {rest:?}"
     );
 }
 

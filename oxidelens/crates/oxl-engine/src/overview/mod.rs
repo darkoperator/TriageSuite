@@ -59,7 +59,10 @@
 //!
 //! **Cancel reaches a running read.** Each relation's statement runs under
 //! the SQL path's watchdog on its own worker connection
-//! (`query::interruptible`), which interrupts it once `cancel` is set.
+//! (`query::interruptible`), which interrupts it once `cancel` is set. A
+//! test sees that from inside the statement: `coverage_tested` gives each
+//! statement a function to call as DuckDB executes it, the test holds the
+//! statement there, cancels, and hears that DuckDB's interrupt ended it.
 
 use crate::case::Case;
 use crate::catalog::{self, RelationKind, TimeSemantics};
@@ -370,36 +373,132 @@ pub fn coverage(case: &Case, zone: &str, cancel: &AtomicBool) -> Result<Coverage
     coverage_within(case, zone, cancel, limit(), None)
 }
 
-/// What `coverage_tested`'s hook hears of one relation's statement, on the
-/// worker's thread.
+/// What `coverage_tested`'s hook hears of one relation's statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScanEvent {
-    /// It is about to run, under the watchdog that cancels it, the cancel
-    /// flag already read for the last time before it.
-    Began,
+    /// DuckDB is executing it: heard from inside the statement, on the
+    /// thread of DuckDB's that works through it, once for each batch of
+    /// rows. That thread goes no further until the hook returns, so a hook
+    /// that waits holds the statement in the middle of its run.
+    Running,
     /// It ended with DuckDB's own interrupt error: the watchdog stopped it
-    /// while it ran, not a check of the flag before or after it.
+    /// while it ran, not a check of the flag before or after it. Heard on
+    /// the worker's thread.
     Interrupted,
 }
 
-/// The test hook `coverage_within` calls with each `ScanEvent`.
-type ScanHook<'a> = &'a (dyn Fn(ScanEvent) + Sync);
+/// The test hook `coverage_within` and a held scan call with each
+/// `ScanEvent`.
+type ScanHook = dyn Fn(ScanEvent) + Send + Sync;
+
+/// The scalar function a held scan calls on every batch of its rows
+/// (`held`). Only `coverage_tested` registers it, so no other statement can
+/// name it.
+const HELD_FN: &str = "ox_scan_held";
 
 /// `coverage` with at most `limit` hosts, relations and tools in place of
-/// `MAX_LIMIT`. With `hook`, each relation's statement is made to run for
-/// minutes (joined to a large range), and `hook` hears when each begins and
-/// whether DuckDB's interrupt ended it: a test cancels once a statement has
-/// begun, and sees that the interrupt, not a check of the flag, stopped it.
-/// Built only with `test-support`.
+/// `MAX_LIMIT`. With `hook`, each relation's statement is a held scan: it
+/// is joined to a range no machine finishes, and calls `hook` with
+/// `ScanEvent::Running` from inside DuckDB on every batch of rows, so it
+/// runs until something stops it. A test's hook waits there, the test
+/// cancels while the statement is held in the middle of its run, and the
+/// hook hears `ScanEvent::Interrupted` when DuckDB's interrupt, not a check
+/// of the flag, ended it. A held scan nothing interrupted fails
+/// `held::LIMIT` after the hook first returned rather than run on. The
+/// function the scans call stays registered on the case's database while
+/// it is open; a later call's hook takes the place of this one. Built only
+/// with `test-support`.
 #[cfg(feature = "test-support")]
 pub fn coverage_tested(
     case: &Case,
     zone: &str,
     cancel: &AtomicBool,
     limit: usize,
-    hook: Option<ScanHook<'_>>,
+    hook: Option<std::sync::Arc<ScanHook>>,
 ) -> Result<Coverage> {
-    coverage_within(case, zone, cancel, limit, hook)
+    if let Some(hook) = &hook {
+        held::register(case.conn(), std::sync::Arc::clone(hook))?;
+    }
+    coverage_within(case, zone, cancel, limit, hook.as_deref())
+}
+
+/// The function a held scan calls from inside its statement, so a test
+/// hears that DuckDB is executing the statement and can hold it there.
+#[cfg(feature = "test-support")]
+mod held {
+    use super::{ScanEvent, ScanHook, HELD_FN};
+    use crate::error::Result;
+    use duckdb::core::{DataChunkHandle, LogicalTypeId};
+    use duckdb::vscalar::{ScalarFunctionSignature, VScalar};
+    use duckdb::vtab::arrow::WritableVector;
+    use duckdb::Connection;
+    use std::sync::{Arc, OnceLock};
+    use std::time::{Duration, Instant};
+
+    /// How long a held scan may run on after its hook first returned. A
+    /// cancelled scan is interrupted within moments; one that nothing
+    /// interrupts would otherwise run for hours, so it fails instead and
+    /// the test that waited for the interrupt ends red.
+    pub(super) const LIMIT: Duration = Duration::from_secs(30);
+
+    /// What every call of the function shares.
+    #[derive(Clone)]
+    struct State {
+        hook: Arc<ScanHook>,
+        /// When the hook first returned.
+        resumed: Arc<OnceLock<Instant>>,
+    }
+
+    /// `ox_scan_held(BIGINT) -> BOOLEAN`: tells the hook the statement is
+    /// running, and answers NULL for every row.
+    struct Held;
+
+    impl VScalar for Held {
+        type State = State;
+
+        fn invoke(
+            state: &State,
+            input: &mut DataChunkHandle,
+            output: &mut dyn WritableVector,
+        ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+            (state.hook)(ScanEvent::Running);
+            if state.resumed.get_or_init(Instant::now).elapsed() > LIMIT {
+                return Err(format!(
+                    "{HELD_FN}: the scan was not interrupted within {} s of its hook's return",
+                    LIMIT.as_secs()
+                )
+                .into());
+            }
+            let mut rows = output.flat_vector();
+            for row in 0..input.len() {
+                rows.set_null(row);
+            }
+            Ok(())
+        }
+
+        fn signatures() -> Vec<ScalarFunctionSignature> {
+            vec![ScalarFunctionSignature::exact(
+                vec![LogicalTypeId::Bigint.into()],
+                LogicalTypeId::Boolean.into(),
+            )]
+        }
+
+        /// It is called for what it does, not for its value: DuckDB must
+        /// not fold or cache it.
+        fn volatile() -> bool {
+            true
+        }
+    }
+
+    /// Register the function on `conn`'s database, every connection to
+    /// which (a fan worker's too) can then call it; its calls go to `hook`.
+    pub(super) fn register(conn: &Connection, hook: Arc<ScanHook>) -> Result<()> {
+        let state = State {
+            hook,
+            resumed: Arc::new(OnceLock::new()),
+        };
+        Ok(conn.register_scalar_function_with_state::<Held>(HELD_FN, &state)?)
+    }
 }
 
 /// `coverage`; `hook`, the test hook of `coverage_tested`, is `None`
@@ -409,7 +508,7 @@ fn coverage_within(
     zone: &str,
     cancel: &AtomicBool,
     limit: usize,
-    hook: Option<ScanHook<'_>>,
+    hook: Option<&ScanHook>,
 ) -> Result<Coverage> {
     check_zone(zone)?;
     let stopped = || cancel.load(Ordering::SeqCst);
@@ -441,13 +540,11 @@ fn coverage_within(
                 return Err(cancelled());
             }
             interruptible(conn, cancel, || {
-                let Some(hook) = hook else {
-                    return scan(conn, read);
-                };
-                hook(ScanEvent::Began);
                 let scanned = scan(conn, read);
-                if matches!(&scanned, Err(EngineError::Db(e)) if is_interrupt(e)) {
-                    hook(ScanEvent::Interrupted);
+                if let (Some(hook), Err(EngineError::Db(e))) = (hook, &scanned) {
+                    if is_interrupt(e) {
+                        hook(ScanEvent::Interrupted);
+                    }
                 }
                 scanned
             })
@@ -770,13 +867,14 @@ struct Read<'a> {
 /// The statement reading `subject`'s rows by host, with the span of its
 /// primary time, over the grid's own scope of the relation. With `kept`,
 /// the rows of any other host are one group, `ox_kept` false, whose host
-/// is not read back: they count toward the span alone. `slow` joins each
-/// row to a large range, for a test to cancel the statement as it runs.
+/// is not read back: they count toward the span alone. `held` makes it a
+/// held scan (`coverage_tested`): each row is joined to a range no machine
+/// finishes, and every batch of the result calls `HELD_FN`.
 fn scan_read<'a>(
     case: &Case,
     subject: &'a Subject,
     kept: Option<&[String]>,
-    slow: bool,
+    held: bool,
 ) -> Result<Read<'a>> {
     let scope = whole(case, subject)?;
     let mut params = scope.params;
@@ -799,13 +897,16 @@ fn scan_read<'a>(
         Some(_) => "(ox_h IS NULL)".to_string(),
         None => "TRUE".to_string(),
     };
-    let from = if slow {
-        format!(
-            "{} CROSS JOIN range(100000000000) AS ox_slow",
-            scope.from_sql
+    let (from, where_sql) = if held {
+        (
+            format!(
+                "{} CROSS JOIN range(100000000000) AS ox_held(n)",
+                scope.from_sql
+            ),
+            format!("({}) AND {HELD_FN}(ox_held.n) IS NULL", scope.where_sql),
         )
     } else {
-        scope.from_sql
+        (scope.from_sql, scope.where_sql)
     };
     let sql = format!(
         "SELECT CASE WHEN ox_kept THEN ox_h END, count(*), \
@@ -814,7 +915,6 @@ fn scan_read<'a>(
          FROM (SELECT ox_h, ox_t, {kept_sql} AS ox_kept \
                FROM (SELECT {host} AS ox_h, {time} AS ox_t FROM {from} WHERE {where_sql})) \
          GROUP BY 1, ox_kept ORDER BY 1 NULLS LAST",
-        where_sql = scope.where_sql,
     );
     Ok(Read {
         subject,

@@ -37,8 +37,11 @@ libc.workspace = true
 # the contract; a build of the CLI alone never sees them.
 ts = ["dep:ts-rs"]
 # Constructors only tests may call (`Case::create_at_format_1`): this crate's
-# own tests turn it on through the dev-dependency on itself below.
-test-support = []
+# own tests turn it on through the dev-dependency on itself below. It turns
+# on DuckDB's scalar functions in Rust (`vscalar`) for the function a held
+# coverage scan calls from inside its statement (`overview::held`); no other
+# build registers a function.
+test-support = ["duckdb/vscalar"]
 
 [dev-dependencies]
 # A fresh DuckDB instance, to read the defaults a case's bounds are held
