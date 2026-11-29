@@ -29,7 +29,17 @@
 //! first case, whose rows `rerun_ws01_events` repeats byte for byte (the
 //! logons fixture's extra column gives its rows other hashes).
 //!
-//! `walk` and `record_walk` run on a copy of a real case, which also times
+//! Then the Overview, Find, Stack and SQL (`focus_walk`): the Overview's
+//! cards, coverage and Needs-attention findings, the first log-clearing
+//! finding opened → F on an address, contains then /24, every hit marked →
+//! K on a column, rarest first, its rarest value opened, the stack saved to
+//! the notebook → "Timeline around an anchor" with `[time]` and `[minutes]`,
+//! its result exported → a notebook file exported from another case
+//! imported. `the_overview_find_stack_and_sql_walkthrough` runs it on
+//! `attention_run` and `hayabusa_stacks_run` in one case, states every
+//! number, and opens the same runs in a format 3 case, upgraded to 4.
+//!
+//! `walk`, `record_walk` and `focus_walk` run on a copy of a real case, which also times
 //! the case record there, and the grid's costs are measured there, in two
 //! ignored tests that take the case from the environment and print what
 //! they saw:
@@ -54,17 +64,20 @@ mod common;
 
 use common::{grid, state, Recorder};
 use oxl_app::cmd::record::{self as r, CaseRecord, NameQuery, RecordQuery, RecordSpec};
-use oxl_app::cmd::{case, grid as g, load, row, views, At};
-use oxl_app::events::{JOB_FINISHED, JOB_STARTED};
+use oxl_app::cmd::{self, case, grid as g, load, row, views, At};
+use oxl_app::events::{FIND_PROGRESS, JOB_FINISHED, JOB_STARTED};
 use oxl_app::state::AppState;
 use oxl_app::CmdError;
 use oxl_engine::{
-    AccountSpec, Bucket, Candidate, Chip, ChipOrigin, ColumnRole, Entry, EntryQuery, EntryStatus,
-    EvidenceStanding, GridState, IocQuery, IocSpec, IocType, MarkState, PageOptions, Privilege,
-    RecordKind, Sightings, TimeSemantics, ValueOrder, ViewDoc, ViewKind,
+    AccountSpec, Bucket, Candidate, CheckState, Chip, ChipOrigin, ColumnRole, Entry, EntryQuery,
+    EntryStatus, EvidenceStanding, FindMode, FindRequest, FindResult, FindingOpen, GridState,
+    IocQuery, IocSpec, IocType, MarkState, NotebookSet, PageOptions, Privilege, RecordKind,
+    RunState, Severity, Sightings, StackOrder, TimeSemantics, ValueOrder, ViewDoc, ViewKind,
+    MAX_ACTION_ROWS,
 };
 use serde_json::json;
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -477,13 +490,15 @@ fn walk(state: &Arc<AppState>, case_path: &Path, export: &Path, plan: &Plan<'_>)
     seen.saw(format!("view {} saved", saved.id));
 
     // Close the case and open it again: the zone and the view are kept with it.
-    let reopened = seen.step("close and reopen", || {
+    let (reopened, closed_in) = seen.step("close and reopen", || {
+        let start = Instant::now();
         case::case_close(state).unwrap();
+        let closed_in = start.elapsed();
         assert_eq!(
             case::case_summary(state, at("summary")).unwrap_err().code,
             "no_case"
         );
-        case::case_open(state, case_path).unwrap()
+        (case::case_open(state, case_path).unwrap(), closed_in)
     });
     assert_eq!(
         reopened.display_zone, plan.zone,
@@ -498,7 +513,11 @@ fn walk(state: &Arc<AppState>, case_path: &Path, export: &Path, plan: &Plan<'_>)
         .find(|m| m.view.id == saved.id)
         .expect("the saved view is offered after a reopen");
     assert!(entry.relations.iter().any(|r| r == plan.relation));
-    seen.saw(format!("zone {}; view offered", reopened.display_zone));
+    seen.saw(format!(
+        "zone {}; view offered; the close took {} ms",
+        reopened.display_zone,
+        ms(closed_in)
+    ));
 
     // Apply the view to the relation: everything it saved, nothing missing.
     let applied = seen.step("apply the view", || {
@@ -1408,6 +1427,871 @@ fn check_supersede_walk(sup: &SupersedeSeen) {
     assert_eq!(sup.sources, [(1, true), (2, false)]);
 }
 
+// ---- the Overview, Find, Stack and SQL ----
+
+/// What the step 4 walk does, by name: the value F is pressed on, the
+/// column K is pressed on, and the anchor the timeline query is run around.
+struct FocusPlan {
+    /// F on a cell holding this IPv4 address: contains, then its /24.
+    find: String,
+    /// K on this column of this relation, over the whole dataset.
+    stack_relation: String,
+    stack_column: String,
+    /// `[time]` and `[minutes]` of "Timeline around an anchor".
+    anchor: String,
+    minutes: String,
+}
+
+/// The starter query the walk runs (`14-timeline_around.sql`).
+const AROUND_TITLE: &str = "Timeline around an anchor";
+/// The relations its legs read, in its order.
+const AROUND_LEGS: [&str; 4] = [
+    "evtxtriage_events",
+    "petriage_timeline",
+    "rbtriage_main",
+    "mftriage_usn",
+];
+/// The rows the SQL tab asks for at a time (its smallest limit).
+const SQL_LIMIT: u32 = 100;
+/// The stack rows the Stack tab asks for at a time (`stack/lifecycle.ts`).
+const STACK_PAGE: u32 = 1000;
+
+/// One Needs-attention finding as the Overview lists it: its check,
+/// severity, host and text.
+type Listed = (String, Severity, Option<String>, String);
+
+/// One find hit: relation, column, host, rows.
+type Hit = (String, String, Option<String>, u64);
+
+/// One stack row: its values, rows, hosts, and marks (suspicious,
+/// malicious, agent: malicious).
+type Stacked = (Vec<Option<String>>, u64, u64, [u64; 3]);
+
+/// What the step 4 walk saw.
+#[derive(Default)]
+struct FocusSeen {
+    seen: Seen,
+    /// The host cards' hosts with their run state, and the coverage's hosts.
+    cards: Vec<(String, RunState)>,
+    coverage_hosts: Vec<String>,
+    /// Each check by id: ran (with its findings' count) or the reason not.
+    checks: Vec<(String, Result<usize, String>)>,
+    findings: Vec<Listed>,
+    /// The first log-clearing finding opened: its rows.
+    opened_1102: Option<u64>,
+    /// F, contains then /24: each hit, the relations searched and the hosts
+    /// not seen.
+    contains: Vec<Hit>,
+    subnet: Vec<Hit>,
+    searched: usize,
+    no_hit: usize,
+    hosts_not_seen: Vec<String>,
+    /// Mark all of the /24's hits: the rows named, or the refusal; then the
+    /// left pane's counts before and after.
+    mark_all: Option<Result<usize, String>>,
+    marks_before: Marks,
+    marks_after: Marks,
+    /// K: the stack, rarest first, as (values, count, hosts, marks), and the
+    /// hosts and combinations it counts.
+    stack: Vec<Stacked>,
+    stack_distinct: u64,
+    stack_hosts: u64,
+    stack_rows: u64,
+    /// The first combination opened: its rows.
+    stack_opened: u64,
+    /// The saved stack's notebook title, and the case set after it.
+    saved_title: String,
+    /// The timeline query: the legs kept, its params, and its rows.
+    around_legs: Vec<String>,
+    around_params: Vec<String>,
+    around: Vec<Vec<Option<String>>>,
+    around_truncated: bool,
+    /// The export of that result: rows.
+    exported: u64,
+    /// The notebook import: added, skipped; then the case set's titles.
+    imported: (u32, usize),
+    case_set: Vec<(String, String)>,
+}
+
+fn find_request(value: &str, mode: FindMode) -> FindRequest {
+    FindRequest {
+        value: value.to_string(),
+        mode,
+        hosts: Vec::new(),
+        from: None,
+        to: None,
+    }
+}
+
+/// `find_run` as the Find tab runs it, on a thread of its own: its answer,
+/// and how long until the first `find-progress` that carried a hit (the
+/// first line the tab draws) and until the whole answer.
+fn find_streamed(
+    state: &Arc<AppState>,
+    events: &Recorder,
+    request: &FindRequest,
+) -> (FindResult, Option<Duration>, Duration) {
+    events.clear();
+    let start = Instant::now();
+    let worker = {
+        let state = state.clone();
+        let request = request.clone();
+        std::thread::spawn(move || {
+            cmd::find::find_run(&state, At::new("walk-find", "find:walk"), &request, "UTC").unwrap()
+        })
+    };
+    let mut first = None;
+    while !worker.is_finished() {
+        if first.is_none()
+            && events
+                .named(FIND_PROGRESS)
+                .iter()
+                .any(|p| p["hits"].as_array().is_some_and(|h| !h.is_empty()))
+        {
+            first = Some(start.elapsed());
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let result = worker.join().unwrap();
+    let all = start.elapsed();
+    if first.is_none() && !result.hits.is_empty() {
+        first = Some(all);
+    }
+    (result, first, all)
+}
+
+fn hits(result: &FindResult) -> Vec<Hit> {
+    result
+        .hits
+        .iter()
+        .map(|h| {
+            (
+                h.relation.clone(),
+                h.column.clone(),
+                h.host.clone(),
+                h.count,
+            )
+        })
+        .collect()
+}
+
+/// Each hit's chips open exactly its rows (the first `n`, so a real case's
+/// thousands of lines stay quick).
+fn hits_open_their_rows(state: &AppState, result: &FindResult, n: usize) {
+    for hit in result.hits.iter().take(n) {
+        let mut opened = grid(&hit.relation);
+        opened.chips = hit.open.clone();
+        assert_eq!(counts(state, &opened), hit.count, "{hit:?}");
+    }
+}
+
+/// `sql` with the legs of "Timeline around an anchor" whose relation
+/// `present` lacks dropped, as its own text tells the analyst to ("Add or
+/// drop legs as the case needs"), and the legs kept. `None` when it keeps
+/// none.
+fn around_sql(sql: &str, present: &[String]) -> Option<(String, Vec<String>)> {
+    let open = "SELECT e.ts, e.src, e.what, e.who FROM (\n";
+    let close = "\n) e, anchor p";
+    let (head, rest) = sql.split_once(open).expect("the starter's outer SELECT");
+    let (legs, tail) = rest.split_once(close).expect("the starter's legs");
+    let mut kept = Vec::new();
+    let mut text = Vec::new();
+    for leg in legs.split("UNION ALL") {
+        let relation = AROUND_LEGS
+            .iter()
+            .find(|r| leg.trim_end().ends_with(&format!("FROM {r}")))
+            .unwrap_or_else(|| panic!("a leg that reads no relation the walk knows: {leg}"));
+        if present.iter().any(|p| p == relation) {
+            kept.push(relation.to_string());
+            text.push(leg.trim().to_string());
+        }
+    }
+    if kept.is_empty() {
+        return None;
+    }
+    let legs = text.join("\n  UNION ALL ");
+    Some((format!("{head}{open}  {legs}{close}{tail}"), kept))
+}
+
+/// The step 4 walk over the case at `case_path` open in `state`, writing
+/// into `out`: the Overview's three reads and its first log-clearing
+/// finding opened; F on a value, then its /24, every hit marked; K on a
+/// column, rarest first, its first value opened and the stack saved to the
+/// notebook; "Timeline around an anchor" run and exported; and a notebook
+/// file exported from another case imported. Checks what holds for any
+/// data; the caller checks the numbers.
+fn focus_walk(
+    state: &Arc<AppState>,
+    events: &Recorder,
+    case_path: &Path,
+    out: &Path,
+    plan: &FocusPlan,
+) -> FocusSeen {
+    let mut fs = FocusSeen::default();
+    let summary = case::case_summary(state, at("summary")).unwrap();
+    let present: Vec<String> = summary.relations.iter().map(|r| r.name.clone()).collect();
+    let seen = &mut fs.seen;
+
+    // The Overview: the cards, the coverage table and the checks, each a
+    // read of its own, as the tab asks for them.
+    let cards = seen.step("overview: host cards", || {
+        cmd::overview::host_cards(state, at("overview:cards"), "UTC").unwrap()
+    });
+    assert_eq!(cards.cards.len() as u64, cards.total.min(1000));
+    seen.saw(format!("{} cards of {}", cards.cards.len(), cards.total));
+    fs.cards = cards
+        .cards
+        .iter()
+        .map(|c| (c.host.clone(), c.run_state.clone()))
+        .collect();
+    let coverage = seen.step("overview: coverage", || {
+        cmd::overview::coverage(state, at("overview:coverage"), "UTC").unwrap()
+    });
+    // Every row has a cell per host shown.
+    assert!(coverage
+        .rows
+        .iter()
+        .all(|r| r.cells.len() == coverage.hosts.len()));
+    seen.saw(format!(
+        "{} relations × {} hosts, {} tools",
+        coverage.rows.len(),
+        coverage.hosts.len(),
+        coverage.tools.len()
+    ));
+    fs.coverage_hosts = coverage.hosts.clone();
+    let checks = seen.step("overview: needs attention", || {
+        cmd::overview::attention(state, at("overview:attention"), "UTC").unwrap()
+    });
+    // Every check comes back, in the starter set's order, ran or saying why
+    // not: absence is never shown as nothing.
+    let starter_checks: Vec<String> = cmd::notebook::notebook_list(state, at("notebook"))
+        .unwrap()
+        .into_iter()
+        .filter_map(|q| q.check)
+        .collect();
+    assert_eq!(
+        checks.iter().map(|c| c.check.clone()).collect::<Vec<_>>(),
+        starter_checks
+    );
+    for c in &checks {
+        match &c.state {
+            CheckState::Ran => {
+                fs.checks.push((c.check.clone(), Ok(c.findings.len())));
+            }
+            CheckState::NotRun { reason } => {
+                assert!(!reason.is_empty() && c.findings.is_empty(), "{c:?}");
+                fs.checks.push((c.check.clone(), Err(reason.clone())));
+            }
+        }
+        for f in &c.findings {
+            assert_eq!(f.check, c.check);
+            fs.findings
+                .push((f.check.clone(), f.severity, f.host.clone(), f.text.clone()));
+        }
+    }
+    seen.saw(format!(
+        "{} checks ({} not run), {} findings",
+        checks.len(),
+        fs.checks.iter().filter(|c| c.1.is_err()).count(),
+        fs.findings.len()
+    ));
+
+    // Open the first log-clearing finding: a grid of its relation scoped
+    // to its host with its chips, as the Overview's link opens it.
+    let cleared = checks
+        .iter()
+        .filter(|c| c.check == "log_cleared")
+        .flat_map(|c| &c.findings)
+        .find_map(|f| match &f.open {
+            FindingOpen::Dataset {
+                relation,
+                host,
+                chips,
+                ..
+            } => Some((relation.clone(), host.clone(), chips.clone())),
+            _ => None,
+        });
+    if let Some((relation, host, chips)) = cleared {
+        let rows = seen.step("open the log-clearing finding", || {
+            let mut opened = grid(&relation);
+            opened.hosts = host.into_iter().collect();
+            opened.chips = chips;
+            counts(state, &opened)
+        });
+        assert!(rows >= 1, "a log-clearing finding opens its event");
+        seen.saw(format!("{rows} rows of {relation}"));
+        fs.opened_1102 = Some(rows);
+    }
+
+    // F on the value: contains, every relation, streamed; then its /24.
+    let (found, first, all) =
+        find_streamed(state, events, &find_request(&plan.find, FindMode::Contains));
+    seen.steps.push(("F: contains", all, String::new()));
+    assert!(!found.cancelled);
+    assert_eq!(found.searched.len() as u32, found.total);
+    assert_eq!(
+        events.named(FIND_PROGRESS).len() as u32,
+        found.total,
+        "one find-progress per relation searched"
+    );
+    hits_open_their_rows(state, &found, 20);
+    seen.saw(format!(
+        "{} hits in {} lines; first line at {} ms; {} of {} relations without a hit",
+        found.hits.iter().map(|h| h.count).sum::<u64>(),
+        found.hits.len(),
+        first.map_or("-".to_string(), ms),
+        found.no_hit.len(),
+        found.searched.len()
+    ));
+    fs.contains = hits(&found);
+    fs.searched = found.searched.len();
+    fs.no_hit = found.no_hit.len();
+    fs.hosts_not_seen = found.hosts_not_seen.clone();
+    let subnet_request = find_request(&plan.find, FindMode::Subnet24);
+    let (subnet, first, all) = find_streamed(state, events, &subnet_request);
+    seen.steps.push(("F: /24", all, String::new()));
+    assert!(!subnet.cancelled);
+    hits_open_their_rows(state, &subnet, 20);
+    let subnet_rows = subnet.hits.iter().map(|h| h.count).sum::<u64>();
+    seen.saw(format!(
+        "{subnet_rows} hits in {} lines; first line at {} ms",
+        subnet.hits.len(),
+        first.map_or("-".to_string(), ms)
+    ));
+    fs.subnet = hits(&subnet);
+
+    // Mark all of the /24's hits Suspicious: the engine names the rows
+    // (refusing past the cap, with the count), then one write, no dialog.
+    fs.marks_before = marks(state, &plan.stack_relation).0;
+    let named = seen.step("mark all hits", || {
+        cmd::find::find_row_ids(
+            state,
+            at("find:ids"),
+            &subnet_request,
+            MAX_ACTION_ROWS as u32,
+        )
+    });
+    fs.mark_all = Some(match named {
+        Ok(ids) => {
+            // A row is named once, though it may hit in two columns.
+            assert!(ids.len() as u64 <= subnet_rows);
+            let outcomes = r::mark_set(state, &ids).unwrap();
+            assert!(outcomes.iter().all(|o| o.done), "{outcomes:?}");
+            Ok(ids.len())
+        }
+        Err(e) => {
+            assert_eq!(e.code, "invalid", "{e:?}");
+            assert!(subnet_rows > MAX_ACTION_ROWS as u64);
+            Err(e.message)
+        }
+    });
+    fs.marks_after = marks(state, &plan.stack_relation).0;
+    seen.saw(format!(
+        "{:?}; marks {:?} → {:?}",
+        fs.mark_all, fs.marks_before, fs.marks_after
+    ));
+
+    // K on the column, rarest first, over the whole dataset; then its
+    // first combination opened.
+    let by = vec![plan.stack_column.clone()];
+    let whole = grid(&plan.stack_relation);
+    let stack = seen.step("K: stack, rarest first", || {
+        cmd::stack::stack(
+            state,
+            at("stack"),
+            &whole,
+            &by,
+            StackOrder::Rarest,
+            STACK_PAGE,
+            0,
+            "UTC",
+        )
+        .unwrap()
+    });
+    assert!(stack.rows.windows(2).all(|w| w[0].count <= w[1].count));
+    assert!(stack.rows.iter().all(|r| r.hosts <= stack.hosts_total));
+    assert!(stack
+        .rows
+        .iter()
+        .all(|r| r.suspicious == r.marks.suspicious + r.marks.malicious + r.marks.agent_malicious));
+    if !stack.truncated {
+        assert_eq!(
+            stack.rows.iter().map(|r| r.count).sum::<u64>(),
+            stack.rows_counted
+        );
+    }
+    seen.saw(format!(
+        "{} of {} combinations over {} rows, {} hosts",
+        stack.rows.len(),
+        stack.distinct,
+        stack.rows_counted,
+        stack.hosts_total
+    ));
+    let rarest = stack.rows.first().expect("the stack has a combination");
+    let opened = seen.step("open the rarest value", || {
+        let chips = cmd::stack::stack_open_chips(state, at("stack:open"), &whole, &by, &rarest.key)
+            .unwrap();
+        let mut opened = grid(&plan.stack_relation);
+        opened.chips = chips;
+        counts(state, &opened)
+    });
+    assert_eq!(opened, rarest.count, "a value opens exactly its rows");
+    seen.saw(format!("{:?}: {opened} rows", rarest.values));
+    fs.stack_opened = opened;
+    fs.stack = stack
+        .rows
+        .iter()
+        .map(|r| {
+            (
+                r.values.clone(),
+                r.count,
+                r.hosts,
+                [
+                    r.marks.suspicious,
+                    r.marks.malicious,
+                    r.marks.agent_malicious,
+                ],
+            )
+        })
+        .collect();
+    fs.stack_distinct = stack.distinct;
+    fs.stack_hosts = stack.hosts_total;
+    fs.stack_rows = stack.rows_counted;
+
+    // Save the stack: its SQL, kept in the case's notebook under the tab's
+    // title, as the Stack tab's *Save stack* does.
+    let title = format!("Stack: {}.{}", plan.stack_relation, by.join(", "));
+    let (sql, id) = seen.step("save the stack", || {
+        let sql =
+            cmd::stack::stack_sql(state, at("stack:sql"), &whole, &by, StackOrder::Rarest).unwrap();
+        let check = cmd::sql::sql_check(state, at("sql:check"), &sql).unwrap();
+        assert!(check.ok && check.params.is_empty(), "{check:?}");
+        let id = cmd::notebook::notebook_add(state, &title, &sql, "").unwrap();
+        (sql, id)
+    });
+    let listed = cmd::notebook::notebook_list(state, at("notebook")).unwrap();
+    let saved = listed
+        .iter()
+        .find(|q| q.id == Some(id))
+        .expect("the saved stack is in the notebook");
+    assert_eq!(
+        (
+            saved.set,
+            saved.title.as_str(),
+            saved.sql.as_str(),
+            saved.agent
+        ),
+        (NotebookSet::Case, title.as_str(), sql.as_str(), false)
+    );
+    // The stack as SQL answers what the stack counted.
+    let run = cmd::sql::sql_run(
+        state,
+        at("sql"),
+        &sql,
+        &BTreeMap::new(),
+        STACK_PAGE,
+        0,
+        None,
+    )
+    .unwrap();
+    let count = run.columns.iter().position(|c| c == "count").unwrap();
+    assert_eq!(
+        run.rows
+            .iter()
+            .map(|r| r[count].as_deref().unwrap().parse::<u64>().unwrap())
+            .collect::<Vec<_>>(),
+        stack.rows.iter().map(|r| r.count).collect::<Vec<_>>()
+    );
+    seen.saw(format!("case query {id}, {title:?}"));
+    fs.saved_title = title;
+
+    // "Timeline around an anchor" from the starter set, its legs trimmed to
+    // the case's relations, with [time] and [minutes] filled.
+    let starter = listed
+        .iter()
+        .find(|q| q.set == NotebookSet::Starter && q.title == AROUND_TITLE)
+        .expect("the starter set has the timeline query");
+    assert_eq!(starter.params, ["time", "minutes"]);
+    if let Some((sql, legs)) = around_sql(&starter.sql, &present) {
+        let check = cmd::sql::sql_check(state, at("sql:check"), &sql).unwrap();
+        assert!(check.ok, "{check:?}");
+        let params = BTreeMap::from([
+            ("time".to_string(), plan.anchor.clone()),
+            ("minutes".to_string(), plan.minutes.clone()),
+        ]);
+        let result = seen.step("timeline around an anchor", || {
+            cmd::sql::sql_run(state, at("sql"), &sql, &params, SQL_LIMIT, 0, None).unwrap()
+        });
+        assert_eq!(result.columns, ["ts", "src", "what", "who"]);
+        // In time order.
+        let ts: Vec<&str> = result.rows.iter().filter_map(|r| r[0].as_deref()).collect();
+        assert!(ts.windows(2).all(|w| w[0] <= w[1]), "{ts:?}");
+        seen.saw(format!(
+            "{} legs; {} rows{}",
+            legs.len(),
+            result.rows.len(),
+            if result.truncated { "+" } else { "" }
+        ));
+        fs.around_legs = legs;
+        fs.around_params = check.params;
+        fs.around_truncated = result.truncated;
+
+        // Export the result: every row, as a job, to a new file.
+        let path = out.join("walk-around.csv");
+        assert!(!path.exists());
+        events.clear();
+        let report = seen.step("export the result", || {
+            cmd::sql::sql_export(state, at("sql:export"), &sql, &params, &path).unwrap()
+        });
+        if !result.truncated {
+            assert_eq!(report.rows, result.rows.len() as u64);
+        }
+        let jobs: Vec<String> = events
+            .names()
+            .into_iter()
+            .filter(|n| n == JOB_STARTED || n == JOB_FINISHED)
+            .collect();
+        assert_eq!(jobs, [JOB_STARTED, JOB_FINISHED]);
+        let lines = std::fs::read_to_string(&path).unwrap().lines().count() as u64;
+        assert_eq!(lines, report.rows + 1, "a header and a line per row");
+        seen.saw(format!(
+            "{} rows, {} bytes",
+            report.rows,
+            std::fs::metadata(&path).unwrap().len()
+        ));
+        fs.exported = report.rows;
+        fs.around = result.rows;
+    }
+
+    // A notebook file exported from another case, imported into this one.
+    let other_dir = out.join("other");
+    std::fs::create_dir_all(&other_dir).unwrap();
+    let file = other_dir.join("other.notebook.json");
+    case::case_new(state, &other_dir.join("other.case.duckdb"), "SRV01 triage").unwrap();
+    cmd::notebook::notebook_add(
+        state,
+        "Logons per host",
+        "SELECT _triage_host, count(*) AS n FROM evtxtriage_events \
+         WHERE EventId = [event_id] GROUP BY 1 ORDER BY 1",
+        "Logons per host, for an event id.",
+    )
+    .unwrap();
+    assert_eq!(
+        cmd::notebook::notebook_export(state, at("notebook:export"), &file).unwrap(),
+        1
+    );
+    case::case_open(state, case_path).unwrap();
+    let report = seen.step("import a notebook file", || {
+        cmd::notebook::notebook_import(state, &file).unwrap()
+    });
+    seen.saw(format!(
+        "{} added, {} skipped",
+        report.added,
+        report.skipped.len()
+    ));
+    fs.imported = (report.added, report.skipped.len());
+    fs.case_set = cmd::notebook::notebook_list(state, at("notebook"))
+        .unwrap()
+        .into_iter()
+        .filter(|q| q.set == NotebookSet::Case)
+        .map(|q| (q.title, q.sql))
+        .collect();
+    fs
+}
+
+/// A copy of `from` in `dir` that is format 3, as step 3 made one: made at
+/// format 3 and both runs loaded into it there (step 3 kept no conversion
+/// counts). Returns its path.
+fn step3_case(dir: &Path, runs: &[PathBuf]) -> PathBuf {
+    let path = dir.join("step3.case.duckdb");
+    let actor = oxl_engine::Actor::Analyst("analyst01".to_string());
+    let mut case = oxl_engine::Case::create_at_format_3(&path, "WS01 triage", &actor).unwrap();
+    for run in runs {
+        oxl_engine::load_run(&mut case, run, &actor).unwrap();
+    }
+    assert_eq!(case.format(), 3);
+    path
+}
+
+#[test]
+fn the_overview_find_stack_and_sql_walkthrough() {
+    let (events, state) = state();
+    let scratch = tempfile::tempdir().unwrap();
+    let attention = oxl_fixtures::attention_run(scratch.path());
+    let hayabusa = oxl_fixtures::hayabusa_stacks_run(scratch.path());
+    let case_path = scratch.path().join("focus.case.duckdb");
+    case::case_new(&state, &case_path, "WS01 triage").unwrap();
+    load::load_run(&state, &attention).unwrap();
+    load::load_run(&state, &hayabusa).unwrap();
+    let out = scratch.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+
+    let plan = FocusPlan {
+        find: "203.0.113.7".to_string(),
+        stack_relation: HAYABUSA.to_string(),
+        stack_column: "RuleTitle".to_string(),
+        anchor: "2026-01-03 02:33:20".to_string(),
+        minutes: "60".to_string(),
+    };
+    let fs = focus_walk(&state, &events, &case_path, &out, &plan);
+    fs.seen.print("attention_run + hayabusa_stacks_run");
+    check_focus_walk(&fs);
+
+    // Where a /24 does find more: 198.51.100.20 is SRV01's source address in
+    // three Hayabusa rows (two network logons and a failed one); its /24 adds
+    // WS01's DNS answer 198.51.100.9.
+    let find = |mode| {
+        let request = find_request("198.51.100.20", mode);
+        hits(&cmd::find::find_run(&state, at("find:more"), &request, "UTC").unwrap())
+    };
+    let line = |host: &str, n: u64| {
+        (
+            HAYABUSA.to_string(),
+            "Details".to_string(),
+            Some(host.to_string()),
+            n,
+        )
+    };
+    assert_eq!(find(FindMode::Contains), [line("SRV01", 3)]);
+    assert_eq!(
+        find(FindMode::Subnet24),
+        [line("SRV01", 3), line("WS01", 1)]
+    );
+
+    // The same two runs in a step 3 case, opened through the app: upgraded
+    // 3 → 4 in place, with the conversion counts format 3 did not keep.
+    let v3_dir = scratch.path().join("v3");
+    std::fs::create_dir_all(&v3_dir).unwrap();
+    let v3_runs = [
+        oxl_fixtures::attention_run(&v3_dir),
+        oxl_fixtures::hayabusa_stacks_run(&v3_dir),
+    ];
+    let v3 = step3_case(&v3_dir, &v3_runs);
+    let start = Instant::now();
+    let upgraded = case::case_open(&state, &v3).unwrap();
+    println!("\nformat 3 → 4 on open: {} ms", ms(start.elapsed()));
+    assert_eq!(upgraded.format, 4);
+    assert_eq!(upgraded.relations.len(), 3);
+    assert_eq!(upgraded.sources.len(), 2);
+    let checks = cmd::overview::attention(&state, at("overview:attention"), "UTC").unwrap();
+    let failures: Vec<&str> = checks
+        .iter()
+        .filter(|c| c.check == "conversion_failures")
+        .flat_map(|c| c.findings.iter().map(|f| f.text.as_str()))
+        .collect();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].contains("Created0x10"), "{failures:?}");
+}
+
+/// The relation Hayabusa's timeline loads as.
+const HAYABUSA: &str = "ext_hayabusa_csv_timeline";
+
+/// The step 4 walk's numbers on `attention_run` with `hayabusa_stacks_run`,
+/// each from the two fixtures' rows as their doc comments list them.
+fn check_focus_walk(fs: &FocusSeen) {
+    let some = |s: &str| Some(s.to_string());
+    // Both hosts carded. WS01's PETriage failed (`exit 5`); SRV01's newest
+    // rows are Hayabusa's, from a run with no manifest, so whether a tool
+    // failed there is not known.
+    assert_eq!(
+        fs.cards,
+        [
+            ("SRV01".to_string(), RunState::Unchecked),
+            (
+                "WS01".to_string(),
+                RunState::Partial {
+                    failed: vec!["PETriage".to_string()]
+                }
+            )
+        ]
+    );
+    assert_eq!(fs.coverage_hosts, ["SRV01", "WS01"]);
+    // Every Q3 check ran; only `undeclared_zone` found nothing (no loose
+    // file). Ten findings, as `attention_run`'s doc comment gives them.
+    let ran = |id: &str, n: usize| (id.to_string(), Ok(n));
+    assert_eq!(
+        fs.checks,
+        [
+            ran("log_cleared", 1),
+            ran("channel_window", 1),
+            ran("blackout_gap", 2),
+            ran("record_gap", 1),
+            ran("conversion_failures", 1),
+            ran("tool_failed", 1),
+            ran("tool_empty", 1),
+            ran("undeclared_zone", 0),
+            ran("inventory_notes", 2),
+        ]
+    );
+    use Severity::{Amber, Info, Red};
+    let listed: Vec<(&str, Severity, Option<&str>, &str)> = fs
+        .findings
+        .iter()
+        .map(|(c, s, h, t)| (c.as_str(), *s, h.as_deref(), t.as_str()))
+        .collect();
+    let ws01 = Some("WS01");
+    assert_eq!(
+        listed,
+        [
+            (
+                "log_cleared",
+                Red,
+                ws01,
+                "Security log cleared on WS01 at 2026-01-03 02:33:20 (event 1102)"
+            ),
+            (
+                "channel_window",
+                Amber,
+                ws01,
+                "Security on WS01 spans only 4 days (2026-01-01 00:00:00 to 2026-01-05 00:00:00), \
+                 under a quarter of Application's 95 days"
+            ),
+            (
+                "blackout_gap",
+                Info,
+                ws01,
+                "WS01 likely powered off: no event in Microsoft-Windows-Sysmon/Operational, \
+                 Security, System for 26 h, 2026-01-02 00:00:00 to 2026-01-03 02:00:00"
+            ),
+            (
+                "blackout_gap",
+                Amber,
+                ws01,
+                "Security on WS01 is silent for 30 h, 2026-01-03 06:00:00 to 2026-01-04 \
+                 12:00:00, while Microsoft-Windows-Sysmon/Operational, System logged events"
+            ),
+            (
+                "record_gap",
+                Amber,
+                ws01,
+                r"C:\Windows\System32\winevt\Logs\Security.evtx on WS01: 3 records missing after record 4 (the next is 8), between 2026-01-03 02:00:00 and 2026-01-03 02:33:20"
+            ),
+            (
+                "conversion_failures",
+                Amber,
+                None,
+                "mftriage_mft.Created0x10: 3 values failed to convert"
+            ),
+            (
+                "tool_failed",
+                Amber,
+                ws01,
+                "PETriage failed on WS01: exit 5"
+            ),
+            (
+                "tool_empty",
+                Info,
+                ws01,
+                "SrumETriage on WS01: none; it ran and wrote no record"
+            ),
+            (
+                "inventory_notes",
+                Amber,
+                None,
+                "The run 20260120000000-nnnn dropped the type override of \
+                 mftriage_mft.ObjectIdBirthVolume as TIMESTAMP"
+            ),
+            (
+                "inventory_notes",
+                Amber,
+                None,
+                "The run 20260120000000-nnnn warned: EvtxTriage / events: 1 file was skipped: \
+                 no header"
+            ),
+        ]
+    );
+    // The 1102 finding opens WS01's one log-clearing event.
+    assert_eq!(fs.opened_1102, Some(1));
+    // 203.0.113.7 is in two Hayabusa rows of WS01, both in `Details` (the
+    // failed Administrator logon and svc_backup's RDP logon); the events
+    // and the MFT name no address. Its /24 finds the same two, not more: no
+    // other 203.0.113.x is in either fixture (the caller shows a /24 that
+    // finds more on 198.51.100.20). SRV01 is searched and not seen.
+    let hayabusa =
+        |host: &str, n: u64| (HAYABUSA.to_string(), "Details".to_string(), some(host), n);
+    assert_eq!(fs.contains, [hayabusa("WS01", 2)]);
+    assert_eq!(fs.subnet, [hayabusa("WS01", 2)]);
+    assert_eq!((fs.searched, fs.no_hit), (3, 2));
+    assert_eq!(fs.hosts_not_seen, ["SRV01"]);
+    // Mark all: both rows Suspicious, none Malicious.
+    assert_eq!(fs.mark_all, Some(Ok(2)));
+    assert_eq!((fs.marks_before, fs.marks_after), ([0, 0, 0], [2, 0, 0]));
+    // K on RuleTitle: Hayabusa's 17 rows in 10 titles over 2 hosts, rarest
+    // first, ties by title; the two marked rows show on their titles.
+    let row = |title: &str, n: u64, hosts: u64, s: u64| (vec![some(title)], n, hosts, [s, 0, 0]);
+    assert_eq!(
+        fs.stack,
+        [
+            row("DNS Query", 1, 1, 0),
+            row("Logon (RDP)", 1, 1, 1),
+            row("Logon (System)", 1, 1, 0),
+            row("Rclone Execution", 1, 1, 0),
+            row("Reg Run Key Set", 1, 1, 0),
+            row("Sched Task Created", 1, 1, 0),
+            row("Logon Failure (Wrong Password)", 2, 2, 1),
+            row("Service Installed", 2, 2, 0),
+            row("Logon (Network)", 3, 2, 0),
+            row("Proc Exec", 4, 2, 0),
+        ]
+    );
+    assert_eq!(
+        (fs.stack_distinct, fs.stack_hosts, fs.stack_rows),
+        (10, 2, 17)
+    );
+    // The rarest, WS01's DNS query, opens its one row.
+    assert_eq!(fs.stack_opened, 1);
+    assert_eq!(fs.saved_title, "Stack: ext_hayabusa_csv_timeline.RuleTitle");
+    // The timeline query keeps its events leg (the case has no Prefetch,
+    // Recycle Bin or journal). An hour either side of the 1102 at
+    // 2026-01-03T02:33:20Z: the 02:00 event of each of WS01's four
+    // channels, then the 1102 itself.
+    assert_eq!(fs.around_legs, ["evtxtriage_events"]);
+    assert_eq!(fs.around_params, ["time", "minutes"]);
+    assert!(!fs.around_truncated);
+    let around: Vec<(&str, &str, &str)> = fs
+        .around
+        .iter()
+        .map(|r| {
+            (
+                r[0].as_deref().unwrap(),
+                r[2].as_deref().unwrap(),
+                r[3].as_deref().unwrap(),
+            )
+        })
+        .collect();
+    let two = "2026-01-03T02:00:00.000000Z";
+    assert_eq!(
+        around,
+        [
+            (two, "Security 4624 Successful logon", r"ACME\svc_backup"),
+            (
+                two,
+                "Microsoft-Windows-Sysmon/Operational 1 Process creation",
+                ""
+            ),
+            (two, "Application 1000 Application event", ""),
+            (two, "System 7036 Service state changed", ""),
+            (
+                "2026-01-03T02:33:20.000000Z",
+                "Security 1102 Audit log cleared",
+                ""
+            ),
+        ]
+    );
+    assert_eq!(fs.exported, 5);
+    // The other case's one query added; the case's set is the saved stack,
+    // then it.
+    assert_eq!(fs.imported, (1, 0));
+    let titles: Vec<&str> = fs.case_set.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Stack: ext_hayabusa_csv_timeline.RuleTitle",
+            "Logons per host"
+        ]
+    );
+}
+
 /// The case an ignored test runs on, from `var`. An ignored test runs only
 /// when asked for, so a missing variable is a mistake in how it was run, and
 /// fails it: a green run always means the case was walked.
@@ -1426,10 +2310,14 @@ fn case_from_env(var: &str) -> std::path::PathBuf {
 fn real_case_walkthrough() {
     let case_path = case_from_env("OXL_WALKTHROUGH_CASE");
     let (events, state) = state();
+    // The format it starts at, read without upgrading it.
+    let from = oxl_engine::Case::open_read_only(&case_path)
+        .unwrap()
+        .format();
     let start = Instant::now();
     let summary = case::case_open(&state, &case_path).unwrap();
     println!(
-        "opened in {:.0} ms: format {}, {} relations, {} sources",
+        "opened in {:.0} ms: format {from} → {}, {} relations, {} sources",
         start.elapsed().as_secs_f64() * 1000.0,
         summary.format,
         summary.relations.len(),
@@ -1503,6 +2391,367 @@ fn real_case_walkthrough() {
     println!("reviewed: {:?}; sheets {:?}", rs.reviewed, rs.sheets);
     println!("exports: {:?}", rs.exports);
     record_costs(&state, out);
+
+    // The Overview, Find, Stack and SQL, walked as on the fixture.
+    let plan = real_focus_plan(&state);
+    let fs = focus_walk(&state, &events, &case_path, out, &plan);
+    fs.seen
+        .print("real case: the Overview, Find, Stack and SQL");
+    println!("cards {:?}", fs.cards);
+    println!("checks {:?}", fs.checks);
+    for f in &fs.findings {
+        println!("finding {f:?}");
+    }
+    println!("log-clearing finding opened: {:?} rows", fs.opened_1102);
+    println!(
+        "find {:?}: contains {} lines, /24 {} lines; {} searched, {} without a hit; hosts not seen {:?}",
+        plan.find,
+        fs.contains.len(),
+        fs.subnet.len(),
+        fs.searched,
+        fs.no_hit,
+        fs.hosts_not_seen
+    );
+    println!(
+        "mark all {:?}; marks {:?} → {:?}",
+        fs.mark_all, fs.marks_before, fs.marks_after
+    );
+    println!(
+        "stack: {} values, {} hosts, {} rows; rarest {:?}; opened {}",
+        fs.stack_distinct,
+        fs.stack_hosts,
+        fs.stack_rows,
+        fs.stack.first(),
+        fs.stack_opened
+    );
+    println!(
+        "around {:?} ±{} min: legs {:?}, {} rows{}, exported {}",
+        plan.anchor,
+        plan.minutes,
+        fs.around_legs,
+        fs.around.len(),
+        if fs.around_truncated { "+" } else { "" },
+        fs.exported
+    );
+    println!(
+        "imported {:?}; case set {:?}",
+        fs.imported,
+        fs.case_set.iter().map(|q| &q.0).collect::<Vec<_>>()
+    );
+    focus_costs(&state, &events, &plan);
+    catalog_against_views(&state);
+    reopen_profile(&state, &case_path);
+}
+
+/// Each relation whose catalogued columns are not the columns its view has
+/// (the Task 7 observation: after a supersession the catalog may list a
+/// column the active view lacks), and hosts or tools whose names differ
+/// only in case (the R-5e exact-name match). Printed, not asserted.
+fn catalog_against_views(state: &AppState) {
+    let schema = cmd::sql::schema_describe(state, at("sql:schema")).unwrap();
+    println!(
+        "
+catalog against views"
+    );
+    let mut differ = 0;
+    for rel in schema.items.iter().filter(|r| r.schema == "main") {
+        let Ok(catalogued) = case::columns(state, at("cols"), &rel.name) else {
+            continue;
+        };
+        let viewed: Vec<&str> = rel.columns.iter().map(|c| c.name.as_str()).collect();
+        let missing: Vec<&str> = catalogued
+            .iter()
+            .map(|c| c.name.as_str())
+            .filter(|n| !viewed.contains(n))
+            .collect();
+        let named = |n: &str| {
+            catalogued.iter().any(|c| {
+                let base = n
+                    .strip_suffix("__typed")
+                    .or_else(|| n.strip_suffix("__text"));
+                c.name == n || base == Some(c.name.as_str())
+            })
+        };
+        let extra: Vec<&str> = viewed
+            .iter()
+            .copied()
+            .filter(|n| !n.starts_with("_ox_") && !named(n))
+            .collect();
+        if !missing.is_empty() || !extra.is_empty() {
+            differ += 1;
+            println!(
+                "{}: catalogued, not in the view {missing:?}; in the view, not catalogued {extra:?}",
+                rel.name
+            );
+        }
+    }
+    println!("{differ} relations differ");
+    let fold = |names: Vec<String>| {
+        let mut seen: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for n in names {
+            let v = seen.entry(n.to_ascii_lowercase()).or_default();
+            if !v.contains(&n) {
+                v.push(n);
+            }
+        }
+        seen.into_values()
+            .filter(|v| v.len() > 1)
+            .collect::<Vec<_>>()
+    };
+    let summary = case::case_summary(state, at("summary")).unwrap();
+    let coverage = cmd::overview::coverage(state, at("overview:coverage"), "UTC").unwrap();
+    println!(
+        "hosts differing only in case: {:?}; tools: {:?}",
+        fold(summary.hosts.clone()),
+        fold(coverage.tools.iter().map(|t| t.tool.clone()).collect())
+    );
+}
+
+/// The first answer of `sql` on the case open in `state`, as text.
+fn first_text(state: &AppState, sql: &str) -> Option<String> {
+    cmd::sql::sql_run(state, at("sql"), sql, &BTreeMap::new(), 1, 0, None)
+        .unwrap()
+        .rows
+        .into_iter()
+        .next()
+        .and_then(|r| r.into_iter().next().flatten())
+}
+
+/// The step 4 walk's plan on a real case: F on the address its events name
+/// most often as a remote host (or `OXL_WALK_FIND`), K on
+/// `evtxtriage_events.EventId`, and the timeline an hour either side of its
+/// last successful logon (or `OXL_WALK_ANCHOR`).
+fn real_focus_plan(state: &AppState) -> FocusPlan {
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let find = env("OXL_WALK_FIND").unwrap_or_else(|| {
+        first_text(
+            state,
+            "SELECT RemoteHost FROM evtxtriage_events \
+             WHERE regexp_full_match(RemoteHost, '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+') \
+             AND RemoteHost NOT IN ('127.0.0.1', '0.0.0.0') \
+             GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1",
+        )
+        .expect("the events name a remote address")
+    });
+    let anchor = env("OXL_WALK_ANCHOR").unwrap_or_else(|| {
+        first_text(
+            state,
+            "SELECT strftime(max(TimeCreated), '%Y-%m-%d %H:%M:%S') \
+             FROM evtxtriage_events WHERE EventId = 4624",
+        )
+        .expect("the events have a successful logon")
+    });
+    FocusPlan {
+        find,
+        stack_relation: "evtxtriage_events".to_string(),
+        stack_column: "EventId".to_string(),
+        anchor,
+        minutes: "60".to_string(),
+    }
+}
+
+/// The step 4 costs on the real case open in `state`: the Overview's three
+/// reads, find of the plan's address across every relation (first line and
+/// all) and its /24, the stack over `evtxtriage_events.EventId`, and each
+/// starter query. A read is warm (one call, then 5 timed); a find runs 3
+/// times, each timed.
+fn focus_costs(state: &Arc<AppState>, events: &Recorder, plan: &FocusPlan) {
+    println!(
+        "\nstep 4 costs (find {:?}, anchor {:?})",
+        plan.find, plan.anchor
+    );
+    println!("| what | min ms | median ms | max ms | target | note |");
+    println!("|---|---:|---:|---:|---|---|");
+    let (cards, t) =
+        timed(|| cmd::overview::host_cards(state, at("overview:cards"), "UTC").unwrap());
+    row(
+        "Overview: host cards",
+        t,
+        "",
+        &format!("{} cards", cards.cards.len()),
+    );
+    let (coverage, t) =
+        timed(|| cmd::overview::coverage(state, at("overview:coverage"), "UTC").unwrap());
+    row(
+        "Overview: coverage",
+        t,
+        "",
+        &format!(
+            "{} relations × {} hosts, {} tools",
+            coverage.rows.len(),
+            coverage.hosts.len(),
+            coverage.tools.len()
+        ),
+    );
+    let (checks, t) =
+        timed(|| cmd::overview::attention(state, at("overview:attention"), "UTC").unwrap());
+    row(
+        "Overview: needs attention",
+        t,
+        "",
+        &format!(
+            "{} checks, {} not run, {} findings",
+            checks.len(),
+            checks
+                .iter()
+                .filter(|c| matches!(c.state, CheckState::NotRun { .. }))
+                .count(),
+            checks.iter().map(|c| c.findings.len()).sum::<usize>()
+        ),
+    );
+
+    let total_rows: u64 = case::case_summary(state, at("summary"))
+        .unwrap()
+        .relations
+        .iter()
+        .map(|r| r.rows)
+        .sum();
+    for (label, mode) in [
+        ("find, contains", FindMode::Contains),
+        ("find, /24", FindMode::Subnet24),
+    ] {
+        let request = find_request(&plan.find, mode);
+        let mut firsts = Vec::new();
+        let mut alls = Vec::new();
+        let mut last = None;
+        for _ in 0..3 {
+            let (result, first, all) = find_streamed(state, events, &request);
+            firsts.push(first.unwrap_or(all));
+            alls.push(all);
+            last = Some(result);
+        }
+        firsts.sort();
+        alls.sort();
+        let result = last.unwrap();
+        row(
+            &format!("{label}: first line"),
+            [firsts[0], firsts[1], firsts[2]],
+            "",
+            "",
+        );
+        row(
+            &format!("{label}: all relations"),
+            [alls[0], alls[1], alls[2]],
+            "< 10 s over 20M rows",
+            &format!(
+                "{} hits in {} lines; {} relations searched ({} rows), {} without a hit",
+                result.hits.iter().map(|h| h.count).sum::<u64>(),
+                result.hits.len(),
+                result.searched.len(),
+                total_rows,
+                result.no_hit.len()
+            ),
+        );
+    }
+
+    let by = vec!["EventId".to_string()];
+    let (stack, t) = timed(|| {
+        cmd::stack::stack(
+            state,
+            at("stack"),
+            &grid("evtxtriage_events"),
+            &by,
+            StackOrder::Rarest,
+            STACK_PAGE,
+            0,
+            "UTC",
+        )
+        .unwrap()
+    });
+    row(
+        "stack evtxtriage_events.EventId, rarest first",
+        t,
+        "",
+        &format!(
+            "{} of {} values over {} rows, {} hosts",
+            stack.rows.len(),
+            stack.distinct,
+            stack.rows_counted,
+            stack.hosts_total
+        ),
+    );
+
+    // Each starter query, its placeholders filled, at the SQL tab's 1,000
+    // row page; a query whose relations the case lacks says so and is run
+    // anyway, so the reason is the engine's.
+    let present: Vec<String> = case::case_summary(state, at("summary"))
+        .unwrap()
+        .relations
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    let day = &plan.anchor[..10];
+    let params = BTreeMap::from([
+        ("time".to_string(), plan.anchor.clone()),
+        ("minutes".to_string(), plan.minutes.clone()),
+        ("name".to_string(), "cmd.exe".to_string()),
+        ("from".to_string(), format!("{day} 00:00:00")),
+        ("to".to_string(), format!("{day} 23:59:59")),
+    ]);
+    for q in cmd::notebook::notebook_list(state, at("notebook"))
+        .unwrap()
+        .into_iter()
+        .filter(|q| q.set == NotebookSet::Starter)
+    {
+        let missing: Vec<&String> = q.needs.iter().filter(|n| !present.contains(n)).collect();
+        let (answer, t) =
+            timed(|| cmd::sql::sql_run(state, at("sql"), &q.sql, &params, 1000, 0, None));
+        let note = match answer {
+            Ok(r) => format!(
+                "{} rows{}",
+                r.rows.len(),
+                if r.truncated { "+" } else { "" }
+            ),
+            Err(e) => format!("{}: {}", e.code, e.message),
+        };
+        let note = if missing.is_empty() {
+            note
+        } else {
+            format!("lacks {missing:?}; {note}")
+        };
+        row(&format!("starter: {}", q.title), t, "", &note);
+    }
+}
+
+/// Close and reopen, taken apart: the app's close and open, then the
+/// engine's open, each read the summary makes, and the writer's own close,
+/// each timed on its own. Once after a write (the display zone set again)
+/// and once with nothing written since the open.
+fn reopen_profile(state: &Arc<AppState>, case_path: &Path) {
+    println!("\nclose and reopen, taken apart");
+    println!("| when | step | ms |");
+    println!("|---|---|---:|");
+    for when in ["after a write", "nothing written"] {
+        if when == "after a write" {
+            let zone = case::case_summary(state, at("summary"))
+                .unwrap()
+                .display_zone;
+            case::display_zone_set(state, &zone).unwrap();
+        }
+        let step = |name: &str, took: Duration| println!("| {when} | {name} | {} |", ms(took));
+        let (_, t) = once(|| case::case_close(state).unwrap());
+        step("app: case_close", t[0]);
+        let (_, t) = once(|| case::case_open(state, case_path).unwrap());
+        step("app: case_open (engine open, summary, readers)", t[0]);
+        case::case_close(state).unwrap();
+        let (c, t) = once(|| oxl_engine::Case::open(case_path).unwrap());
+        step("engine: Case::open", t[0]);
+        let (_, t) = once(|| c.info().unwrap());
+        step("  summary: info", t[0]);
+        let (_, t) = once(|| c.case_id().unwrap());
+        step("  summary: case_id", t[0]);
+        let (_, t) = once(|| oxl_engine::relations(&c).unwrap());
+        step("  summary: relations", t[0]);
+        let (_, t) = once(|| oxl_engine::display_zone(&c).unwrap());
+        step("  summary: display_zone", t[0]);
+        let (_, t) = once(|| oxl_engine::sources(&c).unwrap());
+        step("  summary: sources", t[0]);
+        let (_, t) = once(|| oxl_engine::mark_counts(&c).unwrap());
+        step("  summary: mark_counts", t[0]);
+        let (_, t) = once(|| drop(c));
+        step("engine: close (drop)", t[0]);
+        case::case_open(state, case_path).unwrap();
+    }
 }
 
 /// The rows at index `from` and the `n - 1` after it in what `grid` shows.

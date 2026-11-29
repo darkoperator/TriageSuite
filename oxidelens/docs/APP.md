@@ -96,12 +96,18 @@ root runs them all. Three ignored tests are run on purpose:
   full-width blocks of the widest relations. The test's header lists the
   variables that choose the columns.
 
-Both open the case through the app, which upgrades a format 1 or 2 case in
+Both open the case through the app, which upgrades a case below format 4 in
 place, and the walkthrough writes to it: the display zone, a saved view, marks,
-entries, records and IOCs, and its exports next to the case file.
+entries, records, IOCs and notebook queries. Its exports go into a temporary
+folder of its own, never beside the case.
 `real_case_walkthrough` also times the case record there: M on 1,000 rows, a
 re-check of 100 evidence rows, the four sheet lists, *Sweep all* over 20 IOCs
-and the three exports. **Run them on a copy, never on an analyst's case.**
+and the three exports; then the step 4 walk (below) and its costs: the
+Overview's three reads, find of an address across every relation (first line
+and all) and its /24, a stack over `evtxtriage_events.EventId`, each starter
+query, and close and reopen taken apart. It finds the address and the anchor
+in the case (`OXL_WALK_FIND` and `OXL_WALK_ANCHOR` choose them instead).
+**Run them on a copy, never on an analyst's case.**
 
 `tests/walkthrough.rs` is also an ordinary test on the two-host fixture: new
 case, load the run, open `evtxtriage_events`, filter row `Security`, exclude
@@ -115,6 +121,13 @@ export the timeline, workbook and report, and read the four sheets; and on
 the first case, evidence through a later run (`rerun_ws01_events`): one
 evidence row moves to its identical new row, the other stays "from a
 superseded run", and removing the first run is refused until confirmed.
+Then the step 4 walk, on `attention_run` and `hayabusa_stacks_run` in one
+case: the Overview's cards, coverage and every Needs-attention finding; the
+1102 finding opened (1 row); F on `203.0.113.7`, contains then /24, every
+hit marked; K on Hayabusa's `RuleTitle`, rarest first, a value opened, the
+stack saved to the notebook; "Timeline around an anchor" with `[time]` and
+`[minutes]`, and its result exported; a notebook file exported from another
+case imported; and the same runs in a format 3 case upgraded to 4 on open.
 It calls the same command functions the window's `invoke` reaches, with the
 arguments the front end builds, so a change that breaks the window's main path
 fails `cargo test`. What it cannot see is rendering: layout, focus and drawing
@@ -270,9 +283,11 @@ shell's summary), which alone decides what the run becomes and which calls
 follow; `find/runner.ts` makes the calls. Three of its rules: an engine event
 is taken only for the run in the phase that waits for it, so a late one is
 never drawn; Cancel is final, so nothing that arrives afterwards asks a
-cancelled find again; and Cancel never changes which run is drawn, so a
-refresh stopped mid-stream leaves the lines from before the change, which
-the footer says. Change a rule there, not in the tab.
+cancelled find again; and a refresh stopped mid-stream leaves the lines from
+before the change drawn, which the footer says, unless the engine's whole
+answer arrives after Cancel after all (the stop reached a find that had
+already finished): that answer is what the refresh was asked for, so it
+replaces the held lines. Change a rule there, not in the tab.
 
 **`schema_describe`** is bounded as the Overview is (ruling R-11e): the
 views of the first `MAX_LIMIT` relations by name and the case's own tables,
@@ -431,6 +446,141 @@ whose value is a live IOC is underlined.
 Markdown report through a save dialog, as the status-bar export job with its
 cancel; a cancel is the neutral line "Export cancelled.", and a refusal (the
 case file, a path inside a loaded run) is shown as the engine words it.
+
+## The Overview, Find, Stack and SQL tabs
+
+Four more screens, each a tab, with the same rule as the case record's: the
+engine decides every number, label and refusal, and the tab draws it. Every
+time a tab shows is the engine's `_shown` text in the case's display zone; a
+`?tz` time is shown as written and says so.
+
+**Overview** (`overview/`), the tab a case opens on, pinned first. Three
+reads, each re-read on the `case-changed` kinds that can move it, the last
+answer staying drawn meanwhile:
+
+- **Host cards** (`host_cards`): per host its OS and collection from the run
+  manifest, its role from the Hosts sheet, when it was collected, its zone,
+  datasets and rows, and its run state: complete, partial (naming each tool
+  that failed), loose, or unchecked (its run has no `run_manifest.json`
+  listing it, so whether a tool failed is not known). Its mark counts follow
+  every mark. *open datasets →* narrows the left pane to the host.
+- **Needs attention** (`attention`): every check of the starter notebook's
+  `-- check:` queries, in order, run through the same SQL path as the
+  analyst's. Each finding has its severity glyph (■ red, ▲ amber, ● info; the
+  ■ here is a severity, drawn in the danger colour, not a row mark), its text
+  and a link: a dataset scoped to the host with the engine's chips (the 1102
+  opens exactly its event), the tool log, the inventory note, the zone
+  declaration (`column_declare`) or the conversion-failure filter. A check
+  that could not run says why under "n checks not run"; none is ever left
+  out. The checks and their thresholds are the plan's Q3: `log_cleared`,
+  `channel_window`, `blackout_gap` (aligned and single-channel),
+  `record_gap`, `conversion_failures`, `tool_failed`, `tool_empty`,
+  `undeclared_zone` and `inventory_notes`.
+- **Coverage** (`coverage`): a row per relation, a cell per host (rows, none,
+  failed, not run) plus the loose-file column, the earliest and latest time
+  on the relation's primary time with a span bar on one shared axis, and the
+  typed columns with their conversion failures; then the manifest's tools
+  that wrote no relation. A relation's primary time is set from its row
+  (`primary_time_set`).
+
+**Find** (`find/`): one value in every dataset and host. It opens from the
+top bar's *Find…* or from **F** on a grid cell (that cell's value, exact,
+searched at once). Inputs: the value; exact, contains or /24 (an IPv4
+address's /24, not inside a longer run of digits and dots); hosts; a time
+range typed in the display zone and sent as UTC through `zone_to_utc`.
+`find_run` streams a line per dataset × column × host as each relation is
+searched (hits, first and last seen, *rows →*, which opens exactly that
+line's rows with the engine's chips); the footer says "N hits in D datasets",
+the datasets searched with no hit, and the hosts not seen, and while it runs
+"searching n of N · Cancel". The actions: *Open all hits* as one
+time-ordered merged tab, *Add as IOC…* with the type preselected, *Mark all n
+suspicious* (`find_row_ids`, then one `mark_set`, no dialog; over 10,000
+rows it is refused with the count), and *Highlight in every grid* (at most
+20 values, cleared from the status-bar chip).
+
+**Stack** (`stack/`): the values of one to four columns of a dataset,
+counted. It opens from **K** on a grid cell, on that cell's column, over the
+grid as it was when K was pressed ("over: current filter", its chips shown
+read-only) or over the whole dataset; rarest or commonest first, a page of
+1,000 at a time with *Show more*. Each value shows its most severe mark, its count,
+hosts `n of N` (amber when one of many), first and last seen and a count
+bar; NULL and the empty string are drawn as "(null)" and "(empty)", never
+confused with text that reads so. A click opens that value's rows
+(`stack_open_chips`). *Save stack* keeps `stack_sql`'s SELECT in the case's
+notebook as "Stack: <relation>.<columns>", *Open as SQL* opens it in a SQL
+tab, *Export CSV* writes every value as the export job. The ready-made
+stacks are the starter notebook's Takajo queries, each opening in a SQL tab.
+
+| Key | Where | What it does |
+|---|---|---|
+| F | a grid cell | A Find tab for the cell's value, exact, searched at once |
+| K | a grid cell | A Stack tab on the cell's column, over the grid's current filter |
+
+Both are inactive while a text field has focus or with Ctrl, Alt or Meta
+held, as the row keys are.
+
+**SQL** (`sql/`): the schema on the left (`schema_describe`: relations with
+their stored row counts, columns with types, `utc` where the catalog says
+so, comments; then the case's own `ox` tables, read-only here; a click
+inserts the quoted name), the editor (CodeMirror, completing relations and
+the columns of relations named in the text; `sql_check` 400 ms after the
+last keystroke, its refusal under the editor with the position underlined),
+a fill-in box per `[placeholder]` in order of first use (the names are
+`sql_check`'s `params`), and the run bar: *Run* (Ctrl+Enter), the limit
+(100, 1,000 or 10,000, paged at 1,000), "n rows · t s · read-only
+connection" or the refusal, *Save to notebook*, *Open result as tab* and
+*Export CSV* (`sql_export`, the export job, with cancel). The result is
+read-only (no sort or filter, which the footer says). When it keeps a
+relation's row id (`_ox_row` of type BIGINT), S, U and M act on the selected
+rows; otherwise the footer says marking needs `_ox_row`. Its values are shown
+as the query returns them, so a timestamp is UTC text (the footer says so):
+the analyst wrote the query, and converting its output would rewrite it.
+
+**Q1, SQL in the app, and its limits.** The CLI's `query` runs on a separate,
+locked DuckDB instance that attaches the case read-only. The app holds the
+case open read-write, so its SQL runs on the case's own instance instead
+(`query_sql_on`): a connection made for that one query, inside `BEGIN …
+ROLLBACK`, with the same gate: exactly one SELECT, the parse-tree walk
+(allowed table functions only, no file readers, refused functions and
+qualifiers), at most `SQL_TEXT_MAX` (100,000) characters, a time limit (30 s
+by default, at most 600 s), a row limit with paging, cells cut at 2,000
+characters. Placeholders are filled by the engine first (`fill`): inside a
+quoted literal any text with `'` doubled, in code a decimal number only.
+What that path does not have, the analyst approved (2026-11-28):
+
+- External access is on and the configuration unlocked on the case's
+  instance, because loading reads the run's files; the parse-tree walk is
+  all that stands between an app query and the file system, and the hostile
+  suite (`oxl-engine/tests/sql_app.rs`) pins the routes known.
+- DuckDB's settings are readable through `pg_settings` and
+  `duckdb_settings()` (configuration, no file); only `current_setting` is
+  refused by name.
+- A view stored in the case runs as stored: the case files are the
+  analyst's own.
+- `sql_check` cannot see the case: a text naming `main.csv` passes the check
+  and is refused when it runs, and a relation the case lacks is reported by
+  DuckDB's catalog error when it runs ("Table with name … does not exist"),
+  not by the starter query's `-- needs:` line.
+
+The Needs-attention checks run engine-authored SQL through this same path.
+
+**The notebook** (`sql/Notebook.tsx`), the SQL tab's right pane: "Triage
+starter · shipped with the app" and "This case", each query with its
+placeholders. A click loads a query into the tab, or into a new SQL tab when
+the tab holds unsaved text; nothing is run. Ownership (ruling Q5):
+
+- The starter set is read-only for everyone; *Copy to this case* makes an
+  editable case query.
+- An analyst may add, rename, edit, move (also Alt+↑ / Alt+↓) and remove
+  any case query, an agent's included. Edit and remove ask once.
+- An agent (through the CLI, and the bridge in step 5) may list, show, run
+  and add; what it adds is labelled "agent" in the agent colour. Its rename,
+  reorder, edit or remove is refused by the engine, naming the rule.
+- *Export…* writes the case's queries to a notebook file through the save
+  dialog; *Import…* adds a file's queries after the case's own, refused whole
+  past 1 MiB, 500 queries or an unknown format, and otherwise reporting each
+  query it skipped with the engine's reason. Imported text is stored, never
+  run.
 
 ## What is kept where
 

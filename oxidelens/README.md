@@ -1,7 +1,7 @@
 # OxideLens
 
 OxideLens is a case workbench for TriageSuite output. It loads the CSV
-datasets a TriageSuite run produced (or a loose CSV or TSV file) into one
+datasets a TriageSuite run produced (or a loose CSV, TSV or XLSX file) into one
 DuckDB file, the **case**, and lets you filter, search, group, stack and
 time-window them, mark rows, tag them and write notes, build a timeline of
 entries backed by evidence rows with host, account and IOC records, and
@@ -49,8 +49,10 @@ cd crates/oxl-app && ../../app/node_modules/.bin/tauri dev    # the real app
 **[docs/APP.md](docs/APP.md)** is the app's developer notes: running it (dev,
 the mock page, a test build), the generated contract and how to add a
 command, query slots and cancellation, the conventions front-end code
-follows, what is kept in the case and what per machine, and the debug-only MCP
-bridge.
+follows, the case record's screens, the Overview, Find, Stack and SQL tabs
+with the F and K keys, the in-app SQL path and its limits, the notebook and
+who may change it, what is kept in the case and what per machine, and the
+debug-only MCP bridge.
 
 **Reviewing a change.** [CODING_STANDARDS.md](CODING_STANDARDS.md) is what a
 reviewer checks beyond what clippy, rustfmt and ESLint enforce.
@@ -151,7 +153,7 @@ command and limit and needs no case.
 | `case info` | Format, creator, creation time, name and path; `bytes` and `free_bytes`, the space removed sources left, which the file keeps for reuse and never gives back |
 | `case compact <new path>` | Write a copy of the case without its free space; the case is left as it is, and work goes on in the copy, its ids carrying on where the case was |
 | `load run <out_root> [--per-channel]` | Load a run's output root; a later run for the same host supersedes the earlier one. EvtxTriage's per-channel copies of the event log (`Individual/<channel>`, one relation per channel) repeat every event of its aggregate `evtxtriage_events`, so for each host the aggregate covers they are left out and listed under `skipped`; `--per-channel` loads them too. A per-channel relation an earlier load brought (an older build, or `--per-channel`) is not superseded by a later run that leaves them out; remove that source to drop it |
-| `load file <path> [--name N] [--host H]` | Load a loose CSV or TSV file as a relation |
+| `load file <path> [--name N] [--host H] [--sheet S]` | Load a loose CSV, TSV or XLSX file as a relation. A workbook loads one worksheet (`--sheet`, by name; the first without it), each cell as text: a formula as the value Excel cached for it, never evaluated, a date cell as its time. A workbook is at most 200 MiB, expanding to at most 1 GiB, its sheet spanning at most 20 million cells |
 | `sources` | List loaded sources, removed ones included |
 | `source remove <id> [--confirm-orphans]` | Remove a source (analyst only) |
 | `capabilities` | Version, commands and limits |
@@ -539,8 +541,10 @@ only inside the untrusted wrapper.
 
 ## Still to come
 
-Steps 1 to 3 built the engine and CLI, the desktop app with display zones,
-saved views and colour rules, and the case record. Still to come:
+Steps 1 to 4 built the engine and CLI, the desktop app with display zones,
+saved views and colour rules, the case record, and the Overview with its
+Needs-attention checks, find everywhere, stack, and SQL with the notebook
+(case format 4). Still to come:
 
 - the bridge that lets the CLI drive an open app;
 - agent proposals and the review queue (the Review tab);
