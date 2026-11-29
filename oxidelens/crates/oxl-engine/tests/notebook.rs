@@ -11,8 +11,10 @@ use oxl_engine::{
     relations, sql_check, starter, starter_header, Case, EntryEdit, NotebookQuery, NotebookSet,
     SqlResult, MAX_NOTEBOOK_FILE_BYTES, MAX_NOTEBOOK_QUERIES, SQL_TIME_LIMIT,
 };
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
 /// The checks of Q3, each of which is exactly one starter file.
@@ -77,19 +79,22 @@ fn table(result: &SqlResult) -> Vec<String> {
         .collect()
 }
 
-/// A new case with `attention_run` then `hayabusa_stacks_run` loaded.
+/// A new case with `hayabusa_stacks_run` then `attention_run` loaded.
 fn fixture_case() -> (tempfile::TempDir, Case) {
     let d = tempfile::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
+    // `attention_run` last (source 2): a later run of a host ends an earlier
+    // run's manifest report for it, and the Hayabusa run has datasets for
+    // both hosts.
     load_run(
         &mut case,
-        &oxl_fixtures::attention_run(d.path()),
+        &oxl_fixtures::hayabusa_stacks_run(d.path()),
         &analyst(),
     )
     .unwrap();
     load_run(
         &mut case,
-        &oxl_fixtures::hayabusa_stacks_run(d.path()),
+        &oxl_fixtures::attention_run(d.path()),
         &analyst(),
     )
     .unwrap();
@@ -209,9 +214,9 @@ fn expected_check_rows(check: &str) -> Vec<&'static str> {
         ],
         "conversion_failures" => vec!["mftriage_mft|Created0x10|3"],
         "tool_failed" => vec![
-            r#"1|20260120000000-nnnn|WS01|PETriage|exit 5|0|0|0|["PETriage exited with status 5"]"#,
+            r#"2|20260120000000-nnnn|WS01|PETriage|exit 5|0|0|0|["PETriage exited with status 5"]"#,
         ],
-        "tool_empty" => vec!["1|20260120000000-nnnn|WS01|SrumETriage|∅|0|0|0|[]"],
+        "tool_empty" => vec!["2|20260120000000-nnnn|WS01|SrumETriage|∅|0|0|0|[]"],
         "undeclared_zone" => vec![],
         "inventory_notes" => vec!["dropped_override|mftriage_mft|mft", "warning|∅|∅"],
         other => panic!("no expectation for {other}"),
@@ -1074,8 +1079,15 @@ fn the_attention_checks_follow_supersession() {
     // or tools report.
     let (_d, case) = superseded_case(&["WS01", "SRV01"]);
     assert!(check_rows(&case, "inventory_notes", &note_cells).is_empty());
-    let failed = check_rows(&case, "tool_failed", &tool_cells);
-    assert!(failed.iter().all(|r| !r.starts_with("1|")), "{failed:?}");
+    // Source 3 is the latest run of SRV01 (it names SRV01 by a dataset and
+    // in its manifest), so source 2's SRV01 SrumETriage, for which source 2
+    // has no dataset, no longer reports; source 3's SRV01 tools and source
+    // 2's WS01 tools (still the latest of WS01) do.
+    assert_eq!(
+        check_rows(&case, "tool_failed", &tool_cells),
+        ["2|WS01|PETriage|exit 7", "3|SRV01|PETriage|exit 7"]
+    );
+    assert!(check_rows(&case, "tool_empty", &tool_cells).is_empty());
     // The checks that read the relation views already see only active rows:
     // source 1's 1102 left with WS01.
     assert!(check_rows(&case, "log_cleared", &[0]).is_empty());
@@ -1145,16 +1157,38 @@ fn the_export_guard_is_held_across_the_rename() {
     assert_eq!(target, "before", "taken before the rename");
     assert!(!partial.exists());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "before");
-    // A guard that lets it through publishes the file.
-    let mut taken = false;
+    // A guard that lets it through is held until the file is in place:
+    // released only after the rename, as `Held` records when it is dropped.
+    let target = d.path().join("held.json");
+    let seen = Rc::new(Cell::new(None));
     assert_eq!(
-        notebook_export(&case, &path, |_| {
-            taken = true;
-            Ok(())
+        notebook_export(&case, &target, |_| {
+            assert!(!target.exists(), "published before the guard was taken");
+            Ok(Held {
+                target: target.clone(),
+                published_while_held: Rc::clone(&seen),
+            })
         })
         .unwrap(),
         1
     );
-    assert!(taken);
-    assert!(std::fs::read_to_string(&path).unwrap().contains("\"Q\""));
+    assert_eq!(
+        seen.get(),
+        Some(true),
+        "the guard was released before the rename"
+    );
+    assert!(std::fs::read_to_string(&target).unwrap().contains("\"Q\""));
+}
+
+/// An export guard that records, when it is dropped, whether the target is
+/// already in place: `Some(true)` only if it was held across the rename.
+struct Held {
+    target: std::path::PathBuf,
+    published_while_held: Rc<Cell<Option<bool>>>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.published_while_held.set(Some(self.target.exists()));
+    }
 }

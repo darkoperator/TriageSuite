@@ -5,7 +5,8 @@
 -- run's datasets.json. detail_json is the entry exactly as the run held it.
 -- A note is left out once later runs have superseded everything it is about:
 -- its view's datasets, or the whole run's for a note naming no view. A run
--- that produced no dataset keeps its notes.
+-- that produced no dataset keeps its notes. A note names no host, so the
+-- tool checks' latest-run-per-host rule has no host to apply to here.
 SELECT n.source_id, s.run_id, n.kind, n."view" AS "view", n.dataset_id, n.detail_json
 FROM ox.inventory_note n
 JOIN ox.source s ON s.id = n.source_id AND NOT s.removed
