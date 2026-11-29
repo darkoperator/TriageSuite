@@ -25,7 +25,8 @@
 //   run's, a stopped one's, a page asked again) changes nothing, so it is never drawn.
 // - A change of the case makes what is drawn out of date, whatever its kind: a query can read any of the case's own
 //   tables (`ox.*`), the display zone in `ox.setting` among them, so every write can move its answer. The query's own
-//   times are UTC text (`SqlResult`), so a new display zone changes nothing drawn but is a change like any other.
+//   times are shown as typed (`SqlResult`: an instant as UTC, a TIMESTAMP as written and zone-unknown), so a new
+//   display zone changes nothing drawn but is a change like any other.
 // - While a run asked again loads, the run drawn before it is `held` and stays on screen until the fresh one settles
 //   with its whole answer, or with a refusal in words. Stopping the fresh run is not that: Cancel never changes which
 //   run is drawn.
@@ -36,6 +37,7 @@
 //   actions (S, U, M on `_ox_row`) and Export CSV (which runs the query again) act on the case as it is now, so they
 //   are off otherwise (final review I2).
 import type { SqlResult } from "../contract/generated/SqlResult";
+import type { TimeSemantics } from "../contract/generated/TimeSemantics";
 import { MAX_LIMIT } from "../contract/generated/limits";
 
 /** What the analyst ran: the text, the placeholders' values as typed, and how many rows to read. */
@@ -52,6 +54,8 @@ export interface Run {
   /** The engine's columns, types and row-id column, from the first page; empty until it comes. */
   columns: string[];
   types: string[];
+  /** What each column's times are, the engine's word (ruling R-F1); from the first page. */
+  timeSemantics: Array<TimeSemantics | null>;
   rowIdColumn: number | null;
   rows: Array<Array<string | null>>;
   /** Pages answered so far. */
@@ -139,7 +143,7 @@ const pageOf = (run: Run, offset: number): Command => ({
 /** A new run of `request` as `id`, its first page asked; `held` stays drawn until it settles. */
 function begin(id: string, request: Request, held: Run | null): Step {
   const run: Run = {
-    id, request, columns: [], types: [], rowIdColumn: null, rows: [], pages: 0, truncated: false, clipped: false, ms: null, error: null,
+    id, request, columns: [], types: [], timeSemantics: [], rowIdColumn: null, rows: [], pages: 0, truncated: false, clipped: false, ms: null, error: null,
   };
   return { life: { phase: "running", run, held }, commands: [pageOf(run, 0)] };
 }
@@ -160,6 +164,7 @@ const paged = (run: Run, result: SqlResult, ms: number): Run => ({
   ...run,
   columns: run.pages === 0 ? result.columns : run.columns,
   types: run.pages === 0 ? result.types : run.types,
+  timeSemantics: run.pages === 0 ? result.time_semantics : run.timeSemantics,
   rowIdColumn: run.pages === 0 ? result.row_id_column : run.rowIdColumn,
   rows: [...run.rows, ...result.rows],
   pages: run.pages + 1,

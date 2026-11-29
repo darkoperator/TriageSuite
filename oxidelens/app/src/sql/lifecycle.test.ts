@@ -9,6 +9,7 @@ const request = (limit = 100): Request => ({ sql: "SELECT _ox_row, Channel FROM 
 const page = (tag: string, n: number, truncated: boolean): SqlResult => ({
   columns: ["_ox_row", "Channel"],
   types: ["BIGINT", "VARCHAR"],
+  time_semantics: [null, null],
   rows: Array.from({ length: n }, (_, i) => [`${i}`, `${tag}-${i}`]),
   truncated,
   cells_clipped: false,

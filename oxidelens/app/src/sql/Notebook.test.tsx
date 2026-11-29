@@ -169,7 +169,7 @@ describe("the notebook pane", () => {
       await mockCall("notebook_add", { title: "Count on a host", sql: second, description: "" });
     });
     const rows = (sql: string): SqlResult => ({
-      columns: ["q"], types: ["VARCHAR"], rows: [[sql === first ? "first" : "second"]], truncated: false, cells_clipped: false, row_id_column: null,
+      columns: ["q"], types: ["VARCHAR"], time_semantics: [null], rows: [[sql === first ? "first" : "second"]], truncated: false, cells_clipped: false, row_id_column: null,
     });
     overrideCommand("sql_run", (args) => Promise.resolve(rows((args as { sql: string }).sql)));
     await openSql(user);
@@ -190,7 +190,7 @@ describe("the notebook pane", () => {
 
   it("the_entry_editor_goes_back_to_the_notebook", async () => {
     overrideCommand("sql_run", () =>
-      Promise.resolve({ columns: ["Channel", "_ox_row"], types: ["VARCHAR", "BIGINT"], rows: [["Security", "5"]], truncated: false, cells_clipped: false, row_id_column: 1 }),
+      Promise.resolve({ columns: ["Channel", "_ox_row"], types: ["VARCHAR", "BIGINT"], time_semantics: [null, null], rows: [["Security", "5"]], truncated: false, cells_clipped: false, row_id_column: 1 }),
     );
     const user = await openCase();
     await openSql(user);
@@ -211,7 +211,7 @@ describe("the notebook pane", () => {
 
   it("going_back_focuses_the_notebook_once_not_on_every_mount", async () => {
     overrideCommand("sql_run", () =>
-      Promise.resolve({ columns: ["Channel", "_ox_row"], types: ["VARCHAR", "BIGINT"], rows: [["Security", "5"]], truncated: false, cells_clipped: false, row_id_column: 1 }),
+      Promise.resolve({ columns: ["Channel", "_ox_row"], types: ["VARCHAR", "BIGINT"], time_semantics: [null, null], rows: [["Security", "5"]], truncated: false, cells_clipped: false, row_id_column: 1 }),
     );
     const user = await openCase();
     await openSql(user);

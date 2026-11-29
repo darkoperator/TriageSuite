@@ -1,0 +1,27 @@
+{
+  "columns": [
+    "created",
+    "created_utc"
+  ],
+  "types": [
+    "TIMESTAMP",
+    "TIMESTAMP WITH TIME ZONE"
+  ],
+  "time_semantics": [
+    "unknown",
+    "utc"
+  ],
+  "rows": [
+    [
+      "2026-01-05T02:13:58.204000",
+      "2026-01-05T02:13:58.204000Z"
+    ],
+    [
+      "2026-01-05T02:14:07.911000",
+      "2026-01-05T02:14:07.911000Z"
+    ]
+  ],
+  "truncated": false,
+  "cells_clipped": false,
+  "row_id_column": null
+}

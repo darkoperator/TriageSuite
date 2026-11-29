@@ -173,6 +173,7 @@ pub use schema::{describe_case, DescribedCase};
 
 use super::page::clip_text;
 use super::{check_offset, ISO_FORMAT};
+use crate::catalog::TimeSemantics;
 use crate::error::{EngineError, Result};
 use crate::listing::check_limit;
 use crate::query::CELL_CAP;
@@ -189,7 +190,9 @@ use triage_core::output::duckdb::sql::quote_ident;
 /// file.
 pub const SQL_MEMORY_LIMIT: &str = "2GiB";
 
-/// The columns' DuckDB type names whose values render as R1 UTC text.
+/// The columns' DuckDB type names whose values render as R1 text. A
+/// TIMESTAMP of any precision holds no zone; a TIMESTAMP WITH TIME ZONE is
+/// an instant (`time_semantics_of`).
 const TIMESTAMP_TYPES: [&str; 5] = [
     "TIMESTAMP",
     "TIMESTAMP_S",
@@ -197,6 +200,27 @@ const TIMESTAMP_TYPES: [&str; 5] = [
     "TIMESTAMP_NS",
     "TIMESTAMP WITH TIME ZONE",
 ];
+
+/// The DuckDB type name of an instant: its value renders as UTC with `Z`.
+const INSTANT_TYPE: &str = "TIMESTAMP WITH TIME ZONE";
+
+/// R1 text without the `Z`: a time whose zone is not known (ruling R-F1).
+const ZONELESS_FORMAT: &str = "%Y-%m-%dT%H:%M:%S.%f";
+
+/// What a result column of DuckDB type `sql_type` says of its times
+/// (ruling R-F1): `Utc` for a TIMESTAMP WITH TIME ZONE, `Unknown` for a
+/// TIMESTAMP of any precision, which holds no zone whatever the catalog
+/// says of the column it came from (SQL sees the type, not the catalog);
+/// `None` for anything else.
+fn time_semantics_of(sql_type: &str) -> Option<TimeSemantics> {
+    if sql_type == INSTANT_TYPE {
+        Some(TimeSemantics::Utc)
+    } else if TIMESTAMP_TYPES.contains(&sql_type) {
+        Some(TimeSemantics::Unknown)
+    } else {
+        None
+    }
+}
 
 /// The name and type of the column a result names its rows by: the engine's
 /// row id, which annotations and the grid take.
@@ -208,7 +232,16 @@ pub struct SqlResult {
     pub columns: Vec<String>,
     /// Each column's DuckDB type name.
     pub types: Vec<String>,
-    /// Each cell as text; a timestamp as UTC `YYYY-MM-DDTHH:MM:SS.ffffffZ`.
+    /// What each column's times are (ruling R-F1): `utc` for a TIMESTAMP
+    /// WITH TIME ZONE, `unknown` for a TIMESTAMP (it holds no zone), null
+    /// for a column that is not a time.
+    #[cfg_attr(feature = "ts", ts(as = "Vec<Option<crate::ts::TimeSemanticsTs>>"))]
+    pub time_semantics: Vec<Option<TimeSemantics>>,
+    /// Each cell as text. A time as the query typed it, never converted to
+    /// a display zone: an instant (`utc`) as `YYYY-MM-DDTHH:MM:SS.ffffffZ`, a
+    /// zone-unknown one as the same without the `Z`. (The engine's own
+    /// checks read every time as UTC with `Z`: they read columns the catalog
+    /// types as UTC.)
     pub rows: Vec<Vec<Option<String>>>,
     /// More rows exist past this page.
     pub truncated: bool,
@@ -702,9 +735,17 @@ fn run_select(
         .zip(&types)
         .map(|(c, t)| {
             let text = if TIMESTAMP_TYPES.contains(&t.as_str()) {
+                // An instant is UTC with `Z`; a TIMESTAMP holds no zone, so a
+                // `Z` would assert one (ruling R-F1). The engine's own checks
+                // read columns typed as UTC, and take every time with `Z`.
+                let format = if cells_read == Cells::Whole || t.as_str() == INSTANT_TYPE {
+                    ISO_FORMAT
+                } else {
+                    ZONELESS_FORMAT
+                };
                 format!(
                     "CASE WHEN isfinite(TRY_CAST({c} AS TIMESTAMP)) \
-                     THEN strftime(TRY_CAST({c} AS TIMESTAMP), '{ISO_FORMAT}') \
+                     THEN strftime(TRY_CAST({c} AS TIMESTAMP), '{format}') \
                      ELSE CAST({c} AS VARCHAR) END"
                 )
             } else {
@@ -733,9 +774,11 @@ fn run_select(
         .zip(&types)
         .position(|(c, t)| (c.as_str(), t.as_str()) == ROW_ID_COLUMN)
         .and_then(|i| u32::try_from(i).ok());
+    let time_semantics = types.iter().map(|t| time_semantics_of(t)).collect();
     let mut out = SqlResult {
         columns,
         types,
+        time_semantics,
         rows: Vec::new(),
         truncated: false,
         cells_clipped: false,

@@ -527,9 +527,11 @@ more (and DuckDB does not track every allocation). The checks above read your
 SELECT's text; a view stored in the case runs as stored, behind only the
 locked instance. The engine writes every view of a case it made, so the trust
 boundary is the case file: open only your own, or ones from people you trust.
-And a timestamp in a result column is shown as UTC text
-(`YYYY-MM-DDTHH:MM:SS.ffffffZ`), but one nested inside a STRUCT, LIST or MAP
-is shown as DuckDB writes it.
+And a timestamp in a result column is shown as typed: a `TIMESTAMP WITH TIME
+ZONE` as UTC text (`YYYY-MM-DDTHH:MM:SS.ffffffZ`), a `TIMESTAMP`, which holds
+no zone, as the same text without the `Z` (its `time_semantics` is
+`unknown`); one nested inside a STRUCT, LIST or MAP is shown as DuckDB writes
+it.
 
 What stays reachable beyond the case's own tables and views is DuckDB's own
 system views and settings: views such as `duckdb_databases` (by bare

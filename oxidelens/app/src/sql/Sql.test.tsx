@@ -13,7 +13,8 @@ import * as dialogs from "../dialogs";
 import { HOSTILE } from "../mock/generated";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
-import { schemaDescribe, sqlCheckAnswers, sqlCheckTooLong, sqlRunChannels, sqlRunRefusals } from "../test/fixtures";
+import { schemaDescribe, sqlCheckAnswers, sqlCheckTooLong, sqlRunChannels, sqlRunRefusals, sqlRunTimes } from "../test/fixtures";
+import { mockCall } from "../mock/backend";
 import { displaySafe } from "../text";
 import { schemaCompletion } from "./complete";
 
@@ -80,7 +81,8 @@ function holdRuns(): Held[] {
   return runs;
 }
 const result = (columns: string[], rows: Array<Array<string | null>>, rowId: number | null = null): SqlResult => ({
-  columns, types: columns.map((c) => (c === "_ox_row" ? "BIGINT" : "VARCHAR")), rows, truncated: false, cells_clipped: false, row_id_column: rowId,
+  columns, types: columns.map((c) => (c === "_ox_row" ? "BIGINT" : "VARCHAR")), time_semantics: columns.map(() => null), rows, truncated: false,
+  cells_clipped: false, row_id_column: rowId,
 });
 
 // ---- tests ----------------------------------------------------------------------------------------------------------------
@@ -356,6 +358,36 @@ describe("the SQL tab", () => {
     await user.keyboard("s");
     await waitFor(() => expect(callsOf("mark_set")).toHaveLength(1));
     expect(callsOf("mark_set")[0].args).toEqual({ rows: [7] });
+  });
+
+  // Final review I5, ruling R-F1: the engine's recorded answer for a TIMESTAMP and the same instant as a TIMESTAMP WITH
+  // TIME ZONE. The zone-unknown one is shown as typed, without Z, and says so (?tz, on its header and cells); the
+  // instant is the engine's UTC text with Z. Neither is converted to the display zone. Turns red if a zone-unknown time
+  // is drawn as an instant, or if the footer still says every time is UTC.
+  it("a_zone_unknown_time_is_marked_and_an_instant_is_utc", async () => {
+    const times = sqlRunTimes();
+    expect(times.time_semantics).toEqual(["unknown", "utc"]);
+    overrideCommand("sql_run", () => times);
+    const user = await openCase();
+    await openSql(user);
+    await act(async () => {
+      await mockCall("display_zone_set", { zone: "America/New_York" });
+    });
+    await setText("SELECT TimeCreated AS created, CAST(TimeCreated AS TIMESTAMPTZ) AS created_utc FROM evtxtriage_events");
+    await ctrlEnter();
+    await waitFor(() => expect(dataRows()).toHaveLength(times.rows.length));
+    const [plain, instant] = times.rows[0] as [string, string];
+    expect(plain.endsWith("Z")).toBe(false);
+    expect(instant.endsWith("Z")).toBe(true);
+    const cells = within(dataRows()[0]).getAllByRole("gridcell").map((c) => c.textContent);
+    expect(cells).toContain(`${plain} ?tz`);
+    expect(cells).toContain(instant);
+    const created = within(resultGrid()).getAllByRole("columnheader").find((h) => h.querySelector(".col-name")?.textContent === "created")!;
+    expect(created).toHaveTextContent("created ?tz");
+    const utc = within(resultGrid()).getAllByRole("columnheader").find((h) => h.querySelector(".col-name")?.textContent === "created_utc")!;
+    expect(utc).not.toHaveTextContent("?tz");
+    expect(resultFooter()).toHaveTextContent("times are shown as typed: an instant in UTC (Z), a TIMESTAMP as written, zone unknown (?tz)");
+    expect(resultFooter()).not.toHaveTextContent("times are UTC");
   });
 
   it("hostile_cell_text_renders_as_text", async () => {

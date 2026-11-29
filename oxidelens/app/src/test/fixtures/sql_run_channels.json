@@ -7,6 +7,10 @@
     "VARCHAR",
     "BIGINT"
   ],
+  "time_semantics": [
+    null,
+    null
+  ],
   "rows": [
     [
       "Security",

@@ -450,6 +450,7 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
           {showGrid ? (
             <ResultGrid
               columns={drawn.columns}
+              timeSemantics={drawn.timeSemantics}
               rows={drawn.rows}
               fontSize={fontSize}
               selection={selection}
@@ -473,7 +474,7 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
                   <>S, U and M act on the rows&apos; <code>_ox_row</code></>
                 )}
                 {drawn.clipped && " · some cells were cut at the engine's cap; Export CSV writes them whole"}
-                {" · times are UTC as the query returns them"}
+                {" · times are shown as typed: an instant in UTC (Z), a TIMESTAMP as written, zone unknown (?tz)"}
               </>
             )}
           </span>

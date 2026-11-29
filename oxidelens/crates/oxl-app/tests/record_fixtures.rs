@@ -351,6 +351,23 @@ fn record_fixtures() {
         "sql_run_channels",
         &cmd::sql::sql_run(&state, at("sql"), sql, &params, 100, 0, None).unwrap(),
     );
+    // Both kinds of time a query returns (ruling R-F1): a TIMESTAMP, which
+    // holds no zone, and the same instant as a TIMESTAMP WITH TIME ZONE.
+    write(
+        &scrub,
+        "sql_run_times",
+        &cmd::sql::sql_run(
+            &state,
+            at("sql"),
+            "SELECT TimeCreated AS created, CAST(TimeCreated AS TIMESTAMPTZ) AS created_utc \
+             FROM evtxtriage_events ORDER BY TimeCreated, _ox_row LIMIT 2",
+            &BTreeMap::new(),
+            100,
+            0,
+            None,
+        )
+        .unwrap(),
+    );
     write(
         &scrub,
         "sql_check_ok",

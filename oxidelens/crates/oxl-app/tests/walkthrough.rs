@@ -2531,7 +2531,9 @@ fn check_focus_walk(fs: &FocusSeen) {
             )
         })
         .collect();
-    let two = "2026-01-03T02:00:00.000000Z";
+    // The timeline query's times are TIMESTAMPs, which hold no zone: shown
+    // as typed, without `Z` (ruling R-F1).
+    let two = "2026-01-03T02:00:00.000000";
     assert_eq!(
         around,
         [
@@ -2544,7 +2546,7 @@ fn check_focus_walk(fs: &FocusSeen) {
             (two, "Application 1000 Application event", ""),
             (two, "System 7036 Service state changed", ""),
             (
-                "2026-01-03T02:33:20.000000Z",
+                "2026-01-03T02:33:20.000000",
                 "Security 1102 Audit log cleared",
                 ""
             ),

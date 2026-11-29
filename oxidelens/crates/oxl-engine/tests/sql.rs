@@ -458,7 +458,9 @@ fn cells_are_clipped_and_timestamps_are_iso_text() {
     )
     .unwrap();
     assert!(!r.cells_clipped);
-    assert_eq!(r.rows, vec![vec![s("2026-01-05T02:13:58.204000Z")]]);
+    // A TIMESTAMP holds no zone: shown as written, without `Z` (ruling R-F1).
+    assert_eq!(r.rows, vec![vec![s("2026-01-05T02:13:58.204000")]]);
+    assert_eq!(r.time_semantics, [Some(oxl_engine::TimeSemantics::Unknown)]);
 }
 
 #[test]

@@ -458,6 +458,76 @@ fn check_names_the_placeholders_in_order_of_first_use() {
     assert!(!over.ok && over.params.is_empty());
 }
 
+/// Final review I5, ruling R-F1: a DuckDB TIMESTAMP holds no zone, so its
+/// text has no `Z` and the result says it is zone-unknown; a TIMESTAMP WITH
+/// TIME ZONE is an instant, shown as UTC with `Z`. Neither is converted to a
+/// display zone (R-15a). The precisions of TIMESTAMP are zone-unknown alike,
+/// and a catalogued column typed TIMESTAMP is one too: SQL sees its type,
+/// not the catalog. Turns red if a zone-unknown time gets a `Z` again, or if
+/// a column's semantics is not the one its type gives.
+#[test]
+fn a_zone_unknown_timestamp_is_shown_without_z_and_a_utc_one_with_it() {
+    use oxl_engine::TimeSemantics::{Unknown, Utc};
+    let (d, case) = loaded();
+    let r = on(
+        &case,
+        "SELECT TIMESTAMP '2026-01-05 02:15:44.5' AS plain, \
+                TIMESTAMPTZ '2026-01-05 04:15:44.5+02:00' AS instant, \
+                CAST(TIMESTAMP '2026-01-05 02:15:44' AS TIMESTAMP_MS) AS ms, \
+                'text' AS v, \
+                CAST(NULL AS TIMESTAMP) AS nothing",
+    )
+    .unwrap();
+    assert_eq!(
+        r.types,
+        [
+            "TIMESTAMP",
+            "TIMESTAMP WITH TIME ZONE",
+            "TIMESTAMP_MS",
+            "VARCHAR",
+            "TIMESTAMP"
+        ]
+    );
+    assert_eq!(
+        r.rows,
+        vec![vec![
+            s("2026-01-05T02:15:44.500000"),
+            s("2026-01-05T02:15:44.500000Z"),
+            s("2026-01-05T02:15:44.000000"),
+            s("text"),
+            None,
+        ]]
+    );
+    assert_eq!(
+        r.time_semantics,
+        [Some(Unknown), Some(Utc), Some(Unknown), None, Some(Unknown)]
+    );
+    // A catalogued UTC column is a TIMESTAMP to SQL: shown as typed.
+    let r = on(&case, "SELECT min(TimeCreated) AS t FROM evtxtriage_events").unwrap();
+    assert_eq!(r.rows, vec![vec![s("2026-01-05T02:13:58.204000")]]);
+    assert_eq!(r.time_semantics, [Some(Unknown)]);
+    // An infinite timestamp is DuckDB's own text, unchanged.
+    let r = on(&case, "SELECT 'infinity'::TIMESTAMP AS t").unwrap();
+    assert_eq!(r.rows, vec![vec![s("infinity")]]);
+
+    // The CSV export writes DuckDB's own text of each: the zone-unknown
+    // time as written, the instant in UTC with its `+00` offset.
+    let path = d.path().join("times.csv");
+    sql_export(
+        &case,
+        "SELECT TIMESTAMP '2026-01-05 02:15:44.5' AS plain, \
+                TIMESTAMPTZ '2026-01-05 04:15:44.5+02:00' AS instant",
+        &path,
+        &go(),
+        no_gate,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "plain,instant\n2026-01-05 02:15:44.5,2026-01-05 02:15:44.5+00\n"
+    );
+}
+
 #[test]
 fn export_writes_every_row() {
     let (d, case) = loaded();

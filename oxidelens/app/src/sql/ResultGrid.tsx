@@ -5,6 +5,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { GridCell } from "../contract/generated/GridCell";
+import type { TimeSemantics } from "../contract/generated/TimeSemantics";
 import GridBody from "../grid/GridBody";
 import { MARK_WIDTH } from "../grid/GridHeader";
 import { measureText } from "../grid/measure";
@@ -19,10 +20,20 @@ const MEASURED_ROWS = 50;
 const MIN_WIDTH = 60;
 const MAX_WIDTH = 420;
 
-const cellOf = (text: string | null): GridCell => ({ text, display: null, failed: false, clipped: false, ioc: false, hl: false });
+/**
+ * A cell as the engine gave it. A time whose zone is not known (the engine's `unknown`: a TIMESTAMP holds no zone) is
+ * shown as typed with "?tz" after it, as every zone-unknown time is (ruling R-F1); an instant is the engine's UTC text.
+ */
+const cellOf = (text: string | null, semantics: TimeSemantics | null): GridCell => ({
+  text, display: text !== null && semantics !== null && semantics !== "utc" ? `${text} ?tz` : null, failed: false, clipped: false, ioc: false, hl: false,
+});
+/** Whether a column's times are not known to be UTC: its header says so. */
+const zoneUnknown = (semantics: TimeSemantics | null | undefined) => semantics != null && semantics !== "utc";
 
 export interface ResultGridProps {
   columns: string[];
+  /** Each column's times as the engine says (`SqlResult.time_semantics`). */
+  timeSemantics: ReadonlyArray<TimeSemantics | null>;
   rows: ReadonlyArray<ReadonlyArray<string | null>>;
   fontSize: number;
   selection: Selection;
@@ -31,23 +42,26 @@ export interface ResultGridProps {
   onKey(e: KeyboardEvent): boolean;
 }
 
-export default function ResultGrid({ columns, rows, fontSize, selection, onSelect, onKey }: ResultGridProps): ReactNode {
+export default function ResultGrid({ columns, timeSemantics, rows, fontSize, selection, onSelect, onKey }: ResultGridProps): ReactNode {
   const scrollRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const rowHeight = rowHeightFor(fontSize);
   const gridRows = useMemo<GridRow[]>(
-    () => rows.map((cells, i) => ({ id: i, mark: null, cells: cells.map(cellOf), rule: null, hit: false })),
-    [rows],
+    () => rows.map((cells, i) => ({ id: i, mark: null, cells: cells.map((t, c) => cellOf(t, timeSemantics[c] ?? null)), rule: null, hit: false })),
+    [rows, timeSemantics],
   );
   // Each column as wide as its name or its widest of the first rows, within bounds; measured, never read from the data.
   const widths = useMemo(
     () =>
       columns.map((name, c) => {
-        let w = measureText(name, "ui", fontSize);
-        for (const r of rows.slice(0, MEASURED_ROWS)) w = Math.max(w, measureText(r[c] ?? "", "cell", fontSize));
+        let w = measureText(zoneUnknown(timeSemantics[c]) ? `${name} ?tz` : name, "ui", fontSize);
+        for (const r of gridRows.slice(0, MEASURED_ROWS)) {
+          const cell = r.cells[c];
+          w = Math.max(w, measureText(cell?.display ?? cell?.text ?? "", "cell", fontSize));
+        }
         return Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, w + 24)));
       }),
-    [columns, rows, fontSize],
+    [columns, gridRows, timeSemantics, fontSize],
   );
   const width = MARK_WIDTH + widths.reduce((a, b) => a + b, 0);
   const cellIdx = useMemo(() => columns.map((_, i) => i), [columns]);
@@ -111,6 +125,11 @@ export default function ResultGrid({ columns, rows, fontSize, selection, onSelec
             {columns.map((name, i) => (
               <div key={i} role="columnheader" aria-colindex={i + 2} className="hcell sql-hcell" style={{ width: widths[i] }}>
                 <span className="col-name">{displaySafe(name)}</span>
+                {zoneUnknown(timeSemantics[i]) && (
+                  <span className="sql-tz" title="a TIMESTAMP holds no zone: shown as typed">
+                    {" ?tz"}
+                  </span>
+                )}
               </div>
             ))}
           </div>

@@ -900,6 +900,7 @@ mod tests {
         SqlResult {
             columns: check.columns.iter().map(|c| c.to_string()).collect(),
             types: vec!["VARCHAR".into(); check.columns.len()],
+            time_semantics: vec![None; check.columns.len()],
             rows,
             truncated,
             cells_clipped: false,

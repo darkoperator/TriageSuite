@@ -48,6 +48,7 @@ import sqlCheckAnswersJson from "./fixtures/sql_check_answers.json";
 import sqlRunRefusalsJson from "./fixtures/sql_run_refusals.json";
 import sqlCheckTooLongJson from "./fixtures/sql_check_too_long.json";
 import sqlRunChannelsJson from "./fixtures/sql_run_channels.json";
+import sqlRunTimesJson from "./fixtures/sql_run_times.json";
 import stackChannelJson from "./fixtures/stack_channel.json";
 import stackOpenChipsChannelJson from "./fixtures/stack_open_chips_channel.json";
 import stackSqlChannelJson from "./fixtures/stack_sql_channel.json";
@@ -197,6 +198,8 @@ export const FIXTURES = {
   /** The engine's check of a text over `SQL_TEXT_MAX`: the mock's answer to any over-long text. */
   sql_check_too_long: () => copy<RecordedTooLong>(sqlCheckTooLongJson),
   sql_run_channels: () => copy<SqlResult>(sqlRunChannelsJson),
+  /** A TIMESTAMP and the same instant as a TIMESTAMP WITH TIME ZONE, as the engine shows each (ruling R-F1). */
+  sql_run_times: () => copy<SqlResult>(sqlRunTimesJson),
   stack_channel: () => copy<Stack>(stackChannelJson),
   stack_open_chips_channel: () => copy<Chip[]>(stackOpenChipsChannelJson),
   stack_sql_channel: () => copy<string>(stackSqlChannelJson),
@@ -242,6 +245,7 @@ export const sqlCheckAnswers = FIXTURES.sql_check_answers;
 export const sqlRunRefusals = FIXTURES.sql_run_refusals;
 export const sqlCheckTooLong = FIXTURES.sql_check_too_long;
 export const sqlRunChannels = FIXTURES.sql_run_channels;
+export const sqlRunTimes = FIXTURES.sql_run_times;
 export const stackChannel = FIXTURES.stack_channel;
 export const stackOpenChipsChannel = FIXTURES.stack_open_chips_channel;
 export const stackSqlChannel = FIXTURES.stack_sql_channel;

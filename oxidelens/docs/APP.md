@@ -462,7 +462,8 @@ case file, a path inside a loaded run) is shown as the engine words it.
 Four more screens, each a tab, with the same rule as the case record's: the
 engine decides every number, label and refusal, and the tab draws it. Every
 time a tab shows is the engine's `_shown` text in the case's display zone; a
-`?tz` time is shown as written and says so.
+`?tz` time is shown as written and says so. The one exception is a SQL
+result's values, which are the query's own and shown as typed (below).
 
 **Overview** (`overview/`), the tab a case opens on, pinned first. Three
 reads, each re-read on the `case-changed` kinds that can move it, the last
@@ -543,8 +544,17 @@ connection" or the refusal, *Save to notebook*, *Open result as tab* and
 read-only (no sort or filter, which the footer says). When it keeps a
 relation's row id (`_ox_row` of type BIGINT), S, U and M act on the selected
 rows; otherwise the footer says marking needs `_ox_row`. Its values are shown
-as the query returns them, so a timestamp is UTC text (the footer says so):
-the analyst wrote the query, and converting its output would rewrite it.
+as the query types them, never converted to the display zone (ruling R-15a):
+the analyst wrote the query, and converting its output would rewrite it. Its
+times follow ruling R-F1, from the engine's `time_semantics` per column: a
+`TIMESTAMP WITH TIME ZONE` is an instant, drawn as the engine's UTC text with
+`Z`; a `TIMESTAMP` (of any precision) holds no zone, so it is drawn as typed,
+without `Z`, with "?tz" after each value and on its column's header. A
+catalogued column the catalog types as UTC is a `TIMESTAMP` to SQL, and so
+zone-unknown here. The footer says times are shown as typed, UTC or
+zone-unknown. *Export CSV* writes DuckDB's own text of each value, not the
+grid's: a `TIMESTAMP` as `2026-01-05 02:15:44.5` (as typed, no zone), a
+`TIMESTAMP WITH TIME ZONE` as UTC with its offset, `2026-01-05 02:15:44.5+00`.
 
 **Q1, SQL in the app, and its limits.** The CLI's `query` runs on a separate,
 locked DuckDB instance that attaches the case read-only. The app holds the
