@@ -12,6 +12,7 @@ use oxl_engine::{
     FileOptions, GridState, HostCard, HostCell, HostSpec, RelationKind, RunState, TimeSemantics,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 use triage_core::output::duckdb::sql::quote_ident;
 
@@ -538,26 +539,35 @@ fn a_later_empty_dataset_is_not_the_hosts_run() {
 }
 
 /// Cancelling while a relation's statement runs stops it there: each
-/// statement is made to run for minutes, and the call ends soon after the
-/// flag is set.
+/// statement is made to run for minutes, the hook says when the first has
+/// begun, and only then is the flag set; the call ends soon after.
 #[test]
 fn cancel_stops_a_running_scan() {
     let (_d, case) = attention_case();
     let cancel = go();
-    let started = Instant::now();
-    let e = std::thread::scope(|s| {
-        s.spawn(|| {
-            std::thread::sleep(Duration::from_millis(300));
-            cancel.store(true, Ordering::SeqCst);
+    let (began, begun) = mpsc::channel::<()>();
+    let began = Mutex::new(began);
+    let signal = || {
+        // A later statement's signal, after the test stopped listening, is
+        // not an error.
+        let _ = began.lock().unwrap().send(());
+    };
+    let cancel_ref = &cancel;
+    let (e, after_cancel) = std::thread::scope(|s| {
+        let cancelled_at = s.spawn(move || {
+            // Generous: the scan only has to start, which takes a moment.
+            begun.recv_timeout(Duration::from_secs(60)).unwrap();
+            cancel_ref.store(true, Ordering::SeqCst);
+            Instant::now()
         });
-        coverage_tested(&case, "UTC", &cancel, 1000, true).unwrap_err()
+        let e = coverage_tested(&case, "UTC", &cancel, 1000, Some(&signal)).unwrap_err();
+        let ended = Instant::now();
+        (e, ended - cancelled_at.join().unwrap())
     });
-    let took = started.elapsed();
     assert_eq!(e.to_string(), "invalid: cancelled");
-    assert!(took >= Duration::from_millis(300), "{took:?}");
     assert!(
-        took < Duration::from_secs(10),
-        "stopped only after {took:?}"
+        after_cancel < Duration::from_secs(10),
+        "stopped only {after_cancel:?} after the cancel"
     );
 }
 
@@ -567,7 +577,7 @@ fn cancel_stops_a_running_scan() {
 #[test]
 fn coverage_and_cards_are_bounded() {
     let (_d, case) = attention_case();
-    let cov = coverage_tested(&case, "UTC", &go(), 1, false).unwrap();
+    let cov = coverage_tested(&case, "UTC", &go(), 1, None).unwrap();
     assert_eq!(cov.hosts, ["SRV01"]);
     assert_eq!((cov.hosts_total, cov.hosts_truncated), (2, true));
     assert_eq!(
@@ -598,7 +608,7 @@ fn coverage_and_cards_are_bounded() {
     assert_eq!(cov.tools[0].cells, [HostCell::NotRun]);
 
     // At the limit, nothing is cut.
-    let cov = coverage_tested(&case, "UTC", &go(), 2, false).unwrap();
+    let cov = coverage_tested(&case, "UTC", &go(), 2, None).unwrap();
     assert!(!cov.hosts_truncated && !cov.relations_truncated && !cov.tools_truncated);
     assert_eq!(cov.hosts.len(), 2);
 

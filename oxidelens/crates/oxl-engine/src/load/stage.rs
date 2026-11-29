@@ -17,8 +17,9 @@
 //! `rebuild_relations` then derives every view in `main` from the case
 //! tables alone, so it can be rerun after any change to what is active.
 
+use crate::catalog::Names;
 use crate::error::{EngineError, Result};
-use duckdb::{params, Connection};
+use duckdb::{params, params_from_iter, Connection};
 use std::collections::{BTreeMap, BTreeSet};
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
 
@@ -282,19 +283,18 @@ fn active_arms(conn: &Connection, name: &str) -> Result<Vec<(i64, String)>> {
 /// columns are those of the tables `active_arms` picks, and this reads them
 /// by the same rule: a non-removed source's table with at least one active
 /// host. Describing each view says the same and costs a statement per view.
-pub(crate) fn view_columns(conn: &Connection) -> Result<BTreeMap<String, BTreeSet<String>>> {
-    let mut stmt = conn.prepare(
-        "SELECT DISTINCT st.relation, lower(c.column_name) \
-         FROM ox.source_table st \
-         JOIN ox.source s ON s.id = st.source_id AND NOT s.removed \
-         JOIN duckdb_columns() c \
-           ON c.database_name = current_database() \
-          AND c.schema_name = st.table_schema AND c.table_name = st.relation \
-         WHERE EXISTS (SELECT 1 FROM ox.source_dataset sd \
-                       WHERE sd.source_id = st.source_id AND sd.relation = st.relation \
-                         AND sd.active)",
-    )?;
-    let pairs = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+/// Only the relations `which` names are read.
+pub(crate) fn view_columns(
+    conn: &Connection,
+    which: Names<'_>,
+) -> Result<BTreeMap<String, BTreeSet<String>>> {
+    let (filter, value) = which.filter("st.relation");
+    let mut stmt = conn.prepare(&format!(
+        "SELECT DISTINCT st.relation, lower(c.column_name)          FROM ox.source_table st          JOIN ox.source s ON s.id = st.source_id AND NOT s.removed          JOIN duckdb_columns() c            ON c.database_name = current_database()           AND c.schema_name = st.table_schema AND c.table_name = st.relation          WHERE {filter} AND EXISTS (SELECT 1 FROM ox.source_dataset sd                        WHERE sd.source_id = st.source_id AND sd.relation = st.relation                          AND sd.active)"
+    ))?;
+    let pairs = stmt.query_map(params_from_iter(value), |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for pair in pairs {
         let (relation, column) = pair?;

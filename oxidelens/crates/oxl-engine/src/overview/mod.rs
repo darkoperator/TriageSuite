@@ -48,9 +48,14 @@
 //!
 //! **Reads are bounded, not paged (ruling R-7b).** `host_cards` returns at
 //! most `MAX_LIMIT` cards; `coverage` at most `MAX_LIMIT` hosts, relations
-//! and tools. Each says whether it was cut and how many there were. A cut
-//! host list narrows each relation's read to the hosts kept, so a statement
-//! returns at most one row per kept host and one for the rest.
+//! and tools. Each says whether it was cut and how many there were. Each
+//! is counted first and only the kept ones are built: the hosts by one
+//! statement over the datasets and manifests, the relations by name
+//! (`query::subjects_first`), the tools by one statement over the
+//! manifests. The datasets, manifest entries, tool entries and host records
+//! read beside them are those of the kept hosts (and the loose files), and
+//! each relation's statement returns at most one row per kept host and one
+//! for the rest.
 //!
 //! **Cancel reaches a running read.** Each relation's statement runs under
 //! the SQL path's watchdog on its own worker connection
@@ -62,7 +67,7 @@ use crate::error::{EngineError, Result};
 use crate::load::conversion_counts;
 use crate::notebook::manifest_tools;
 use crate::query::{
-    as_count, check_zone, in_order, interruptible, read_mark, scope_of, subjects,
+    as_count, check_zone, in_order, interruptible, read_mark, scope_of, subjects, subjects_first,
     typed_primary_time, GridQuery, MarkState, Scope, Subject, ISO_FORMAT, MAX_LIMIT, ROW_ALIAS,
 };
 use crate::record::{has_records, marks_relation};
@@ -253,14 +258,6 @@ fn limit() -> usize {
     usize::try_from(MAX_LIMIT).unwrap_or(usize::MAX)
 }
 
-/// The first `limit` of `all`, how many there were, and whether it was cut.
-fn bounded<T>(mut all: Vec<T>, limit: usize) -> (Vec<T>, u64, bool) {
-    let total = all.len() as u64;
-    let cut = all.len() > limit;
-    all.truncate(limit);
-    (all, total, cut)
-}
-
 /// A card for each of the case's first `MAX_LIMIT` hosts, sorted by host,
 /// its times shown in `zone`. `Invalid` for a zone this build does not
 /// know.
@@ -277,13 +274,13 @@ pub fn host_cards_within(case: &Case, zone: &str, limit: usize) -> Result<HostCa
 
 fn cards_within(case: &Case, zone: &str, limit: usize) -> Result<HostCards> {
     check_zone(zone)?;
-    let facts = Facts::read(case)?;
-    let (hosts, total, truncated) = bounded(facts.hosts.clone(), limit);
-    let marks = host_marks(case, truncated.then_some(hosts.as_slice()))?;
-    let roles = roles(case)?;
+    let facts = Facts::read(case, limit)?;
+    let (total, truncated) = (facts.hosts_total, facts.hosts_truncated);
+    let marks = host_marks(case, truncated.then_some(facts.hosts.as_slice()))?;
+    let roles = roles(case, &facts.hosts)?;
     let zones = host_zones(case)?;
     let mut cards = Vec::new();
-    for host in &hosts {
+    for host in &facts.hosts {
         let mine: Vec<&Dataset> = facts
             .datasets
             .iter()
@@ -369,51 +366,55 @@ fn cards_within(case: &Case, zone: &str, limit: usize) -> Result<HostCards> {
 /// is read and after each is done; once it is set the call stops with
 /// `Invalid` "cancelled". `Invalid` for a zone this build does not know.
 pub fn coverage(case: &Case, zone: &str, cancel: &AtomicBool) -> Result<Coverage> {
-    coverage_within(case, zone, cancel, limit(), false)
+    coverage_within(case, zone, cancel, limit(), None)
 }
 
 /// `coverage` with at most `limit` hosts, relations and tools in place of
-/// `MAX_LIMIT`, and with `slow` set, each relation's statement made to run
-/// for minutes (joined to a large range), so a test cancels it while it
-/// runs. Built only with `test-support`.
+/// `MAX_LIMIT`. With `started`, each relation's statement is made to run
+/// for minutes (joined to a large range), and `started` is called on the
+/// worker's thread as each begins, under the watchdog that cancels it: a
+/// test waits for that call, then cancels the statement while it runs.
+/// Built only with `test-support`.
 #[cfg(feature = "test-support")]
 pub fn coverage_tested(
     case: &Case,
     zone: &str,
     cancel: &AtomicBool,
     limit: usize,
-    slow: bool,
+    started: Option<&(dyn Fn() + Sync)>,
 ) -> Result<Coverage> {
-    coverage_within(case, zone, cancel, limit, slow)
+    coverage_within(case, zone, cancel, limit, started)
 }
 
+/// `coverage`; `started`, the test hook of `coverage_tested`, is `None`
+/// outside tests.
 fn coverage_within(
     case: &Case,
     zone: &str,
     cancel: &AtomicBool,
     limit: usize,
-    slow: bool,
+    started: Option<&(dyn Fn() + Sync)>,
 ) -> Result<Coverage> {
     check_zone(zone)?;
     let stopped = || cancel.load(Ordering::SeqCst);
     if stopped() {
         return Err(cancelled());
     }
-    let mut facts = Facts::read(case)?;
-    let (hosts, hosts_total, hosts_truncated) = bounded(std::mem::take(&mut facts.hosts), limit);
-    facts.hosts = hosts;
+    let facts = Facts::read(case, limit)?;
+    let (hosts_total, hosts_truncated) = (facts.hosts_total, facts.hosts_truncated);
     let mut failures: BTreeMap<String, u64> = BTreeMap::new();
     for c in conversion_counts(case)? {
         *failures.entry(c.relation).or_default() += c.failures;
     }
-    let all = subjects(case)?;
-    let tools = tool_rows(&facts, &all);
-    let (subjects, relations_total, relations_truncated) = bounded(all, limit);
-    let (tools, tools_total, tools_truncated) = bounded(tools, limit);
+    let (subjects, relations_total) = subjects_first(case, limit)?;
+    let relations_truncated = relations_total > subjects.len() as u64;
+    let (names, tools_total) = tool_names(case.conn(), limit)?;
+    let tools_truncated = tools_total > names.len() as u64;
+    let tools = tool_rows(&facts, names);
     let kept = hosts_truncated.then_some(facts.hosts.as_slice());
     let reads = subjects
         .iter()
-        .map(|subject| scan_read(case, subject, kept, slow))
+        .map(|subject| scan_read(case, subject, kept, started.is_some()))
         .collect::<Result<Vec<_>>>()?;
     let mut rows = Vec::new();
     let finished = in_order(
@@ -423,7 +424,12 @@ fn coverage_within(
             if stopped() {
                 return Err(cancelled());
             }
-            interruptible(conn, cancel, || scan(conn, read))
+            interruptible(conn, cancel, || {
+                if let Some(started) = started {
+                    started();
+                }
+                scan(conn, read)
+            })
         },
         |read, scanned| {
             let subject = read.subject;
@@ -504,38 +510,47 @@ struct ToolEntry {
     records: Option<i64>,
 }
 
-/// What both calls read about the case besides the relations' rows.
+/// What both calls read about the case besides the relations' rows, for
+/// the kept hosts.
 struct Facts {
+    /// The first hosts of the case, sorted.
     hosts: Vec<String>,
+    /// The case's hosts, all of them.
+    hosts_total: u64,
+    hosts_truncated: bool,
     datasets: Vec<Dataset>,
     manifest_hosts: Vec<ManifestHost>,
     tools: Vec<ToolEntry>,
 }
 
 impl Facts {
-    fn read(case: &Case) -> Result<Facts> {
+    /// The first `limit` hosts, counted first, and the datasets, manifest
+    /// host entries and tool entries of those hosts alone (the datasets of
+    /// no host, the loose files', too).
+    fn read(case: &Case, limit: usize) -> Result<Facts> {
         let conn = case.conn();
-        let mut datasets = active_datasets(conn)?;
-        let data_hosts: BTreeSet<String> = datasets.iter().filter_map(|d| d.host.clone()).collect();
-        let known: Vec<String> = data_hosts.iter().cloned().collect();
         let block = manifest_tools()?;
-        let mut manifest_hosts = read_manifest_hosts(conn, block)?;
-        let mut tools = read_tools(conn, block)?;
+        let (hosts, hosts_total) = first_hosts(conn, block, limit)?;
+        let mut datasets = active_datasets(conn, &hosts)?;
+        let mut manifest_hosts = read_manifest_hosts(conn, block, &hosts)?;
+        let mut tools = read_tools(conn, block, &hosts)?;
+        // Every reader matched the kept names without regard to case; each
+        // name is spelled as the host list spells it.
         for m in &mut manifest_hosts {
-            m.host = spelled(&known, &m.host);
+            m.host = spelled(&hosts, &m.host);
         }
         for t in &mut tools {
-            t.host = spelled(&known, &t.host);
+            t.host = spelled(&hosts, &t.host);
         }
         for d in &mut datasets {
             if let Some(h) = &d.host {
-                d.host = Some(spelled(&known, h));
+                d.host = Some(spelled(&hosts, h));
             }
         }
-        let mut hosts = data_hosts;
-        hosts.extend(manifest_hosts.iter().map(|m| m.host.clone()));
         Ok(Facts {
-            hosts: hosts.into_iter().collect(),
+            hosts_truncated: hosts_total > hosts.len() as u64,
+            hosts,
+            hosts_total,
             datasets,
             manifest_hosts,
             tools,
@@ -558,27 +573,90 @@ impl Facts {
     }
 }
 
-/// `name` as the data spells it: itself when a data host is exactly it,
-/// else the first data host that differs from it only in ASCII case, else
-/// itself (a host a manifest lists that no data has).
-fn spelled(known: &[String], name: &str) -> String {
-    if known.iter().any(|k| k == name) {
+/// `name` as `hosts` spells it: itself when it is one of them, else the
+/// first that differs from it only in case, else itself.
+fn spelled(hosts: &[String], name: &str) -> String {
+    if hosts.iter().any(|k| k == name) {
         return name.to_string();
     }
-    known
+    let folded = name.to_lowercase();
+    hosts
         .iter()
-        .find(|k| k.eq_ignore_ascii_case(name))
+        .find(|k| k.to_lowercase() == folded)
         .cloned()
         .unwrap_or_else(|| name.to_string())
 }
 
-fn active_datasets(conn: &Connection) -> Result<Vec<Dataset>> {
-    let mut stmt = conn.prepare(
+/// `lower(<column>) IN (?, …)` over `hosts`, lowercased, with its values:
+/// `FALSE` for no host.
+fn host_in(column: &str, hosts: &[String]) -> (String, Vec<SqlValue>) {
+    if hosts.is_empty() {
+        return ("FALSE".into(), Vec::new());
+    }
+    let slots = vec!["?"; hosts.len()].join(", ");
+    (
+        format!("lower({column}) IN ({slots})"),
+        hosts
+            .iter()
+            .map(|h| SqlValue::Text(h.to_lowercase()))
+            .collect(),
+    )
+}
+
+/// The first `limit` of the case's hosts, sorted, and how many it has, in
+/// one statement: the hosts with active datasets, and those a loaded
+/// manifest lists (decoded by the checks' block) that differ from every one
+/// of them by more than case.
+fn first_hosts(conn: &Connection, block: &str, limit: usize) -> Result<(Vec<String>, u64)> {
+    let sql = format!(
+        // A newline before the comma: the block ends on a comment line.
+        "{block}\n, \
+         ox_data AS (SELECT DISTINCT d.host FROM ox.source_dataset d \
+                     JOIN ox.source s ON s.id = d.source_id \
+                     WHERE d.active AND NOT s.removed AND d.host IS NOT NULL), \
+         ox_listed AS (SELECT DISTINCT host_doc ->> 'host' AS host FROM h), \
+         ox_named AS (SELECT host FROM ox_data \
+                      UNION SELECT l.host FROM ox_listed l \
+                      WHERE l.host IS NOT NULL AND NOT EXISTS \
+                            (SELECT 1 FROM ox_data x WHERE lower(x.host) = lower(l.host))) \
+         SELECT host AS ox_v FROM ox_named"
+    );
+    first_counted(conn, &sql, limit)
+}
+
+/// The first `limit` values of `sql`'s one column `ox_v`, sorted, and how
+/// many it has, in one statement: the count is a window over every row,
+/// taken before the `LIMIT`, so only the kept rows are read back.
+fn first_counted(conn: &Connection, sql: &str, limit: usize) -> Result<(Vec<String>, u64)> {
+    // One row at least, which carries the count when `limit` is 0.
+    let cap = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
+    let mut stmt = conn.prepare(&format!(
+        "SELECT ox_v, count(*) OVER () FROM ({sql}\n) WHERE ox_v IS NOT NULL \
+         ORDER BY ox_v LIMIT ?"
+    ))?;
+    let rows = stmt.query_map([cap], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+    let mut values = Vec::new();
+    let mut total = 0;
+    for row in rows {
+        let (value, all) = row?;
+        total = all;
+        if values.len() < limit {
+            values.push(value);
+        }
+    }
+    Ok((values, as_count(total)))
+}
+
+/// The active datasets of `hosts` (case ignored) and of no host.
+fn active_datasets(conn: &Connection, hosts: &[String]) -> Result<Vec<Dataset>> {
+    let (kept, params) = host_in("d.host", hosts);
+    let mut stmt = conn.prepare(&format!(
         "SELECT d.source_id, s.kind = 'run', s.run_id, d.relation, d.host, d.rows \
          FROM ox.source_dataset d JOIN ox.source s ON s.id = d.source_id \
-         WHERE d.active AND NOT s.removed ORDER BY d.source_id, d.relation, d.host",
-    )?;
-    let rows = stmt.query_map([], |r| {
+         WHERE d.active AND NOT s.removed AND (d.host IS NULL OR {kept}) \
+         ORDER BY d.source_id, d.relation, d.host"
+    ))?;
+    let rows = stmt.query_map(params_from_iter(&params), |r| {
         Ok(Dataset {
             source_id: r.get(0)?,
             run: r.get(1)?,
@@ -591,16 +669,22 @@ fn active_datasets(conn: &Connection) -> Result<Vec<Dataset>> {
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
-/// Every host entry of every loaded manifest, decoded by the checks' block.
-fn read_manifest_hosts(conn: &Connection, block: &str) -> Result<Vec<ManifestHost>> {
+/// The host entries of `hosts` (case ignored) in every loaded manifest,
+/// decoded by the checks' block.
+fn read_manifest_hosts(
+    conn: &Connection,
+    block: &str,
+    hosts: &[String],
+) -> Result<Vec<ManifestHost>> {
+    let (kept, params) = host_in("h.host_doc ->> 'host'", hosts);
     let sql = format!(
         "{block}\nSELECT h.source_id, h.run_id, m.doc ->> 'started_utc', h.host_doc ->> 'host', \
                 h.host_doc ->> 'os', h.host_doc ->> 'collection' \
          FROM h JOIN m ON m.source_id = h.source_id \
-         WHERE (h.host_doc ->> 'host') IS NOT NULL ORDER BY h.source_id"
+         WHERE (h.host_doc ->> 'host') IS NOT NULL AND {kept} ORDER BY h.source_id"
     );
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map([], |r| {
+    let rows = stmt.query_map(params_from_iter(&params), |r| {
         Ok(ManifestHost {
             source_id: r.get(0)?,
             run_id: r.get(1)?,
@@ -613,16 +697,18 @@ fn read_manifest_hosts(conn: &Connection, block: &str) -> Result<Vec<ManifestHos
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
-/// Every tool entry that still reports, decoded by the checks' block, with
-/// `tool_failed`'s rule for a failure.
-fn read_tools(conn: &Connection, block: &str) -> Result<Vec<ToolEntry>> {
+/// The tool entries of `hosts` (case ignored) that still report, decoded
+/// by the checks' block, with `tool_failed`'s rule for a failure.
+fn read_tools(conn: &Connection, block: &str, hosts: &[String]) -> Result<Vec<ToolEntry>> {
+    let (kept, params) = host_in("host", hosts);
     let sql = format!(
         "{block}\nSELECT host, tool, \
                 coalesce(error IS NOT NULL OR (failed > 0 AND records = 0), false), records \
-         FROM tools WHERE host IS NOT NULL AND tool IS NOT NULL ORDER BY host, tool, source_id"
+         FROM tools WHERE host IS NOT NULL AND tool IS NOT NULL AND {kept} \
+         ORDER BY host, tool, source_id"
     );
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map([], |r| {
+    let rows = stmt.query_map(params_from_iter(&params), |r| {
         Ok(ToolEntry {
             host: r.get(0)?,
             tool: r.get(1)?,
@@ -832,28 +918,25 @@ fn coverage_row(
     }
 }
 
-/// The manifest's tools no relation of `subjects` comes from, by name
-/// (ASCII case ignored, the first spelling kept), each host's cell from its
-/// entries.
-fn tool_rows(facts: &Facts, subjects: &[Subject]) -> Vec<ToolRow> {
-    let has_relation = |tool: &str| {
-        subjects.iter().any(|s| {
-            s.relation
-                .tool
-                .as_deref()
-                .is_some_and(|t| t.eq_ignore_ascii_case(tool))
-        })
-    };
-    let mut names: BTreeMap<String, String> = BTreeMap::new();
-    for t in &facts.tools {
-        if !has_relation(&t.tool) {
-            names
-                .entry(t.tool.to_lowercase())
-                .or_insert_with(|| t.tool.clone());
-        }
-    }
-    let mut out: Vec<ToolRow> = names
-        .into_values()
+/// The first `limit` of the tools the loaded manifests list (on any host)
+/// that no relation of the case comes from, by name, case ignored (the
+/// least spelling shown), and how many there are: one statement, by the
+/// checks' block.
+fn tool_names(conn: &Connection, limit: usize) -> Result<(Vec<String>, u64)> {
+    let block = manifest_tools()?;
+    let sql = format!(
+        "{block}\nSELECT min(tool) AS ox_v FROM tools \
+         WHERE host IS NOT NULL AND tool IS NOT NULL \
+           AND lower(tool) NOT IN (SELECT lower(tool) FROM ox.relation WHERE tool IS NOT NULL) \
+         GROUP BY lower(tool)"
+    );
+    first_counted(conn, &sql, limit)
+}
+
+/// A row for each of `names`, each kept host's cell from its entries.
+fn tool_rows(facts: &Facts, names: Vec<String>) -> Vec<ToolRow> {
+    names
+        .into_iter()
         .map(|tool| ToolRow {
             cells: facts
                 .hosts
@@ -876,9 +959,7 @@ fn tool_rows(facts: &Facts, subjects: &[Subject]) -> Vec<ToolRow> {
                 .collect(),
             tool,
         })
-        .collect();
-    out.sort_by(|a, b| a.tool.cmp(&b.tool));
-    out
+        .collect()
 }
 
 /// Each host's marked rows in the views of the relations with a host
@@ -962,15 +1043,16 @@ fn host_marks(case: &Case, kept: Option<&[String]>) -> Result<BTreeMap<String, H
 /// Each live host record's role, by its lowercased name (the lowest id's,
 /// should two share a name), the empty role left out. None on a case
 /// without the record tables.
-fn roles(case: &Case) -> Result<BTreeMap<String, String>> {
+fn roles(case: &Case, hosts: &[String]) -> Result<BTreeMap<String, String>> {
     if !has_records(case) {
         return Ok(BTreeMap::new());
     }
-    let mut stmt = case.conn().prepare(
+    let (kept, params) = host_in("name", hosts);
+    let mut stmt = case.conn().prepare(&format!(
         "SELECT lower(name), role FROM ox.host \
-         WHERE NOT deleted AND role <> '' ORDER BY id DESC",
-    )?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+         WHERE NOT deleted AND role <> '' AND {kept} ORDER BY id DESC"
+    ))?;
+    let rows = stmt.query_map(params_from_iter(&params), |r| Ok((r.get(0)?, r.get(1)?)))?;
     // Read highest id first, so the lowest id's role is the one kept.
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }

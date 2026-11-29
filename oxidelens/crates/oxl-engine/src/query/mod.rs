@@ -47,7 +47,7 @@ pub(crate) use sql::{interruptible, query_sql_engine, SqlStop};
 pub use stack::{stack, Stack, StackOrder, StackRow};
 
 use crate::case::Case;
-use crate::catalog::{self, ColumnInfo, RelationInfo};
+use crate::catalog::{self, ColumnInfo, Names, RelationInfo};
 use crate::error::{EngineError, Result};
 use crate::filter::{compile_filter_over, FilterNode, Op, SqlFragment};
 use crate::load::stage::view_columns;
@@ -169,10 +169,48 @@ pub(crate) struct Subject {
 /// them all, so they are read together, in a handful of statements however
 /// many there are, instead of each as `scope` reads its one.
 pub(crate) fn subjects(case: &Case) -> Result<Vec<Subject>> {
+    let relations = catalog::relations(case)?;
+    subjects_of(case, relations, Names::All)
+}
+
+/// The first `limit` relations of the case by name, as subjects, and how
+/// many relations it has: counted first, so only the relations kept are
+/// read (each reader bounded to names up to the last one kept).
+pub(crate) fn subjects_first(case: &Case, limit: usize) -> Result<(Vec<Subject>, u64)> {
     let conn = case.conn();
-    let mut columns = catalog::all_columns(conn)?;
-    let mut present = view_columns(conn)?;
-    Ok(catalog::relations(case)?
+    let total: i64 = conn.query_row("SELECT count(*) FROM ox.relation", [], |r| r.get(0))?;
+    let total = as_count(total);
+    if limit == 0 {
+        return Ok((Vec::new(), total));
+    }
+    let offset = i64::try_from(limit - 1).unwrap_or(i64::MAX);
+    let last: Option<String> = conn
+        .prepare("SELECT name FROM ox.relation ORDER BY name LIMIT 1 OFFSET ?")?
+        .query_map(params![offset], |r| r.get(0))?
+        .next()
+        .transpose()?;
+    let subjects = match last {
+        // Fewer relations than the limit: all of them.
+        None => subjects(case)?,
+        Some(last) => {
+            let relations = catalog::relations_upto(conn, &last)?;
+            subjects_of(case, relations, Names::UpTo(&last))?
+        }
+    };
+    Ok((subjects, total))
+}
+
+/// `relations` as subjects, their columns read for the relations `which`
+/// names (which must cover them).
+fn subjects_of(
+    case: &Case,
+    relations: Vec<RelationInfo>,
+    which: Names<'_>,
+) -> Result<Vec<Subject>> {
+    let conn = case.conn();
+    let mut columns = catalog::all_columns(conn, which)?;
+    let mut present = view_columns(conn, which)?;
+    Ok(relations
         .into_iter()
         .map(|relation| Subject {
             all: columns.remove(&relation.name).unwrap_or_default(),

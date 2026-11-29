@@ -173,7 +173,33 @@ pub struct RelationInfo {
 
 /// Every relation in the case, sorted by name.
 pub fn relations(case: &Case) -> Result<Vec<RelationInfo>> {
-    read_relations(case.conn(), None)
+    read_relations(case.conn(), Names::All)
+}
+
+/// The relations `relations_upto` and the readers beside it read: all of
+/// them, the one named, or those whose name sorts at or before one (the
+/// first relations by name, for a read bounded by a count).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Names<'a> {
+    All,
+    One(&'a str),
+    UpTo(&'a str),
+}
+
+impl<'a> Names<'a> {
+    /// A predicate on `column` for these names, and the value it binds.
+    pub(crate) fn filter(self, column: &str) -> (String, Option<&'a str>) {
+        match self {
+            Names::All => ("TRUE".into(), None),
+            Names::One(name) => (format!("{column} = ?"), Some(name)),
+            Names::UpTo(name) => (format!("{column} <= ?"), Some(name)),
+        }
+    }
+}
+
+/// The relations whose name sorts at or before `last`, sorted by name.
+pub(crate) fn relations_upto(conn: &Connection, last: &str) -> Result<Vec<RelationInfo>> {
+    read_relations(conn, Names::UpTo(last))
 }
 
 /// The relation `name`; `NotFound` when the case has none.
@@ -561,22 +587,22 @@ fn require_relation(conn: &Connection, relation: &str) -> Result<()> {
 }
 
 pub(crate) fn read_relation(conn: &Connection, name: &str) -> Result<RelationInfo> {
-    read_relations(conn, Some(name))?
+    read_relations(conn, Names::One(name))?
         .pop()
         .ok_or_else(|| EngineError::NotFound(format!("no relation {name}")))
 }
 
-/// The case's relations, or only the one named `only`, sorted by name. Two
-/// statements however many relations there are: every pivot reads them all,
-/// and a statement costs about a millisecond whatever it returns.
-fn read_relations(conn: &Connection, only: Option<&str>) -> Result<Vec<RelationInfo>> {
+/// The case's relations `which` names, sorted by name. Two statements
+/// however many relations there are: every pivot reads them all, and a
+/// statement costs about a millisecond whatever it returns.
+fn read_relations(conn: &Connection, which: Names<'_>) -> Result<Vec<RelationInfo>> {
     // The datasets that count: active ones of sources not removed.
     const ACTIVE: &str = "ox.source_dataset sd JOIN ox.source s ON s.id = sd.source_id \
                           WHERE sd.active AND NOT s.removed";
-    let (one_relation, one_dataset) = match only {
-        Some(_) => ("WHERE r.name = ?", "AND sd.relation = ?"),
-        None => ("", ""),
-    };
+    let (relation_filter, only) = which.filter("r.name");
+    let (dataset_filter, _) = which.filter("sd.relation");
+    let one_relation = format!("WHERE {relation_filter}");
+    let one_dataset = format!("AND {dataset_filter}");
 
     let mut hosts: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut stmt = conn.prepare(&format!(
@@ -672,13 +698,20 @@ pub(crate) fn read_columns(conn: &Connection, relation: &str) -> Result<Vec<Colu
     rows.into_iter().map(decode_column).collect()
 }
 
-/// The catalogued columns of every relation, each list in display order, in
-/// one statement. A relation with no catalogued column has no entry.
-pub(crate) fn all_columns(conn: &Connection) -> Result<BTreeMap<String, Vec<ColumnInfo>>> {
+/// The catalogued columns of every relation `which` names, each list in
+/// display order, in one statement. A relation with no catalogued column has no entry.
+pub(crate) fn all_columns(
+    conn: &Connection,
+    which: Names<'_>,
+) -> Result<BTreeMap<String, Vec<ColumnInfo>>> {
+    let (filter, value) = which.filter("relation");
     let mut stmt = conn.prepare(&format!(
-        "SELECT {CATALOG_COLUMNS}, relation FROM ox.column_catalog ORDER BY relation, ordinal"
+        "SELECT {CATALOG_COLUMNS}, relation FROM ox.column_catalog WHERE {filter} \
+         ORDER BY relation, ordinal"
     ))?;
-    let rows = stmt.query_map([], |r| Ok((catalog_row(r)?, r.get::<_, String>(7)?)))?;
+    let rows = stmt.query_map(params_from_iter(value), |r| {
+        Ok((catalog_row(r)?, r.get::<_, String>(7)?))
+    })?;
     let mut out: BTreeMap<String, Vec<ColumnInfo>> = BTreeMap::new();
     for row in rows {
         let (column, relation) = row?;
