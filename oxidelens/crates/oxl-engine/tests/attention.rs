@@ -77,6 +77,7 @@ fn rows_opened(case: &Case, relation: &str, host: &Option<String>, chips: &[Chip
         hosts: host.iter().cloned().collect(),
         sort: Vec::new(),
         columns: None,
+        highlight: Vec::new(),
     };
     count_view(case, &state).unwrap().rows
 }

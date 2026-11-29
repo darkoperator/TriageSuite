@@ -11,7 +11,12 @@
 //! is in most paths) would otherwise keep nearly every row for the second
 //! stage.
 //! A cell matches the way a filter leaf does: `eq` (`Exact`) or `contains`
-//! (`Contains`), without regard to case, on the cell's text.
+//! (`Contains`), without regard to case, on the cell's text. A /24 find
+//! (`Subnet24`, ruling Q9) keeps in stage one the rows with a cell that
+//! contains the /24's first three octets and a dot, which every match does,
+//! and in stage two the cells matching the boundary regex
+//! (`subnet_pattern`), so it runs a regex only on rows that already hold
+//! the prefix.
 //!
 //! The searched columns are the data columns: the search box's searchable
 //! columns without the host column, since a hit there would only restate
@@ -26,9 +31,11 @@ use crate::error::{EngineError, Result};
 use crate::filter::{compile_filter, literal_eq_sql, null_safe, FilterNode, Leaf, Op, SqlFragment};
 use crate::search::{compile_search, Search, SearchExpr, SearchOptions, Term};
 use crate::time::parse_utc_text;
+use crate::view::{with_commas, MAX_ACTION_ROWS};
 use duckdb::types::Value as SqlValue;
 use duckdb::{params_from_iter, Connection};
 use std::collections::BTreeSet;
+use std::net::Ipv4Addr;
 use triage_core::output::duckdb::sql::quote_ident;
 
 /// Characters in one find value.
@@ -42,6 +49,10 @@ pub enum FindMode {
     Exact,
     /// The cell's text contains the value literally, without regard to case.
     Contains,
+    /// The cell holds an IPv4 address in the /24 of the value, which must
+    /// be an IPv4 address: anywhere in the text, but not inside a longer
+    /// run of digits and dots (`1203.0.113.7` is not in 203.0.113.0/24).
+    Subnet24,
 }
 
 /// A find across every relation. The app sends one inside a
@@ -63,6 +74,7 @@ pub struct FindRequest {
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FindHit {
     pub relation: String,
     pub column: String,
@@ -76,10 +88,12 @@ pub struct FindHit {
     pub last: Option<String>,
     /// How the relation's primary time is zoned; `None` without one. An
     /// `unknown` time was compared with `from`/`to` as written.
+    #[cfg_attr(feature = "ts", ts(as = "Option<crate::ts::TimeSemanticsTs>"))]
     pub time_semantics: Option<TimeSemantics>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FindResult {
     /// Ordered by relation, column, host.
     pub hits: Vec<FindHit>,
@@ -100,7 +114,8 @@ pub struct FindResult {
 /// searched at a time; `progress` is called once per relation, in relation
 /// order, as soon as it and every relation before it is done, and returning
 /// false cancels the rest. `Invalid` for an empty value, one over
-/// `MAX_VALUE` characters, or a `from`/`to` that is not UTC text.
+/// `MAX_VALUE` characters, a `Subnet24` value that is not an IPv4 address,
+/// or a `from`/`to` that is not UTC text.
 pub fn find(
     case: &Case,
     req: &FindRequest,
@@ -188,6 +203,9 @@ pub(super) fn targets(case: &Case, req: &FindRequest, subjects: &[Subject]) -> R
             "a find value is at most {MAX_VALUE} characters"
         )));
     }
+    if req.mode == FindMode::Subnet24 {
+        subnet_prefix(&req.value)?;
+    }
     let from = req.from.as_deref().map(utc_bound).transpose()?;
     let to = req.to.as_deref().map(utc_bound).transpose()?;
     let timed = from.is_some() || to.is_some();
@@ -228,6 +246,33 @@ pub(super) fn targets(case: &Case, req: &FindRequest, subjects: &[Subject]) -> R
         out.push(Target { scope, searched });
     }
     Ok(out)
+}
+
+/// What a /24 find of anything but an IPv4 address is refused with.
+const SUBNET_NEEDS: &str = "/24 needs an IPv4 address, such as 203.0.113.7";
+
+/// The first three octets of the IPv4 address `value`, dotted (`a.b.c`):
+/// four decimal octets of 0 to 255 and nothing else, as `Ipv4Addr` parses
+/// them, so no space, prefix length, leading zero or other notation. Only
+/// digits and dots come back, which is what lets `subnet_pattern` write
+/// them into a pattern. `Invalid` for anything else.
+fn subnet_prefix(value: &str) -> Result<String> {
+    let ip: Ipv4Addr = value
+        .parse()
+        .map_err(|_| EngineError::Invalid(SUBNET_NEEDS.to_string()))?;
+    let [a, b, c, _] = ip.octets();
+    Ok(format!("{a}.{b}.{c}"))
+}
+
+/// The boundary regex of ruling Q9 for the /24 `prefix` (`a.b.c` from
+/// `subnet_prefix`, digits and dots only): the prefix, then an octet of 0
+/// to 255 without a leading zero, with neither a digit nor a dot on either
+/// side. It is bound as a value, never written into SQL.
+fn subnet_pattern(prefix: &str) -> String {
+    format!(
+        r"(^|[^0-9.]){}\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])($|[^0-9.])",
+        prefix.replace('.', r"\.")
+    )
 }
 
 fn utc_bound(text: &str) -> Result<String> {
@@ -275,19 +320,25 @@ pub(super) fn cells_sql(
         .collect();
 
     // Stage one: the rows with a cell that can match.
-    let rows = match req.mode {
-        FindMode::Contains => compile_search(
+    let contains = |text: String| {
+        compile_search(
             &Search::Terms(SearchExpr {
-                any: vec![Term {
-                    text: req.value.clone(),
-                    column: None,
-                }],
+                any: vec![Term { text, column: None }],
                 ..Default::default()
             }),
             SearchOptions::default(),
             &target.searched,
-        )?,
-        FindMode::Exact => {
+        )
+    };
+    // A /24 match holds the prefix and the dot after it, literally.
+    let prefix = match req.mode {
+        FindMode::Subnet24 => Some(subnet_prefix(&req.value)?),
+        FindMode::Exact | FindMode::Contains => None,
+    };
+    let rows = match (req.mode, &prefix) {
+        (FindMode::Subnet24, Some(prefix)) => contains(format!("{prefix}."))?,
+        (FindMode::Contains | FindMode::Subnet24, _) => contains(req.value.clone())?,
+        (FindMode::Exact, _) => {
             let mut params = Vec::new();
             let tests: Vec<String> = cells
                 .iter()
@@ -309,15 +360,17 @@ pub(super) fn cells_sql(
         time_semantics: None,
         origin: None,
     };
+    let (op, value, case_sensitive) = match (req.mode, prefix) {
+        (FindMode::Subnet24, Some(prefix)) => (Op::Regex, subnet_pattern(&prefix), true),
+        (FindMode::Exact, _) => (Op::Eq, req.value.clone(), false),
+        (FindMode::Contains | FindMode::Subnet24, _) => (Op::Contains, req.value.clone(), false),
+    };
     let test = compile_filter(
         &FilterNode::Leaf(Leaf {
             column: CELL.into(),
-            op: match req.mode {
-                FindMode::Exact => Op::Eq,
-                FindMode::Contains => Op::Contains,
-            },
-            value: serde_json::Value::String(req.value.clone()),
-            case_sensitive: false,
+            op,
+            value: serde_json::Value::String(value),
+            case_sensitive,
         }),
         &[cell],
     )?;
@@ -381,4 +434,70 @@ fn relation_hits(conn: &Connection, req: &FindRequest, target: &Target) -> Resul
         (&a.column, a.host.is_none(), &a.host).cmp(&(&b.column, b.host.is_none(), &b.host))
     });
     Ok(out)
+}
+
+/// The ids of the rows `req` finds, each once however many of its cells
+/// match, by relation and then id: what *mark all hits* marks (ruling
+/// Q11). At most `cap` of them, which is 1 to `MAX_ACTION_ROWS`; a find
+/// with more rows is `Invalid` naming how many it has, never cut. Each
+/// relation is asked for at most the ids there is still room for and one
+/// more, so no more than `cap + 1` ids are ever held; only a refusal counts
+/// the whole find. `Invalid` too for whatever `find` refuses.
+pub fn find_row_ids(case: &Case, req: &FindRequest, cap: u32) -> Result<Vec<i64>> {
+    let most = usize::try_from(cap).unwrap_or(usize::MAX);
+    if most == 0 || most > MAX_ACTION_ROWS {
+        return Err(EngineError::Invalid(format!(
+            "mark all hits takes 1 to {} rows, not {cap}",
+            with_commas(MAX_ACTION_ROWS as u128)
+        )));
+    }
+    let req = &resolved(case, req)?;
+    let subjects = subjects(case)?;
+    let targets = targets(case, req, &subjects)?;
+    let conn = case.conn();
+    let mut ids: Vec<i64> = Vec::new();
+    for target in &targets {
+        let mut params = Vec::new();
+        let Some(cells) = cells_sql(req, target, &mut params)? else {
+            continue;
+        };
+        // `ids` never holds more than `most` here, so the room is at least 1.
+        let room = most + 1 - ids.len();
+        params.push(SqlValue::BigInt(i64::try_from(room).unwrap_or(i64::MAX)));
+        let sql = format!(
+            "SELECT DISTINCT {ROW_ALIAS}._ox_row FROM {cells} AS {ROW_ALIAS} ORDER BY 1 LIMIT ?"
+        );
+        let found = conn
+            .prepare(&sql)?
+            .query_map(params_from_iter(params), |r| r.get::<_, i64>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        ids.extend(found);
+        if ids.len() > most {
+            let total = hit_rows(conn, req, &targets)?;
+            return Err(EngineError::Invalid(format!(
+                "mark all hits takes at most {} rows; this find has {}",
+                with_commas(u128::from(cap)),
+                with_commas(u128::from(total))
+            )));
+        }
+    }
+    Ok(ids)
+}
+
+/// How many rows `req` finds in `targets`, each once.
+fn hit_rows(conn: &Connection, req: &FindRequest, targets: &[Target]) -> Result<u64> {
+    let mut total: u64 = 0;
+    for target in targets {
+        let mut params = Vec::new();
+        let Some(cells) = cells_sql(req, target, &mut params)? else {
+            continue;
+        };
+        let n: i64 = conn.query_row(
+            &format!("SELECT count(DISTINCT {ROW_ALIAS}._ox_row) FROM {cells} AS {ROW_ALIAS}"),
+            params_from_iter(params),
+            |r| r.get(0),
+        )?;
+        total = total.saturating_add(as_count(n));
+    }
+    Ok(total)
 }

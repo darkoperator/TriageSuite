@@ -5,7 +5,7 @@ import { activate, closeTab, initialTabs, loadTabs, openDataset, openScoped, sav
 const PINNED = ["sheet:timeline", "sheet:hosts", "sheet:accounts", "sheet:iocs"];
 const seeded = (id: string): Tab => ({
   id, kind: "dataset", relation: "mock_events", title: "mock_events · Security",
-  seed: { by: [], state: { relation: "mock_events", chips: [], search: { text: "", regex: false, case_sensitive: false, mode: "filter" }, hosts: [], sort: [], columns: null } },
+  seed: { by: [], state: { relation: "mock_events", chips: [], search: { text: "", regex: false, case_sensitive: false, mode: "filter" }, hosts: [], sort: [], columns: null, highlight: [] } },
 });
 
 describe("tabs opened from a group", () => {

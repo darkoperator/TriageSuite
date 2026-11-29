@@ -1,7 +1,7 @@
 //! The grid's page as the app shows it: the plain page's rows and cells,
 //! each UTC time also rendered in the display zone, which colour rule each
-//! row matches, in find mode which rows the search selects, and which cells
-//! hold an IOC's value.
+//! row matches, in find mode which rows the search selects, which cells
+//! hold an IOC's value, and which contain a highlighted value.
 //!
 //! The front end does no date arithmetic, so the text it shows for a time
 //! is `GridCell::display`, made here: the cell's own text, which the source
@@ -78,6 +78,10 @@ pub struct GridCell {
     /// not one that only contains it. A cut cell is never flagged, since
     /// its whole text is not read.
     pub ioc: bool,
+    /// The cell's whole text, not only the part `text` holds, contains one
+    /// of the state's highlight terms (`GridState::highlight`), ASCII case
+    /// ignored.
+    pub hl: bool,
 }
 
 fn utc() -> String {
@@ -135,8 +139,9 @@ pub struct GridPage {
 /// the relation is reported in `rule_errors`, not refused.
 ///
 /// Two statements, as `page`: the first keeps the page's row ids, the
-/// second reads their cells and marks, which rule each matches (one `CASE`
-/// over the enabled rules in order) and whether the search selects it.
+/// second reads their cells and marks, which cells contain a highlight
+/// term, which rule each row matches (one `CASE` over the enabled rules in
+/// order) and whether the search selects it.
 pub fn page_view(
     case: &Case,
     state: &GridState,
@@ -227,8 +232,15 @@ pub fn page_view(
     }
 
     // Per column: the text cut a character past the cap, whether it failed
-    // to convert, and for a UTC time its typed value as R1 text, which says
-    // it converted and stands in when the text is not in the UTC form.
+    // to convert, for a UTC time its typed value as R1 text, which says it
+    // converted and stands in when the text is not in the UTC form, and
+    // whether its whole text contains a highlight term.
+    let terms: Vec<String> = state
+        .highlight
+        .iter()
+        .map(|t| t.to_ascii_lowercase())
+        .collect();
+    let mut hl_params: Vec<SqlValue> = Vec::new();
     let mut select = vec![format!("{ROW_ALIAS}._ox_row"), mark_sql(scope.marks)];
     let mut renders = Vec::with_capacity(scope.columns.len());
     for c in &scope.columns {
@@ -248,27 +260,30 @@ pub fn page_view(
             (Some(typed), true) => format!("strftime({typed}, '{ISO_FORMAT}')"),
             _ => "CAST(NULL AS VARCHAR)".into(),
         });
+        select.push(highlight_sql(&text, &terms, &mut hl_params));
         renders.push(render);
     }
     let hit_sql = match &search {
         Some(fragment) => null_safe(&fragment.sql),
         None => "FALSE".into(),
     };
-    // The `?`s come in the text's order: the rules', the search's, the ids.
+    // The `?`s come in the text's order: the highlights', the rules', the
+    // search's, the ids.
     let sql = format!(
         "SELECT {}, {rule_sql}, {hit_sql} FROM {} WHERE {ROW_ALIAS}._ox_row IN ({})",
         select.join(", "),
         scope.from_sql,
         vec!["?"; out.row_ids.len()].join(", "),
     );
-    let mut params = rule_params;
+    let mut params = hl_params;
+    params.extend(rule_params);
     if let Some(fragment) = search {
         params.extend(fragment.params);
     }
     params.extend(out.row_ids.iter().map(|id| SqlValue::BigInt(*id)));
 
     let width = scope.columns.len();
-    let (rule_at, hit_at) = (2 + 3 * width, 3 + 3 * width);
+    let (rule_at, hit_at) = (2 + PER_COLUMN * width, 3 + PER_COLUMN * width);
     type Read = (Option<MarkState>, Vec<GridCell>, Option<u16>, bool);
     let mut read: HashMap<i64, Read> = HashMap::with_capacity(out.row_ids.len());
     let mut stmt = conn.prepare(&sql)?;
@@ -276,9 +291,11 @@ pub fn page_view(
     while let Some(row) = rows.next()? {
         let mut cells = Vec::with_capacity(width);
         for (i, render) in renders.iter().enumerate() {
-            let text: Option<String> = row.get(2 + 3 * i)?;
-            let failed: bool = row.get(3 + 3 * i)?;
-            let typed: Option<String> = row.get(4 + 3 * i)?;
+            let at = 2 + PER_COLUMN * i;
+            let text: Option<String> = row.get(at)?;
+            let failed: bool = row.get(at + 1)?;
+            let typed: Option<String> = row.get(at + 2)?;
+            let hl: bool = row.get(at + 3)?;
             let display = match typed {
                 Some(typed) if *render => {
                     render_time(text.as_deref(), &typed, &opts.zone).map(|r| r.local)
@@ -292,6 +309,7 @@ pub fn page_view(
                 failed,
                 clipped,
                 ioc: false,
+                hl,
             });
         }
         let rule: Option<i64> = row.get(rule_at)?;
@@ -313,6 +331,33 @@ pub fn page_view(
     }
     flag_iocs(case, &mut out.cells)?;
     Ok(out)
+}
+
+/// Values the cell read selects per column: text, failed, typed, highlight.
+const PER_COLUMN: usize = 4;
+
+/// ASCII upper and lower case, as `translate` folds a cell's text with them:
+/// constants, never values.
+const ASCII_UPPER: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const ASCII_LOWER: &str = "abcdefghijklmnopqrstuvwxyz";
+
+/// True where the cell `text` (SQL) contains one of `terms`, each already
+/// lowered in ASCII, which are pushed onto `params`: the text is folded in
+/// ASCII only (`translate`), as `terms` are, so a Kelvin sign is not a `k`
+/// as DuckDB's `lower` would make it. Never NULL; `FALSE` without terms.
+fn highlight_sql(text: &str, terms: &[String], params: &mut Vec<SqlValue>) -> String {
+    if terms.is_empty() {
+        return "FALSE".into();
+    }
+    let folded = format!("translate(CAST({text} AS VARCHAR), '{ASCII_UPPER}', '{ASCII_LOWER}')");
+    let tests: Vec<String> = terms
+        .iter()
+        .map(|term| {
+            params.push(SqlValue::Text(term.clone()));
+            format!("contains({folded}, ?)")
+        })
+        .collect();
+    null_safe(&format!("({})", tests.join(" OR ")))
 }
 
 /// Set `ioc` on each cell of `cells` whose whole text is a live IOC's

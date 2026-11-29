@@ -4,10 +4,14 @@ mod common;
 
 use common::{analyst, loaded, n};
 use oxl_engine::{
-    load_file, load_run, mark_suspicious, stack, EngineError, FileOptions, GridQuery, StackOrder,
-    CELL_CAP,
+    count_view, load_file, load_run, mark_suspicious, parse_filter, promote_rows, query_sql_on,
+    sql_check, stack, stack_export, stack_open_chips, stack_sql, Chip, ChipOrigin, EngineError,
+    FileOptions, GridQuery, GridState, SearchState, StackOrder, CELL_CAP, SQL_TIME_LIMIT,
 };
 use oxl_fixtures::{empty_dataset, loose_fw_csv, new_case};
+use std::sync::atomic::AtomicBool;
+
+const EVENTS: &str = "evtxtriage_events";
 
 fn q(relation: &str) -> GridQuery {
     GridQuery {
@@ -386,4 +390,468 @@ fn multi_column_stack_keeps_empty_cells_apart() {
         ]
     );
     assert_eq!((st.distinct, st.rows_counted), (5, 7));
+}
+
+fn grid(relation: &str) -> GridState {
+    GridState {
+        relation: relation.into(),
+        chips: Vec::new(),
+        search: SearchState::default(),
+        hosts: Vec::new(),
+        sort: Vec::new(),
+        columns: None,
+        highlight: Vec::new(),
+    }
+}
+
+fn chip(id: &str, filter: serde_json::Value) -> Chip {
+    Chip {
+        id: id.into(),
+        label: id.into(),
+        enabled: true,
+        origin: ChipOrigin::Advanced,
+        filter: parse_filter(&filter.to_string()).unwrap(),
+    }
+}
+
+/// A case of its own holding `csv` loaded as `<name>.csv` (relation
+/// `<name>_csv`), with the `column` cell of every row whose `id` cell is
+/// in `blank` set to the empty string. A CSV file reads an empty field as
+/// NULL, so the empty string is written into the loaded table by hand, with
+/// the case closed: the case's own table, never a source file.
+fn csv_case(
+    name: &str,
+    csv: &str,
+    column: &str,
+    blank: &[&str],
+) -> (tempfile::TempDir, oxl_engine::Case) {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = new_case(d.path());
+    let p = d.path().join(format!("{name}.csv"));
+    std::fs::write(&p, csv).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    if blank.is_empty() {
+        return (d, case);
+    }
+    let path = case.path().to_path_buf();
+    drop(case);
+    {
+        let conn = duckdb::Connection::open(&path).unwrap();
+        let (schema, table): (String, String) = conn
+            .query_row(
+                "SELECT schema_name, table_name FROM duckdb_tables() \
+                 WHERE schema_name LIKE 'src_%'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        let ids: Vec<String> = blank.iter().map(|b| format!("'{b}'")).collect();
+        let changed = conn
+            .execute(
+                &format!(
+                    "UPDATE \"{schema}\".\"{table}\" SET \"{column}\" = '' WHERE id IN ({})",
+                    ids.join(", ")
+                ),
+                [],
+            )
+            .unwrap();
+        assert_eq!(changed, blank.len());
+    }
+    (d, oxl_engine::Case::open(&path).unwrap())
+}
+
+/// Review Focus 4: a NULL cell and an empty one are two values of a stack,
+/// each said apart in `values_shown`; a cell whose text is "(null)" is
+/// shown as written, and `values` tells it from NULL.
+#[test]
+fn stack_keeps_null_and_empty_apart() {
+    let (_d, case) = csv_case(
+        "gaps",
+        "id,a\n1,x\n2,x\n3,x\n4,\n5,\n6,(null)\n7,\n",
+        "a",
+        &["1", "2"],
+    );
+    let st = stack(
+        &case,
+        &q("gaps_csv"),
+        &s(&["a"]),
+        StackOrder::Commonest,
+        50,
+        0,
+    )
+    .unwrap();
+    let got: Vec<(Option<&str>, &str, u64)> = st
+        .rows
+        .iter()
+        .map(|r| (r.values[0].as_deref(), r.values_shown[0].as_str(), r.count))
+        .collect();
+    // Count descending, ties by the value ascending with NULL last.
+    assert_eq!(
+        got,
+        [
+            (None, "(null)", 3),
+            (Some(""), "(empty)", 2),
+            (Some("(null)"), "(null)", 1),
+            (Some("x"), "x", 1),
+        ]
+    );
+    assert_eq!((st.distinct, st.rows_counted), (4, 7));
+}
+
+/// Each value's rows by the mark `ox.row_state` gives them, one count per
+/// state, each told apart: the oracle is the grid's own `_mark` filter over
+/// the value's rows.
+#[test]
+fn stack_counts_marks_per_value() {
+    let (_d, mut case) = loaded();
+    let failed = n(
+        &case,
+        "select _ox_row from evtxtriage_events where MapDescription = 'Failed logon'",
+    );
+    let share = n(
+        &case,
+        "select _ox_row from evtxtriage_events where MapDescription = 'Network share accessed'",
+    );
+    let rclone = n(
+        &case,
+        "select _ox_row from evtxtriage_events \
+         where PayloadData1 = 'rclone.exe' and _triage_host = 'WS01'",
+    );
+    // An analyst's M is malicious, an agent's agent_malicious, an S suspicious.
+    assert!(promote_rows(&mut case, &[failed], &analyst()).unwrap()[0].created);
+    assert!(promote_rows(&mut case, &[share], &common::agent()).unwrap()[0].created);
+    assert!(mark_suspicious(&mut case, &[rclone], &analyst()).unwrap()[0].done);
+
+    let by = s(&["MapDescription"]);
+    let st = stack(&case, &q(EVENTS), &by, StackOrder::Commonest, 50, 0).unwrap();
+    let marked = |value: &Option<String>, mark: &str| {
+        let mut leaves = vec![serde_json::json!({"column": "_mark", "op": "eq", "value": mark})];
+        leaves.push(match value {
+            Some(v) => serde_json::json!({"column": "MapDescription", "op": "eq",
+                                          "value": v, "case_sensitive": true}),
+            None => serde_json::json!({"column": "MapDescription", "op": "is_empty"}),
+        });
+        let query = GridQuery {
+            filter: Some(parse_filter(&serde_json::json!({ "and": leaves }).to_string()).unwrap()),
+            ..q(EVENTS)
+        };
+        oxl_engine::count(&case, &query).unwrap()
+    };
+    let mut totals = [0u64; 3];
+    for row in &st.rows {
+        let v = &row.values[0];
+        let m = &row.marks;
+        assert_eq!(
+            [m.suspicious, m.malicious, m.agent_malicious],
+            [
+                marked(v, "suspicious"),
+                marked(v, "malicious"),
+                marked(v, "agent_malicious")
+            ],
+            "{v:?}"
+        );
+        assert_eq!(
+            row.suspicious,
+            m.suspicious + m.malicious + m.agent_malicious
+        );
+        totals[0] += m.suspicious;
+        totals[1] += m.malicious;
+        totals[2] += m.agent_malicious;
+    }
+    assert_eq!(totals, [1, 1, 1]);
+    let of = |d: &str| {
+        st.rows
+            .iter()
+            .find(|r| r.values[0].as_deref() == Some(d))
+            .unwrap()
+            .marks
+    };
+    assert_eq!(of("Failed logon").malicious, 1);
+    assert_eq!(of("Network share accessed").agent_malicious, 1);
+}
+
+/// The stack's own rows as `query_sql_on` gives a result: text cells, in
+/// the stack's order.
+fn as_text(st: &oxl_engine::Stack) -> Vec<Vec<Option<String>>> {
+    st.rows
+        .iter()
+        .map(|r| {
+            let mut row = r.values.clone();
+            row.push(Some(r.count.to_string()));
+            row.push(Some(r.hosts.to_string()));
+            row.push(r.first.clone());
+            row.push(r.last.clone());
+            for v in [
+                r.marks.suspicious,
+                r.marks.malicious,
+                r.marks.agent_malicious,
+            ] {
+                row.push(Some(v.to_string()));
+            }
+            row
+        })
+        .collect()
+}
+
+/// Q7: `stack_sql` is SQL an analyst can keep that gives the stack's rows:
+/// it passes the gate, and through the app's SQL path gives the rows
+/// `stack` does, in its order, over chips, hosts and a filter-mode search,
+/// with a value holding `'` and `?` written as a literal.
+#[test]
+fn stack_sql_reproduces_the_stack() {
+    let (_d, mut case) = csv_case(
+        "who",
+        "id,user,act\n\
+         1,o'brien,login\n\
+         2,o'brien,login\n\
+         3,o'brien,logout\n\
+         4,what?'s,login\n\
+         5,x,login\n\
+         6,,login\n\
+         7,y,logon\n\
+         8,,logon\n",
+        "user",
+        &["8"],
+    );
+    let first = n(&case, "select _ox_row from who_csv where id = '1'");
+    assert!(mark_suspicious(&mut case, &[first], &analyst()).unwrap()[0].done);
+    let mut who = grid("who_csv");
+    who.chips.push(chip(
+        "c1",
+        serde_json::json!({"or": [
+            {"column": "user", "op": "eq", "value": "o'brien", "case_sensitive": true},
+            {"column": "user", "op": "in", "value": ["what?'s", "y"]},
+            {"column": "user", "op": "is_empty"},
+        ]}),
+    ));
+    who.search.text = "log".into();
+    let (_d2, mut events) = loaded();
+    let failed = n(
+        &events,
+        "select _ox_row from evtxtriage_events where MapDescription = 'Failed logon'",
+    );
+    assert!(promote_rows(&mut events, &[failed], &analyst()).unwrap()[0].created);
+    let mut ev = grid(EVENTS);
+    ev.hosts = s(&["ws01"]);
+    ev.chips.push(chip(
+        "c1",
+        serde_json::json!({"column": "UserName", "op": "ne", "value": "o'x?"}),
+    ));
+
+    let cases: [(&oxl_engine::Case, &GridState, Vec<String>); 3] = [
+        (&case, &who, s(&["user", "act"])),
+        (&case, &who, s(&["act"])),
+        (&events, &ev, s(&["Channel", "EventId", "MapDescription"])),
+    ];
+    for (case, state, by) in cases {
+        for order in [StackOrder::Rarest, StackOrder::Commonest] {
+            let sql = stack_sql(case, state, &by, order).unwrap();
+            let check = sql_check(&sql).unwrap();
+            assert!(check.ok, "{check:?}\n{sql}");
+            let st = stack(case, &state.query().unwrap(), &by, order, 1000, 0).unwrap();
+            assert!(!st.rows.is_empty());
+            let cancel = AtomicBool::new(false);
+            let got = query_sql_on(case, &sql, 1000, 0, SQL_TIME_LIMIT, &cancel).unwrap();
+            assert_eq!(got.rows, as_text(&st), "{sql}");
+            assert_eq!(got.columns.len(), by.len() + 7);
+            assert_eq!(&got.columns[..by.len()], by.as_slice());
+        }
+    }
+    // The literal really is the value: the chip selects o'brien's rows.
+    let sql = stack_sql(&case, &who, &s(&["user"]), StackOrder::Commonest).unwrap();
+    assert!(sql.contains("'o''brien'"), "{sql}");
+    assert!(sql.contains("'what?''s'"), "{sql}");
+}
+
+/// A literal cannot carry a value out of its quotes: control characters and
+/// bidi overrides are written as `chr()`, so the text an analyst keeps
+/// reads as what it does, and it still selects exactly that value.
+#[test]
+fn stack_sql_writes_hostile_values_as_literals() {
+    let (_d, case) = csv_case("v", "id,a\n1,x\n2,y\n", "a", &[]);
+    for value in [
+        "a'; DROP TABLE ox.entry; --",
+        "line\nbreak",
+        "x\u{202E}y",
+        "nul\0",
+        "'",
+    ] {
+        let mut st = grid("v_csv");
+        st.chips.push(chip(
+            "c1",
+            serde_json::json!({"column": "a", "op": "ne", "value": value}),
+        ));
+        let sql = stack_sql(&case, &st, &s(&["a"]), StackOrder::Rarest).unwrap();
+        assert!(!sql.contains('\n') && !sql.contains('\u{202E}') && !sql.contains('\0'));
+        let cancel = AtomicBool::new(false);
+        let got = query_sql_on(&case, &sql, 1000, 0, SQL_TIME_LIMIT, &cancel).unwrap();
+        assert_eq!(got.rows.len(), 2, "{value:?}: {sql}");
+    }
+}
+
+/// Review Focus 4: the chips that open one stack value select exactly the
+/// rows the stack counted for it, under the chips already there: a value
+/// with `'`, the empty string, and NULL (with the is-empty chip) alike.
+#[test]
+fn stack_open_chips_open_exactly_the_value() {
+    let (_d, case) = csv_case(
+        "who",
+        "id,user,act\n\
+         1,o'brien,login\n\
+         2,O'BRIEN,login\n\
+         3,o'brien,logout\n\
+         4,,login\n\
+         5,,login\n\
+         6,,logout\n\
+         7,x,login\n\
+         8,x,other\n",
+        "user",
+        &["4"],
+    );
+    let mut state = grid("who_csv");
+    state.chips.push(chip(
+        "keep",
+        serde_json::json!({"column": "act", "op": "ne", "value": "other"}),
+    ));
+    let filtered = count_view(&case, &state).unwrap().rows;
+    for by in [s(&["user"]), s(&["user", "act"])] {
+        let st = stack(
+            &case,
+            &state.query().unwrap(),
+            &by,
+            StackOrder::Rarest,
+            50,
+            0,
+        )
+        .unwrap();
+        assert_eq!(st.rows_counted, filtered);
+        assert!(st.rows.iter().any(|r| r.values[0].is_none()));
+        assert!(st.rows.iter().any(|r| r.values[0].as_deref() == Some("")));
+        for row in &st.rows {
+            let chips = stack_open_chips(&case, &state, &by, &row.values).unwrap();
+            assert_eq!(chips.len(), by.len());
+            let mut opened = state.clone();
+            opened.chips.extend(chips.iter().cloned());
+            assert_eq!(
+                count_view(&case, &opened).unwrap().rows,
+                row.count,
+                "{:?} {chips:?}",
+                row.values
+            );
+            if row.values[0].is_none() {
+                let text = serde_json::to_string(&chips[0].filter).unwrap();
+                assert!(text.contains("is_empty"), "{text}");
+                assert!(chips[0].label.contains("(null)"), "{}", chips[0].label);
+            }
+        }
+    }
+    // The values must be one per column, of columns the relation has.
+    let by = s(&["user"]);
+    for values in [vec![], vec![Some("x".to_string()), None]] {
+        let e = stack_open_chips(&case, &state, &by, &values).unwrap_err();
+        assert!(matches!(e, EngineError::Invalid(_)), "{e}");
+    }
+    let e = stack_open_chips(&case, &state, &s(&["nope"]), &[None]).unwrap_err();
+    assert!(matches!(e, EngineError::NotFound(_)), "{e}");
+    // A long value keeps its whole text in the filter and a cut label.
+    let long = "v".repeat(500);
+    let chips = stack_open_chips(&case, &state, &by, &[Some(long.clone())]).unwrap();
+    assert!(chips[0].label.chars().count() <= oxl_engine::MAX_CHIP_LABEL);
+    assert!(serde_json::to_string(&chips[0].filter)
+        .unwrap()
+        .contains(&long));
+}
+
+/// Review Focus 4: four columns over more than 1,000 combinations give a
+/// page of 1,000 that says it is cut and how many there are.
+#[test]
+fn stack_over_four_columns_truncates_and_says_so() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = new_case(d.path());
+    let p = d.path().join("wide.csv");
+    let mut text = String::from("a,b,c,d\n");
+    for i in 0..1_200 {
+        text.push_str(&format!("{i},{},{},same\n", i % 2, i % 3));
+    }
+    std::fs::write(&p, text).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    let by = s(&["a", "b", "c", "d"]);
+    let first = stack(&case, &q("wide_csv"), &by, StackOrder::Rarest, 1000, 0).unwrap();
+    assert_eq!(first.rows.len(), 1000);
+    assert!(first.truncated);
+    assert_eq!((first.distinct, first.rows_counted), (1_200, 1_200));
+    let rest = stack(&case, &q("wide_csv"), &by, StackOrder::Rarest, 1000, 1000).unwrap();
+    assert_eq!(rest.rows.len(), 200);
+    assert!(!rest.truncated);
+    let e = stack(
+        &case,
+        &q("wide_csv"),
+        &s(&["a", "b", "c", "d", "a"]),
+        StackOrder::Rarest,
+        10,
+        0,
+    )
+    .unwrap_err();
+    assert!(matches!(e, EngineError::Invalid(_)), "{e}");
+}
+
+/// The stack's export writes every combination, not a page, through the
+/// guarded publish: the guard is taken, and a cancel seen after it stops
+/// the file being published.
+#[test]
+fn stack_export_writes_every_combination() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = new_case(d.path());
+    let p = d.path().join("wide.csv");
+    let mut text = String::from("a,b\n");
+    for i in 0..1_500 {
+        text.push_str(&format!("{i},o'{}\n", i % 2));
+    }
+    std::fs::write(&p, text).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    let state = grid("wide_csv");
+    let by = s(&["b", "a"]);
+    let out = d.path().join("stack.csv");
+    let cancel = AtomicBool::new(false);
+    let mut guarded = false;
+    let rows = stack_export(
+        &case,
+        &state,
+        &by,
+        StackOrder::Commonest,
+        &out,
+        &cancel,
+        |_| {
+            guarded = true;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(guarded);
+    assert_eq!(rows, 1_500);
+    let written = std::fs::read_to_string(&out).unwrap();
+    let mut lines = written.lines();
+    assert_eq!(
+        lines.next(),
+        Some("b,a,count,hosts,first,last,suspicious,malicious,agent_malicious")
+    );
+    assert_eq!(lines.count(), 1_500);
+
+    // A cancel that comes while the guard is held leaves no file.
+    let late = d.path().join("late.csv");
+    let e = stack_export(
+        &case,
+        &state,
+        &by,
+        StackOrder::Commonest,
+        &late,
+        &cancel,
+        |_| {
+            cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        },
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("cancelled"), "{e}");
+    assert!(!late.exists());
 }

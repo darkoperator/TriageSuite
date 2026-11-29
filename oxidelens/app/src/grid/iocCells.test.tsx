@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { GridCell } from "../contract/generated/GridCell";
 import { CellText } from "./GridBody";
 
-const cell = (over: Partial<GridCell>): GridCell => ({ text: "203.0.113.7", display: null, failed: false, clipped: false, ioc: false, ...over });
+const cell = (over: Partial<GridCell>): GridCell => ({ text: "203.0.113.7", display: null, failed: false, clipped: false, ioc: false, hl: false, ...over });
 
 describe("IOC cells", () => {
   it("ioc_cells_are_underlined", () => {

@@ -30,6 +30,7 @@ const state = (over: Partial<GridState> = {}): GridState => ({
   hosts: [],
   sort: [],
   columns: null,
+  highlight: [],
   ...over,
 });
 const opts = { zone: "UTC", rules: [] };

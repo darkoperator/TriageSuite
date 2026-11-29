@@ -24,6 +24,7 @@ fn state(relation: &str) -> GridState {
         hosts: Vec::new(),
         sort: Vec::new(),
         columns: None,
+        highlight: Vec::new(),
     }
 }
 
@@ -672,4 +673,90 @@ fn page_flags_ioc_cells() {
         .as_deref()
         .is_some_and(|t| t.contains("203.0.113.7"))));
     assert_eq!(ioc_cells(&hayabusa), []);
+}
+
+fn highlighting(relation: &str, terms: &[&str]) -> GridState {
+    GridState {
+        highlight: terms.iter().map(|t| t.to_string()).collect(),
+        ..state(relation)
+    }
+}
+
+/// Q10: a cell is flagged when its text contains a highlight term, ASCII
+/// case ignored, whichever of the terms it is; every other cell is not.
+#[test]
+fn highlight_flags_cells() {
+    let (_d, case) = loaded();
+    let o = opts("UTC", Vec::new());
+    let plain = whole(&case, &state(EVENTS), &o);
+    assert!(plain.cells.iter().flatten().all(|c| !c.hl));
+
+    let p = whole(&case, &highlighting(EVENTS, &["SVC_Backup", "rclone"]), &o);
+    let mut flagged = 0;
+    for (row, cells) in p.cells.iter().enumerate() {
+        for (i, cell) in cells.iter().enumerate() {
+            let text = cell.text.as_deref().unwrap_or("").to_ascii_lowercase();
+            let want = text.contains("svc_backup") || text.contains("rclone");
+            assert_eq!(cell.hl, want, "row {row}, {}: {text:?}", p.columns[i].name);
+            flagged += usize::from(want);
+        }
+    }
+    assert!(flagged >= 2, "{flagged}");
+    // Only the term's own column of a row is flagged, not the row.
+    let r = row_with(&p, "PayloadData1", "rclone.exe");
+    assert!(p.cells[r][col(&p, "PayloadData1")].hl);
+    assert!(!p.cells[r][col(&p, "Channel")].hl);
+}
+
+/// The flag reads the whole cell, past the page's cut, and folds ASCII
+/// case only: a Kelvin sign is not a `k`.
+#[test]
+fn highlight_reads_past_the_cell_cap_and_folds_ascii_only() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    let p = d.path().join("long.csv");
+    let long = format!("{}needle", "k".repeat(oxl_engine::CELL_CAP + 10));
+    std::fs::write(
+        &p,
+        format!("id,a\n1,{long}\n2,short\n3,svc_bac\u{212A}up\n4,SVC_BACKUP\n"),
+    )
+    .unwrap();
+    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    let o = opts("UTC", Vec::new());
+    let p = whole(
+        &case,
+        &highlighting("long_csv", &["NEEDLE", "svc_backup"]),
+        &o,
+    );
+    let a = col(&p, "a");
+    let flags: Vec<(bool, bool)> = p.cells.iter().map(|r| (r[a].hl, r[a].clipped)).collect();
+    assert_eq!(
+        flags,
+        [(true, true), (false, false), (false, false), (true, false)]
+    );
+}
+
+/// Q10's cap: at most 20 terms, each 1 to 1,000 characters; anything else
+/// is `invalid`, never a cut list.
+#[test]
+fn highlight_is_capped() {
+    let (_d, case) = loaded();
+    let o = opts("UTC", Vec::new());
+    let longest = "a".repeat(1_000);
+    let twenty: Vec<&str> = std::iter::repeat_n(longest.as_str(), 20).collect();
+    assert!(page_view(&case, &highlighting(EVENTS, &twenty), 10, 0, &o).is_ok());
+    let over = "a".repeat(1_001);
+    let twenty_one: Vec<&str> = std::iter::repeat_n("a", 21).collect();
+    for terms in [twenty_one, vec![""], vec!["a", over.as_str()]] {
+        let e = page_view(&case, &highlighting(EVENTS, &terms), 10, 0, &o).unwrap_err();
+        assert!(matches!(e, EngineError::Invalid(_)), "{e}");
+    }
+    // The state's JSON takes the list, and a state without one is no
+    // highlight.
+    let st: GridState =
+        serde_json::from_value(serde_json::json!({"relation": EVENTS, "highlight": ["x"]}))
+            .unwrap();
+    assert_eq!(st.highlight, ["x"]);
+    let st: GridState = serde_json::from_value(serde_json::json!({"relation": EVENTS})).unwrap();
+    assert!(st.highlight.is_empty());
 }

@@ -378,7 +378,7 @@ function select(state: GridState, skipChips: readonly string[] = []): Selection 
 function gridCell(col: ColumnMeta, v: string | null, iocs: ReadonlySet<string>): GridCell {
   const clipped = v !== null && v.length > 2000;
   const text = clipped ? v.slice(0, 2000) : v;
-  return { text, display: isUtc(col) && text !== null ? shown(col, text) : null, failed: false, clipped, ioc: v !== null && !clipped && iocs.has(v.toLowerCase()) };
+  return { text, display: isUtc(col) && text !== null ? shown(col, text) : null, failed: false, clipped, ioc: v !== null && !clipped && iocs.has(v.toLowerCase()), hl: false };
 }
 
 const rowIdOf = (rel: MockRelation, index: number) => rel.firstId + index;
@@ -876,6 +876,7 @@ const handlers: Handlers = {
         state: {
           relation: a.relation, chips: view.doc.chips.map((c) => (missing(c) ? { ...c, enabled: false } : c)),
           search: view.doc.search, hosts: view.doc.hosts, sort: view.doc.sort.filter((k) => names.has(k.column)), columns: null,
+          highlight: [],
         },
         group_by: view.doc.group_by.filter((n) => names.has(n)),
         layout: view.doc.layout,

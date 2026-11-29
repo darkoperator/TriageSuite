@@ -14,6 +14,7 @@ const state: GridState = {
   hosts: [],
   sort: [],
   columns: null,
+  highlight: [],
 };
 
 describe("call", () => {

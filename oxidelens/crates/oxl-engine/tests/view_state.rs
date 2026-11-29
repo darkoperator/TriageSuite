@@ -30,6 +30,7 @@ fn state(chips: Vec<Chip>) -> GridState {
         hosts: Vec::new(),
         sort: Vec::new(),
         columns: None,
+        highlight: Vec::new(),
     }
 }
 
@@ -269,7 +270,7 @@ fn state_serde_shape() {
     // The app sends the state as JSON; everything but the relation defaults.
     let s: GridState = serde_json::from_str(r#"{"relation":"evtxtriage_events"}"#).unwrap();
     assert!(s.chips.is_empty() && s.hosts.is_empty() && s.sort.is_empty());
-    assert!(s.columns.is_none());
+    assert!(s.columns.is_none() && s.highlight.is_empty());
     assert_eq!(s.search.mode, SearchMode::Filter);
     assert_eq!(s.search.text, "");
 
@@ -283,7 +284,8 @@ fn state_serde_shape() {
         "search": {"text": "x", "regex": false, "case_sensitive": true, "mode": "find"},
         "hosts": ["WS01"],
         "sort": [{"column": "EventId", "descending": true}],
-        "columns": ["Channel"]
+        "columns": ["Channel"],
+        "highlight": ["svc_backup"]
     });
     let s: GridState = serde_json::from_value(full.clone()).unwrap();
     assert_eq!(s.chips[0].origin, ChipOrigin::DateRange);

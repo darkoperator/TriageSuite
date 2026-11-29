@@ -291,7 +291,7 @@ fn label(column: &str, from: Option<&str>, to: Option<&str>, clock: &str) -> Str
 }
 
 /// 16 lowercase hex digits from the operating system's random source.
-fn random_hex() -> Result<String> {
+pub(crate) fn random_hex() -> Result<String> {
     let mut bytes = [0u8; 8];
     getrandom::fill(&mut bytes).map_err(|e| {
         EngineError::Io(std::io::Error::other(format!(

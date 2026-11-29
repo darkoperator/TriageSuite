@@ -548,6 +548,7 @@ pub fn apply_view(case: &Case, id: i64, relation: &str) -> Result<AppliedView> {
             hosts,
             sort,
             columns: None,
+            highlight: Vec::new(),
         },
         group_by,
         layout,
@@ -689,6 +690,7 @@ fn check_doc(kind: ViewKind, doc: &ViewDoc) -> Result<String> {
         hosts: doc.hosts.clone(),
         sort: doc.sort.clone(),
         columns: None,
+        highlight: Vec::new(),
     };
     // The grid's own check: the count, ids, labels, and every chip's filter
     // on its own, switched on or off (caps and value shapes); then the

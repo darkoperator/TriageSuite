@@ -413,6 +413,7 @@ fn coverage_counts_match_count_view() {
             hosts,
             sort: Vec::new(),
             columns: None,
+            highlight: Vec::new(),
         };
         let all = count_view(&case, &state(Vec::new())).unwrap();
         let mut sum = 0;

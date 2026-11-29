@@ -35,11 +35,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use triage_core::output::duckdb::sql::quote_ident;
 
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AroundCount {
     pub relation: String,
     pub count: u64,
     /// How the relation's primary time is zoned. An `unknown` time was
     /// compared with the window as written.
+    #[cfg_attr(feature = "ts", ts(as = "Option<crate::ts::TimeSemanticsTs>"))]
     pub time_semantics: Option<TimeSemantics>,
 }
 

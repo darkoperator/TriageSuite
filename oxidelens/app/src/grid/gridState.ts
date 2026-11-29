@@ -12,6 +12,7 @@ export function initialGridState(relation: string): GridState {
     hosts: [],
     sort: [],
     columns: null,
+    highlight: [],
   };
 }
 

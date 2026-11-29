@@ -970,3 +970,221 @@ fn hosts_not_seen_covers_searched_relations_only() {
     assert!(r.searched.contains(&"users_csv".to_string()));
     assert!(r.hosts_not_seen.contains(&"SRV09".to_string()));
 }
+
+/// A case of its own holding `csv` loaded as `<name>.csv`, so a test reads
+/// cells it wrote itself; its relation is `<name>_csv`.
+fn csv_case(name: &str, csv: &str) -> (tempfile::TempDir, oxl_engine::Case) {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = new_case(d.path());
+    let p = d.path().join(format!("{name}.csv"));
+    std::fs::write(&p, csv).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    (d, case)
+}
+
+/// The ids of the rows of `relation` whose `id` cell is one of `ids`,
+/// sorted, through the grid's own filter.
+fn ids_of(case: &oxl_engine::Case, relation: &str, ids: &[&str]) -> Vec<i64> {
+    let q = oxl_engine::GridQuery {
+        relation: relation.into(),
+        filter: Some(
+            oxl_engine::parse_filter(
+                &serde_json::json!({"column": "id", "op": "in", "value": ids}).to_string(),
+            )
+            .unwrap(),
+        ),
+        ..Default::default()
+    };
+    let mut got = oxl_engine::page(case, &q, 100, 0).unwrap().row_ids;
+    assert_eq!(got.len(), ids.len(), "{relation}: {ids:?}");
+    got.sort_unstable();
+    got
+}
+
+/// Each hit of `r` as its column and the rows it counts.
+fn counts_by_column(r: &oxl_engine::FindResult) -> Vec<(String, u64)> {
+    r.hits.iter().map(|h| (h.column.clone(), h.count)).collect()
+}
+
+/// Q9: a /24 find matches an IPv4 address of the /24 wherever it sits in a
+/// cell (inside a packed field, beside a port, in brackets), and never a
+/// longer number that merely contains one: `1203.0.113.7` is not in
+/// 203.0.113.0/24, nor is `203.0.113.256`, `203.0.113.7.5` or
+/// `203.0.113.07`.
+#[test]
+fn subnet_matches_inside_packed_fields_and_not_lookalikes() {
+    let (_d, case) = csv_case(
+        "net",
+        "id,v\n\
+         1,x 203.0.113.250:443\n\
+         2,1203.0.113.7\n\
+         3,203.0.113.256\n\
+         4,203.0.114.7\n\
+         5,(203.0.113.9)\n\
+         6,203.0.113.7.5\n\
+         7,203.0.113.0\n\
+         8,203.0.113.07\n\
+         9,src=198.51.100.4 dst=203.0.113.7\n",
+    );
+    let subnet = req("203.0.113.7", FindMode::Subnet24);
+    let r = find(&case, &subnet, &mut |_, _| true).unwrap();
+    assert_eq!(counts_by_column(&r), [("v".to_string(), 4)]);
+    let mut got = oxl_engine::find_row_ids(&case, &subnet, 100).unwrap();
+    got.sort_unstable();
+    assert_eq!(got, ids_of(&case, "net_csv", &["1", "5", "7", "9"]));
+    // Any address of the /24 names the same /24.
+    let other = find(
+        &case,
+        &req("203.0.113.200", FindMode::Subnet24),
+        &mut |_, _| true,
+    )
+    .unwrap();
+    assert_eq!(counts_by_column(&other), [("v".to_string(), 4)]);
+    // A contains find of the same value finds the lookalikes it is
+    // literally inside, which the /24 mode does not.
+    let contains = find(
+        &case,
+        &req("203.0.113.7", FindMode::Contains),
+        &mut |_, _| true,
+    )
+    .unwrap();
+    assert_eq!(counts_by_column(&contains), [("v".to_string(), 3)]);
+    let mut literal =
+        oxl_engine::find_row_ids(&case, &req("203.0.113.7", FindMode::Contains), 100).unwrap();
+    literal.sort_unstable();
+    assert_eq!(literal, ids_of(&case, "net_csv", &["2", "6", "9"]));
+}
+
+/// Q9 and Review Focus 3: /24 takes an IPv4 address and nothing else.
+#[test]
+fn subnet_refuses_non_ipv4() {
+    let (_d, case) = csv_case("net", "id,v\n1,203.0.113.7\n");
+    for value in [
+        "fe80::1",
+        "203.0.113.7/24",
+        "203.0.113",
+        "203.0.113.",
+        "203.0.113.7.1",
+        " 203.0.113.7",
+        "203.0.113.256",
+        "0x7f.0.0.1",
+        "203.0.113.*",
+        "(^|.)",
+        "203.0.113.7\u{202E}",
+    ] {
+        let e = find(&case, &req(value, FindMode::Subnet24), &mut |_, _| true).unwrap_err();
+        match &e {
+            EngineError::Invalid(m) => {
+                assert!(m.contains("/24 needs an IPv4 address"), "{value:?}: {m}")
+            }
+            other => panic!("{value:?}: {other}"),
+        }
+        let e = oxl_engine::find_row_ids(&case, &req(value, FindMode::Subnet24), 10).unwrap_err();
+        assert!(matches!(e, EngineError::Invalid(_)), "{value:?}: {e}");
+    }
+}
+
+/// Review Focus 3: a hostile find value is a clear `invalid` or a literal
+/// match, never a wildcard. `%` and `_` are not LIKE wildcards, a regex
+/// metacharacter is not a regex, a run of spaces is that run of spaces and
+/// a bidi override is the character it is.
+#[test]
+fn find_hostile_values_are_literal() {
+    let (_d, case) = csv_case(
+        "hostile",
+        "id,v\n\
+         1,100%\n\
+         2,a_b\n\
+         3,a.b\n\
+         4,axb\n\
+         5,x\u{202E}y\n\
+         6,\"a   b\"\n\
+         7,plain\n\
+         8,a b\n",
+    );
+    let found = |value: &str, mode: FindMode| {
+        let r = find(&case, &req(value, mode), &mut |_, _| true).unwrap();
+        r.hits.iter().map(|h| h.count).sum::<u64>()
+    };
+    let rows_of = |value: &str, mode: FindMode| {
+        let mut ids = oxl_engine::find_row_ids(&case, &req(value, mode), 100).unwrap();
+        ids.sort_unstable();
+        ids
+    };
+    let ids = |which: &[&str]| ids_of(&case, "hostile_csv", which);
+    assert_eq!(found("%", FindMode::Contains), 1);
+    assert_eq!(rows_of("%", FindMode::Contains), ids(&["1"]));
+    assert_eq!(found("_", FindMode::Contains), 1);
+    assert_eq!(rows_of("_", FindMode::Contains), ids(&["2"]));
+    assert_eq!(found("a.b", FindMode::Exact), 1);
+    assert_eq!(rows_of("a.b", FindMode::Exact), ids(&["3"]));
+    assert_eq!(found(".*", FindMode::Contains), 0);
+    assert_eq!(found("a.*b", FindMode::Exact), 0);
+    assert!(rows_of("a.*b", FindMode::Exact).is_empty());
+    assert_eq!(found("\u{202E}", FindMode::Contains), 1);
+    assert_eq!(rows_of("\u{202E}", FindMode::Contains), ids(&["5"]));
+    // Three spaces are found where three spaces are, not where one is.
+    assert_eq!(found("   ", FindMode::Contains), 1);
+    assert_eq!(rows_of("   ", FindMode::Contains), ids(&["6"]));
+    // Over the cap is `invalid` in every mode, and so is nothing at all.
+    let long = "a".repeat(MAX_VALUE + 1);
+    for mode in [FindMode::Exact, FindMode::Contains, FindMode::Subnet24] {
+        for value in [long.as_str(), ""] {
+            let e = find(&case, &req(value, mode), &mut |_, _| true).unwrap_err();
+            assert!(matches!(e, EngineError::Invalid(_)), "{mode:?}: {e}");
+            let e = oxl_engine::find_row_ids(&case, &req(value, mode), 10).unwrap_err();
+            assert!(matches!(e, EngineError::Invalid(_)), "{mode:?}: {e}");
+        }
+    }
+}
+
+/// Q11: mark all hits takes every row the find matches, each once however
+/// many of its cells match, up to the cap; over it is `invalid` naming how
+/// many rows there are, never a silent cut.
+#[test]
+fn mark_all_refuses_over_the_cap_with_the_count() {
+    let (_d, case) = csv_case("ks", "id,a,b\n1,k,k\n2,k,x\n3,x,k\n4,x,x\n5,y,y\n");
+    let k = req("k", FindMode::Exact);
+    // Four matching cells in three rows.
+    let r = find(&case, &k, &mut |_, _| true).unwrap();
+    assert_eq!(r.hits.iter().map(|h| h.count).sum::<u64>(), 4);
+    let mut got = oxl_engine::find_row_ids(&case, &k, 3).unwrap();
+    assert_eq!(got.len(), 3);
+    got.sort_unstable();
+    assert_eq!(got, ids_of(&case, "ks_csv", &["1", "2", "3"]));
+    let e = oxl_engine::find_row_ids(&case, &k, 2).unwrap_err();
+    match &e {
+        EngineError::Invalid(m) => {
+            assert!(m.contains("at most 2 rows"), "{m}");
+            assert!(m.contains("has 3"), "{m}");
+        }
+        other => panic!("{other}"),
+    }
+    // The cap is the action cap at most, and at least one row.
+    let max = u32::try_from(oxl_engine::MAX_ACTION_ROWS).unwrap();
+    for cap in [0, max + 1] {
+        let e = oxl_engine::find_row_ids(&case, &k, cap).unwrap_err();
+        assert!(matches!(e, EngineError::Invalid(_)), "{cap}: {e}");
+    }
+    assert_eq!(oxl_engine::find_row_ids(&case, &k, max).unwrap().len(), 3);
+    // No hit is no rows, not an error.
+    assert!(
+        oxl_engine::find_row_ids(&case, &req("zz", FindMode::Contains), 3)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// The count in the refusal is the whole find's, across relations, not
+/// where the cap was reached.
+#[test]
+fn mark_all_counts_every_relation_before_refusing() {
+    let (d, mut case) = csv_case("ks", "id,a\n1,k\n2,k\n");
+    let p = d.path().join("more.csv");
+    std::fs::write(&p, "id,a\n1,k\n2,k\n3,k\n").unwrap();
+    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    let k = req("k", FindMode::Exact);
+    assert_eq!(oxl_engine::find_row_ids(&case, &k, 5).unwrap().len(), 5);
+    let e = oxl_engine::find_row_ids(&case, &k, 1).unwrap_err();
+    assert!(e.to_string().contains("has 5"), "{e}");
+}

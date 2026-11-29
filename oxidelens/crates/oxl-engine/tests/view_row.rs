@@ -389,6 +389,7 @@ fn cell_value_is_unclipped() {
         hosts: Vec::new(),
         sort: Vec::new(),
         columns: None,
+        highlight: Vec::new(),
     };
     let opts = PageOptions {
         zone: "UTC".into(),

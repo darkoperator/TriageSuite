@@ -108,6 +108,7 @@ fn every_mark_reader_uses_row_state() {
         hosts: Vec::new(),
         sort: Vec::new(),
         columns: None,
+        highlight: Vec::new(),
     };
     let opts = PageOptions {
         zone: "UTC".into(),

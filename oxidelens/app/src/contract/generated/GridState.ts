@@ -18,4 +18,10 @@ sort: Array<SortKey>,
 /**
  * `None` means every catalogued column.
  */
-columns: Array<string> | null, };
+columns: Array<string> | null, 
+/**
+ * Text the page flags in every cell that contains it (`GridCell::hl`),
+ * ASCII case ignored: at most `MAX_HIGHLIGHTS` terms, each 1 to
+ * `MAX_HIGHLIGHT` characters. It narrows nothing.
+ */
+highlight: Array<string>, };

@@ -204,6 +204,7 @@ function validSeed(v: unknown, relation: string): TabSeed | null {
       hosts: [...st.hosts],
       sort,
       columns: st.columns === null ? null : [...(st.columns as string[])],
+      highlight: [],
     },
   };
 }

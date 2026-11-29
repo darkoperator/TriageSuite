@@ -27,4 +27,10 @@ clipped: boolean,
  * not one that only contains it. A cut cell is never flagged, since
  * its whole text is not read.
  */
-ioc: boolean, };
+ioc: boolean, 
+/**
+ * The cell's whole text, not only the part `text` holds, contains one
+ * of the state's highlight terms (`GridState::highlight`), ASCII case
+ * ignored.
+ */
+hl: boolean, };

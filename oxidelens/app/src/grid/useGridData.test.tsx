@@ -120,7 +120,7 @@ describe("useGridData", () => {
     const b = JSON.parse(JSON.stringify(a)) as GridState;
     const reordered = {
       columns: b.columns, sort: b.sort, hosts: b.hosts, search: { mode: b.search.mode, case_sensitive: false, regex: false, text: "" },
-      chips: b.chips, relation: b.relation,
+      chips: b.chips, relation: b.relation, highlight: b.highlight,
     } as GridState;
     expect(Object.keys(reordered)).not.toEqual(Object.keys(a));
     const { result, rerender } = renderHook(

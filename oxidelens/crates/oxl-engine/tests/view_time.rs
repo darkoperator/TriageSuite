@@ -28,6 +28,7 @@ fn state(relation: &str) -> GridState {
         hosts: Vec::new(),
         sort: Vec::new(),
         columns: None,
+        highlight: Vec::new(),
     }
 }
 

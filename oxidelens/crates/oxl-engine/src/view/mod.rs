@@ -47,7 +47,7 @@ pub use saved::{
 };
 pub use split::{split_value, ValuePart, MAX_PARTS};
 pub use time::{date_range_chip, groups_view, histogram_view, GroupView};
-pub(crate) use time::{instant_range_chip, instant_shown};
+pub(crate) use time::{instant_range_chip, instant_shown, random_hex};
 pub use values::{values, ValueCount, ValueOrder};
 
 use crate::case::Case;
@@ -69,6 +69,10 @@ pub const MAX_CHIPS: usize = 50;
 pub const MAX_CHIP_ID: usize = 64;
 /// Characters in a chip label.
 pub const MAX_CHIP_LABEL: usize = 200;
+/// Highlight terms one state may carry (ruling Q10).
+pub const MAX_HIGHLIGHTS: usize = 20;
+/// Characters in one highlight term.
+pub const MAX_HIGHLIGHT: usize = 1_000;
 
 /// What one grid shows.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -89,6 +93,11 @@ pub struct GridState {
     /// `None` means every catalogued column.
     #[serde(default)]
     pub columns: Option<Vec<String>>,
+    /// Text the page flags in every cell that contains it (`GridCell::hl`),
+    /// ASCII case ignored: at most `MAX_HIGHLIGHTS` terms, each 1 to
+    /// `MAX_HIGHLIGHT` characters. It narrows nothing.
+    #[serde(default)]
+    pub highlight: Vec<String>,
 }
 
 /// One filter chip. A disabled chip is kept, shown dimmed, and not applied.
@@ -150,9 +159,10 @@ impl GridState {
     /// mode, and the hosts, sort and columns as they are. `Invalid` for more
     /// than `MAX_CHIPS` chips, a bad or repeated chip id, a label over
     /// `MAX_CHIP_LABEL` characters, any chip's filter (switched on or off)
-    /// over the caps or with a value of the wrong shape, or a combined filter
-    /// over the depth or condition caps. Columns and hosts are checked by the query that runs
-    /// it.
+    /// over the caps or with a value of the wrong shape, a combined filter
+    /// over the depth or condition caps, or more than `MAX_HIGHLIGHTS`
+    /// highlight terms or one that is empty or over `MAX_HIGHLIGHT`
+    /// characters. Columns and hosts are checked by the query that runs it.
     pub fn query(&self) -> Result<GridQuery> {
         self.compile(&[])
     }
@@ -192,6 +202,22 @@ impl GridState {
     }
 
     fn check(&self) -> Result<()> {
+        if self.highlight.len() > MAX_HIGHLIGHTS {
+            return Err(EngineError::Invalid(format!(
+                "a grid highlights at most {MAX_HIGHLIGHTS} values, not {}",
+                self.highlight.len()
+            )));
+        }
+        if self
+            .highlight
+            .iter()
+            .any(|t| !(1..=MAX_HIGHLIGHT).contains(&t.chars().count()))
+        {
+            return Err(EngineError::Invalid(format!(
+                "a highlighted value is 1 to {} characters",
+                with_commas(MAX_HIGHLIGHT as u128)
+            )));
+        }
         if self.chips.len() > MAX_CHIPS {
             return Err(EngineError::Invalid(format!(
                 "a grid has at most {MAX_CHIPS} chips, not {}",
@@ -226,6 +252,18 @@ impl GridState {
         }
         Ok(())
     }
+}
+
+/// `text` as a chip label: whole when it fits `MAX_CHIP_LABEL` characters,
+/// else cut to one less and ended with `…`. The chip's filter keeps the
+/// whole value; only what the chip shows is cut.
+pub(crate) fn chip_label(text: &str) -> String {
+    if text.chars().count() <= MAX_CHIP_LABEL {
+        return text.to_string();
+    }
+    let mut cut: String = text.chars().take(MAX_CHIP_LABEL - 1).collect();
+    cut.push('…');
+    cut
 }
 
 /// The id rule chips and colour rules share: 1 to `MAX_CHIP_ID` of
