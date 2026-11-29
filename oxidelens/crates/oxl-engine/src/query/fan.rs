@@ -27,7 +27,7 @@ const MAX_WORKERS: usize = 8;
 ///
 /// `work` runs on other threads and sees only what the database has
 /// committed; `deliver` runs on the caller's.
-pub(super) fn in_order<I, T>(
+pub(crate) fn in_order<I, T>(
     conn: &Connection,
     items: &[I],
     work: impl Fn(&Connection, &I) -> Result<T> + Sync,

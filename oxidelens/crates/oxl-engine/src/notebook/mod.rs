@@ -46,6 +46,7 @@ pub use file::{
     notebook_export, notebook_import, ImportReport, ImportSkip, MAX_NOTEBOOK_FILE_BYTES,
 };
 pub use fill::{fill, params_of};
+pub(crate) use starter::manifest_tools;
 pub use starter::{starter, starter_header, StarterHeader};
 
 use crate::actor::Actor;

@@ -1,0 +1,831 @@
+//! The Overview's data (ruling Q13): a card per host, and the coverage
+//! table of every relation against every host.
+//!
+//! **The case's hosts** are those with active rows in a relation and those
+//! a loaded run's `run_manifest.json` lists, a manifest's spelling folded
+//! onto the data's when the two differ only in ASCII case. A loose file
+//! loaded without a host adds none: its rows are the coverage table's
+//! loose-file column.
+//!
+//! **A manifest is decoded once, as the checks decode it.** The tool
+//! entries come from the block `09-tool_failed.sql` and `10-tool_empty.sql`
+//! share (`notebook::manifest_tools`), so an entry for a host and tool
+//! counts until a later run's manifest lists the same tool for the same
+//! host (ruling R-5e), here as in Needs attention. A tool is `failed` by
+//! the `tool_failed` check's own rule: it has an error, or it failed on
+//! some input and wrote no record.
+//!
+//! **Coverage reads each relation once** (`query::in_order`, several at a
+//! time), through the grid's own scope, so a cell's count is the count the
+//! grid shows for that host. A cell is, in this order:
+//!
+//! - `rows` when the host has rows in the relation's view;
+//! - `failed` when the latest manifest entry for the relation's tool on
+//!   that host failed;
+//! - `none` when that entry wrote nothing here, or the host has an active
+//!   dataset of the relation with no rows: the tool ran and wrote nothing;
+//! - `not_run` (shown `—`) otherwise: the host's runs did not run the tool.
+//!
+//! A tool the manifests list that no relation of the case comes from (it
+//! wrote nothing, or failed, or its dataset was not loaded) is a row of
+//! `Coverage::tools`, so a failed tool is never left out for having no
+//! data.
+//!
+//! **Only what the view has counts.** Superseded and removed sources leave
+//! a relation's view, and with them the columns only they had: `typed`
+//! counts the typed columns the view has, not every one the catalog lists,
+//! and a primary time whose typed column the view lacks is no primary
+//! time.
+//!
+//! **Times follow the display zone.** Every UTC time carries a `*_shown`
+//! text on `zone`'s clock (`view::instant_shown`, as findings and entries
+//! show theirs); a time whose column is not UTC (`?tz`) is shown as
+//! written, and its `time_semantics` says so. Each also carries its
+//! microseconds since the epoch, so the front end places a span bar
+//! without reading a date.
+
+use crate::case::Case;
+use crate::catalog::{self, RelationKind, TimeSemantics};
+use crate::error::{EngineError, Result};
+use crate::load::conversion_counts;
+use crate::notebook::manifest_tools;
+use crate::query::{
+    as_count, check_zone, in_order, read_mark, scope_of, subjects, typed_primary_time, GridQuery,
+    MarkState, Scope, Subject, ISO_FORMAT, ROW_ALIAS,
+};
+use crate::record::{has_records, marks_relation};
+use crate::time::parse_utc_text;
+use crate::view::instant_shown;
+use duckdb::types::Value as SqlValue;
+use duckdb::{params_from_iter, Connection};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use triage_core::output::duckdb::sql::quote_ident;
+
+/// A host's marked rows in the relations' views, by mark.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct HostMarks {
+    pub suspicious: u64,
+    pub malicious: u64,
+    pub agent_malicious: u64,
+}
+
+/// How completely a host was collected, tagged with its `kind`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RunState {
+    /// Its run's manifest lists it, and no tool of its failed.
+    Complete,
+    /// These tools failed on it, by name, sorted: each the latest entry
+    /// for that tool and host in any loaded run's manifest (R-5e).
+    Partial { failed: Vec<String> },
+    /// Its rows are loose files loaded for it; no run holds it.
+    Loose,
+    /// Its run was loaded without a `run_manifest.json` that lists it, so
+    /// whether a tool failed is not known.
+    Unchecked,
+}
+
+/// One host's card.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct HostCard {
+    pub host: String,
+    /// From the latest loaded manifest that lists the host (`hosts[].os`).
+    pub os: Option<String>,
+    /// Its Hosts sheet record's role; `None` with no record or no role.
+    pub role: Option<String>,
+    /// From the same manifest entry as `os` (`hosts[].collection`).
+    pub collection: Option<String>,
+    /// When its run started (the manifest's `started_utc`), as UTC text
+    /// with six fractional digits when it is in that form, else as written;
+    /// `None` when its run has no manifest.
+    pub collected_at: Option<String>,
+    /// `collected_at` on the display zone's clock.
+    pub collected_at_shown: Option<String>,
+    /// The host's own zone, from its registry (`host_zones`): the IANA name,
+    /// or the Windows name when CLDR maps none.
+    pub host_zone: Option<String>,
+    /// Relations with active rows of the host.
+    pub datasets: u32,
+    /// Its active rows, over every relation.
+    pub rows: u64,
+    /// Its run: the latest loaded run holding active rows of the host, or
+    /// with none, the latest whose manifest lists it. `None` for a loose
+    /// host.
+    pub run_id: Option<String>,
+    pub run_state: RunState,
+    pub marks: HostMarks,
+}
+
+/// One host's cell of the coverage table, tagged with its `kind`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HostCell {
+    /// The host's rows in the relation's view; on a `ToolRow`, the records
+    /// the manifest says the tool wrote, which the case holds no relation
+    /// of.
+    Rows { rows: u64 },
+    /// The tool ran and wrote nothing.
+    None,
+    /// The tool failed.
+    Failed,
+    /// The host's runs did not run the tool; shown `—`.
+    NotRun,
+}
+
+/// One relation's row of the coverage table.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CoverageRow {
+    pub relation: String,
+    /// The tool that wrote it; `None` for a loose file.
+    pub tool: Option<String>,
+    pub kind: RelationKind,
+    /// One per `Coverage::hosts`, in that order.
+    pub cells: Vec<HostCell>,
+    /// The loose-file column: rows with no host, a loose file's loaded
+    /// without one.
+    pub loose: HostCell,
+    /// The earliest and latest primary time among its rows, as UTC text
+    /// (`YYYY-MM-DDTHH:MM:SS.ffffffZ`; as written for a `?tz` column);
+    /// `None` without a primary time or a row that has one.
+    pub earliest: Option<String>,
+    pub latest: Option<String>,
+    /// `earliest` and `latest` on the display zone's clock, or as written
+    /// when `time_semantics` is not `utc`.
+    pub earliest_shown: Option<String>,
+    pub latest_shown: Option<String>,
+    /// `earliest` and `latest` as microseconds since the epoch, where the
+    /// span bar sits on the axis.
+    pub earliest_us: Option<i64>,
+    pub latest_us: Option<i64>,
+    /// How the primary time is zoned; anything but `utc` is shown `?tz`.
+    /// `None` without a primary time.
+    #[cfg_attr(feature = "ts", ts(as = "Option<crate::ts::TimeSemanticsTs>"))]
+    pub time_semantics: Option<TimeSemantics>,
+    /// The column the times are read from; `None` when the relation has
+    /// no typed time ("no typed time · pick one to type it").
+    pub primary_time: Option<String>,
+    /// Typed columns its view has.
+    pub typed: u32,
+    /// Cells of those columns whose text did not convert
+    /// (`ox.conversion_count`, active datasets only).
+    pub conversion_failures: u64,
+}
+
+/// A tool the loaded manifests list that no relation of the case comes
+/// from, and what each host's latest entry for it says.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ToolRow {
+    pub tool: String,
+    /// One per `Coverage::hosts`, in that order.
+    pub cells: Vec<HostCell>,
+}
+
+/// The coverage table.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Coverage {
+    /// The case's hosts, sorted: the cell columns, before the loose-file
+    /// column.
+    pub hosts: Vec<String>,
+    /// The span bars' shared axis: the earliest `earliest` and the latest
+    /// `latest` of any row, with their shown texts and microseconds.
+    pub axis_from: Option<String>,
+    pub axis_to: Option<String>,
+    pub axis_from_shown: Option<String>,
+    pub axis_to_shown: Option<String>,
+    pub axis_from_us: Option<i64>,
+    pub axis_to_us: Option<i64>,
+    /// One per relation, by name.
+    pub rows: Vec<CoverageRow>,
+    /// The manifest's tools without a relation, by name.
+    pub tools: Vec<ToolRow>,
+}
+
+/// A card for each of the case's hosts, sorted by host, its times shown in
+/// `zone`. `Invalid` for a zone this build does not know.
+pub fn host_cards(case: &Case, zone: &str) -> Result<Vec<HostCard>> {
+    check_zone(zone)?;
+    let facts = Facts::read(case)?;
+    let marks = host_marks(case)?;
+    let roles = roles(case)?;
+    let zones = host_zones(case)?;
+    let mut cards = Vec::new();
+    for host in &facts.hosts {
+        let mine: Vec<&Dataset> = facts
+            .datasets
+            .iter()
+            .filter(|d| d.host.as_deref() == Some(host.as_str()))
+            .collect();
+        let with_rows: BTreeSet<&str> = mine
+            .iter()
+            .filter(|d| d.rows > 0)
+            .map(|d| d.relation.as_str())
+            .collect();
+        let rows = mine.iter().map(|d| as_count(d.rows)).sum();
+        let listed: Vec<&ManifestHost> = facts
+            .manifest_hosts
+            .iter()
+            .filter(|m| m.host == *host)
+            .collect();
+        // The latest run with active rows of the host, else the latest
+        // whose manifest lists it.
+        let run = mine
+            .iter()
+            .filter(|d| d.run)
+            .max_by_key(|d| d.source_id)
+            .map(|d| (d.source_id, d.run_id.clone()))
+            .or_else(|| {
+                listed
+                    .iter()
+                    .max_by_key(|m| m.source_id)
+                    .map(|m| (m.source_id, m.run_id.clone()))
+            });
+        let entry = run
+            .as_ref()
+            .and_then(|(source, _)| listed.iter().find(|m| m.source_id == *source).copied());
+        let latest = listed.iter().max_by_key(|m| m.source_id);
+        let collected_at = entry
+            .and_then(|m| m.started.as_deref())
+            .map(|t| parse_utc_text(t).unwrap_or_else(|| t.to_string()));
+        let failed: BTreeSet<&str> = facts
+            .tools
+            .iter()
+            .filter(|t| t.host == *host && t.failed)
+            .map(|t| t.tool.as_str())
+            .collect();
+        let run_state = if !failed.is_empty() {
+            RunState::Partial {
+                failed: failed.into_iter().map(str::to_string).collect(),
+            }
+        } else if run.is_none() {
+            RunState::Loose
+        } else if entry.is_some() {
+            RunState::Complete
+        } else {
+            RunState::Unchecked
+        };
+        cards.push(HostCard {
+            host: host.clone(),
+            os: latest.and_then(|m| m.os.clone()),
+            role: roles.get(&host.to_lowercase()).cloned(),
+            collection: latest.and_then(|m| m.collection.clone()),
+            collected_at_shown: collected_at
+                .as_deref()
+                .map(|t| instant_shown(t, zone, true)),
+            collected_at,
+            host_zone: zones.get(host).cloned(),
+            datasets: u32::try_from(with_rows.len()).unwrap_or(u32::MAX),
+            rows,
+            run_id: run.and_then(|(_, id)| id),
+            run_state,
+            marks: marks.get(host).copied().unwrap_or_default(),
+        });
+    }
+    Ok(cards)
+}
+
+/// The coverage table of `case`, its times shown in `zone`: one statement
+/// per relation, several at a time. `cancel` is read before each relation
+/// is read and after each is done; once it is set the call stops with
+/// `Invalid` "cancelled". `Invalid` for a zone this build does not know.
+pub fn coverage(case: &Case, zone: &str, cancel: &AtomicBool) -> Result<Coverage> {
+    check_zone(zone)?;
+    let stopped = || cancel.load(Ordering::SeqCst);
+    if stopped() {
+        return Err(cancelled());
+    }
+    let facts = Facts::read(case)?;
+    let mut failures: BTreeMap<String, u64> = BTreeMap::new();
+    for c in conversion_counts(case)? {
+        *failures.entry(c.relation).or_default() += c.failures;
+    }
+    let subjects = subjects(case)?;
+    let reads = subjects
+        .iter()
+        .map(|subject| scan_read(case, subject))
+        .collect::<Result<Vec<_>>>()?;
+    let mut rows = Vec::new();
+    let finished = in_order(
+        case.conn(),
+        &reads,
+        |conn, read| {
+            if stopped() {
+                return Err(cancelled());
+            }
+            scan(conn, read)
+        },
+        |read, scanned| {
+            let subject = read.subject;
+            rows.push(coverage_row(
+                subject,
+                &scanned,
+                &facts,
+                zone,
+                failures.get(&subject.relation.name).copied().unwrap_or(0),
+            ));
+            !stopped()
+        },
+    )?;
+    if !finished {
+        return Err(cancelled());
+    }
+    let tools = tool_rows(&facts, &subjects);
+    let from = rows
+        .iter()
+        .filter_map(|r| Some((r.earliest_us?, r)))
+        .min_by_key(|(us, _)| *us)
+        .map(|(_, r)| r);
+    let to = rows
+        .iter()
+        .filter_map(|r| Some((r.latest_us?, r)))
+        .max_by_key(|(us, _)| *us)
+        .map(|(_, r)| r);
+    Ok(Coverage {
+        hosts: facts.hosts.clone(),
+        axis_from: from.and_then(|r| r.earliest.clone()),
+        axis_to: to.and_then(|r| r.latest.clone()),
+        axis_from_shown: from.and_then(|r| r.earliest_shown.clone()),
+        axis_to_shown: to.and_then(|r| r.latest_shown.clone()),
+        axis_from_us: from.and_then(|r| r.earliest_us),
+        axis_to_us: to.and_then(|r| r.latest_us),
+        rows,
+        tools,
+    })
+}
+
+/// What a stopped coverage call answers, as a stopped SQL call does.
+fn cancelled() -> EngineError {
+    EngineError::Invalid("cancelled".to_string())
+}
+
+/// One active dataset: a relation's rows of one host from one source.
+struct Dataset {
+    source_id: i64,
+    /// Its source is a run, not a loose file.
+    run: bool,
+    run_id: Option<String>,
+    relation: String,
+    /// As the case's hosts spell it; `None` for a loose file without one.
+    host: Option<String>,
+    rows: i64,
+}
+
+/// One host entry of a loaded run's manifest.
+struct ManifestHost {
+    source_id: i64,
+    run_id: Option<String>,
+    started: Option<String>,
+    host: String,
+    os: Option<String>,
+    collection: Option<String>,
+}
+
+/// One tool entry of a loaded manifest that still reports (R-5e).
+struct ToolEntry {
+    host: String,
+    tool: String,
+    failed: bool,
+    records: Option<i64>,
+}
+
+/// What both calls read about the case besides the relations' rows.
+struct Facts {
+    hosts: Vec<String>,
+    datasets: Vec<Dataset>,
+    manifest_hosts: Vec<ManifestHost>,
+    tools: Vec<ToolEntry>,
+}
+
+impl Facts {
+    fn read(case: &Case) -> Result<Facts> {
+        let conn = case.conn();
+        let mut datasets = active_datasets(conn)?;
+        let data_hosts: BTreeSet<String> = datasets.iter().filter_map(|d| d.host.clone()).collect();
+        let known: Vec<String> = data_hosts.iter().cloned().collect();
+        let block = manifest_tools()?;
+        let mut manifest_hosts = read_manifest_hosts(conn, block)?;
+        let mut tools = read_tools(conn, block)?;
+        for m in &mut manifest_hosts {
+            m.host = spelled(&known, &m.host);
+        }
+        for t in &mut tools {
+            t.host = spelled(&known, &t.host);
+        }
+        for d in &mut datasets {
+            if let Some(h) = &d.host {
+                d.host = Some(spelled(&known, h));
+            }
+        }
+        let mut hosts = data_hosts;
+        hosts.extend(manifest_hosts.iter().map(|m| m.host.clone()));
+        Ok(Facts {
+            hosts: hosts.into_iter().collect(),
+            datasets,
+            manifest_hosts,
+            tools,
+        })
+    }
+
+    /// The still-reporting entries for `tool` (ASCII case ignored) on
+    /// `host`.
+    fn entries<'a>(&'a self, host: &'a str, tool: &'a str) -> impl Iterator<Item = &'a ToolEntry> {
+        self.tools
+            .iter()
+            .filter(move |t| t.host == host && t.tool.eq_ignore_ascii_case(tool))
+    }
+
+    /// Whether `host` (`None`: no host) has an active dataset of `relation`.
+    fn has_dataset(&self, relation: &str, host: Option<&str>) -> bool {
+        self.datasets
+            .iter()
+            .any(|d| d.relation == relation && d.host.as_deref() == host)
+    }
+}
+
+/// `name` as the data spells it: itself when a data host is exactly it,
+/// else the first data host that differs from it only in ASCII case, else
+/// itself (a host a manifest lists that no data has).
+fn spelled(known: &[String], name: &str) -> String {
+    if known.iter().any(|k| k == name) {
+        return name.to_string();
+    }
+    known
+        .iter()
+        .find(|k| k.eq_ignore_ascii_case(name))
+        .cloned()
+        .unwrap_or_else(|| name.to_string())
+}
+
+fn active_datasets(conn: &Connection) -> Result<Vec<Dataset>> {
+    let mut stmt = conn.prepare(
+        "SELECT d.source_id, s.kind = 'run', s.run_id, d.relation, d.host, d.rows \
+         FROM ox.source_dataset d JOIN ox.source s ON s.id = d.source_id \
+         WHERE d.active AND NOT s.removed ORDER BY d.source_id, d.relation, d.host",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Dataset {
+            source_id: r.get(0)?,
+            run: r.get(1)?,
+            run_id: r.get(2)?,
+            relation: r.get(3)?,
+            host: r.get(4)?,
+            rows: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// Every host entry of every loaded manifest, decoded by the checks' block.
+fn read_manifest_hosts(conn: &Connection, block: &str) -> Result<Vec<ManifestHost>> {
+    let sql = format!(
+        "{block}\nSELECT h.source_id, h.run_id, m.doc ->> 'started_utc', h.host_doc ->> 'host', \
+                h.host_doc ->> 'os', h.host_doc ->> 'collection' \
+         FROM h JOIN m ON m.source_id = h.source_id \
+         WHERE (h.host_doc ->> 'host') IS NOT NULL ORDER BY h.source_id"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| {
+        Ok(ManifestHost {
+            source_id: r.get(0)?,
+            run_id: r.get(1)?,
+            started: r.get(2)?,
+            host: r.get(3)?,
+            os: r.get(4)?,
+            collection: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// Every tool entry that still reports, decoded by the checks' block, with
+/// `tool_failed`'s rule for a failure.
+fn read_tools(conn: &Connection, block: &str) -> Result<Vec<ToolEntry>> {
+    let sql = format!(
+        "{block}\nSELECT host, tool, \
+                coalesce(error IS NOT NULL OR (failed > 0 AND records = 0), false), records \
+         FROM tools WHERE host IS NOT NULL AND tool IS NOT NULL ORDER BY host, tool, source_id"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| {
+        Ok(ToolEntry {
+            host: r.get(0)?,
+            tool: r.get(1)?,
+            failed: r.get(2)?,
+            records: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// A relation's rows of one host (`None`: no host) and their span.
+struct Scanned {
+    host: Option<String>,
+    rows: i64,
+    earliest: Option<String>,
+    latest: Option<String>,
+    earliest_us: Option<i64>,
+    latest_us: Option<i64>,
+}
+
+/// The typed physical column of `subject`'s primary time, when its view has
+/// it.
+fn present_time(subject: &Subject) -> Option<&str> {
+    typed_primary_time(&subject.relation.primary_time, &subject.all)
+        .filter(|t| subject.present.contains(&t.to_lowercase()))
+}
+
+/// One statement a worker runs, built on the caller's thread (the case's
+/// own connection is not shared with the workers), with what it binds.
+struct Read<'a> {
+    subject: &'a Subject,
+    sql: String,
+    params: Vec<SqlValue>,
+}
+
+/// The statement reading `subject`'s rows by host, with the span of its
+/// primary time, over the grid's own scope of the relation.
+fn scan_read<'a>(case: &Case, subject: &'a Subject) -> Result<Read<'a>> {
+    let scope = whole(case, subject)?;
+    let host = match &subject.relation.host_column {
+        Some(h) => format!("CAST({ROW_ALIAS}.{} AS VARCHAR)", quote_ident(h)),
+        None => "CAST(NULL AS VARCHAR)".into(),
+    };
+    let time = match present_time(subject) {
+        Some(t) => format!("{ROW_ALIAS}.{}", quote_ident(t)),
+        None => "CAST(NULL AS TIMESTAMP)".into(),
+    };
+    let sql = format!(
+        "SELECT ox_h, count(*), strftime(min(ox_t), '{ISO_FORMAT}'),                 strftime(max(ox_t), '{ISO_FORMAT}'), epoch_us(min(ox_t)), epoch_us(max(ox_t))          FROM (SELECT {host} AS ox_h, {time} AS ox_t FROM {from} WHERE {where_sql})          GROUP BY ox_h ORDER BY ox_h NULLS LAST",
+        from = scope.from_sql,
+        where_sql = scope.where_sql,
+    );
+    Ok(Read {
+        subject,
+        sql,
+        params: scope.params,
+    })
+}
+
+/// The grid's scope of all of `subject`'s rows, nothing narrowing them.
+fn whole(case: &Case, subject: &Subject) -> Result<Scope> {
+    let q = GridQuery {
+        relation: subject.relation.name.clone(),
+        ..GridQuery::default()
+    };
+    scope_of(case, subject, &q)
+}
+
+/// Run a `scan_read` statement on `conn`.
+fn scan(conn: &Connection, read: &Read<'_>) -> Result<Vec<Scanned>> {
+    let mut stmt = conn.prepare(&read.sql)?;
+    let rows = stmt.query_map(params_from_iter(&read.params), |r| {
+        Ok(Scanned {
+            host: r.get(0)?,
+            rows: r.get(1)?,
+            earliest: r.get(2)?,
+            latest: r.get(3)?,
+            earliest_us: r.get(4)?,
+            latest_us: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// `subject`'s row of the table, from its scan.
+fn coverage_row(
+    subject: &Subject,
+    scanned: &[Scanned],
+    facts: &Facts,
+    zone: &str,
+    conversion_failures: u64,
+) -> CoverageRow {
+    let relation = &subject.relation;
+    let known: Vec<String> = facts.hosts.clone();
+    let mut counts: BTreeMap<Option<String>, u64> = BTreeMap::new();
+    for s in scanned {
+        let host = s.host.as_deref().map(|h| spelled(&known, h));
+        *counts.entry(host).or_default() += as_count(s.rows);
+    }
+    let cells = facts
+        .hosts
+        .iter()
+        .map(|host| {
+            let n = counts.get(&Some(host.clone())).copied().unwrap_or(0);
+            if n > 0 {
+                return HostCell::Rows { rows: n };
+            }
+            let entries: Vec<&ToolEntry> = match &relation.tool {
+                Some(tool) => facts.entries(host, tool).collect(),
+                None => Vec::new(),
+            };
+            if entries.iter().any(|e| e.failed) {
+                HostCell::Failed
+            } else if !entries.is_empty() || facts.has_dataset(&relation.name, Some(host)) {
+                HostCell::None
+            } else {
+                HostCell::NotRun
+            }
+        })
+        .collect();
+    let loose = match counts.get(&None).copied().unwrap_or(0) {
+        0 if facts.has_dataset(&relation.name, None) => HostCell::None,
+        0 => HostCell::NotRun,
+        n => HostCell::Rows { rows: n },
+    };
+
+    let primary_time = present_time(subject).and(relation.primary_time.clone());
+    let time_semantics = primary_time.as_ref().and_then(|name| {
+        subject
+            .all
+            .iter()
+            .find(|c| c.name == *name)
+            .and_then(|c| c.time_semantics)
+    });
+    let converts = time_semantics == Some(TimeSemantics::Utc);
+    let first = scanned
+        .iter()
+        .filter_map(|s| Some((s.earliest_us?, s)))
+        .min_by_key(|(us, _)| *us)
+        .map(|(_, s)| s);
+    let last = scanned
+        .iter()
+        .filter_map(|s| Some((s.latest_us?, s)))
+        .max_by_key(|(us, _)| *us)
+        .map(|(_, s)| s);
+    let earliest = first.and_then(|s| s.earliest.clone());
+    let latest = last.and_then(|s| s.latest.clone());
+    let shown = |t: &Option<String>| t.as_deref().map(|t| instant_shown(t, zone, converts));
+    let typed = subject
+        .all
+        .iter()
+        .filter_map(|c| c.typed_column.as_deref())
+        .filter(|t| subject.present.contains(&t.to_lowercase()))
+        .count();
+    CoverageRow {
+        relation: relation.name.clone(),
+        tool: relation.tool.clone(),
+        kind: relation.kind,
+        cells,
+        loose,
+        earliest_shown: shown(&earliest),
+        latest_shown: shown(&latest),
+        earliest,
+        latest,
+        earliest_us: first.and_then(|s| s.earliest_us),
+        latest_us: last.and_then(|s| s.latest_us),
+        time_semantics,
+        primary_time,
+        typed: u32::try_from(typed).unwrap_or(u32::MAX),
+        conversion_failures,
+    }
+}
+
+/// The manifest's tools no relation of `subjects` comes from, by name
+/// (ASCII case ignored, the first spelling kept), each host's cell from its
+/// entries.
+fn tool_rows(facts: &Facts, subjects: &[Subject]) -> Vec<ToolRow> {
+    let has_relation = |tool: &str| {
+        subjects.iter().any(|s| {
+            s.relation
+                .tool
+                .as_deref()
+                .is_some_and(|t| t.eq_ignore_ascii_case(tool))
+        })
+    };
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    for t in &facts.tools {
+        if !has_relation(&t.tool) {
+            names
+                .entry(t.tool.to_lowercase())
+                .or_insert_with(|| t.tool.clone());
+        }
+    }
+    let mut out: Vec<ToolRow> = names
+        .into_values()
+        .map(|tool| ToolRow {
+            cells: facts
+                .hosts
+                .iter()
+                .map(|host| {
+                    let entries: Vec<&ToolEntry> = facts.entries(host, &tool).collect();
+                    let records: i64 = entries.iter().filter_map(|e| e.records).sum();
+                    if entries.is_empty() {
+                        HostCell::NotRun
+                    } else if entries.iter().any(|e| e.failed) {
+                        HostCell::Failed
+                    } else if records > 0 {
+                        HostCell::Rows {
+                            rows: as_count(records),
+                        }
+                    } else {
+                        HostCell::None
+                    }
+                })
+                .collect(),
+            tool,
+        })
+        .collect();
+    out.sort_by(|a, b| a.tool.cmp(&b.tool));
+    out
+}
+
+/// Each host's marked rows in the views of the relations with a host
+/// column, one statement per relation, several at a time. Only the marked
+/// rows are joined: the marks relation is the small side.
+fn host_marks(case: &Case) -> Result<BTreeMap<String, HostMarks>> {
+    let subjects = subjects(case)?;
+    let marks = marks_relation(case);
+    let mut reads = Vec::new();
+    for subject in &subjects {
+        let Some(host) = &subject.relation.host_column else {
+            continue;
+        };
+        if subject.present.is_empty() {
+            continue;
+        }
+        let scope = whole(case, subject)?;
+        let sql = format!(
+            "SELECT CAST({ROW_ALIAS}.{host} AS VARCHAR), ox_mk.mark, count(*)              FROM {from}              JOIN (SELECT row_id, max(mark) AS mark FROM {marks} GROUP BY row_id) AS ox_mk                ON ox_mk.row_id = {ROW_ALIAS}._ox_row              WHERE ({where_sql}) AND {ROW_ALIAS}.{host} IS NOT NULL GROUP BY 1, 2",
+            host = quote_ident(host),
+            from = scope.from_sql,
+            where_sql = scope.where_sql,
+        );
+        reads.push(Read {
+            subject,
+            sql,
+            params: scope.params,
+        });
+    }
+    let mut out: BTreeMap<String, HostMarks> = BTreeMap::new();
+    let mut fault = None;
+    in_order(
+        case.conn(),
+        &reads,
+        |conn, read| -> Result<Vec<(String, Option<String>, i64)>> {
+            let mut stmt = conn.prepare(&read.sql)?;
+            let rows = stmt.query_map(params_from_iter(&read.params), |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?;
+            Ok(rows.collect::<std::result::Result<_, _>>()?)
+        },
+        |_, rows| {
+            for (host, mark, n) in rows {
+                match read_mark(mark) {
+                    Ok(Some(mark)) => {
+                        let counts = out.entry(host).or_default();
+                        let slot = match mark {
+                            MarkState::Suspicious => &mut counts.suspicious,
+                            MarkState::Malicious => &mut counts.malicious,
+                            MarkState::AgentMalicious => &mut counts.agent_malicious,
+                        };
+                        *slot += as_count(n);
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        fault = Some(e);
+                        return false;
+                    }
+                }
+            }
+            true
+        },
+    )?;
+    match fault {
+        Some(e) => Err(e),
+        None => Ok(out),
+    }
+}
+
+/// Each live host record's role, by its lowercased name (the lowest id's,
+/// should two share a name), the empty role left out. None on a case
+/// without the record tables.
+fn roles(case: &Case) -> Result<BTreeMap<String, String>> {
+    if !has_records(case) {
+        return Ok(BTreeMap::new());
+    }
+    let mut stmt = case.conn().prepare(
+        "SELECT lower(name), role FROM ox.host \
+         WHERE NOT deleted AND role <> '' ORDER BY id DESC",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    // Read highest id first, so the lowest id's role is the one kept.
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// Each host's own zone: its first registry zone, by IANA name when CLDR
+/// maps one.
+fn host_zones(case: &Case) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    for z in catalog::host_zones(case)? {
+        out.entry(z.host)
+            .or_insert(z.iana.unwrap_or(z.windows_name));
+    }
+    Ok(out)
+}

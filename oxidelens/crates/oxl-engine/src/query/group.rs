@@ -259,7 +259,7 @@ fn first_last_text_sql(primary: &Option<String>, all: &[ColumnInfo]) -> (String,
 }
 
 /// The typed physical column of the relation's primary time, if it has one.
-pub(super) fn typed_primary_time<'a>(
+pub(crate) fn typed_primary_time<'a>(
     primary: &Option<String>,
     all: &'a [ColumnInfo],
 ) -> Option<&'a str> {

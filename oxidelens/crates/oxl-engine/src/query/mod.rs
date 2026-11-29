@@ -28,8 +28,11 @@ pub use around::{
     anchor_of, around, merged_rows, row_anchor, row_summary, AroundCount, MergedRow, MergedSource,
     RowAnchor,
 };
+pub(crate) use fan::in_order;
 pub use find::{find, FindHit, FindMode, FindRequest, FindResult, MAX_VALUE};
-pub(crate) use group::{as_count, group_key_sql, group_spans, primary_time_semantics};
+pub(crate) use group::{
+    as_count, group_key_sql, group_spans, primary_time_semantics, typed_primary_time,
+};
 pub use group::{group_filter, groups, GroupRow};
 pub use histogram::{histogram, Bucket, Histogram, BUCKET_LADDER};
 pub(crate) use page::clip_text;
@@ -157,9 +160,9 @@ pub(crate) const ROW_ALIAS: &str = "ox_r";
 /// it, and the physical columns its view has.
 pub(crate) struct Subject {
     pub relation: RelationInfo,
-    all: Vec<ColumnInfo>,
+    pub all: Vec<ColumnInfo>,
     /// Lowercased, as DuckDB compares names; empty when there is no view.
-    present: BTreeSet<String>,
+    pub present: BTreeSet<String>,
 }
 
 /// Every relation of the case as a subject, in name order. A pivot covers

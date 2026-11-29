@@ -5,6 +5,7 @@
 
 use super::fill::params_of;
 use super::{NotebookQuery, NotebookSet};
+use crate::error::{EngineError, Result};
 
 /// Every starter file, by stem, in file-name order: the order the notebook
 /// lists them.
@@ -173,9 +174,48 @@ pub fn starter() -> Vec<NotebookQuery> {
         .collect()
 }
 
+/// The starter file the manifest-to-tools decoding is read from. The same
+/// block is in `10-tool_empty.sql`, and a test holds the two to each other.
+const MANIFEST_TOOLS_FILE: &str = include_str!("starter/09-tool_failed.sql");
+
+/// The manifest-to-tools decoding the manifest checks share (ruling R-5e),
+/// from `-- begin shared: manifest tools` to its `-- end` line: a `WITH`
+/// whose CTEs are `m` (each loaded run's manifest, `source_id`, `run_id`,
+/// `doc`), `h` (one row per host entry, `host_doc`), `t` (one per tool of a
+/// host) and `tools` (`source_id`, `run_id`, `host`, `tool`, `error`,
+/// `records`, `parsed`, `failed`, `reason_samples`, each entry only until a
+/// later run lists the same tool for the same host). A caller appends its
+/// own `SELECT`, so the Overview decodes a manifest exactly as the checks
+/// do. `Internal` if the file lost its markers, which a test rules out.
+pub(crate) fn manifest_tools() -> Result<&'static str> {
+    const BEGIN: &str = "-- begin shared: manifest tools";
+    const END: &str = "-- end shared: manifest tools";
+    let sql = MANIFEST_TOOLS_FILE;
+    let block = sql.find(BEGIN).and_then(|start| {
+        let stop = sql[start..].find(END)? + start + END.len();
+        sql.get(start..stop)
+    });
+    block.ok_or_else(|| {
+        EngineError::Internal("09-tool_failed.sql has lost its shared manifest block".into())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The block the Overview reads is the one both manifest checks carry,
+    /// a whole `WITH` up to its last CTE.
+    #[test]
+    fn the_manifest_block_is_the_checks_own() {
+        let block = manifest_tools().unwrap();
+        assert!(block.contains("WITH m AS") && block.trim_end().ends_with("manifest tools"));
+        for (stem, sql) in FILES {
+            if stem.starts_with("09-") || stem.starts_with("10-") {
+                assert!(sql.contains(block), "{stem}");
+            }
+        }
+    }
 
     /// `FILES` lists exactly the directory's `.sql` files, in name order,
     /// each stem with its own file's text.

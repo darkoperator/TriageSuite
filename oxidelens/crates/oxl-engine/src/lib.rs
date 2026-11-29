@@ -16,6 +16,7 @@ pub mod filter;
 pub mod listing;
 pub mod load;
 pub mod notebook;
+pub mod overview;
 pub mod query;
 pub mod record;
 pub mod search;
@@ -56,6 +57,9 @@ pub use notebook::{
     notebook_move, notebook_remove, params_of, starter, starter_header, ImportReport, ImportSkip,
     NotebookQuery, NotebookSet, StarterHeader, MAX_NOTEBOOK_DESCRIPTION, MAX_NOTEBOOK_FILE_BYTES,
     MAX_NOTEBOOK_QUERIES, MAX_NOTEBOOK_TITLE,
+};
+pub use overview::{
+    coverage, host_cards, Coverage, CoverageRow, HostCard, HostCell, HostMarks, RunState, ToolRow,
 };
 pub use query::{
     anchor_of, around, count, describe, find, group_filter, groups, histogram, merged_rows, page,
