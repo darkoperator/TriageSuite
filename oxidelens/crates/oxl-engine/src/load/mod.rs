@@ -18,7 +18,7 @@ pub(crate) use run::canonical_path;
 pub use run::{load_run, load_run_with};
 pub(crate) use sessions::backfill_sessions;
 pub use sessions::{sessions, Session, SessionRelation};
-pub use xlsx::{xlsx_cell_text, MAX_XLSX_BYTES};
+pub use xlsx::{xlsx_cell_text, MAX_XLSX_BYTES, MAX_XLSX_CELLS, MAX_XLSX_EXPANDED_BYTES};
 
 use crate::actor::Actor;
 use crate::case::Case;

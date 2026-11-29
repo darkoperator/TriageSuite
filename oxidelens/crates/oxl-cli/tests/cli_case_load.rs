@@ -206,7 +206,7 @@ fn load_file_takes_a_sheet_of_a_workbook() {
             &loaded["relations"][0]["name"],
             &loaded["relations"][0]["rows"]
         ),
-        (&json!("fw_export_xlsx"), &json!(1))
+        (&json!("fw_export_xlsx_other"), &json!(1))
     );
     // A sheet the workbook does not have: not found, in the envelope.
     let (d2, p2, _run) = setup();

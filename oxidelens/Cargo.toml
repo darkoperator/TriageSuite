@@ -75,6 +75,11 @@ rust_xlsxwriter = { version = "=0.99.1", default-features = false }
 # is: a release that read cells differently would change the text a workbook
 # loads as.
 calamine = { version = "=0.38.0", default-features = false }
+# The zip calamine 0.38.0 itself resolves (it asks for 9.0, deflate only),
+# under its own name beside the tests' 8.6: the XLSX pre-flight reads a
+# workbook's central directory and inflates its entries under a byte cap
+# before calamine opens it. Same version and features, so no crate is added.
+xlsx-zip = { package = "zip", version = "=9.9.0", default-features = false, features = ["deflate"] }
 # Tests only (ruling R-P5): reads an exported workbook back to look for a
 # formula in its XML. Deflate only, the one method rust_xlsxwriter writes;
 # the version rust_xlsxwriter itself resolves, so the build carries one zip.

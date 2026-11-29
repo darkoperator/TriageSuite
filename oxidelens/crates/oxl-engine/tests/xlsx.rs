@@ -8,8 +8,9 @@ mod common;
 use calamine::{CellErrorType, Data, ExcelDateTime, ExcelDateTimeType, Reader, SheetType, Xlsx};
 use common::{analyst, n};
 use oxl_engine::{
-    columns, load_file, relation, sources, xlsx_cell_text, Case, FileOptions, TimeSemantics,
-    TypeOrigin, MAX_XLSX_BYTES,
+    columns, conversion_counts, declare_type, load_file, page_view, relation, sources,
+    xlsx_cell_text, Case, FileOptions, GridState, PageOptions, SearchState, SqlType, TimeSemantics,
+    TypeOrigin, MAX_XLSX_BYTES, MAX_XLSX_CELLS, MAX_XLSX_EXPANDED_BYTES,
 };
 use oxl_fixtures::{loose_fw_csv, new_case, xlsx_file};
 use std::collections::BTreeSet;
@@ -57,6 +58,18 @@ fn nothing_loaded(case: &Case) {
         ),
         0
     );
+}
+
+fn grid(relation: &str) -> GridState {
+    GridState {
+        relation: relation.into(),
+        chips: Vec::new(),
+        search: SearchState::default(),
+        hosts: Vec::new(),
+        sort: Vec::new(),
+        columns: None,
+        highlight: Vec::new(),
+    }
 }
 
 /// The fixture itself, read back through calamine rather than the loader:
@@ -125,7 +138,7 @@ fn xlsx_loads_its_first_sheet_as_text() {
     let r = load_file(&mut case, &path, FileOptions::default(), None, &analyst()).unwrap();
     assert_eq!(
         (r.relations[0].name.as_str(), r.relations[0].rows),
-        ("fw_export_xlsx", 3)
+        ("fw_export_xlsx_log", 3)
     );
     for (time, action, src) in [
         ("2026-01-05T02:14:00", "allow", "203.0.113.7"),
@@ -136,7 +149,7 @@ fn xlsx_loads_its_first_sheet_as_text() {
             n(
                 &case,
                 &format!(
-                    "select count(*) from fw_export_xlsx where \"Time\" = '{time}' \
+                    "select count(*) from fw_export_xlsx_log where \"Time\" = '{time}' \
                      and \"Action\" = '{action}' and \"Src\" = '{src}'"
                 )
             ),
@@ -147,12 +160,12 @@ fn xlsx_loads_its_first_sheet_as_text() {
     assert_eq!(
         n(
             &case,
-            "select count(*) from fw_export_xlsx where typeof(\"Time\") = 'VARCHAR' \
+            "select count(*) from fw_export_xlsx_log where typeof(\"Time\") = 'VARCHAR' \
              and \"Time__typed\" is not null"
         ),
         3
     );
-    let cols = columns(&case, "fw_export_xlsx").unwrap();
+    let cols = columns(&case, "fw_export_xlsx_log").unwrap();
     let time = cols.iter().find(|c| c.name == "Time").unwrap();
     assert_eq!(
         (
@@ -167,12 +180,41 @@ fn xlsx_loads_its_first_sheet_as_text() {
         )
     );
     assert_eq!(
-        relation(&case, "fw_export_xlsx")
+        relation(&case, "fw_export_xlsx_log")
             .unwrap()
             .primary_time
             .as_deref(),
         Some("Time")
     );
+    // As the grid shows it: the column is `unknown` (the app's `?tz`
+    // badge), so no cell is converted into the display zone, and every
+    // cell's text is the workbook's, not a failure.
+    let page = page_view(
+        &case,
+        &grid("fw_export_xlsx_log"),
+        1000,
+        0,
+        &PageOptions {
+            zone: "America/New_York".into(),
+            rules: Vec::new(),
+        },
+    )
+    .unwrap();
+    let t = page.columns.iter().position(|c| c.name == "Time").unwrap();
+    assert_eq!(
+        (page.columns[t].sql_type, page.columns[t].time_semantics),
+        (Some(SqlType::Timestamp), Some(TimeSemantics::Unknown))
+    );
+    let shown: Vec<(Option<&str>, Option<&str>, bool)> = page
+        .cells
+        .iter()
+        .map(|r| (r[t].text.as_deref(), r[t].display.as_deref(), r[t].failed))
+        .collect();
+    assert_eq!(shown.len(), 3);
+    for (text, display, failed) in shown {
+        assert!(text.is_some_and(|t| t.starts_with("2026-01-0")), "{text:?}");
+        assert_eq!((display, failed), (None, false), "{text:?}");
+    }
     let src = sources(&case).unwrap();
     assert_eq!(src.len(), 1);
     assert_eq!(src[0].kind, "file");
@@ -491,6 +533,15 @@ fn the_cell_text_conversion_is_total() {
     assert_eq!(date(2_958_466.0, false), "2958466");
     assert_eq!(date(-1.0, false), "-1");
     assert_eq!(date(f64::NAN, false), "NaN");
+    // Serial 60 of the 1900 system is Excel's phantom 1900-02-29 (Lotus
+    // 1-2-3's leap-year bug, kept for compatibility): no such day, so the
+    // cell keeps its number. 59 and 61 are the days either side of it, and
+    // 60 in the 1904 system is a real day.
+    assert_eq!(date(59.0, false), "1900-02-28T00:00:00");
+    assert_eq!(date(60.0, false), "60");
+    assert_eq!(date(60.5, false), "60.5");
+    assert_eq!(date(61.0, false), "1900-03-01T00:00:00");
+    assert_eq!(date(60.0, true), "1904-03-01T00:00:00");
 
     let duration = |v: f64| {
         xlsx_cell_text(&Data::DateTime(ExcelDateTime::new(
@@ -546,4 +597,297 @@ fn the_cell_text_conversion_is_total() {
         "2026-01-05T02:14:00"
     );
     assert_eq!(xlsx_cell_text(&Data::DurationIso("PT1H".into())), "PT1H");
+}
+
+/// Two sheets of one workbook are two sources: each loads, as a relation
+/// named after the file and the sheet; loading either sheet again, by name
+/// or as the first sheet, is refused.
+#[test]
+fn two_sheets_of_one_workbook_both_load() {
+    let (d, mut case) = fresh();
+    let path = xlsx_file(d.path());
+    let first = load_file(&mut case, &path, FileOptions::default(), None, &analyst()).unwrap();
+    let other = load_file(
+        &mut case,
+        &path,
+        FileOptions::default(),
+        Some("other".into()),
+        &analyst(),
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            first.relations[0].name.as_str(),
+            first.relations[0].rows,
+            other.relations[0].name.as_str(),
+            other.relations[0].rows
+        ),
+        ("fw_export_xlsx_log", 3, "fw_export_xlsx_other", 1)
+    );
+    assert_eq!(n(&case, "select count(*) from fw_export_xlsx_log"), 3);
+    assert_eq!(n(&case, "select count(*) from fw_export_xlsx_other"), 1);
+    for sheet in [Some("log".to_string()), None, Some("other".to_string())] {
+        let (c, m) = code(load_file(
+            &mut case,
+            &path,
+            FileOptions::default(),
+            sheet.clone(),
+            &analyst(),
+        ));
+        assert_eq!(c, "refused", "{sheet:?}: {m}");
+        assert!(m.contains("already in this case"), "{m}");
+    }
+    assert_eq!(n(&case, "select count(*) from ox.source"), 2);
+}
+
+/// A workbook rewritten with every entry of the fixture but one: `name`
+/// holds `replace(text)` instead. Built with the tests' own zip writer.
+fn rewritten(from: &Path, to: &Path, name: &str, replace: impl Fn(&str) -> String) {
+    let mut src = zip::ZipArchive::new(std::fs::File::open(from).unwrap()).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    let mut seen = false;
+    for i in 0..src.len() {
+        let mut entry = src.by_index(i).unwrap();
+        let entry_name = entry.name().to_string();
+        let mut text = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut text).unwrap();
+        if entry_name == name {
+            seen = true;
+            text = replace(std::str::from_utf8(&text).unwrap()).into_bytes();
+        }
+        out.start_file(entry_name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut out, &text).unwrap();
+    }
+    out.finish().unwrap();
+    assert!(seen, "no {name} in the fixture");
+}
+
+/// The value of the attribute `attr` of the `<sst>` element, replaced.
+fn with_sst_attr(xml: &str, attr: &str, value: &str) -> String {
+    let at = xml.find(&format!(" {attr}=\"")).expect("the attribute") + attr.len() + 3;
+    let end = at + xml[at..].find('"').unwrap();
+    format!("{}{value}{}", &xml[..at], &xml[end..])
+}
+
+/// calamine reserves room for `uniqueCount` shared strings when it opens a
+/// workbook, before any sheet is read: 2^31 of them is 48 GiB the process
+/// cannot recover from. A count the shared-strings part's bytes cannot
+/// hold, `uniqueCount` or `count`, is refused before calamine opens the
+/// workbook; the fixture's own counts load (the other tests).
+#[test]
+fn a_shared_string_count_past_its_bytes_is_refused_before_reading() {
+    let (d, mut case) = fresh();
+    let fixture = xlsx_file(d.path());
+    for (attr, file) in [("uniqueCount", "unique.xlsx"), ("count", "count.xlsx")] {
+        let book = d.path().join(file);
+        rewritten(&fixture, &book, "xl/sharedStrings.xml", |xml| {
+            with_sst_attr(xml, attr, "2147483648")
+        });
+        let (c, m) = code(load_file(
+            &mut case,
+            &book,
+            FileOptions::default(),
+            None,
+            &analyst(),
+        ));
+        assert_eq!(c, "invalid", "{attr}: {m}");
+        assert!(
+            m.contains(file) && m.contains(&format!("{attr} 2147483648")),
+            "{m}"
+        );
+        nothing_loaded(&case);
+    }
+}
+
+/// The zip's headers state each entry's expanded size. Patch both copies
+/// (the local header and the central directory) of every entry's to `size`.
+fn declare_sizes(path: &Path, size: u32) {
+    let mut bytes = std::fs::read(path).unwrap();
+    let mut at = 0;
+    while let Some(found) = bytes[at..]
+        .windows(4)
+        .position(|w| w == b"PK\x03\x04" || w == b"PK\x01\x02")
+    {
+        let start = at + found;
+        // The uncompressed size: offset 22 of a local header, 24 of a
+        // central-directory header (APPNOTE.TXT 4.3.7 and 4.3.12).
+        let field = if bytes[start + 2] == 3 {
+            start + 22
+        } else {
+            start + 24
+        };
+        bytes[field..field + 4].copy_from_slice(&size.to_le_bytes());
+        at = start + 4;
+    }
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// A small archive whose entries declare more expanded bytes than
+/// `MAX_XLSX_EXPANDED_BYTES` (1 GiB), one entry alone or two together, is
+/// refused on its central directory before anything is decompressed or
+/// calamine is called.
+#[test]
+fn an_entry_declaring_a_huge_size_is_refused_before_reading() {
+    assert_eq!(MAX_XLSX_EXPANDED_BYTES, 1 << 30);
+    let (d, mut case) = fresh();
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (file, entries, size, says) in [
+        (
+            "one.xlsx",
+            1,
+            0xFFFF_FFFE_u32,
+            "xl/e0.xml declares 4294967294 bytes",
+        ),
+        ("two.xlsx", 2, 0x2800_0000_u32, "declare 1342177280 bytes"),
+    ] {
+        let book = d.path().join(file);
+        let mut out = zip::ZipWriter::new(std::fs::File::create(&book).unwrap());
+        for e in 0..entries {
+            out.start_file(format!("xl/e{e}.xml"), stored).unwrap();
+            std::io::Write::write_all(&mut out, b"<x/>").unwrap();
+        }
+        out.finish().unwrap();
+        declare_sizes(&book, size);
+        let (c, m) = code(load_file(
+            &mut case,
+            &book,
+            FileOptions::default(),
+            None,
+            &analyst(),
+        ));
+        assert_eq!(c, "invalid", "{file}: {m}");
+        assert!(
+            m.contains(file) && m.contains(says) && m.contains("1 GiB"),
+            "{m}"
+        );
+        nothing_loaded(&case);
+    }
+}
+
+/// An entry that declares a few bytes but inflates to more (a zip bomb:
+/// 1 GiB and a MiB of zeros deflates to about a megabyte) is refused while
+/// it is inflated, before calamine opens the workbook: the zip reader stops
+/// at the size the entry declared, which the pre-flight has bounded (and the
+/// pre-flight's own count stops at `MAX_XLSX_EXPANDED_BYTES` besides).
+#[test]
+fn an_entry_inflating_past_its_declared_size_is_refused() {
+    let (d, mut case) = fresh();
+    let book = d.path().join("bomb.xlsx");
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&book).unwrap());
+    out.start_file(
+        "xl/sharedStrings.xml",
+        zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated),
+    )
+    .unwrap();
+    let zeros = vec![0u8; 1 << 20];
+    for _ in 0..1025 {
+        std::io::Write::write_all(&mut out, &zeros).unwrap();
+    }
+    out.finish().unwrap();
+    assert!(std::fs::metadata(&book).unwrap().len() < 8 << 20);
+    // It declares 100 bytes, in both of its headers.
+    declare_sizes(&book, 100);
+    let (c, m) = code(load_file(
+        &mut case,
+        &book,
+        FileOptions::default(),
+        None,
+        &analyst(),
+    ));
+    assert_eq!(c, "invalid", "{m}");
+    assert!(
+        m.contains("bomb.xlsx") && m.contains("larger than its declared uncompressed size"),
+        "{m}"
+    );
+    nothing_loaded(&case);
+}
+
+/// calamine turns a sheet into one dense rectangle from its first used
+/// cell to its last: two cells at opposite corners of a sheet are 17
+/// billion. A sheet whose cells span more than `MAX_XLSX_CELLS` is refused
+/// without that rectangle being built.
+#[test]
+fn a_sheet_spanning_more_cells_than_the_cap_is_refused() {
+    assert_eq!(MAX_XLSX_CELLS, 20_000_000);
+    let (d, mut case) = fresh();
+    let book = d.path().join("corners.xlsx");
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    let sheet = wb.add_worksheet();
+    sheet.write_string(0, 0, "A").unwrap();
+    sheet.write_string(1_048_575, 16_383, "far").unwrap();
+    wb.save(&book).unwrap();
+    let (c, m) = code(load_file(
+        &mut case,
+        &book,
+        FileOptions::default(),
+        None,
+        &analyst(),
+    ));
+    assert_eq!(c, "invalid", "{m}");
+    assert!(
+        m.contains("corners.xlsx") && m.contains("17179869184 cells"),
+        "{m}"
+    );
+    nothing_loaded(&case);
+}
+
+/// A date column holding Excel's phantom 1900-02-29 (serial 60): that cell
+/// keeps its number, `60`, and the others their ISO text. DuckDB's sniffer
+/// cannot read `60` as a timestamp, so the column is sniffed as text, as a
+/// CSV with one such cell would be; typed by the analyst, the other dates
+/// convert and the `60` is the one conversion failure.
+#[test]
+fn excels_phantom_leap_day_keeps_its_number() {
+    let (d, mut case) = fresh();
+    let book = d.path().join("leap.xlsx");
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    let date = rust_xlsxwriter::Format::new().set_num_format("yyyy-mm-dd hh:mm:ss");
+    let sheet = wb.add_worksheet();
+    sheet.write_string(0, 0, "When").unwrap();
+    for (row, serial) in [(1, 46_027.25), (2, 60.0), (3, 46_028.5)] {
+        sheet
+            .write_number_with_format(row, 0, serial, &date)
+            .unwrap();
+    }
+    wb.save(&book).unwrap();
+    load_file(&mut case, &book, FileOptions::default(), None, &analyst()).unwrap();
+    let texts = case
+        .scalar_text("select string_agg(\"When\", '|' order by \"When\") from leap_xlsx_sheet1")
+        .unwrap();
+    assert_eq!(
+        texts.as_deref(),
+        Some("2026-01-05T06:00:00|2026-01-06T12:00:00|60")
+    );
+    let when = columns(&case, "leap_xlsx_sheet1")
+        .unwrap()
+        .into_iter()
+        .find(|c| c.name == "When")
+        .unwrap();
+    assert_eq!((when.typed_column, when.sql_type), (None, None));
+
+    declare_type(
+        &mut case,
+        "leap_xlsx_sheet1",
+        "When",
+        SqlType::Timestamp,
+        Some(TimeSemantics::Unknown),
+        &analyst(),
+    )
+    .unwrap();
+    assert_eq!(
+        n(
+            &case,
+            "select count(*) from leap_xlsx_sheet1 where \"When__typed\" is not null"
+        ),
+        2
+    );
+    let failures: Vec<(String, u64)> = conversion_counts(&case)
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.column, c.failures))
+        .collect();
+    assert_eq!(failures, [("When".to_string(), 1)]);
 }

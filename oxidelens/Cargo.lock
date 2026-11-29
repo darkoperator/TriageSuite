@@ -3135,6 +3135,7 @@ dependencies = [
  "triage-testkit",
  "ts-rs",
  "zip 8.6.0",
+ "zip 9.9.0",
 ]
 
 [[package]]

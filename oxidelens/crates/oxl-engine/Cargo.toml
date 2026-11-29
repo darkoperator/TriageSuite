@@ -25,6 +25,8 @@ csv.workspace = true
 rust_xlsxwriter.workspace = true
 # XLSX loose files (load/xlsx.rs).
 calamine.workspace = true
+# Its zip, for the pre-flight that bounds what a workbook expands to.
+xlsx-zip.workspace = true
 # TypeScript bindings of the app's contract types, only with feature `ts`.
 ts-rs = { workspace = true, optional = true }
 
