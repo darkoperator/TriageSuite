@@ -138,11 +138,21 @@ describe("a reveal that has gone stale is dropped", () => {
         answered += 1;
       }
     });
+    // The offset's answer is seen to settle, so the re-sort comes after the grid holds its target (final review Minor:
+    // a fixed wait here let a loaded run re-sort first, and the test then passed or failed by the clock).
+    let offsetAnswered = false;
+    overrideCommand("grid_row_offset", async (a) => {
+      try {
+        return await mockCall("grid_row_offset", a as Record<string, unknown>);
+      } finally {
+        offsetAnswered = true;
+      }
+    });
     const { ctx } = await context({ pendingRow: { tabId: events.id, rowId: ROW }, clearPendingRow: vi.fn() });
     const user = userEvent.setup();
     show(ctx, events);
-    await waitFor(() => expect(callsOf("grid_row_offset")).toHaveLength(1));
-    await settle(100); // the offset has been answered and is waiting for the row count
+    await waitFor(() => expect(offsetAnswered).toBe(true));
+    await act(async () => {}); // the answer's continuation has run: the target is held, waiting for the row count
     const header = screen.getAllByRole("columnheader").find((h) => h.querySelector(".col-name")?.textContent === "EventId")!;
     await user.click(header);
     await waitFor(() => expect(callsOf("grid_page").some((c) => (c.args as { state: GridState }).state.sort.length > 0)).toBe(true));
@@ -151,7 +161,7 @@ describe("a reveal that has gone stale is dropped", () => {
     await waitFor(() => expect(answered).toBe(callsOf("grid_counts").length));
     expect(answered).toBeGreaterThanOrEqual(2);
     await waitFor(() => expect(document.querySelector("[aria-rowcount]")?.getAttribute("aria-rowcount")).toBe("5001"));
-    await settle(50); // the effects that follow the row count have run
+    await act(async () => {}); // the effects that follow the row count have run
     expect(answered).toBe(callsOf("grid_counts").length);
     expect(focusedRow()).toBeNull();
     expect(scroller().scrollTop).toBe(0);
