@@ -203,8 +203,8 @@ fn expected_check_rows(check: &str) -> Vec<&'static str> {
             "WS01|Security|12|2026-01-01T00:00:00.000000Z|2026-01-05T00:00:00.000000Z|345600|Application|8208000",
         ],
         "blackout_gap" => vec![
-            "WS01|aligned|Microsoft-Windows-Sysmon/Operational, Security, System|2026-01-02T00:00:00.000000Z|2026-01-03T02:00:00.000000Z|93600|∅",
-            "WS01|single_channel|Security|2026-01-03T06:00:00.000000Z|2026-01-04T12:00:00.000000Z|108000|Microsoft-Windows-Sysmon/Operational, System",
+            "WS01|aligned|Microsoft-Windows-Sysmon/Operational, Security, System|2026-01-02T00:00:00.000000Z|2026-01-03T02:00:00.000000Z|93600|∅|2026-01-01T23:00:00.000000Z|2026-01-03T03:00:00.000000Z",
+            "WS01|single_channel|Security|2026-01-03T06:00:00.000000Z|2026-01-04T12:00:00.000000Z|108000|Microsoft-Windows-Sysmon/Operational, System|2026-01-03T05:00:00.000000Z|2026-01-04T13:00:00.000000Z",
         ],
         "record_gap" => vec![
             r"WS01|C:\Windows\System32\winevt\Logs\Security.evtx|4|8|3|2026-01-03T02:00:00.000000Z|2026-01-03T02:33:20.000000Z|1",

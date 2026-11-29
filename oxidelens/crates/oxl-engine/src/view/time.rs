@@ -187,6 +187,61 @@ pub fn date_range_chip(
     })
 }
 
+/// A date-range chip on the timestamp `column` from the instant `from` to
+/// the instant `to`, both included, each the R1 text a query returned for
+/// that column: how the engine itself opens a range it found (a Needs
+/// attention finding), where `date_range_chip` takes what an analyst typed.
+/// The filter compares the instants as they are, so no local time is
+/// resolved and none can be refused as repeated or skipped. The label shows
+/// them on `zone`'s clock when the column `converts` (a `utc` column), and
+/// as written otherwise, as `date_range_chip`'s does. `id` is the caller's,
+/// which must be unique among the chips it is sent with.
+pub(crate) fn instant_range_chip(
+    column: &str,
+    from: &str,
+    to: &str,
+    zone: &str,
+    converts: bool,
+    id: &str,
+) -> Chip {
+    let leaf = |op: Op, value: &str| {
+        FilterNode::Leaf(Leaf {
+            column: column.to_string(),
+            op,
+            value: Value::String(value.to_string()),
+            case_sensitive: false,
+        })
+    };
+    let clock = if converts { zone } else { "(as written)" };
+    Chip {
+        id: id.to_string(),
+        label: label(
+            column,
+            Some(&instant_shown(from, zone, converts)),
+            Some(&instant_shown(to, zone, converts)),
+            clock,
+        ),
+        enabled: true,
+        origin: ChipOrigin::DateRange,
+        filter: FilterNode::And(vec![leaf(Op::Gte, from), leaf(Op::Lte, to)]),
+    }
+}
+
+/// The R1 text `r1` as the analyst reads it: on `zone`'s clock when the
+/// column it came from `converts`, as written otherwise; `YYYY-MM-DD
+/// HH:MM:SS`, with the fraction only when it is not zero. Text that is not
+/// R1 comes back as it is.
+pub(crate) fn instant_shown(r1: &str, zone: &str, converts: bool) -> String {
+    let clock = if converts { zone } else { "UTC" };
+    // A whole second is shown without its six zeros: the text up to the
+    // seconds, then `Z`.
+    let whole = r1
+        .strip_suffix(".000000Z")
+        .map(|seconds| format!("{seconds}Z"));
+    zone::render_utc_text(whole.as_deref().unwrap_or(r1), clock)
+        .map_or_else(|| r1.to_string(), |r| r.local)
+}
+
 /// The UTC instant (R1) a typed bound stands for: on `zone`'s clock for a
 /// column that converts, else as written (as if UTC, which has no gap and
 /// no repeated hour).

@@ -47,6 +47,7 @@ pub use saved::{
 };
 pub use split::{split_value, ValuePart, MAX_PARTS};
 pub use time::{date_range_chip, groups_view, histogram_view, GroupView};
+pub(crate) use time::{instant_range_chip, instant_shown};
 pub use values::{values, ValueCount, ValueOrder};
 
 use crate::case::Case;
