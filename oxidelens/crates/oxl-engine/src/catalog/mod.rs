@@ -225,14 +225,55 @@ pub fn relation(case: &Case, name: &str) -> Result<RelationInfo> {
     read_relation(case.conn(), name)
 }
 
-/// The catalogued columns of `relation`, in display order. Physical
-/// companions (`__text`, `__typed`) and the engine's `_ox_*` columns are not
-/// columns of their own: they are reached through a column's `text_column`
-/// and `typed_column`.
+/// The columns of `relation`'s active view, as the catalog describes them,
+/// in display order. Physical companions (`__text`, `__typed`) and the
+/// engine's `_ox_*` columns are not columns of their own: they are reached
+/// through a column's `text_column` and `typed_column`.
+///
+/// The catalog keeps every column any source ever brought, but a column
+/// only a superseded or removed source had is in no active arm, so the view
+/// (what a query binds) lacks it. This lists exactly the columns the view
+/// has (final review I3): a column advertised here can be named in SQL. A
+/// relation with no active source has no view and no columns. A row of a
+/// superseded source is read with every catalogued column
+/// (`catalogued_columns`).
 pub fn columns(case: &Case, relation: &str) -> Result<Vec<ColumnInfo>> {
     let conn = case.conn();
     require_relation(conn, relation)?;
+    let present = view_column_names(conn, relation)?;
+    Ok(read_columns(conn, relation)?
+        .into_iter()
+        .filter(|c| present.contains(&c.text_column.to_lowercase()))
+        .collect())
+}
+
+/// Every catalogued column of `relation`, the ones its active view lacks
+/// included: for a row read from its own source table, which may be one
+/// that was superseded and has a column no active source has.
+pub(crate) fn catalogued_columns(case: &Case, relation: &str) -> Result<Vec<ColumnInfo>> {
+    let conn = case.conn();
+    require_relation(conn, relation)?;
     read_columns(conn, relation)
+}
+
+/// The columns of `relation`'s view in `main`, lower-cased (DuckDB binds
+/// names without regard to ASCII case); none when it has no view.
+pub(crate) fn view_column_names(conn: &Connection, relation: &str) -> Result<BTreeSet<String>> {
+    let exists: i64 = conn.query_row(
+        "SELECT count(*) FROM duckdb_views() WHERE schema_name = 'main' AND view_name = ?",
+        params![relation],
+        |r| r.get(0),
+    )?;
+    if exists == 0 {
+        return Ok(BTreeSet::new());
+    }
+    Ok(conn
+        .prepare(&format!(
+            "SELECT lower(column_name) FROM (DESCRIBE SELECT * FROM main.{})",
+            quote_ident(relation)
+        ))?
+        .query_map([], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?)
 }
 
 /// The comments DuckDB holds on the columns of `relation`'s view, by column

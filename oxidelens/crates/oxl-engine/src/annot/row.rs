@@ -229,7 +229,7 @@ fn read_data(case: &Case, row: &LocatedRow) -> Result<RowData> {
     let conn = case.conn();
     let row_id = row.row_id;
     let relation = catalog::relation(case, &row.relation)?;
-    let columns = catalog::columns(case, &row.relation)?;
+    let columns = catalog::catalogued_columns(case, &row.relation)?;
     // A column only another source brought is absent from this table.
     let present = physical_columns(conn, &source_schema(row.source_id), &row.relation)?;
     let has = |name: &str| present.contains(&name.to_lowercase());

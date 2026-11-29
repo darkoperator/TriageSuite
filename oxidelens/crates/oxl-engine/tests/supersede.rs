@@ -1081,6 +1081,80 @@ fn the_raw_view_shows_a_column_only_a_superseded_run_had_as_null() {
     assert_eq!(n(&case, "select count(*) from raw_petriage_timeline"), 5);
 }
 
+/// Final review I3: no active source has `ExecutableName` any more, so the
+/// active view (what a query binds) lacks it, and the catalog's advertised
+/// columns (`columns()`) lack it too: every column advertised can be named
+/// in SQL, as a notebook query or a saved workflow names it. The physical
+/// columns of the advertised ones are exactly the view's, but for the
+/// engine's own `_ox_*`. A superseded row still shows the column in its
+/// detail, read from its own table. Turns red if `columns()` lists a column
+/// the view lacks again.
+#[test]
+fn the_catalog_advertises_exactly_the_columns_the_active_view_has() {
+    let (_d, case) = rerun_without_executable_name();
+    let advertised = oxl_engine::columns(&case, "petriage_timeline").unwrap();
+    assert!(!advertised.iter().any(|c| c.name == "ExecutableName"));
+    let physical: std::collections::BTreeSet<String> = advertised
+        .iter()
+        .flat_map(|c| {
+            [
+                Some(c.name.clone()),
+                Some(c.text_column.clone()),
+                c.typed_column.clone(),
+            ]
+            .into_iter()
+            .flatten()
+        })
+        .collect();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let sql = |text: &str| {
+        oxl_engine::query_sql_on(
+            &case,
+            text,
+            10,
+            0,
+            std::time::Duration::from_secs(30),
+            &cancel,
+        )
+    };
+    let view: std::collections::BTreeSet<String> = sql("SELECT * FROM petriage_timeline LIMIT 0")
+        .unwrap()
+        .columns
+        .into_iter()
+        .collect();
+    let engine: std::collections::BTreeSet<String> = view
+        .iter()
+        .filter(|c| c.starts_with("_ox_"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        view.difference(&engine)
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>(),
+        physical
+    );
+    // Every advertised column binds, through the app's SQL path.
+    for c in &advertised {
+        let text = format!("SELECT \"{}\" FROM petriage_timeline LIMIT 1", c.name);
+        sql(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
+    }
+
+    // The superseded source's row keeps its cell in its own detail.
+    let old = n(
+        &case,
+        "SELECT _ox_row FROM src_1.petriage_timeline \
+         WHERE ExecutableName = 'SVCH0ST.EXE' AND _triage_host = 'WS01'",
+    );
+    let detail = oxl_engine::row_detail(&case, old).unwrap();
+    assert!(
+        detail
+            .fields
+            .iter()
+            .any(|(name, _)| name == "ExecutableName"),
+        "{:?}",
+        detail.fields
+    );
+}
 /// A pivot reads the columns of every view at once instead of describing
 /// each view, and must come to the same answer: a column no active source
 /// has reads as empty, where naming it in the view would fail to bind.

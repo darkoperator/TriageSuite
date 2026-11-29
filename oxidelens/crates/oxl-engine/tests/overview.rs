@@ -461,16 +461,19 @@ fn superseded_rows_are_left_out() {
     );
     assert_eq!(evtx.latest.as_deref(), Some("2026-01-05T02:33:20.461000Z"));
     // The later rows type TimeCreated and EventId: the view has no
-    // EventRecordId now, so it is not counted, though the catalog still
-    // lists it (a carry for the final review, outside this task).
+    // EventRecordId now, so it is not counted, and the catalog's advertised
+    // columns agree with the view (final review I3: they listed it).
     assert_eq!(evtx.typed, 2);
     assert_eq!(view_typed(&case, "evtxtriage_events"), 2);
-    let catalogued = oxl_engine::columns(&case, "evtxtriage_events")
-        .unwrap()
-        .iter()
-        .filter(|c| c.typed_column.is_some())
-        .count();
-    assert_eq!(catalogued, 3, "the catalog's own count, for the carry");
+    let advertised = oxl_engine::columns(&case, "evtxtriage_events").unwrap();
+    assert_eq!(
+        advertised
+            .iter()
+            .filter(|c| c.typed_column.is_some())
+            .count(),
+        2
+    );
+    assert!(!advertised.iter().any(|c| c.name == "EventRecordId"));
     // The later run's one time that does not convert, and none of the
     // first run's.
     assert_eq!(evtx.conversion_failures, 1);

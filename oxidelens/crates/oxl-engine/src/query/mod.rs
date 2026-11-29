@@ -484,21 +484,7 @@ pub(crate) fn probe_regex(conn: &Connection, pattern: &str, case_sensitive: bool
 /// describes the view; empty when the relation has no view (it has no
 /// active source). `view_columns` reads the same for every relation at once.
 fn described_columns(conn: &Connection, relation: &RelationInfo) -> Result<BTreeSet<String>> {
-    let exists: i64 = conn.query_row(
-        "SELECT count(*) FROM duckdb_views() WHERE schema_name = 'main' AND view_name = ?",
-        params![relation.name],
-        |r| r.get(0),
-    )?;
-    if exists == 0 {
-        return Ok(BTreeSet::new());
-    }
-    Ok(conn
-        .prepare(&format!(
-            "SELECT lower(column_name) FROM (DESCRIBE SELECT * FROM main.{})",
-            quote_ident(&relation.name)
-        ))?
-        .query_map([], |r| r.get(0))?
-        .collect::<std::result::Result<_, _>>()?)
+    catalog::view_column_names(conn, &relation.name)
 }
 
 /// `(SELECT <catalogued physical columns>, _ox_row FROM main."<relation>")

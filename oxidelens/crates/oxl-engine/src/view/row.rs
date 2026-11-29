@@ -103,7 +103,7 @@ pub fn row_view(case: &Case, row_id: i64, zone: &str) -> Result<RowView> {
     let detail = row_detail(case, row_id)?;
     let has_data = !detail.fields.is_empty() && detail.standing != Some(RowStanding::Removed);
     let columns = if has_data {
-        catalog::columns(case, &detail.relation)?
+        catalog::catalogued_columns(case, &detail.relation)?
     } else {
         Vec::new()
     };
@@ -346,7 +346,7 @@ pub fn cell_value(case: &Case, row_id: i64, column: &str) -> Result<CellValue> {
             row.source_id
         )));
     }
-    let columns = catalog::columns(case, &row.relation)?;
+    let columns = catalog::catalogued_columns(case, &row.relation)?;
     let info = columns.iter().find(|c| c.name == column).ok_or_else(|| {
         EngineError::NotFound(format!("{} has no column {column:?}", row.relation))
     })?;
