@@ -46,6 +46,9 @@
   --agent-bg: #2a2240;
   --ok: #7dd3a8;
   --ok-bg: #14332a;
+  /* Danger: a failure or a red finding (the Overview's "failed" cells, the ■ severity). Not a mark colour. */
+  --danger: #f0565b;
+  --danger-bg: rgba(240, 86, 91, 0.1);
   --in-progress: #38bdf8;
   --in-progress-bg: #0f2f3d;
 
@@ -111,6 +114,8 @@
   --agent-bg: #ece6fb;
   --ok: #1d7a53;
   --ok-bg: #dff3e9;
+  --danger: #c8343a;
+  --danger-bg: rgba(240, 86, 91, 0.12);
   --in-progress: #0b7db0;
   --in-progress-bg: #dcf0fa;
 

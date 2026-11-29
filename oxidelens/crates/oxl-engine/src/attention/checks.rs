@@ -687,8 +687,33 @@ fn tool_row<'a>(r: &'a Row<'_>) -> Result<(&'a str, &'a str, FindingOpen)> {
         source_id: r.int("source_id")?,
         host: host.to_string(),
         tool: tool.to_string(),
+        error: r.get("error").map(str::to_string),
+        reason_samples: reason_samples(r.get("reason_samples")),
+        records: r.get("records").and_then(|v| v.parse().ok()).unwrap_or(0),
+        failed: r.get("failed").and_then(|v| v.parse().ok()).unwrap_or(0),
     };
     Ok((host, tool, open))
+}
+
+/// The most reason samples a tool log carries.
+const MAX_REASON_SAMPLES: usize = 20;
+
+/// A manifest's `reason_samples` (JSON text, as the check's query returns
+/// it) as display lines: the first `MAX_REASON_SAMPLES` entries of its
+/// array, each cut to `MAX_CHIP_LABEL` characters. The text came from a
+/// manifest the load already bounded; anything but an array is no samples.
+fn reason_samples(json: Option<&str>) -> Vec<String> {
+    let Some(Value::Array(items)) = json.and_then(|j| serde_json::from_str(j).ok()) else {
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .take(MAX_REASON_SAMPLES)
+        .map(|v| match v {
+            Value::String(s) => cut(&s, MAX_CHIP_LABEL),
+            other => cut(&other.to_string(), MAX_CHIP_LABEL),
+        })
+        .collect()
 }
 
 /// `tool_failed` (amber): "failed", with the manifest's error or the count
@@ -810,6 +835,33 @@ fn inventory_notes(ctx: &Ctx<'_>, rows: &[Row<'_>]) -> Result<Vec<Finding>> {
 mod tests {
     use super::*;
     use crate::notebook::{starter, starter_header};
+
+    /// A tool log carries at most 20 samples, each cut to the chip-label
+    /// cap; a sample that is not a string is its JSON text; anything but an
+    /// array (or no samples) is none.
+    #[test]
+    fn reason_samples_are_bounded() {
+        let many: Vec<String> = (0..25).map(|i| format!("s{i}")).collect();
+        let got = reason_samples(Some(&serde_json::to_string(&many).unwrap()));
+        assert_eq!(got.len(), MAX_REASON_SAMPLES);
+        assert_eq!((got[0].as_str(), got[19].as_str()), ("s0", "s19"));
+
+        let long = "x".repeat(MAX_CHIP_LABEL + 50);
+        let got = reason_samples(Some(&serde_json::to_string(&[&long]).unwrap()));
+        assert_eq!(got[0].chars().count(), MAX_CHIP_LABEL);
+        assert!(got[0].ends_with('…'));
+
+        assert_eq!(reason_samples(Some(r#"[3, {"a":1}]"#)), ["3", r#"{"a":1}"#]);
+        for none in [
+            None,
+            Some("null"),
+            Some("{}"),
+            Some("not json"),
+            Some("\"x\""),
+        ] {
+            assert!(reason_samples(none).is_empty(), "{none:?}");
+        }
+    }
 
     /// Each check's columns are its starter file's `-- columns:` line, and
     /// every check file has its function.

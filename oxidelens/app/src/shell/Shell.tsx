@@ -101,6 +101,10 @@ export default function Shell() {
   // Whether the shown dataset tab is grouped, as it says (`setGrouped`): the key strip follows it.
   const [grouped, setGrouped] = useState(false);
   const [store] = useState(() => new ScrollStore());
+  // The left pane's Datasets narrowed to one host (the Overview's *open datasets →*), and a request to focus them
+  // that rises with each ask, so asking twice for the same host still moves focus.
+  const [datasetHost, setDatasetHost] = useState<string | null>(null);
+  const [focusDatasets, setFocusDatasets] = useState(0);
   const zoneOffset = useZoneOffset(summary, change.generation);
   const readSeq = useRef(0);
 
@@ -297,6 +301,7 @@ export default function Shell() {
       store.replace(restored.scroll);
       setTabs(restored.state);
       setTabsCase(s.case_id);
+      setDatasetHost(null);
       setSummary(s);
       setError(null);
       setNote(null);
@@ -451,6 +456,14 @@ export default function Shell() {
   }, []);
 
   // ---- panes ------------------------------------------------------------------------------------------------------
+  const showHostDatasets = useCallback(
+    (host: string) => {
+      if (settingsRef.current?.left_pane !== "open") updateSettings({ left_pane: "open" });
+      setDatasetHost(host);
+      setFocusDatasets((n) => n + 1);
+    },
+    [updateSettings],
+  );
   const togglePane = useCallback(
     (side: "left_pane" | "right_pane") => {
       const cur = settingsRef.current?.[side];
@@ -467,11 +480,11 @@ export default function Shell() {
     () =>
       summary && settings
         ? {
-            summary, settings, change, openDataset: openTab, openScoped: openScopedTab, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setGridStatus, setRightPane, setGrouped, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram,
+            summary, settings, change, openDataset: openTab, openScoped: openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setGridStatus, setRightPane, setGrouped, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram,
             activeTab: tabs.tabs.find((t) => t.id === tabs.active) ?? null, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport,
           }
         : null,
-    [summary, settings, change, openTab, openScopedTab, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport],
+    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport],
   );
 
   const dismissNote = damaged && (
@@ -537,7 +550,7 @@ export default function Shell() {
         )}
         <div className="shell-main">
           {left === "open" ? (
-            <LeftPane summary={summary} sessions={sessions} onOpenDataset={openTab} onOpenSession={openSession} onOpenWorklist={openWorklist} onCollapse={() => togglePane("left_pane")} />
+            <LeftPane summary={summary} sessions={sessions} host={datasetHost} focusDatasets={focusDatasets} onClearHost={() => setDatasetHost(null)} onOpenDataset={openTab} onOpenSession={openSession} onOpenWorklist={openWorklist} onCollapse={() => togglePane("left_pane")} />
           ) : (
             <Rail side="left" counts={summary.mark_counts} onExpand={() => togglePane("left_pane")} />
           )}

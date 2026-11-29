@@ -65,6 +65,8 @@ pub const COMMANDS: &[&str] = &[
     "ioc_guess",
     "tactics",
     "display_zone_set",
+    "column_declare",
+    "primary_time_set",
     "grid_page",
     "grid_counts",
     "grid_groups",
@@ -281,6 +283,19 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         cmd!(c, ioc_guess(value: String) -> Option<IocType>),
         cmd!(c, tactics() -> Vec<String>),
         cmd!(c, display_zone_set(zone: String) -> ()),
+        cmd!(
+            c,
+            column_declare(
+                relation: String,
+                column: String,
+                sqlType: oxl_engine::ts::SqlTypeTs,
+                semantics: Option<oxl_engine::ts::TimeSemanticsTs>,
+            ) -> ()
+        ),
+        cmd!(
+            c,
+            primary_time_set(relation: String, column: Option<String>) -> ()
+        ),
         read!(
             c,
             grid_page(state: GridState, limit: u32, offset: u64, options: PageOptions) -> GridPage

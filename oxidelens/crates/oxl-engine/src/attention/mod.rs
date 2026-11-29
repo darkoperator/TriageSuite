@@ -103,6 +103,16 @@ pub enum FindingOpen {
         source_id: i64,
         host: String,
         tool: String,
+        /// The manifest's `error`; `None` when it gives none.
+        error: Option<String>,
+        /// The manifest's `reason_samples`: the first `MAX_REASON_SAMPLES`,
+        /// each cut to `MAX_CHIP_LABEL` characters (a sample that is not a
+        /// string is its JSON text).
+        reason_samples: Vec<String>,
+        /// The manifest's `records` and `failed`; 0 when it gives no whole
+        /// number for one.
+        records: u64,
+        failed: u64,
     },
     /// The inventory note dialog: `detail_json` as text, the entry exactly
     /// as source `source_id`'s `datasets.json` held it.

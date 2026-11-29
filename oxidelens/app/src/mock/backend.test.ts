@@ -275,6 +275,8 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   ioc_guess: { value: "203.0.113.7" },
   tactics: {},
   display_zone_set: { zone: "UTC" },
+  column_declare: { relation: "mock_events", column: "LocalTime", sqlType: "TIMESTAMP", semantics: "utc" },
+  primary_time_set: { relation: "mock_events", column: "TimeCreated" },
   grid_page: { ...q("g"), state: state(), limit: 5, offset: 0, options: opts },
   grid_counts: { ...q("g"), state: state() },
   grid_groups: { ...q("g"), state: state(), by: ["Channel"], parent: [], limit: 5, offset: 0, zone: "UTC" },

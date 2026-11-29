@@ -52,6 +52,8 @@ handlers![
     [cmd::case::commands] ioc_guess,
     [cmd::case::commands] tactics,
     [cmd::case::commands] display_zone_set,
+    [cmd::case::commands] column_declare,
+    [cmd::case::commands] primary_time_set,
     [cmd::grid::commands] grid_page,
     [cmd::grid::commands] grid_counts,
     [cmd::grid::commands] grid_groups,

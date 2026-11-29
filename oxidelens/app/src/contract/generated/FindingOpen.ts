@@ -13,4 +13,19 @@ date_range: [string, string] | null,
 /**
  * `date_range` on the display zone's clock.
  */
-date_range_shown: [string, string] | null, } | { "kind": "tool_log", source_id: number, host: string, tool: string, } | { "kind": "inventory", source_id: number, detail_json: string, } | { "kind": "declare_zone", relation: string, column: string, } | { "kind": "conversion_failures", relation: string, column: string, };
+date_range_shown: [string, string] | null, } | { "kind": "tool_log", source_id: number, host: string, tool: string, 
+/**
+ * The manifest's `error`; `None` when it gives none.
+ */
+error: string | null, 
+/**
+ * The manifest's `reason_samples`: the first `MAX_REASON_SAMPLES`,
+ * each cut to `MAX_CHIP_LABEL` characters (a sample that is not a
+ * string is its JSON text).
+ */
+reason_samples: Array<string>, 
+/**
+ * The manifest's `records` and `failed`; 0 when it gives no whole
+ * number for one.
+ */
+records: number, failed: number, } | { "kind": "inventory", source_id: number, detail_json: string, } | { "kind": "declare_zone", relation: string, column: string, } | { "kind": "conversion_failures", relation: string, column: string, };

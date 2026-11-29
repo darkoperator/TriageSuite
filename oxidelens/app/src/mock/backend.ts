@@ -80,7 +80,21 @@ interface MockRelation {
   firstId: number;
 }
 
+/** The relations as the case's catalog writes left them (`column_declare`, `primary_time_set`). */
 function relations(): MockRelation[] {
+  const edits = current?.catalog;
+  return baseRelations().map((r) => {
+    const e = edits?.get(r.info.name);
+    if (!e) return r;
+    return {
+      ...r,
+      info: e.primaryTime === undefined ? r.info : { ...r.info, primary_time: e.primaryTime },
+      columns: r.columns.map((c) => (Object.hasOwn(e.columns, c.name) ? { ...c, ...e.columns[c.name] } : c)),
+    };
+  });
+}
+
+function baseRelations(): MockRelation[] {
   return [
     {
       info: {
@@ -113,6 +127,8 @@ interface MockCase {
   /** The case's own notebook queries, by position (the starter set is the recorded one, read-only). */
   notebook: NotebookQuery[];
   nextNotebookId: number;
+  /** Catalog writes by relation: a primary time chosen, and columns declared. */
+  catalog: Map<string, { primaryTime?: string | null; columns: Record<string, Pick<ColumnMeta, "sql_type" | "time_semantics" | "origin">> }>;
 }
 
 function defaultSettings(): Settings {
@@ -219,6 +235,7 @@ function openMock(path: string, name: string): CaseSummary {
     records: rec.seedRecords(mockRows, analyst(), suspicious),
     notebook: fx.notebookList().filter((q) => q.set === "case"),
     nextNotebookId: 100,
+    catalog: new Map(),
   };
   syncMarks([...current.records.evidence.values()].flat().map((e) => e.row_id));
   generation += 1;
@@ -644,6 +661,38 @@ const handlers: Handlers = {
       theCase().displayZone = a.zone;
       return null;
     }),
+  // The engine's `declare_type` and `set_primary_time` refusals, worded as it words them.
+  column_declare: (a) => {
+    const rel = relationNamed(a.relation);
+    const col = rel.columns.find((c) => c.name === a.column) ?? fail("not_found", `${a.relation} has no column ${a.column}`);
+    const semantics = a.semantics ?? null;
+    if (a.sqlType === "TIMESTAMP" && semantics === null) fail("invalid", "a timestamp needs its time semantics: utc or unknown");
+    if (a.sqlType === "TIMESTAMP" && semantics === "local") fail("invalid", "local time semantics are not supported yet: declare utc or unknown");
+    if (a.sqlType !== "TIMESTAMP" && semantics !== null) fail("invalid", `time semantics apply only to a timestamp, not to ${a.sqlType}`);
+    if (col.origin === "suite") fail("invalid", `${a.relation}.${a.column} is already typed by the suite; its type cannot be redeclared`);
+    return write(["catalog"], () => {
+      const c = theCase();
+      const e = c.catalog.get(a.relation) ?? { columns: {} };
+      e.columns[a.column] = { sql_type: a.sqlType, time_semantics: semantics, origin: "analyst" };
+      c.catalog.set(a.relation, e);
+      return null;
+    });
+  },
+  primary_time_set: (a) => {
+    const rel = relationNamed(a.relation);
+    const column = a.column ?? null;
+    if (column !== null) {
+      const col = rel.columns.find((c) => c.name === column) ?? fail("not_found", `${a.relation} has no column ${column}`);
+      if (col.sql_type !== "TIMESTAMP") fail("invalid", `${a.relation}.${column} is not a timestamp; declare its type first`);
+    }
+    return write(["catalog"], () => {
+      const c = theCase();
+      const e = c.catalog.get(a.relation) ?? { columns: {} };
+      e.primaryTime = column;
+      c.catalog.set(a.relation, e);
+      return null;
+    });
+  },
 
   // the grid
   grid_page: (a) =>

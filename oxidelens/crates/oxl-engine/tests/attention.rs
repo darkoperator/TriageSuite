@@ -281,7 +281,11 @@ fn failed_and_empty_tools_are_listed() {
         FindingOpen::ToolLog {
             source_id: 1,
             host: "WS01".into(),
-            tool: "PETriage".into()
+            tool: "PETriage".into(),
+            error: Some("exit 5".into()),
+            reason_samples: vec!["PETriage exited with status 5".into()],
+            records: 0,
+            failed: 0,
         }
     );
     let empty = findings(&runs, "tool_empty");
@@ -298,7 +302,11 @@ fn failed_and_empty_tools_are_listed() {
         FindingOpen::ToolLog {
             source_id: 1,
             host: "WS01".into(),
-            tool: "SrumETriage".into()
+            tool: "SrumETriage".into(),
+            error: None,
+            reason_samples: vec![],
+            records: 0,
+            failed: 0,
         }
     );
 }

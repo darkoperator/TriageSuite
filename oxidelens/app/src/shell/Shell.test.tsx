@@ -148,8 +148,7 @@ describe("the open case", () => {
     expect(screen.getByRole("button", { name: "Open CSV…" })).toBeInTheDocument();
 
     const overview = screen.getByRole("tabpanel", { name: "Overview" });
-    expect(within(overview).getByRole("button", { name: "mock_events" })).toBeInTheDocument();
-    expect(within(overview).getByText("SRV01, WS01")).toBeInTheDocument();
+    expect(within(overview).getByRole("heading", { name: "Overview", level: 2 })).toBeInTheDocument();
 
     const left = screen.getByRole("complementary", { name: "Case" });
     expect(within(left).getByText("Marked rows")).toBeInTheDocument();
@@ -206,7 +205,7 @@ describe("the open case", () => {
 
   it("toggle_persists", async () => {
     const user = await openRecent();
-    await user.click(within(screen.getByRole("tabpanel", { name: "Overview" })).getByRole("button", { name: "mock_events" }));
+    await user.click(within(screen.getByRole("complementary", { name: "Case" })).getByRole("button", { name: /mock_events/ }));
     const toggle = await screen.findByRole("button", { name: "Histogram" });
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(await screen.findByRole("region", { name: "Histogram" })).toBeInTheDocument();
@@ -224,7 +223,7 @@ describe("the open case", () => {
 
   it("opens dataset tabs that close and move with the keyboard", async () => {
     const user = await openRecent();
-    await user.click(within(screen.getByRole("tabpanel", { name: "Overview" })).getByRole("button", { name: "mock_events" }));
+    await user.click(within(screen.getByRole("complementary", { name: "Case" })).getByRole("button", { name: /mock_events/ }));
     await screen.findByRole("tab", { name: /mock_events/, selected: true });
     await user.click(within(screen.getByRole("complementary", { name: "Case" })).getByRole("button", { name: /mock_hayabusa/ }));
     const hay = await screen.findByRole("tab", { name: /mock_hayabusa/, selected: true });
@@ -693,7 +692,8 @@ describe("untrusted names", () => {
 
     expect(document.querySelector("img")).toBeNull();
     expect(document.body.innerHTML).not.toContain("<img");
-    expect(screen.getAllByText(displaySafe(HOSTILE), { exact: false }).length).toBeGreaterThan(3);
+    // The top bar, the left pane and the tab (the Overview draws the engine's reads: overview/Overview.test.tsx).
+    expect(screen.getAllByText(displaySafe(HOSTILE), { exact: false }).length).toBeGreaterThanOrEqual(3);
     expect(document.body.textContent).toContain("\\u{202E}");
     expect(document.body.textContent).not.toContain("\u202E");
   });

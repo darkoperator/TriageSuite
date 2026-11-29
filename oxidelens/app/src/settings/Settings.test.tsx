@@ -72,7 +72,7 @@ describe("settings dialog", () => {
   it("font_size_scales_rows", async () => {
     const { user, dialog } = await openSettings();
     // A dataset grid behind the dialog: its virtual rows follow the font size, not a fixed 22 px.
-    await user.click(within(screen.getByRole("tabpanel", { name: "Overview" })).getByRole("button", { name: "mock_events" }));
+    await user.click(within(screen.getByRole("complementary", { name: "Case" })).getByRole("button", { name: /mock_events/ }));
     const metrics = async (rowH: number) => {
       const el = await waitFor(() => {
         const found = document.querySelector<HTMLElement>(".grid-body");

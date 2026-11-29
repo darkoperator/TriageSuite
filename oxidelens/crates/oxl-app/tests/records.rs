@@ -148,6 +148,9 @@ const OTHER_NON_READS: &[&str] = &[
     "ioc_guess",
     "tactics",
     "display_zone_set",
+    // Their writes and `case-changed` are pinned in commands.rs.
+    "column_declare",
+    "primary_time_set",
     "view_save",
     "view_delete",
     "view_import",

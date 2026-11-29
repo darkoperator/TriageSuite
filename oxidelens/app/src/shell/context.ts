@@ -50,6 +50,8 @@ export interface ShellContext {
   change: { generation: number; kinds: string[] };
   /** Opens (or switches to) the dataset tab of a relation. */
   openDataset(relation: string): void;
+  /** Narrows the left pane's Datasets to one host's and moves focus there (the Overview's *open datasets →*). */
+  showHostDatasets?(host: string): void;
   /** Opens a tab the grid made (a group's rows) or the row detail made (a merged tab); a tab with the same id is switched to. */
   openScoped(tab: Tab): void;
   /** Opens (or switches to) a relation's dataset tab and shows one row of it in the right pane (the merged tab's *open* link). */

@@ -245,6 +245,93 @@ fn display_zone_set_is_a_write() {
     assert_eq!(err.code, "invalid");
 }
 
+/// A loose file `fw` with its `time` column catalogued and no zone known,
+/// and the events seen so far forgotten.
+fn loaded_with_fw() -> Loaded {
+    let l = loaded();
+    let file = oxl_fixtures::loose_fw_csv(l.dir.path());
+    let options: FileOptions = serde_json::from_value(json!({ "name": "fw" })).unwrap();
+    load::load_file(&l.state, &file, options).unwrap();
+    l.events.clear();
+    l
+}
+
+/// The newest history row of relation `relation`.
+fn last_history(l: &Loaded, relation: &str) -> oxl_engine::HistoryRow {
+    cmd::record::history_list(
+        &l.state,
+        at("history"),
+        Some("relation"),
+        Some(relation),
+        1,
+        0,
+    )
+    .unwrap()
+    .items
+    .remove(0)
+}
+
+#[test]
+fn column_declare_writes_the_catalog_and_says_so() {
+    let l = loaded_with_fw();
+    case::column_declare(
+        &l.state,
+        "fw",
+        "time",
+        SqlType::Timestamp,
+        Some(TimeSemantics::Utc),
+    )
+    .unwrap();
+    let cols = case::columns(&l.state, at("cols"), "fw").unwrap();
+    let time = cols.iter().find(|c| c.name == "time").unwrap();
+    assert_eq!(time.sql_type, Some(SqlType::Timestamp));
+    assert_eq!(time.time_semantics, Some(TimeSemantics::Utc));
+    let changed = l.events.named(CASE_CHANGED);
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0]["kinds"], json!(["catalog"]));
+    let h = last_history(&l, "fw");
+    assert_eq!(h.action, "declare_type");
+    assert!(h.by.starts_with("analyst:"), "{}", h.by);
+
+    // A refusal is the engine's, with nothing written and nothing announced.
+    let err = case::column_declare(&l.state, "fw", "time", SqlType::Timestamp, None).unwrap_err();
+    assert_eq!(err.code, "invalid");
+    let err = case::column_declare(&l.state, "fw", "nowhere", SqlType::BigInt, None).unwrap_err();
+    assert_eq!(err.code, "not_found");
+    assert_eq!(l.events.named(CASE_CHANGED).len(), 1);
+}
+
+#[test]
+fn primary_time_set_writes_the_catalog_and_says_so() {
+    let l = loaded_with_fw();
+    case::primary_time_set(&l.state, PREFETCH, None).unwrap();
+    let summary = case::case_summary(&l.state, at("summary")).unwrap();
+    let pf = summary
+        .relations
+        .iter()
+        .find(|r| r.name == PREFETCH)
+        .unwrap();
+    assert_eq!(pf.primary_time, None);
+    let changed = l.events.named(CASE_CHANGED);
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0]["kinds"], json!(["catalog"]));
+    assert_eq!(last_history(&l, PREFETCH).action, "set_primary_time");
+
+    case::primary_time_set(&l.state, PREFETCH, Some("RunTime")).unwrap();
+    let summary = case::case_summary(&l.state, at("summary")).unwrap();
+    let pf = summary
+        .relations
+        .iter()
+        .find(|r| r.name == PREFETCH)
+        .unwrap();
+    assert_eq!(pf.primary_time.as_deref(), Some("RunTime"));
+    assert_eq!(l.events.named(CASE_CHANGED).len(), 2);
+
+    let err = case::primary_time_set(&l.state, PREFETCH, Some("ExecutableName")).unwrap_err();
+    assert_eq!(err.code, "invalid");
+    assert_eq!(l.events.named(CASE_CHANGED).len(), 2);
+}
+
 #[test]
 fn grid_page_shows_display_times_without_a_suffix() {
     let l = loaded();

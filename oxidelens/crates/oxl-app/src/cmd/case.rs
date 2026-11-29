@@ -8,13 +8,20 @@
 use super::At;
 use crate::error::CmdError;
 use crate::state::AppState;
-use oxl_engine::{Case, ColumnMeta, HostZone, MarkCounts, RelationInfo, Session, SourceInfo};
+use oxl_engine::{
+    Case, ColumnMeta, HostZone, MarkCounts, RelationInfo, Session, SourceInfo, SqlType,
+    TimeSemantics,
+};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::Path;
 
 /// What `display_zone_set` changes.
 const DISPLAY_ZONE: &[&str] = &["display_zone"];
+/// What `column_declare` and `primary_time_set` change: the catalog, which
+/// moves the typed columns, the times every view reads, and the counts of
+/// values that failed to convert.
+const CATALOG: &[&str] = &["catalog"];
 
 /// What the window shows about the open case.
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
@@ -135,6 +142,36 @@ pub fn display_zone_set(state: &AppState, zone: &str) -> Result<(), CmdError> {
     })
 }
 
+/// Declare `relation.column`'s type and, for a timestamp, its zone (the
+/// engine's `declare_type`, which refuses what it does not accept);
+/// `case-changed` with `catalog`.
+pub fn column_declare(
+    state: &AppState,
+    relation: &str,
+    column: &str,
+    sql_type: SqlType,
+    semantics: Option<TimeSemantics>,
+) -> Result<(), CmdError> {
+    let actor = state.actor();
+    state.write(CATALOG, |c| {
+        oxl_engine::declare_type(c, relation, column, sql_type, semantics, &actor)
+    })
+}
+
+/// Make `column` (a typed timestamp) `relation`'s primary time, or clear it
+/// with `None` (the engine's `set_primary_time`); `case-changed` with
+/// `catalog`.
+pub fn primary_time_set(
+    state: &AppState,
+    relation: &str,
+    column: Option<&str>,
+) -> Result<(), CmdError> {
+    let actor = state.actor();
+    state.write(CATALOG, |c| {
+        oxl_engine::set_primary_time(c, relation, column, &actor)
+    })
+}
+
 pub mod commands {
     use super::CaseSummary;
     use crate::cmd::At;
@@ -199,6 +236,26 @@ pub mod commands {
     #[tauri::command(async)]
     pub fn display_zone_set(state: State<'_, AppState>, zone: String) -> Result<(), CmdError> {
         super::display_zone_set(&state, &zone)
+    }
+
+    #[tauri::command(async)]
+    pub fn column_declare(
+        state: State<'_, AppState>,
+        relation: String,
+        column: String,
+        sql_type: oxl_engine::SqlType,
+        semantics: Option<oxl_engine::TimeSemantics>,
+    ) -> Result<(), CmdError> {
+        super::column_declare(&state, &relation, &column, sql_type, semantics)
+    }
+
+    #[tauri::command(async)]
+    pub fn primary_time_set(
+        state: State<'_, AppState>,
+        relation: String,
+        column: Option<String>,
+    ) -> Result<(), CmdError> {
+        super::primary_time_set(&state, &relation, column.as_deref())
     }
 
     #[tauri::command(async)]

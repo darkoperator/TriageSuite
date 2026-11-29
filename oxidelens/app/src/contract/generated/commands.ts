@@ -61,9 +61,11 @@ import type { SettingsReply } from "./SettingsReply";
 import type { Sightings } from "./Sightings";
 import type { SqlCheck } from "./SqlCheck";
 import type { SqlResult } from "./SqlResult";
+import type { SqlType } from "./SqlType";
 import type { Stack } from "./Stack";
 import type { StackOrder } from "./StackOrder";
 import type { TagInfo } from "./TagInfo";
+import type { TimeSemantics } from "./TimeSemantics";
 import type { ValueCount } from "./ValueCount";
 import type { ValueOrder } from "./ValueOrder";
 import type { ViewDoc } from "./ViewDoc";
@@ -86,6 +88,8 @@ export const COMMANDS = [
   "ioc_guess",
   "tactics",
   "display_zone_set",
+  "column_declare",
+  "primary_time_set",
   "grid_page",
   "grid_counts",
   "grid_groups",
@@ -196,6 +200,8 @@ export type CommandArgs = {
   ioc_guess: { value: string };
   tactics: Record<string, never>;
   display_zone_set: { zone: string };
+  column_declare: { relation: string; column: string; sqlType: SqlType; semantics?: TimeSemantics | null };
+  primary_time_set: { relation: string; column?: string | null };
   grid_page: { queryId: string; slot: string; state: GridState; limit: number; offset: number; options: PageOptions };
   grid_counts: { queryId: string; slot: string; state: GridState };
   grid_groups: { queryId: string; slot: string; state: GridState; by: Array<string>; parent: Array<string | null>; limit: number; offset: number; zone: string };
@@ -303,6 +309,8 @@ export type CommandResult = {
   ioc_guess: IocType | null;
   tactics: Array<string>;
   display_zone_set: null;
+  column_declare: null;
+  primary_time_set: null;
   grid_page: GridPage;
   grid_counts: GridCounts;
   grid_groups: Listing<GroupView>;

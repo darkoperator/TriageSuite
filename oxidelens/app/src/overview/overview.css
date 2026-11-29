@@ -1,0 +1,80 @@
+/* The Overview (screen 03). Colours are theme tokens only: the run badges use --ok and --suspicious, a failure and the
+   red severity use --danger; the mark glyphs keep their own reserved classes. */
+.overview { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px; min-width: 0; }
+
+.overview-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.overview-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.overview-tagline { flex: 1 1 320px; color: var(--muted); }
+.overview-head-tools { display: flex; gap: 8px; align-self: center; }
+
+.overview-note { margin: 0; color: var(--muted); }
+.overview-error { color: var(--danger); }
+
+/* Host cards: as many 300 px columns as fit, so three sit in a row at 1277 px and they wrap below that. */
+.host-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.host-card { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.host-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.host-card-name { margin: 0; font: 600 14px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-card-line { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.host-card-failed { color: var(--suspicious); }
+.host-card-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 2px; color: var(--text-2); }
+.host-card-mark { white-space: nowrap; }
+
+.host-card .badge { flex: none; font-size: 11px; padding: 1px 8px; border-radius: 10px; white-space: nowrap; color: var(--muted); background: var(--raised); }
+.host-card .badge-ok { color: var(--ok); background: var(--ok-bg); }
+.host-card .badge-suspicious { color: var(--suspicious); background: var(--suspicious-bg); }
+
+/* The two panels: Needs attention and dataset coverage. */
+.overview-panel { min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 0 6px; }
+.overview-panel > .overview-note { padding: 4px 12px; }
+.overview-panel-head { margin: 0 12px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.overview-panel-sub { font-weight: 400; letter-spacing: 0.02em; text-transform: none; color: var(--faint); }
+
+.findings { list-style: none; margin: 0; padding: 0; }
+.finding { display: flex; align-items: baseline; gap: 10px; padding: 5px 12px; border-top: 1px solid var(--line); }
+.finding-glyph { flex: none; width: 1em; text-align: center; }
+.sev-red { color: var(--danger); }
+.sev-amber { color: var(--suspicious); }
+.sev-info { color: var(--faint); }
+.finding-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.finding-action { flex: none; align-self: baseline; white-space: nowrap; }
+.finding-more, .finding-unchecked { display: block; color: var(--muted); padding-left: 32px; }
+.finding-unchecked ul { margin: 2px 0 0; padding-left: 16px; }
+.not-run { padding: 5px 12px 2px; border-top: 1px solid var(--line); }
+.not-run-list { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+.tool-log-line { margin: 0; overflow-wrap: anywhere; }
+.inventory-detail { margin: 0; padding: 6px 8px; max-height: 50vh; overflow: auto; background: var(--raised); border-radius: 4px; font: var(--cell-font); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Coverage. The table scrolls sideways inside its panel when the hosts do not fit; the page never does. */
+.cov-scroll { overflow-x: auto; }
+.cov-table { width: 100%; border-collapse: collapse; font: var(--cell-font); }
+.cov-table th, .cov-table td { padding: 4px 10px 4px 0; text-align: left; white-space: nowrap; border-top: 1px solid var(--line); }
+.cov-table th:first-child, .cov-table td:first-child { padding-left: 12px; }
+.cov-table thead th { font: 500 11px var(--font-ui); color: var(--faint); border-top: 0; }
+.cov-table .num { text-align: right; }
+.cov-sort { padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.cov-sort:hover, .cov-sort:focus-visible { color: var(--text); text-decoration: underline; }
+/* A long name breaks after an underscore (`<wbr>`), never inside a word. */
+.cov-table .cov-name { font-weight: 400; color: var(--text); white-space: normal; min-width: 14ch; }
+.cov-tool { color: var(--muted); }
+.cov-count { font: inherit; }
+.cov-none { color: var(--faint); font-style: italic; }
+.cov-failed { color: var(--danger); }
+.cov-dash { color: var(--faint); }
+.cov-dim { color: var(--faint); }
+/* A time wraps between its date and its clock, so the bars keep their room in a narrow centre pane. */
+.cov-table td.cov-time { color: var(--text-2); white-space: normal; min-width: 10ch; }
+.cov-axis-head { min-width: 110px; white-space: normal !important; }
+.cov-axis { width: 30%; min-width: 110px; }
+.cov-table td.cov-typed, .cov-table thead th { white-space: normal; }
+.cov-table td.cov-axis { white-space: normal; }
+.cov-track { position: relative; display: block; height: 6px; background: var(--raised); border-radius: 3px; }
+.cov-bar { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 3px; }
+.cov-footer { padding: 6px 12px 0; border-top: 1px solid var(--line); color: var(--faint); }
+
+/* The tool log and the catalog dialogs. */
+.tool-log { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
+.tool-log dt { color: var(--muted); }
+.tool-log dd { margin: 0; overflow-wrap: anywhere; }
+.tool-log-samples { margin: 0; padding-left: 16px; font: var(--cell-font); }
+.catalog-form { display: flex; flex-direction: column; gap: 8px; }

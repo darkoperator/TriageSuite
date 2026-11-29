@@ -56,12 +56,6 @@ kbd { font: var(--cell-font); color: var(--text-2); background: var(--raised); b
 .tab-body[hidden] { display: none; }
 .tab-placeholder { padding: 16px; color: var(--muted); }
 
-.overview { padding: 12px 16px; }
-.overview h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
-.overview-table { border-collapse: collapse; }
-.overview-table th, .overview-table td { text-align: left; padding: 3px 16px 3px 0; }
-.overview-table th { color: var(--faint); font-weight: 500; }
-.overview-table .num { text-align: right; font: var(--cell-font); }
 
 .status-bar { display: flex; align-items: center; gap: 12px; padding: 3px 12px; background: var(--surface); border-top: 1px solid var(--line); color: var(--muted); }
 .status-progress { color: var(--in-progress); }

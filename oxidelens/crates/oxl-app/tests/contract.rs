@@ -194,6 +194,8 @@ fn sample(cmd: &str, arg: &str, dir: &Path) -> Value {
         "timeLimitSeconds" => json!(30),
         "title" | "description" => json!("sample"),
         "position" => json!(0),
+        "sqlType" => json!("TIMESTAMP"),
+        "semantics" => json!("utc"),
         other => panic!("no sample for argument {other}"),
     }
 }

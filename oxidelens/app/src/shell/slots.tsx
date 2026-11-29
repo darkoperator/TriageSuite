@@ -16,8 +16,8 @@ import AccountsSheet from "../records/AccountsSheet";
 import HostsSheet from "../records/HostsSheet";
 import IocsSheet from "../records/IocsSheet";
 import TimelineSheet from "../records/TimelineSheet";
+import Overview from "../overview/Overview";
 import ViewList from "../views/ViewList";
-import Overview from "./Overview";
 import { useShell } from "./context";
 import type { Tab } from "./tabs";
 
@@ -31,7 +31,7 @@ export interface TabBodyProps {
 }
 
 export function TabBody(props: TabBodyProps): ReactNode {
-  if (props.tab.kind === "overview") return <Overview />;
+  if (props.tab.kind === "overview") return <Overview active={props.active} />;
   if (props.tab.kind === "sheet" && props.tab.sheet === "timeline") return <TimelineSheet {...props} />;
   if (props.tab.kind === "sheet" && props.tab.sheet === "hosts") return <HostsSheet {...props} />;
   if (props.tab.kind === "sheet" && props.tab.sheet === "accounts") return <AccountsSheet {...props} />;

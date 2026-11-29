@@ -1,7 +1,9 @@
 // The left pane: marked-row counts, datasets, loose files, saved views and sessions of the open case. Each mark count
 // opens the worklist of its rows across every dataset; a dataset with marked rows shows its name in the colour of its
 // most severe mark, with how many of its rows are marked beside it (ruling S12). The counts are the engine's
-// (`CaseSummary.mark_counts`).
+// (`CaseSummary.mark_counts`). The datasets and loose files can be narrowed to one host's (the Overview's *open datasets
+// →*): those the engine lists that host for (`RelationInfo.hosts`), until *Show every host's datasets*.
+import { useEffect, useRef } from "react";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { MarkState } from "../contract/generated/MarkState";
 import type { Session } from "../contract/generated/Session";
@@ -15,10 +17,15 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 const WORKLIST_ORDER: readonly MarkState[] = ["suspicious", "malicious", "agent_malicious"];
 
 export default function LeftPane({
-  summary, sessions, onOpenDataset, onOpenSession, onOpenWorklist, onCollapse,
+  summary, sessions, host = null, focusDatasets = 0, onClearHost, onOpenDataset, onOpenSession, onOpenWorklist, onCollapse,
 }: {
   summary: CaseSummary;
   sessions: Session[];
+  /** The host the datasets are narrowed to; null for every host. */
+  host?: string | null;
+  /** Rises with each request to move focus to the Datasets heading. */
+  focusDatasets?: number;
+  onClearHost?(): void;
   onOpenDataset(relation: string): void;
   onOpenSession(session: Session): void;
   /** Opens the worklist of the rows with `mark`, across every dataset. */
@@ -26,8 +33,13 @@ export default function LeftPane({
   onCollapse(): void;
 }) {
   const marksOf = new Map(summary.mark_counts.by_relation.map((m) => [m.relation, m]));
-  const datasets = summary.relations.filter((r) => r.kind === "dataset");
-  const files = summary.relations.filter((r) => r.kind === "file");
+  const listed = host === null ? summary.relations : summary.relations.filter((r) => r.hosts.includes(host));
+  const datasets = listed.filter((r) => r.kind === "dataset");
+  const files = listed.filter((r) => r.kind === "file");
+  const datasetsHead = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusDatasets > 0) datasetsHead.current?.focus();
+  }, [focusDatasets]);
   const list = (items: typeof datasets) =>
     items.length === 0 ? (
       <p className="pane-empty">None.</p>
@@ -85,7 +97,12 @@ export default function LeftPane({
         </ul>
       </section>
       <section aria-labelledby="sec-datasets">
-        <h3 id="sec-datasets">Datasets</h3>
+        <h3 id="sec-datasets" ref={datasetsHead} tabIndex={-1}>{host === null ? "Datasets" : `Datasets · ${displaySafe(host)}`}</h3>
+        {host !== null && (
+          <button type="button" className="link pane-filter-clear" onClick={onClearHost}>
+            Show every host's datasets
+          </button>
+        )}
         {list(datasets)}
       </section>
       <section aria-labelledby="sec-files">

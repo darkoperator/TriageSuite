@@ -7,6 +7,8 @@ import type { AppEvent, Command, CommandArgs, CommandResult, EventPayload } from
 import type { CaseChanged } from "./contract/generated/CaseChanged";
 import type { DamagedSettings } from "./contract/generated/DamagedSettings";
 import type { EntryChanges } from "./contract/generated/EntryChanges";
+import type { SqlType } from "./contract/generated/SqlType";
+import type { TimeSemantics } from "./contract/generated/TimeSemantics";
 import type { EntryQuery } from "./contract/generated/EntryQuery";
 import type { EntryStatus } from "./contract/generated/EntryStatus";
 import type { RecordKind } from "./contract/generated/RecordKind";
@@ -162,6 +164,12 @@ export const iocGuess = (value: string) => call<CommandResult["ioc_guess"]>("ioc
 export const tactics = () => call<CommandResult["tactics"]>("tactics");
 export const displayZoneSet = (zone: string) =>
   call<CommandResult["display_zone_set"]>("display_zone_set", { zone } satisfies Args<"display_zone_set">);
+/** Declares a column's type and, for a timestamp, its zone; the engine refuses what it does not accept. */
+export const columnDeclare = (relation: string, column: string, sqlType: SqlType, semantics: TimeSemantics | null) =>
+  call<CommandResult["column_declare"]>("column_declare", { relation, column, sqlType, semantics } satisfies Args<"column_declare">);
+/** Makes `column` (a typed timestamp) the relation's primary time, or clears it with null. */
+export const primaryTimeSet = (relation: string, column: string | null) =>
+  call<CommandResult["primary_time_set"]>("primary_time_set", { relation, column } satisfies Args<"primary_time_set">);
 
 // the grid
 export const gridPage = (
