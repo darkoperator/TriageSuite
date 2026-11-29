@@ -6,3 +6,6 @@ export const MAX_LIMIT = 1000;
 
 /** The most rows one action on rows takes; the engine refuses more, naming the count (`MAX_ACTION_ROWS`). */
 export const MAX_ACTION_ROWS = 10000;
+
+/** The most values one grid highlights (`GridState.highlight`); the engine refuses more (`MAX_HIGHLIGHTS`). */
+export const MAX_HIGHLIGHTS = 20;

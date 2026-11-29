@@ -6,10 +6,12 @@ import type { CaseChanged } from "./CaseChanged";
 import type { CaseRecord } from "./CaseRecord";
 import type { CaseSummary } from "./CaseSummary";
 import type { CellValue } from "./CellValue";
+import type { CheckRun } from "./CheckRun";
 import type { Chip } from "./Chip";
 import type { CmdError } from "./CmdError";
 import type { ColourRule } from "./ColourRule";
 import type { ColumnMeta } from "./ColumnMeta";
+import type { Coverage } from "./Coverage";
 import type { DamagedSettings } from "./DamagedSettings";
 import type { Entry } from "./Entry";
 import type { EntryChanges } from "./EntryChanges";
@@ -18,13 +20,18 @@ import type { EntryStatus } from "./EntryStatus";
 import type { Evidence } from "./Evidence";
 import type { ExportReport } from "./ExportReport";
 import type { FileOptions } from "./FileOptions";
+import type { FindProgress } from "./FindProgress";
+import type { FindRequest } from "./FindRequest";
+import type { FindResult } from "./FindResult";
 import type { GridCounts } from "./GridCounts";
 import type { GridPage } from "./GridPage";
 import type { GridState } from "./GridState";
 import type { GroupView } from "./GroupView";
 import type { Histogram } from "./Histogram";
 import type { HistoryRow } from "./HistoryRow";
+import type { HostCards } from "./HostCards";
 import type { HostZone } from "./HostZone";
+import type { ImportReport } from "./ImportReport";
 import type { IocType } from "./IocType";
 import type { IocTypeCount } from "./IocTypeCount";
 import type { JobFinished } from "./JobFinished";
@@ -37,6 +44,7 @@ import type { MatchingView } from "./MatchingView";
 import type { MergedSource } from "./MergedSource";
 import type { MergedView } from "./MergedView";
 import type { Note } from "./Note";
+import type { NotebookQuery } from "./NotebookQuery";
 import type { PageOptions } from "./PageOptions";
 import type { PromoteOutcome } from "./PromoteOutcome";
 import type { RecordKind } from "./RecordKind";
@@ -46,10 +54,15 @@ import type { RecordStatus } from "./RecordStatus";
 import type { RowOutcome } from "./RowOutcome";
 import type { RowView } from "./RowView";
 import type { SavedView } from "./SavedView";
+import type { SchemaRelation } from "./SchemaRelation";
 import type { Session } from "./Session";
 import type { Settings } from "./Settings";
 import type { SettingsReply } from "./SettingsReply";
 import type { Sightings } from "./Sightings";
+import type { SqlCheck } from "./SqlCheck";
+import type { SqlResult } from "./SqlResult";
+import type { Stack } from "./Stack";
+import type { StackOrder } from "./StackOrder";
 import type { TagInfo } from "./TagInfo";
 import type { ValueCount } from "./ValueCount";
 import type { ValueOrder } from "./ValueOrder";
@@ -134,6 +147,26 @@ export const COMMANDS = [
   "export_timeline",
   "export_workbook",
   "export_report",
+  "host_cards",
+  "coverage",
+  "attention",
+  "find_run",
+  "find_row_ids",
+  "stack",
+  "stack_sql",
+  "stack_open_chips",
+  "stack_export",
+  "sql_run",
+  "sql_check",
+  "sql_export",
+  "schema_describe",
+  "notebook_list",
+  "notebook_add",
+  "notebook_edit",
+  "notebook_move",
+  "notebook_remove",
+  "notebook_import",
+  "notebook_export",
   "settings_get",
   "settings_update",
   "recent_clear",
@@ -224,6 +257,26 @@ export type CommandArgs = {
   export_timeline: { queryId: string; slot: string; path: string };
   export_workbook: { queryId: string; slot: string; path: string };
   export_report: { queryId: string; slot: string; path: string };
+  host_cards: { queryId: string; slot: string; zone: string };
+  coverage: { queryId: string; slot: string; zone: string };
+  attention: { queryId: string; slot: string; zone: string };
+  find_run: { queryId: string; slot: string; request: FindRequest };
+  find_row_ids: { queryId: string; slot: string; request: FindRequest; cap: number };
+  stack: { queryId: string; slot: string; state: GridState; by: Array<string>; order: StackOrder; limit: number; offset: number };
+  stack_sql: { queryId: string; slot: string; state: GridState; by: Array<string>; order: StackOrder };
+  stack_open_chips: { queryId: string; slot: string; state: GridState; by: Array<string>; key: string };
+  stack_export: { queryId: string; slot: string; state: GridState; by: Array<string>; order: StackOrder; path: string };
+  sql_run: { queryId: string; slot: string; sql: string; params: { [key in string]: string }; limit: number; offset: number; timeLimitSeconds?: number | null };
+  sql_check: { queryId: string; slot: string; sql: string };
+  sql_export: { queryId: string; slot: string; sql: string; params: { [key in string]: string }; path: string };
+  schema_describe: { queryId: string; slot: string };
+  notebook_list: { queryId: string; slot: string };
+  notebook_add: { title: string; sql: string; description: string };
+  notebook_edit: { id: number; title?: string | null; sql?: string | null; description?: string | null };
+  notebook_move: { id: number; position: number };
+  notebook_remove: { id: number };
+  notebook_import: { path: string };
+  notebook_export: { path: string };
   settings_get: Record<string, never>;
   settings_update: { settings: Settings };
   recent_clear: Record<string, never>;
@@ -311,6 +364,26 @@ export type CommandResult = {
   export_timeline: ExportReport;
   export_workbook: ExportReport;
   export_report: ExportReport;
+  host_cards: HostCards;
+  coverage: Coverage;
+  attention: Array<CheckRun>;
+  find_run: FindResult;
+  find_row_ids: Array<number>;
+  stack: Stack;
+  stack_sql: string;
+  stack_open_chips: Array<Chip>;
+  stack_export: ExportReport;
+  sql_run: SqlResult;
+  sql_check: SqlCheck;
+  sql_export: ExportReport;
+  schema_describe: Array<SchemaRelation>;
+  notebook_list: Array<NotebookQuery>;
+  notebook_add: number;
+  notebook_edit: null;
+  notebook_move: null;
+  notebook_remove: null;
+  notebook_import: ImportReport;
+  notebook_export: number;
   settings_get: SettingsReply;
   settings_update: SettingsReply;
   recent_clear: SettingsReply;
@@ -324,6 +397,7 @@ export const EVENTS = [
   "job-started",
   "job-finished",
   "settings-damaged",
+  "find-progress",
 ] as const;
 
 export type AppEvent = (typeof EVENTS)[number];
@@ -334,6 +408,7 @@ export type EventPayload = {
   "job-started": JobStarted;
   "job-finished": JobFinished;
   "settings-damaged": DamagedSettings;
+  "find-progress": FindProgress;
 };
 
 /** What a failed command rejects with. */

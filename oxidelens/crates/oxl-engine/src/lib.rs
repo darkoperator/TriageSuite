@@ -66,9 +66,9 @@ pub use overview::{
 #[cfg(feature = "test-support")]
 pub use overview::{coverage_tested, host_cards_within, ScanEvent};
 pub use query::{
-    anchor_of, around, count, describe, find, find_row_ids, group_filter, groups, histogram,
-    merged_rows, page, query_sql, query_sql_on, query_sql_within, sql_check, sql_export, stack,
-    stack_export, stack_open_chips, stack_sql, AroundCount, Bucket, Cell, Described,
+    anchor_of, around, count, describe, describe_on, find, find_row_ids, group_filter, groups,
+    histogram, merged_rows, page, query_sql, query_sql_on, query_sql_within, sql_check, sql_export,
+    stack, stack_export, stack_open_chips, stack_sql, AroundCount, Bucket, Cell, Described,
     DescribedColumn, FindHit, FindMode, FindRequest, FindResult, GridQuery, GroupRow, Histogram,
     MarkState, MergedRow, MergedSource, Page, RowAnchor, SortKey, SqlCheck, SqlResult, Stack,
     StackMarks, StackOrder, StackRow, ValueKind, BUCKET_LADDER, CELL_CAP, DEFAULT_LIMIT,

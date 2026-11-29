@@ -11,10 +11,12 @@ use oxl_app::cmd::{self, case, grid as g, load, row, views, At};
 use oxl_app::contract::COMMANDS;
 use oxl_app::events::{CASE_CHANGED, JOB_FINISHED, JOB_STARTED};
 use oxl_engine::{
-    ChipOrigin, ColumnRole, FileOptions, GridState, MarkState, MergedSource, PageOptions,
-    RowStanding, SqlType, TimeSemantics, ValueOrder, ViewDoc, ViewKind,
+    ChipOrigin, ColumnRole, FileOptions, FindRequest, GridState, MarkState, MergedSource,
+    NotebookSet, PageOptions, RowStanding, SqlType, StackOrder, TimeSemantics, ValueOrder, ViewDoc,
+    ViewKind,
 };
 use serde_json::json;
+use std::collections::BTreeMap;
 
 const EVENTS: &str = "evtxtriage_events";
 const HAYABUSA: &str = "ext_hayabusa_csv_timeline";
@@ -893,4 +895,296 @@ fn marks_reach_the_page() {
     assert_eq!(page.marks[0], Some(MarkState::Suspicious));
     let s = case::case_summary(&l.state, at("summary")).unwrap();
     assert_eq!(s.mark_counts.suspicious, 1);
+}
+
+// ---- the Overview, Find, Stack, SQL and the notebook ----
+
+/// The values of a query with no placeholder.
+fn no_params() -> BTreeMap<String, String> {
+    BTreeMap::new()
+}
+
+/// What the case answers for `sql`, read directly on a reader.
+fn scalar(l: &Loaded, sql: &str) -> i64 {
+    l.state
+        .read("direct", "direct", |c| c.scalar_i64(sql))
+        .unwrap()
+}
+
+#[test]
+fn the_overview_reads_answer_the_cards_the_coverage_and_the_checks() {
+    let l = loaded();
+    let cards = cmd::overview::host_cards(&l.state, at("overview:cards"), "UTC").unwrap();
+    let hosts: Vec<&str> = cards.cards.iter().map(|c| c.host.as_str()).collect();
+    assert_eq!(hosts, ["SRV01", "WS01"]);
+    assert_eq!((cards.total, cards.truncated), (2, false));
+    let coverage = cmd::overview::coverage(&l.state, at("overview:coverage"), "UTC").unwrap();
+    assert_eq!(coverage.hosts, ["SRV01", "WS01"]);
+    assert!(coverage.rows.iter().any(|r| r.relation == EVENTS));
+    let checks = cmd::overview::attention(&l.state, at("overview:attention"), "UTC").unwrap();
+    assert!(
+        checks.iter().any(|c| c.check == "log_cleared"),
+        "{checks:?}"
+    );
+    // The zone is the engine's to check, on each read.
+    for answer in [
+        cmd::overview::host_cards(&l.state, at("overview:cards"), "Not/AZone").map(|_| ()),
+        cmd::overview::coverage(&l.state, at("overview:coverage"), "Not/AZone").map(|_| ()),
+    ] {
+        assert_eq!(answer.unwrap_err().code, "invalid");
+    }
+    // No case, no Overview.
+    let (_e, empty) = state();
+    let none = cmd::overview::host_cards(&empty, at("overview:cards"), "UTC");
+    assert_eq!(none.unwrap_err().code, "no_case");
+}
+
+fn find_request(value: &str, mode: &str) -> FindRequest {
+    serde_json::from_value(json!({ "value": value, "mode": mode, "from": null, "to": null }))
+        .unwrap()
+}
+
+#[test]
+fn find_row_ids_answers_each_row_once_and_refuses_over_its_cap() {
+    let l = loaded();
+    let req = find_request("203.0.113.7", "contains");
+    let ids = cmd::find::find_row_ids(&l.state, at("find:ids"), &req, 1000).unwrap();
+    let mut unique = ids.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), ids.len(), "an id twice: {ids:?}");
+    let in_events = scalar(
+        &l,
+        "SELECT count(*) FROM evtxtriage_events WHERE RemoteHost = '203.0.113.7'",
+    );
+    assert!(ids.len() as i64 > in_events, "only {} ids", ids.len());
+    let over = cmd::find::find_row_ids(&l.state, at("find:ids"), &req, 1).unwrap_err();
+    assert_eq!(over.code, "invalid");
+    assert!(over.message.contains(&ids.len().to_string()), "{over:?}");
+}
+
+#[test]
+fn a_stack_its_sql_and_its_chips_agree() {
+    let l = loaded();
+    let by = vec!["Channel".to_string()];
+    let order = StackOrder::Commonest;
+    let stack = cmd::stack::stack(&l.state, at("stack"), &grid(EVENTS), &by, order, 50, 0).unwrap();
+    assert_eq!(stack.rows_counted, 11);
+    assert!(stack.rows.len() >= 2, "{stack:?}");
+    assert_eq!(stack.rows.iter().map(|r| r.count).sum::<u64>(), 11);
+    // The stack as SQL, run through the SQL path, gives the same counts in
+    // the same order.
+    let sql = cmd::stack::stack_sql(&l.state, at("stack:sql"), &grid(EVENTS), &by, order).unwrap();
+    let run = cmd::sql::sql_run(&l.state, at("sql"), &sql, &no_params(), 50, 0, None).unwrap();
+    let count = run.columns.iter().position(|c| c == "count").unwrap();
+    let counts: Vec<u64> = run
+        .rows
+        .iter()
+        .map(|r| r[count].as_deref().unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(
+        counts,
+        stack.rows.iter().map(|r| r.count).collect::<Vec<_>>()
+    );
+    // A combination's chips open exactly its rows.
+    let rarest = stack.rows.last().unwrap();
+    let chips =
+        cmd::stack::stack_open_chips(&l.state, at("stack:open"), &grid(EVENTS), &by, &rarest.key)
+            .unwrap();
+    let mut opened = grid(EVENTS);
+    opened.chips = chips;
+    let counts = g::grid_counts(&l.state, at("t1:count"), &opened).unwrap();
+    assert_eq!(counts.rows, rarest.count);
+    let gone = "0".repeat(64);
+    let unknown =
+        cmd::stack::stack_open_chips(&l.state, at("stack:open"), &grid(EVENTS), &by, &gone);
+    assert_eq!(unknown.unwrap_err().code, "not_found");
+}
+
+#[test]
+fn sql_run_works_while_the_app_holds_the_case() {
+    let l = loaded();
+    let count = "SELECT count(*) AS n FROM evtxtriage_events";
+    let n = cmd::sql::sql_run(&l.state, at("sql"), count, &no_params(), 10, 0, None).unwrap();
+    assert_eq!(n.rows, vec![vec![Some("11".to_string())]]);
+    // Placeholders are filled, inside a literal as text.
+    let sql = "SELECT count(*) AS n FROM evtxtriage_events WHERE Channel = '[channel]'";
+    let params = BTreeMap::from([("channel".to_string(), "Security".to_string())]);
+    let security = cmd::sql::sql_run(&l.state, at("sql"), sql, &params, 10, 0, Some(30)).unwrap();
+    let want = scalar(
+        &l,
+        "SELECT count(*) FROM evtxtriage_events WHERE Channel = 'Security'",
+    );
+    assert!(want > 0);
+    assert_eq!(security.rows, vec![vec![Some(want.to_string())]]);
+    // A value that tries to leave the literal is text inside it.
+    let hostile = BTreeMap::from([(
+        "channel".to_string(),
+        "x'); DROP TABLE ox.entry; --".to_string(),
+    )]);
+    let none = cmd::sql::sql_run(&l.state, at("sql"), sql, &hostile, 10, 0, None).unwrap();
+    assert_eq!(none.rows, vec![vec![Some("0".to_string())]]);
+    assert_eq!(scalar(&l, "SELECT count(*) FROM ox.entry"), 0);
+    // A missing value, a write and a time limit past the engine's are
+    // refused.
+    let missing = cmd::sql::sql_run(&l.state, at("sql"), sql, &no_params(), 10, 0, None);
+    assert!(missing.unwrap_err().message.contains("[channel]"));
+    let delete = "DELETE FROM ox.entry";
+    let write = cmd::sql::sql_run(&l.state, at("sql"), delete, &no_params(), 10, 0, None);
+    assert_eq!(write.unwrap_err().code, "invalid");
+    let slow = cmd::sql::sql_run(
+        &l.state,
+        at("sql"),
+        "SELECT 1",
+        &no_params(),
+        10,
+        0,
+        Some(601),
+    );
+    assert_eq!(slow.unwrap_err().code, "invalid");
+    // Writes go on beside it: the app still holds the case read-write.
+    cmd::record::mark_set(&l.state, &[first_event(&l)]).unwrap();
+    // The check says whether the text would run, running nothing.
+    let ok = cmd::sql::sql_check(&l.state, at("sql:check"), "SELECT 1").unwrap();
+    assert!(ok.ok && ok.message.is_none(), "{ok:?}");
+    let bad = cmd::sql::sql_check(&l.state, at("sql:check"), "DROP TABLE ox.entry").unwrap();
+    assert!(!bad.ok && bad.message.is_some(), "{bad:?}");
+}
+
+#[test]
+fn schema_describe_lists_the_columns_each_view_really_has() {
+    let l = loaded();
+    let schema = cmd::sql::schema_describe(&l.state, at("sql:schema")).unwrap();
+    let events = schema
+        .iter()
+        .find(|r| r.schema == "main" && r.name == EVENTS)
+        .unwrap();
+    assert_eq!((events.kind.as_str(), events.rows), ("view", Some(11)));
+    let column = |name: &str| {
+        events
+            .columns
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("no column {name}"))
+    };
+    // The typed time carries the catalog's semantics; its text companion,
+    // the typed number and a text column carry none.
+    assert_eq!(
+        column("TimeCreated").time_semantics,
+        Some(TimeSemantics::Utc)
+    );
+    assert_eq!(column("TimeCreated").sql_type, "TIMESTAMP");
+    for name in [
+        "TimeCreated__text",
+        "EventId",
+        "EventId__text",
+        "Channel",
+        "_ox_row",
+    ] {
+        assert_eq!(column(name).time_semantics, None, "{name}");
+    }
+    // Exactly the columns DuckDB says the view has, in its order: the
+    // companions and the engine's columns a query can name, which the
+    // catalog does not list as columns of their own.
+    let real = l
+        .state
+        .read("direct", "direct", |c| {
+            oxl_engine::describe_on(c, Some(EVENTS))
+        })
+        .unwrap();
+    let names: Vec<&str> = events.columns.iter().map(|c| c.name.as_str()).collect();
+    let want: Vec<&str> = real[0].columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, want);
+    let catalogued = l
+        .state
+        .read("direct", "direct", |c| oxl_engine::columns(c, EVENTS))
+        .unwrap();
+    assert!(names.len() > catalogued.len(), "{names:?}");
+    // The case tables come with their comments.
+    let entry = schema
+        .iter()
+        .find(|r| r.schema == "ox" && r.name == "entry")
+        .unwrap();
+    assert!(entry.comment.is_some());
+    assert!(
+        entry.columns.iter().all(|c| c.comment.is_some()),
+        "{:?}",
+        entry.columns
+    );
+}
+
+#[test]
+fn the_sql_and_stack_exports_are_jobs_that_change_nothing() {
+    let l = loaded();
+    let out = l.dir.path().join("channels.csv");
+    let sql = "SELECT Channel, count(*) AS n FROM evtxtriage_events \
+               WHERE Channel <> '[skip]' GROUP BY 1";
+    let skip = BTreeMap::from([("skip".to_string(), "none".to_string())]);
+    let report = cmd::sql::sql_export(&l.state, at("sql:export"), sql, &skip, &out).unwrap();
+    let written = std::fs::read_to_string(&out).unwrap();
+    assert_eq!(report.rows as usize, written.lines().count() - 1);
+    assert!(written.starts_with("Channel,n"), "{written}");
+    let stacked = l.dir.path().join("stack.csv");
+    let by = vec!["Channel".to_string()];
+    let export = |path: &std::path::Path| {
+        cmd::stack::stack_export(
+            &l.state,
+            at("stack:export"),
+            &grid(EVENTS),
+            &by,
+            StackOrder::Rarest,
+            path,
+        )
+    };
+    let report = export(&stacked).unwrap();
+    assert_eq!(report.path, stacked);
+    let lines = std::fs::read_to_string(&stacked).unwrap().lines().count();
+    assert_eq!(report.rows as usize, lines - 1);
+    assert_eq!(
+        l.events.names(),
+        [JOB_STARTED, JOB_FINISHED, JOB_STARTED, JOB_FINISHED]
+    );
+    let kinds: Vec<_> = l
+        .events
+        .named(JOB_STARTED)
+        .into_iter()
+        .map(|e| e["kind"].clone())
+        .collect();
+    assert_eq!(kinds, [json!("export"), json!("export")]);
+    // A missing placeholder fails before anything is written.
+    let unfilled = l.dir.path().join("unfilled.csv");
+    let missing = cmd::sql::sql_export(&l.state, at("sql:export"), sql, &no_params(), &unfilled);
+    assert!(missing.unwrap_err().message.contains("[skip]"));
+    assert!(!unfilled.exists());
+}
+
+#[test]
+fn notebook_writes_emit_case_changed() {
+    let l = loaded();
+    let list = cmd::notebook::notebook_list(&l.state, at("notebook")).unwrap();
+    let starters = list.len();
+    assert!(starters > 0 && list.iter().all(|q| q.set == NotebookSet::Starter));
+    let a = cmd::notebook::notebook_add(&l.state, "Logons", "SELECT 1", "").unwrap();
+    let b = cmd::notebook::notebook_add(&l.state, "Channels", "SELECT 2", "two").unwrap();
+    cmd::notebook::notebook_edit(&l.state, a, Some("Logons by host"), None, None).unwrap();
+    cmd::notebook::notebook_move(&l.state, b, 0).unwrap();
+    let file = l.dir.path().join("queries.oxlnotebook.json");
+    assert_eq!(cmd::notebook::notebook_export(&l.state, &file).unwrap(), 2);
+    cmd::notebook::notebook_remove(&l.state, a).unwrap();
+    let imported = cmd::notebook::notebook_import(&l.state, &file).unwrap();
+    assert_eq!((imported.added, imported.skipped.len()), (2, 0));
+    let changed = l.events.named(CASE_CHANGED);
+    assert_eq!(changed.len(), 7, "{changed:?}");
+    for c in &changed {
+        assert_eq!(c["kinds"], json!(["notebook"]), "{c}");
+    }
+    // The list after them: the moved query first, then the two imported.
+    let list = cmd::notebook::notebook_list(&l.state, at("notebook")).unwrap();
+    let titles: Vec<&str> = list[starters..].iter().map(|q| q.title.as_str()).collect();
+    assert_eq!(titles, ["Channels", "Channels", "Logons by host"]);
+    // A refused write is the engine's and announces nothing.
+    l.events.clear();
+    let bad = cmd::notebook::notebook_add(&l.state, "", "SELECT 1", "");
+    assert_eq!(bad.unwrap_err().code, "invalid");
+    assert!(l.events.names().is_empty());
 }

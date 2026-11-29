@@ -73,9 +73,14 @@ pub fn query_sql_within(
 /// comments, columns and row counts; only those named `name` when given
 /// (`NotFound` when none is). Loaded data in `src_<n>` is not listed: the
 /// views are how it is read. Opens its own locked connection, as
-/// `query_sql` does.
+/// `query_sql` does; `describe_on` reads a case this process holds open.
 pub fn describe(case_path: &Path, name: Option<&str>) -> Result<Vec<Described>> {
-    let conn = locked(case_path)?;
+    describe_conn(&locked(case_path)?, name)
+}
+
+/// `describe` over `conn`, whose current database is the case: the locked
+/// instance, or the connection of a case this process holds open.
+pub(super) fn describe_conn(conn: &Connection, name: Option<&str>) -> Result<Vec<Described>> {
     let mut out = Vec::new();
     {
         let mut stmt = conn.prepare(

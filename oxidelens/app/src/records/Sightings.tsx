@@ -43,7 +43,7 @@ const LIST = MAX_LIMIT;
  * The `case-changed` kinds no sighting depends on: a sighting is a find of an IOC's value in the loaded data, shown in
  * the display zone, so only a change to the sources, the records or the zone (or a kind not listed here) can move it.
  */
-const KEEPS_SIGHTINGS: ReadonlySet<string> = new Set(["marks", "tags", "notes", "entries", "views"]);
+const KEEPS_SIGHTINGS: ReadonlySet<string> = new Set(["marks", "tags", "notes", "entries", "views", "notebook"]);
 
 /**
  * Which sightings the shell's latest `change` leaves standing: the epoch rises with each change that can move one.

@@ -684,6 +684,22 @@ describe("grid", () => {
     expect(statusText(status)).toContain(" · 1 selected · ");
   });
 
+  it("a_notebook_only_case_change_keeps_the_selection", async () => {
+    // A saved query added, edited or exported moves no row: the rows and the selection stay, as for a views change.
+    const { user, status, ctx, rerender } = await mount();
+    await user.click(cellOf(rowOf(2), "Channel"));
+    await waitFor(() => expect(statusText(status)).toContain(" · 1 selected · "));
+    rerender(
+      <ShellCtx.Provider value={{ ...ctx, change: { generation: 1, kinds: ["notebook"] } }}>
+        <Grid tab={events} active scrollOffset={0} onScroll={() => {}} />
+      </ShellCtx.Provider>,
+    );
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(rowOf(2)).toHaveAttribute("aria-selected", "true");
+    expect(statusText(status)).toContain(" · 1 selected · ");
+    expect(callsOf("grid_row_positions")).toHaveLength(0);
+  });
+
   it("arrows_move_the_cell_focus_and_the_cell_menu_copies", async () => {
     const { user } = await mount();
     await user.click(cellOf(rowOf(0), "Channel"));

@@ -129,9 +129,17 @@ fn record_id(record: &CaseRecord) -> i64 {
     }
 }
 
-/// The commands that existed before the case record, which take no
-/// `queryId` and are not the record's writes.
+/// The commands that take no `queryId` and are not the record's writes:
+/// those that existed before the case record, and the notebook's writes,
+/// which `tests/commands.rs` (`notebook_writes_emit_case_changed`) holds
+/// to their `case-changed`.
 const OTHER_NON_READS: &[&str] = &[
+    "notebook_add",
+    "notebook_edit",
+    "notebook_move",
+    "notebook_remove",
+    "notebook_import",
+    "notebook_export",
     "case_new",
     "case_open",
     "case_close",

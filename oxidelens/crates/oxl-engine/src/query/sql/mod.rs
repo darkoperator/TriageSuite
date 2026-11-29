@@ -164,8 +164,8 @@ mod on_case;
 mod walk;
 
 pub use locked::{describe, query_sql, query_sql_within};
+pub use on_case::{describe_on, query_sql_on, sql_export};
 pub(crate) use on_case::{query_sql_engine, SqlStop};
-pub use on_case::{query_sql_on, sql_export};
 
 use super::page::clip_text;
 use super::{check_offset, ISO_FORMAT};

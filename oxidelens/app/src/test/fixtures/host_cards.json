@@ -1,0 +1,46 @@
+{
+  "cards": [
+    {
+      "host": "SRV01",
+      "os": null,
+      "role": null,
+      "collection": null,
+      "collected_at": null,
+      "collected_at_shown": null,
+      "host_zone": "Etc/UTC",
+      "datasets": 3,
+      "rows": 5,
+      "run_id": "20260104000000-dddd",
+      "run_state": {
+        "kind": "unchecked"
+      },
+      "marks": {
+        "suspicious": 0,
+        "malicious": 0,
+        "agent_malicious": 0
+      }
+    },
+    {
+      "host": "WS01",
+      "os": null,
+      "role": null,
+      "collection": null,
+      "collected_at": null,
+      "collected_at_shown": null,
+      "host_zone": "America/New_York",
+      "datasets": 4,
+      "rows": 19,
+      "run_id": "20260104000000-dddd",
+      "run_state": {
+        "kind": "unchecked"
+      },
+      "marks": {
+        "suspicious": 1,
+        "malicious": 0,
+        "agent_malicious": 0
+      }
+    }
+  ],
+  "total": 2,
+  "truncated": false
+}

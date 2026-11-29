@@ -1,0 +1,199 @@
+[
+  {
+    "check": "log_cleared",
+    "title": "Event logs cleared",
+    "state": {
+      "kind": "ran"
+    },
+    "findings": [
+      {
+        "check": "log_cleared",
+        "severity": "red",
+        "host": "WS01",
+        "text": "Security log cleared on WS01 at 2026-01-05 02:33:20.461000 (event 1102)",
+        "open": {
+          "kind": "dataset",
+          "relation": "evtxtriage_events",
+          "host": "WS01",
+          "chips": [
+            {
+              "id": "attention-channel",
+              "label": "Channel = Security",
+              "enabled": true,
+              "origin": "cell",
+              "filter": {
+                "column": "Channel",
+                "op": "eq",
+                "value": "Security",
+                "case_sensitive": false
+              }
+            },
+            {
+              "id": "attention-event",
+              "label": "EventId = 1102",
+              "enabled": true,
+              "origin": "cell",
+              "filter": {
+                "column": "EventId",
+                "op": "eq",
+                "value": "1102",
+                "case_sensitive": false
+              }
+            }
+          ],
+          "group_by": [],
+          "date_range": null,
+          "date_range_shown": null
+        }
+      },
+      {
+        "check": "log_cleared",
+        "severity": "red",
+        "host": "WS01",
+        "text": "Security log cleared on WS01 at 2026-01-05 02:33:20.461000 (event 1102)",
+        "open": {
+          "kind": "dataset",
+          "relation": "evtxtriage_events",
+          "host": "WS01",
+          "chips": [
+            {
+              "id": "attention-channel",
+              "label": "Channel = Security",
+              "enabled": true,
+              "origin": "cell",
+              "filter": {
+                "column": "Channel",
+                "op": "eq",
+                "value": "Security",
+                "case_sensitive": false
+              }
+            },
+            {
+              "id": "attention-event",
+              "label": "EventId = 1102",
+              "enabled": true,
+              "origin": "cell",
+              "filter": {
+                "column": "EventId",
+                "op": "eq",
+                "value": "1102",
+                "case_sensitive": false
+              }
+            }
+          ],
+          "group_by": [],
+          "date_range": null,
+          "date_range_shown": null
+        }
+      }
+    ],
+    "truncated": false,
+    "unchecked": []
+  },
+  {
+    "check": "channel_window",
+    "title": "A log that covers too short a window",
+    "state": {
+      "kind": "ran"
+    },
+    "findings": [],
+    "truncated": false,
+    "unchecked": []
+  },
+  {
+    "check": "blackout_gap",
+    "title": "Blackout gaps, and whether they line up",
+    "state": {
+      "kind": "ran"
+    },
+    "findings": [],
+    "truncated": false,
+    "unchecked": []
+  },
+  {
+    "check": "record_gap",
+    "title": "Record-number gaps",
+    "state": {
+      "kind": "not_run",
+      "reason": "evtxtriage_events has no EventRecordId"
+    },
+    "findings": [],
+    "truncated": false,
+    "unchecked": []
+  },
+  {
+    "check": "conversion_failures",
+    "title": "Values that failed to convert",
+    "state": {
+      "kind": "ran"
+    },
+    "findings": [
+      {
+        "check": "conversion_failures",
+        "severity": "amber",
+        "host": null,
+        "text": "evtxtriage_events.TimeCreated: 1 value failed to convert",
+        "open": {
+          "kind": "conversion_failures",
+          "relation": "evtxtriage_events",
+          "column": "TimeCreated"
+        }
+      },
+      {
+        "check": "conversion_failures",
+        "severity": "amber",
+        "host": null,
+        "text": "ext_hayabusa_csv_timeline.Timestamp: 1 value failed to convert",
+        "open": {
+          "kind": "conversion_failures",
+          "relation": "ext_hayabusa_csv_timeline",
+          "column": "Timestamp"
+        }
+      }
+    ],
+    "truncated": false,
+    "unchecked": []
+  },
+  {
+    "check": "tool_failed",
+    "title": "Tools that failed",
+    "state": {
+      "kind": "not_run",
+      "reason": "no loaded run has a run_manifest.json"
+    },
+    "findings": [],
+    "truncated": false,
+    "unchecked": []
+  },
+  {
+    "check": "tool_empty",
+    "title": "Tools that ran and wrote nothing",
+    "state": {
+      "kind": "not_run",
+      "reason": "no loaded run has a run_manifest.json"
+    },
+    "findings": [],
+    "truncated": false,
+    "unchecked": []
+  },
+  {
+    "check": "undeclared_zone",
+    "title": "Loose-file times with no declared zone",
+    "state": {
+      "kind": "ran"
+    },
+    "findings": [],
+    "truncated": false,
+    "unchecked": []
+  },
+  {
+    "check": "inventory_notes",
+    "title": "What the run's inventory warned about",
+    "state": {
+      "kind": "ran"
+    },
+    "findings": [],
+    "truncated": false,
+    "unchecked": []
+  }
+]

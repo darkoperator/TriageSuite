@@ -716,6 +716,17 @@ describe("IOC sightings", () => {
     expect(cellOf("IOCs", rowOf("IOCs", 2), "Sightings").textContent).toBe("");
   });
 
+  it("a_notebook_change_keeps_the_sweep_results", async () => {
+    // A saved query is no sighting's input: the results stay until a change that can move one.
+    overrideCommand("ioc_sightings", async () => sightingsOf({ hits: 4 }));
+    const user = await openSheet("IOCs");
+    await user.click(screen.getByRole("button", { name: "Sweep all" }));
+    await waitFor(() => expect(cellOf("IOCs", rowOf("IOCs", 3), "Sightings").textContent).toBe("4"));
+    act(() => emitEvent("case-changed", { kinds: ["notebook"], generation: 1000 }));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(cellOf("IOCs", rowOf("IOCs", 3), "Sightings").textContent).toBe("4");
+  });
+
   it("sweep_results_go_with_the_next_case_change", async () => {
     overrideCommand("ioc_sightings", async () => sightingsOf({ hits: 4 }));
     const user = await openSheet("IOCs");

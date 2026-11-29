@@ -7,7 +7,7 @@
 // Everything is reset before each test (`resetBackend`): the log, the overrides, the mock's case and its listeners.
 // Tests never mock `api.ts` itself: the screens under test call the real wrappers.
 import type { AppEvent } from "../contract/generated/commands";
-import { mockCall, mockEmit, mockOn, resetMock, setMockLatency } from "../mock/backend";
+import { mockCall, mockEmit, mockOn, resetMock, setMockFindDelay, setMockLatency } from "../mock/backend";
 
 type Args = Record<string, unknown> | undefined;
 
@@ -44,4 +44,5 @@ export function resetBackend(): void {
   overrides.clear();
   resetMock();
   setMockLatency(0);
+  setMockFindDelay(0);
 }

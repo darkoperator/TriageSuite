@@ -1,0 +1,5 @@
+{
+  "ok": false,
+  "message": "a query is one SELECT statement: Only SELECT statements can be serialized to json!",
+  "position": null
+}

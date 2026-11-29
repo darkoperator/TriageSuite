@@ -10,6 +10,12 @@
 // record (entries, evidence, records, links, tags, notes, history) is `records.ts`'s, seeded with an agent's entry, an
 // undated one and the engine fixtures' hostile record values; a record write names what it touched as the app does.
 //
+// The Overview, Find, Stack, SQL and notebook commands answer from the recorded fixtures (`record_fixtures`), whose
+// relations are the engine fixtures' (`evtxtriage_events`...), not the mock's own. `find_run` streams `find-progress`
+// per relation of the recorded find, `setMockFindDelay` apart, and stops after the relation it is on when its query is
+// cancelled or superseded, answering what it found with `cancelled: true`, as the app does. The notebook keeps the
+// recorded case queries (an analyst's and an agent's) and changes them in memory.
+//
 // What it does NOT do: it holds no rules. Filters, sorts and groups are only as faithful as a screen needs; times are
 // always shown in UTC whatever zone is asked (the answer says `UTC`); a regex is JavaScript's. Do not test engine
 // behaviour here: that is `cargo test`'s.
@@ -20,6 +26,7 @@ import type { Chip } from "../contract/generated/Chip";
 import type { ColourRule } from "../contract/generated/ColourRule";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
 import type { FilterNode } from "../contract/generated/FilterNode";
+import type { FindResult } from "../contract/generated/FindResult";
 import type { GridCell } from "../contract/generated/GridCell";
 import type { GridState } from "../contract/generated/GridState";
 import type { GroupView } from "../contract/generated/GroupView";
@@ -27,6 +34,7 @@ import type { Leaf } from "../contract/generated/Leaf";
 import type { MarkCounts } from "../contract/generated/MarkCounts";
 import type { MarkState } from "../contract/generated/MarkState";
 import type { MergedView } from "../contract/generated/MergedView";
+import type { NotebookQuery } from "../contract/generated/NotebookQuery";
 import type { RelationInfo } from "../contract/generated/RelationInfo";
 import type { RelationMarks } from "../contract/generated/RelationMarks";
 import type { SavedView } from "../contract/generated/SavedView";
@@ -35,6 +43,7 @@ import type { ValueCount } from "../contract/generated/ValueCount";
 import type { ValuePart } from "../contract/generated/ValuePart";
 import type { ViewDoc } from "../contract/generated/ViewDoc";
 import type { ViewWarning } from "../contract/generated/ViewWarning";
+import { MAX_HIGHLIGHTS } from "../contract/generated/limits";
 import * as fx from "../test/fixtures";
 import { EVENT_COLUMNS, EVENT_ROWS, HAYABUSA_COLUMNS, HAYABUSA_FIRST_ID, HAYABUSA_ROWS, eventRows, hayabusaRows } from "./generated";
 import * as rec from "./records";
@@ -52,6 +61,13 @@ export function setMockLatency(ms: number): void {
   latencyMs = ms;
 }
 const nap = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs));
+
+/** How long `find_run` takes per relation before it sends that relation's `find-progress`; tests set it to cancel mid-stream. */
+const FIND_DELAY_MS = 150;
+let findDelayMs = FIND_DELAY_MS;
+export function setMockFindDelay(ms: number): void {
+  findDelayMs = ms;
+}
 
 const NOW = "2026-01-10T12:00:00.000000Z";
 const MOCK_CASE_ID = "0123456789abcdef0123456789abcdef";
@@ -93,6 +109,9 @@ interface MockCase {
   nextViewId: number;
   marks: Map<number, MarkState>;
   records: rec.MockRecords;
+  /** The case's own notebook queries, by position (the starter set is the recorded one, read-only). */
+  notebook: NotebookQuery[];
+  nextNotebookId: number;
 }
 
 function defaultSettings(): Settings {
@@ -121,6 +140,7 @@ export function resetMock(): void {
   cancelled.clear();
   listeners.clear();
   latencyMs = 25;
+  findDelayMs = FIND_DELAY_MS;
 }
 
 /** Replace the open case's marks outright, whatever its evidence gives them (tests only). */
@@ -194,6 +214,8 @@ function openMock(path: string, name: string): CaseSummary {
     views: fx.viewsList().items.map((v) => ({ ...v, pattern: "mock_*" })), nextViewId: 100,
     marks: new Map<number, MarkState>(suspicious.map((id) => [id, "suspicious"])),
     records: rec.seedRecords(mockRows, analyst(), suspicious),
+    notebook: fx.notebookList().filter((q) => q.set === "case"),
+    nextNotebookId: 100,
   };
   syncMarks([...current.records.evidence.values()].flat().map((e) => e.row_id));
   generation += 1;
@@ -217,7 +239,7 @@ function summary(): CaseSummary {
   const c = theCase();
   const template = fx.caseSummary();
   return {
-    path: c.path, name: c.name, case_id: MOCK_CASE_ID, format: 3, display_zone: c.displayZone,
+    path: c.path, name: c.name, case_id: MOCK_CASE_ID, format: 4, display_zone: c.displayZone,
     hosts: ["SRV01", "WS01"], relations: relations().map((r) => r.info), sources: template.sources,
     mark_counts: markCounts(),
   };
@@ -339,6 +361,8 @@ interface Selection {
 
 /** The rows `state` shows. `skipChips` leaves out chips by id (the values popover counts without its own column's). */
 function select(state: GridState, skipChips: readonly string[] = []): Selection {
+  // The engine refuses the whole state, for every read, past its cap.
+  if (state.highlight.length > MAX_HIGHLIGHTS) fail("invalid", `a grid highlights at most ${MAX_HIGHLIGHTS} values, not ${state.highlight.length}`);
   const rel = relationNamed(state.relation);
   const search = searchMatcher(state);
   const hostIx = rel.columns.findIndex((c) => c.role === "host");
@@ -373,12 +397,17 @@ function select(state: GridState, skipChips: readonly string[] = []): Selection 
   return { rel, rows, hits };
 }
 
+/** `text` with A-Z lowered and nothing else: the engine ignores ASCII case only, so `É` and `é` stay apart. */
+const asciiLower = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
 /** The cell a page carries: the text cut to the engine's 2,000 characters, a utc time also as display text. A cell is
- *  flagged as an IOC when its whole text equals a live IOC's value (the engine's rule is exact, case ignored; a clipped cell is never flagged). */
-function gridCell(col: ColumnMeta, v: string | null, iocs: ReadonlySet<string>): GridCell {
+ *  flagged as an IOC when its whole text equals a live IOC's value (the engine's rule is exact, case ignored; a clipped cell is never flagged),
+ *  and `hl` when its whole text, not only the part sent, contains a highlight term, ASCII case ignored. */
+function gridCell(col: ColumnMeta, v: string | null, iocs: ReadonlySet<string>, highlight: readonly string[]): GridCell {
   const clipped = v !== null && v.length > 2000;
   const text = clipped ? v.slice(0, 2000) : v;
-  return { text, display: isUtc(col) && text !== null ? shown(col, text) : null, failed: false, clipped, ioc: v !== null && !clipped && iocs.has(v.toLowerCase()), hl: false };
+  const hl = v !== null && highlight.some((term) => asciiLower(v).includes(asciiLower(term)));
+  return { text, display: isUtc(col) && text !== null ? shown(col, text) : null, failed: false, clipped, ioc: v !== null && !clipped && iocs.has(v.toLowerCase()), hl };
 }
 
 const rowIdOf = (rel: MockRelation, index: number) => rel.firstId + index;
@@ -500,6 +529,56 @@ const EVIDENCE = ["entries", "marks", "records"];
 const RECORD = ["records", "entries"];
 const LINK = ["entries", "records"];
 
+// What every notebook write touches (`cmd/notebook.rs`).
+const NOTEBOOK = ["notebook"];
+
+/** A file export that is a read and a job (the SQL and stack exports), as `grid_export` is answered. */
+async function exportJob(a: { slot: string; queryId: string; path: string }, rows: () => number) {
+  const n = await read(a.slot, a.queryId, rows);
+  mockEmit("job-started", { kind: "export", label: a.path.split(/[\\/]/).pop() ?? a.path });
+  mockEmit("job-finished", { kind: "export", ok: true, message: null });
+  return { rows: n, path: a.path };
+}
+
+/** The recorded find, streamed: after each relation's delay its `find-progress`, then, unless the query was cancelled
+ *  or superseded meanwhile, the next. Stopped, it answers what it searched with `cancelled: true`, as the app does; the
+ *  mock does not work out `hosts_not_seen` for a cut find and answers none. */
+async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
+  if (!current) fail("no_case", "no case is open");
+  slotQuery.set(a.slot, a.queryId);
+  const whole = fx.findRunIp();
+  const searched: string[] = [];
+  let stopped = false;
+  try {
+    for (const relation of whole.searched) {
+      await new Promise<void>((resolve) => setTimeout(resolve, findDelayMs));
+      if (!current) fail("no_case", "no case is open");
+      searched.push(relation);
+      mockEmit("find-progress", { queryId: a.queryId, relation, hits: whole.hits.filter((h) => h.relation === relation) });
+      if (cancelled.has(a.queryId) || slotQuery.get(a.slot) !== a.queryId) {
+        stopped = true;
+        break;
+      }
+    }
+  } finally {
+    cancelled.delete(a.queryId);
+    if (slotQuery.get(a.slot) === a.queryId) slotQuery.delete(a.slot);
+  }
+  if (!stopped) return whole;
+  return {
+    hits: whole.hits.filter((h) => searched.includes(h.relation)), searched,
+    no_hit: whole.no_hit.filter((r) => searched.includes(r)), hosts_not_seen: [], cancelled: true,
+  };
+}
+
+/** The placeholders a notebook query's text names, each once in order. Unlike the engine's `params_of` it does not
+ *  skip comments and quoted identifiers: the mock's queries have none. */
+const paramsOf = (sql: string) => [...new Set([...sql.matchAll(/\[([a-z][a-z0-9_]{0,31})\]/g)].map((m) => m[1]))];
+
+function notebookQuery(id: number): NotebookQuery {
+  return theCase().notebook.find((q) => q.id === id) ?? fail("not_found", `no notebook query ${id}`);
+}
+
 /** A record export: a read on its slot announced as a job, as the app's. */
 async function recordExport(a: { slot: string; queryId: string; path: string }) {
   if (!current) fail("no_case", "no case is open");
@@ -572,7 +651,7 @@ const handlers: Handlers = {
         columns: cols.map((i) => sel.rel.columns[i]),
         row_ids: picked.map((i) => rowIdOf(sel.rel, i)),
         marks: picked.map((i) => marks.get(rowIdOf(sel.rel, i)) ?? null),
-        cells: picked.map((i) => cols.map((c) => gridCell(sel.rel.columns[c], sel.rel.rows[i][c], iocs))),
+        cells: picked.map((i) => cols.map((c) => gridCell(sel.rel.columns[c], sel.rel.rows[i][c], iocs, a.state.highlight))),
         row_rule: picked.map((i) => {
           const at = rules.findIndex((r, n) => usable[n] && nodeMatches(r.filter, sel.rel, sel.rel.rows[i], marks.get(rowIdOf(sel.rel, i)) ?? null));
           return at < 0 ? null : at;
@@ -1010,6 +1089,97 @@ const handlers: Handlers = {
   export_timeline: recordExport,
   export_workbook: recordExport,
   export_report: recordExport,
+
+  // the Overview
+  host_cards: (a) => read(a.slot, a.queryId, () => fx.hostCards()),
+  coverage: (a) => read(a.slot, a.queryId, () => fx.coverage()),
+  attention: (a) => read(a.slot, a.queryId, () => fx.attention()),
+
+  // Find everywhere
+  find_run: findRun,
+  find_row_ids: (a) =>
+    read(a.slot, a.queryId, () => {
+      const ids = fx.findRowIdsIp();
+      if (ids.length > a.cap) fail("invalid", `the find has ${ids.length.toLocaleString("en-US")} rows, over the ${a.cap.toLocaleString("en-US")} one action takes`);
+      return ids;
+    }),
+
+  // Stack: the recorded stack of evtxtriage_events by Channel, paged
+  stack: (a) =>
+    read(a.slot, a.queryId, () => {
+      const s = fx.stackChannel();
+      return { ...s, rows: s.rows.slice(a.offset, a.offset + a.limit), truncated: a.offset + a.limit < s.distinct };
+    }),
+  stack_sql: (a) => read(a.slot, a.queryId, () => fx.stackSqlChannel()),
+  stack_open_chips: (a) =>
+    read(a.slot, a.queryId, () => {
+      const rows = fx.stackChannel().rows;
+      const row = rows.find((r) => r.key === a.key) ?? fail("not_found", "no combination of the stack has that key: its rows changed");
+      // The recorded chips are the first combination's; another's are the same chip with its own value.
+      const [chip] = fx.stackOpenChipsChannel();
+      if (row.key === rows[0].key) return [chip];
+      const value = row.values[0];
+      return [{
+        ...chip, label: `Channel = ${value ?? "(null)"}`,
+        filter: value === null ? { column: "Channel", op: "is_empty", value: null, case_sensitive: true } : { ...chip.filter, value },
+      }];
+    }),
+  stack_export: (a) => exportJob(a, () => fx.stackChannel().distinct),
+
+  // SQL: the recorded query's rows, whatever is asked; a check passes what starts as a SELECT or WITH
+  sql_run: (a) =>
+    read(a.slot, a.queryId, () => {
+      const r = fx.sqlRunChannels();
+      return { ...r, rows: r.rows.slice(a.offset, a.offset + a.limit), truncated: a.offset + a.limit < r.rows.length };
+    }),
+  sql_check: (a) => read(a.slot, a.queryId, () => (/^\s*(select|with)\b/i.test(a.sql) ? fx.sqlCheckOk() : fx.sqlCheckRefused())),
+  sql_export: (a) => exportJob(a, () => fx.sqlRunChannels().rows.length),
+  schema_describe: (a) => read(a.slot, a.queryId, () => fx.schemaDescribe()),
+
+  // the notebook
+  notebook_list: (a) =>
+    read(a.slot, a.queryId, () => [...fx.notebookList().filter((q) => q.set === "starter"), ...theCase().notebook]),
+  notebook_add: (a) =>
+    write(NOTEBOOK, () => {
+      const c = theCase();
+      const id = c.nextNotebookId++;
+      c.notebook.push({
+        id, set: "case", key: `case:${id}`, title: a.title, sql: a.sql, description: a.description, params: paramsOf(a.sql),
+        check: null, needs: [], agent: false, created_by: analyst(),
+      });
+      return id;
+    }),
+  notebook_edit: (a) =>
+    write(NOTEBOOK, () => {
+      const q = notebookQuery(a.id);
+      const [title, sql, description] = [a.title ?? null, a.sql ?? null, a.description ?? null];
+      if (title === null && sql === null && description === null) fail("invalid", "nothing to change");
+      if (title !== null) q.title = title;
+      if (sql !== null) {
+        q.sql = sql;
+        q.params = paramsOf(sql);
+      }
+      if (description !== null) q.description = description;
+      return null;
+    }),
+  notebook_move: (a) =>
+    write(NOTEBOOK, () => {
+      const c = theCase();
+      const q = notebookQuery(a.id);
+      if (a.position >= c.notebook.length) fail("invalid", `position ${a.position} is past the last, ${c.notebook.length - 1}`);
+      c.notebook = c.notebook.filter((x) => x !== q);
+      c.notebook.splice(a.position, 0, q);
+      return null;
+    }),
+  notebook_remove: (a) =>
+    write(NOTEBOOK, () => {
+      const q = notebookQuery(a.id);
+      theCase().notebook = theCase().notebook.filter((x) => x !== q);
+      return null;
+    }),
+  // The mock has no files: an import adds nothing, an export writes the count it would.
+  notebook_import: () => write(NOTEBOOK, () => ({ added: 0, skipped: [] })),
+  notebook_export: () => write(NOTEBOOK, () => theCase().notebook.length),
 
   // settings (the file in the app's config folder, not the case: no `case-changed`)
   settings_get: () => ({ settings, damaged: null, actor: analyst() }),

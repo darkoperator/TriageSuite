@@ -14,7 +14,12 @@ import type { CaseRecord } from "../contract/generated/CaseRecord";
 import type { Entry } from "../contract/generated/Entry";
 import type { Evidence } from "../contract/generated/Evidence";
 import type { PromoteOutcome } from "../contract/generated/PromoteOutcome";
-import { MOCK_COMMANDS, mockCall, mockOn, resetMock, setMockLatency, setMockMarks } from "./backend";
+import { MOCK_COMMANDS, mockCall, mockOn, resetMock, setMockFindDelay, setMockLatency, setMockMarks } from "./backend";
+import type { FindProgress } from "../contract/generated/FindProgress";
+import type { FindRequest } from "../contract/generated/FindRequest";
+import type { FindResult } from "../contract/generated/FindResult";
+import type { NotebookQuery } from "../contract/generated/NotebookQuery";
+import { MAX_HIGHLIGHTS } from "../contract/generated/limits";
 import {
   HOSTILE, HOSTILE_RECORD, HAYABUSA_COLUMNS, HAYABUSA_FIRST_ID, EVENT_COLUMNS, EVENT_ROWS, eventRows, hayabusaRows,
 } from "./generated";
@@ -34,6 +39,7 @@ const state = (over: Partial<GridState> = {}): GridState => ({
   ...over,
 });
 const opts = { zone: "UTC", rules: [] };
+const FIND: FindRequest = { value: "203.0.113.7", mode: "contains", hosts: [], from: null, to: null };
 const q = (slot: string, queryId = `q-${Math.random()}`) => ({ slot, queryId });
 const rejection = async (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
 
@@ -333,6 +339,28 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   export_timeline: { ...q("x"), path: "/out/timeline.csv" },
   export_workbook: { ...q("x"), path: "/out/record.xlsx" },
   export_report: { ...q("x"), path: "/out/record.md" },
+  host_cards: { ...q("overview:cards"), zone: "UTC" },
+  coverage: { ...q("overview:coverage"), zone: "UTC" },
+  attention: { ...q("overview:attention"), zone: "UTC" },
+  find_run: { ...q("find:t1"), request: FIND },
+  find_row_ids: { ...q("find:ids"), request: FIND, cap: 10_000 },
+  stack: { ...q("stack"), state: state({ relation: "evtxtriage_events" }), by: ["Channel"], order: "rarest", limit: 50, offset: 0 },
+  stack_sql: { ...q("stack:sql"), state: state({ relation: "evtxtriage_events" }), by: ["Channel"], order: "rarest" },
+  stack_open_chips: {
+    ...q("stack:open"), state: state({ relation: "evtxtriage_events" }), by: ["Channel"], key: FIXTURES.stack_channel().rows[1].key,
+  },
+  stack_export: { ...q("x"), state: state({ relation: "evtxtriage_events" }), by: ["Channel"], order: "rarest", path: "/out/stack.csv" },
+  sql_run: { ...q("sql"), sql: "SELECT 1", params: {}, limit: 100, offset: 0, timeLimitSeconds: null },
+  sql_check: { ...q("sql:check"), sql: "SELECT 1" },
+  sql_export: { ...q("x"), sql: "SELECT 1", params: {}, path: "/out/query.csv" },
+  schema_describe: q("sql:schema"),
+  notebook_list: q("notebook"),
+  notebook_add: { title: "Logons", sql: "SELECT [n]", description: "" },
+  notebook_edit: { id: 1, title: "Logons by host", sql: null, description: null },
+  notebook_move: { id: 2, position: 0 },
+  notebook_remove: { id: 1 },
+  notebook_import: { path: "/in/queries.oxlnotebook.json" },
+  notebook_export: { path: "/out/queries.oxlnotebook.json" },
   settings_get: {},
   settings_update: {
     settings: {
@@ -356,6 +384,7 @@ describe("the case record", () => {
       // Each command on a freshly opened case, so no answer depends on another's write.
       resetMock();
       setMockLatency(0);
+      setMockFindDelay(0);
       await open();
       const answer = await mockCall(cmd, SAMPLES[cmd] as Record<string, unknown>).then(
         (value) => ({ ok: true as const, value }),
@@ -457,5 +486,89 @@ describe("the record order", () => {
     // As text of a fixed width of six, 1,000,000 sorts before 999,999.
     expect(hostsSeenOrder(hosts(999_999), hosts(1_000_000))).toBeLessThan(0);
     expect(hostsSeenOrder(hosts(1_000_000), hosts(999_999))).toBeGreaterThan(0);
+  });
+});
+
+describe("the step 4 commands", () => {
+  async function open() {
+    await mockCall("case_open", { path: "/cases/acme.case.duckdb" });
+  }
+
+  it("flags the cells whose whole text contains a highlight term, ASCII case ignored, and refuses past the cap", async () => {
+    await open();
+    const page = await mockCall<GridPage>("grid_page", {
+      ...q("g"), state: state({ highlight: ["ws01"] }), limit: 50, offset: 0, options: opts,
+    });
+    const host = page.columns.findIndex((c) => c.name === "_triage_host");
+    const hosts = page.cells.map((row) => row[host]);
+    expect(hosts.some((c) => c.text === "WS01" && c.hl)).toBe(true);
+    expect(hosts.filter((c) => c.text === "SRV01").every((c) => !c.hl)).toBe(true);
+    // No term, no flag.
+    const plain = await mockCall<GridPage>("grid_page", { ...q("g"), state: state(), limit: 50, offset: 0, options: opts });
+    expect(plain.cells.flat().some((c) => c.hl)).toBe(false);
+    // A cut cell is flagged too: the 5,000-character value, by a term from its end.
+    const all = await mockCall<GridPage>("grid_page", {
+      ...q("g"), state: state({ highlight: [HOSTILE.long.slice(-10)] }), limit: EVENT_ROWS, offset: 0, options: opts,
+    });
+    const cut = all.cells.flat().filter((c) => c.clipped);
+    expect(cut.length).toBeGreaterThan(0);
+    expect(cut.every((c) => c.hl)).toBe(true);
+    const many = Array.from({ length: MAX_HIGHLIGHTS + 1 }, (_, i) => `term${i}`);
+    expect(
+      await rejection(mockCall("grid_page", { ...q("g"), state: state({ highlight: many }), limit: 5, offset: 0, options: opts })),
+    ).toMatchObject({ code: "invalid" });
+  });
+
+  it("find_run sends find-progress per relation, then the whole find", async () => {
+    await open();
+    const progress: FindProgress[] = [];
+    mockOn("find-progress", (p) => progress.push(p));
+    const result = await mockCall<FindResult>("find_run", { ...q("find:t1", "f1"), request: FIND });
+    expect(result.cancelled).toBe(false);
+    expect(progress.map((p) => p.relation)).toEqual(result.searched);
+    expect(progress.every((p) => p.queryId === "f1")).toBe(true);
+    for (const p of progress) expect(p.hits).toEqual(result.hits.filter((h) => h.relation === p.relation));
+  });
+
+  it("a find cancelled mid-stream stops after the relation it is on and says so", async () => {
+    setMockFindDelay(5);
+    await open();
+    const progress: FindProgress[] = [];
+    mockOn("find-progress", (p) => {
+      progress.push(p);
+      if (progress.length === 1) void mockCall("query_cancel", { queryIds: ["f1"] });
+    });
+    const result = await mockCall<FindResult>("find_run", { ...q("find:t1", "f1"), request: FIND });
+    expect(result.cancelled).toBe(true);
+    expect(result.searched).toEqual([progress[0].relation]);
+    expect(progress).toHaveLength(1);
+    expect(FIXTURES.find_run_ip().searched.length).toBeGreaterThan(1);
+    // A newer find on the slot supersedes one in flight the same way: the older stops, the newer runs whole.
+    progress.length = 0;
+    const older = mockCall<FindResult>("find_run", { ...q("find:t1", "f2"), request: FIND });
+    const newer = mockCall<FindResult>("find_run", { ...q("find:t1", "f3"), request: FIND });
+    expect((await older).cancelled).toBe(true);
+    expect((await newer).cancelled).toBe(false);
+  });
+
+  it("notebook writes emit case-changed with notebook, and the agent's query is labelled", async () => {
+    await open();
+    const changed: string[][] = [];
+    mockOn("case-changed", (p) => changed.push(p.kinds));
+    const list = async () => (await mockCall<NotebookQuery[]>("notebook_list", q("notebook"))).filter((x) => x.set === "case");
+    expect((await list()).map((x) => [x.title, x.agent])).toEqual([["Logons by host", false], ["Sysmon network connections", true]]);
+    const id = await mockCall<number>("notebook_add", { title: "Ports", sql: "SELECT '[port]', [port]", description: "" });
+    await mockCall("notebook_move", { id, position: 0 });
+    await mockCall("notebook_edit", { id, title: "Ports seen", sql: null, description: null });
+    await mockCall("notebook_remove", { id: 1 });
+    const now = await list();
+    expect(now.map((x) => x.title)).toEqual(["Ports seen", "Sysmon network connections"]);
+    expect(now[0].params).toEqual(["port"]);
+    expect(changed).toEqual([["notebook"], ["notebook"], ["notebook"], ["notebook"]]);
+    expect(await rejection(mockCall("notebook_remove", { id: 1 }))).toMatchObject({ code: "not_found" });
+  });
+
+  it("opens a case of format 4", async () => {
+    expect((await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" })).format).toBe(4);
   });
 });

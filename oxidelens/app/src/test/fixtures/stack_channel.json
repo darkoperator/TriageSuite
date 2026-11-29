@@ -1,0 +1,51 @@
+{
+  "by": [
+    "Channel"
+  ],
+  "hosts_total": 2,
+  "distinct": 2,
+  "rows_counted": 11,
+  "rows": [
+    {
+      "values": [
+        "Sysmon"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "key": "df0e0e7363a327bb179986b9dceff95572f5d616f588567797a67c281fec0469",
+      "count": 3,
+      "hosts": 1,
+      "first": "2026-01-05T02:15:44.380000Z",
+      "last": "2026-01-05T02:17:02.645000Z",
+      "suspicious": 1,
+      "marks": {
+        "suspicious": 1,
+        "malicious": 0,
+        "agent_malicious": 0
+      }
+    },
+    {
+      "values": [
+        "Security"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "key": "3c97539130e95f558ed462a06e8a015a042b25fbb29a3431d88d5049791426a2",
+      "count": 8,
+      "hosts": 2,
+      "first": "2026-01-05T02:13:58.204000Z",
+      "last": "2026-01-05T02:33:20.461000Z",
+      "suspicious": 0,
+      "marks": {
+        "suspicious": 0,
+        "malicious": 0,
+        "agent_malicious": 0
+      }
+    }
+  ],
+  "truncated": false,
+  "cells_clipped": false,
+  "time_semantics": "utc"
+}

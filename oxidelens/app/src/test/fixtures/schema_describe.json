@@ -1,0 +1,2102 @@
+[
+  {
+    "schema": "main",
+    "name": "evtxtriage_events",
+    "kind": "view",
+    "comment": null,
+    "rows": 11,
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_host",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_identity",
+        "sql_type": "INTEGER",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_output_file",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "TimeCreated",
+        "sql_type": "TIMESTAMP",
+        "comment": null,
+        "time_semantics": "utc"
+      },
+      {
+        "name": "EventId",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Channel",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Computer",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "UserName",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "RemoteHost",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "MapDescription",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "PayloadData1",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "SourceFile",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "EventId__text",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "TimeCreated__text",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_row",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_hash",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_occ",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "main",
+    "name": "ext_hayabusa_csv_timeline",
+    "kind": "view",
+    "comment": null,
+    "rows": 5,
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_host",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_identity",
+        "sql_type": "INTEGER",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_output_file",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Timestamp",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Computer",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Channel",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "EventID",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Level",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "RuleTitle",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Details",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_row",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_hash",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_occ",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Timestamp__typed",
+        "sql_type": "TIMESTAMP",
+        "comment": null,
+        "time_semantics": "utc"
+      }
+    ]
+  },
+  {
+    "schema": "main",
+    "name": "petriage_timeline",
+    "kind": "view",
+    "comment": null,
+    "rows": 5,
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_host",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_identity",
+        "sql_type": "INTEGER",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_output_file",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "RunTime",
+        "sql_type": "TIMESTAMP",
+        "comment": null,
+        "time_semantics": "utc"
+      },
+      {
+        "name": "ExecutableName",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "RunCount",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "RunCount__text",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "RunTime__text",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_row",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_hash",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_occ",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "main",
+    "name": "raw_evtxtriage_events",
+    "kind": "view",
+    "comment": null,
+    "rows": 11,
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_host",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_identity",
+        "sql_type": "INTEGER",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_output_file",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "TimeCreated",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "EventId",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Channel",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Computer",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "UserName",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "RemoteHost",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "MapDescription",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "PayloadData1",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "SourceFile",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_row",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_hash",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_occ",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "main",
+    "name": "raw_ext_hayabusa_csv_timeline",
+    "kind": "view",
+    "comment": null,
+    "rows": 5,
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_host",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_identity",
+        "sql_type": "INTEGER",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_output_file",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Timestamp",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Computer",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Channel",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "EventID",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Level",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "RuleTitle",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "Details",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_row",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_hash",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_occ",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "main",
+    "name": "raw_petriage_timeline",
+    "kind": "view",
+    "comment": null,
+    "rows": 5,
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_host",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_identity",
+        "sql_type": "INTEGER",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_output_file",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "RunTime",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "ExecutableName",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "RunCount",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_row",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_hash",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_occ",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "main",
+    "name": "raw_retriage_timezoneinfo_system",
+    "kind": "view",
+    "comment": null,
+    "rows": 3,
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_host",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_identity",
+        "sql_type": "INTEGER",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_output_file",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "ValueName",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "ValueData",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_row",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_hash",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_occ",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "main",
+    "name": "retriage_timezoneinfo_system",
+    "kind": "view",
+    "comment": null,
+    "rows": 3,
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_host",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_identity",
+        "sql_type": "INTEGER",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_triage_output_file",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "ValueName",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "ValueData",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_row",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_hash",
+        "sql_type": "VARCHAR",
+        "comment": null,
+        "time_semantics": null
+      },
+      {
+        "name": "_ox_occ",
+        "sql_type": "BIGINT",
+        "comment": null,
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "account",
+    "kind": "table",
+    "comment": "Account records, shown as A-<id>. A deleted record is kept and flagged, never removed; deleting it removes its links.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "id",
+        "sql_type": "BIGINT",
+        "comment": "Account id, from ox.account_seq.",
+        "time_semantics": null
+      },
+      {
+        "name": "name",
+        "sql_type": "VARCHAR",
+        "comment": "The account's name, without its domain.",
+        "time_semantics": null
+      },
+      {
+        "name": "domain",
+        "sql_type": "VARCHAR",
+        "comment": "The account's domain; NULL for a local account or one whose domain is not known.",
+        "time_semantics": null
+      },
+      {
+        "name": "sid",
+        "sql_type": "VARCHAR",
+        "comment": "The account's security identifier; NULL when not known.",
+        "time_semantics": null
+      },
+      {
+        "name": "description",
+        "sql_type": "VARCHAR",
+        "comment": "What the account is for; empty when not set.",
+        "time_semantics": null
+      },
+      {
+        "name": "privilege",
+        "sql_type": "VARCHAR",
+        "comment": "standard, local_admin, domain_admin, service or unknown.",
+        "time_semantics": null
+      },
+      {
+        "name": "note",
+        "sql_type": "VARCHAR",
+        "comment": "The analyst's or agent's note; empty when there is none.",
+        "time_semantics": null
+      },
+      {
+        "name": "status",
+        "sql_type": "VARCHAR",
+        "comment": "unreviewed (everything an agent creates) or reviewed.",
+        "time_semantics": null
+      },
+      {
+        "name": "created_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who created it (actor label); an agent's label stays after review.",
+        "time_semantics": null
+      },
+      {
+        "name": "created_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was created (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "modified_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who changed it last (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "modified_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was changed last (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "deleted",
+        "sql_type": "BOOLEAN",
+        "comment": "True once deleted.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "column_catalog",
+    "kind": "table",
+    "comment": "One row per logical column of each relation: where its text is and where its typed value is.",
+    "rows": 37,
+    "columns": [
+      {
+        "name": "relation",
+        "sql_type": "VARCHAR",
+        "comment": "The relation the column belongs to.",
+        "time_semantics": null
+      },
+      {
+        "name": "name",
+        "sql_type": "VARCHAR",
+        "comment": "The column's name as the analyst sees it.",
+        "time_semantics": null
+      },
+      {
+        "name": "ordinal",
+        "sql_type": "INTEGER",
+        "comment": "Display position, from 1.",
+        "time_semantics": null
+      },
+      {
+        "name": "text_column",
+        "sql_type": "VARCHAR",
+        "comment": "The physical column holding the original cell text.",
+        "time_semantics": null
+      },
+      {
+        "name": "typed_column",
+        "sql_type": "VARCHAR",
+        "comment": "The physical column holding the typed value; NULL when untyped.",
+        "time_semantics": null
+      },
+      {
+        "name": "sql_type",
+        "sql_type": "VARCHAR",
+        "comment": "The typed column's SQL type; NULL when untyped.",
+        "time_semantics": null
+      },
+      {
+        "name": "time_semantics",
+        "sql_type": "VARCHAR",
+        "comment": "utc, local or unknown for a timestamp; NULL otherwise.",
+        "time_semantics": null
+      },
+      {
+        "name": "origin",
+        "sql_type": "VARCHAR",
+        "comment": "Who typed it: suite, app-map, sniffed or analyst; text when untyped.",
+        "time_semantics": null
+      },
+      {
+        "name": "role",
+        "sql_type": "VARCHAR",
+        "comment": "What the column holds: data (the source's own), or the metadata column run_id, host, identity or output_file. Search reads data and host columns only.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "conversion_count",
+    "kind": "table",
+    "comment": "Cells whose text did not convert to their column's type (typed value NULL, text not empty), counted when the source was loaded and again when an analyst types the column: one row per source, relation, host and typed column with at least one. They count while that source's dataset for that host is active in ox.source_dataset; removing the source deletes them.",
+    "rows": 2,
+    "columns": [
+      {
+        "name": "source_id",
+        "sql_type": "BIGINT",
+        "comment": "The ox.source whose table holds the cells.",
+        "time_semantics": null
+      },
+      {
+        "name": "relation",
+        "sql_type": "VARCHAR",
+        "comment": "The relation the table feeds.",
+        "time_semantics": null
+      },
+      {
+        "name": "host",
+        "sql_type": "VARCHAR",
+        "comment": "The host the rows describe; NULL for a loose file loaded without one.",
+        "time_semantics": null
+      },
+      {
+        "name": "column",
+        "sql_type": "VARCHAR",
+        "comment": "The column, as ox.column_catalog names it.",
+        "time_semantics": null
+      },
+      {
+        "name": "failures",
+        "sql_type": "BIGINT",
+        "comment": "How many of the host's rows in the table failed to convert; always more than 0.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "entry",
+    "kind": "table",
+    "comment": "Timeline entries, shown as E-<id>. A deleted entry is kept and flagged, never removed; deleting it removes its links to records and keeps its evidence, which then marks no row.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "id",
+        "sql_type": "BIGINT",
+        "comment": "Entry id, from ox.entry_seq.",
+        "time_semantics": null
+      },
+      {
+        "name": "time",
+        "sql_type": "VARCHAR",
+        "comment": "When it happened (UTC text, full precision); NULL when no time is known yet, which sorts the entry into the undated group and keeps it from being reviewed.",
+        "time_semantics": null
+      },
+      {
+        "name": "time_source",
+        "sql_type": "VARCHAR",
+        "comment": "Where time came from: row (an evidence row's primary time, a UTC instant) or typed (entered by hand); NULL when time is NULL.",
+        "time_semantics": null
+      },
+      {
+        "name": "title",
+        "sql_type": "VARCHAR",
+        "comment": "The entry's title.",
+        "time_semantics": null
+      },
+      {
+        "name": "description",
+        "sql_type": "VARCHAR",
+        "comment": "The entry's description; empty when there is none.",
+        "time_semantics": null
+      },
+      {
+        "name": "tactic",
+        "sql_type": "VARCHAR",
+        "comment": "The ATT&CK tactic; NULL when none is set.",
+        "time_semantics": null
+      },
+      {
+        "name": "technique_ids",
+        "sql_type": "VARCHAR",
+        "comment": "The ATT&CK technique ids (T1234 or T1234.001), as a JSON array of text.",
+        "time_semantics": null
+      },
+      {
+        "name": "status",
+        "sql_type": "VARCHAR",
+        "comment": "draft, unreviewed (everything an agent creates) or reviewed (only an analyst reviews).",
+        "time_semantics": null
+      },
+      {
+        "name": "created_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who created it (actor label); an agent's label stays after review.",
+        "time_semantics": null
+      },
+      {
+        "name": "created_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was created (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "modified_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who changed it last (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "modified_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was changed last (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "reviewed_by",
+        "sql_type": "VARCHAR",
+        "comment": "The analyst who reviewed it (actor label); NULL until reviewed.",
+        "time_semantics": null
+      },
+      {
+        "name": "reviewed_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was reviewed (UTC text); NULL until reviewed.",
+        "time_semantics": null
+      },
+      {
+        "name": "deleted",
+        "sql_type": "BOOLEAN",
+        "comment": "True once deleted.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "entry_account",
+    "kind": "table",
+    "comment": "Links from entries to account records, at most one per pair. The engine enforces it, not a constraint: a merge repoints record_id. Unlinking removes the row.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "entry_id",
+        "sql_type": "BIGINT",
+        "comment": "The linked ox.entry.",
+        "time_semantics": null
+      },
+      {
+        "name": "record_id",
+        "sql_type": "BIGINT",
+        "comment": "The linked ox.account.",
+        "time_semantics": null
+      },
+      {
+        "name": "linked_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who linked them (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "linked_at",
+        "sql_type": "VARCHAR",
+        "comment": "When they were linked (UTC text).",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "entry_host",
+    "kind": "table",
+    "comment": "Links from entries to host records, at most one per pair. The engine enforces it, not a constraint: a merge repoints record_id. Unlinking removes the row.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "entry_id",
+        "sql_type": "BIGINT",
+        "comment": "The linked ox.entry.",
+        "time_semantics": null
+      },
+      {
+        "name": "record_id",
+        "sql_type": "BIGINT",
+        "comment": "The linked ox.host.",
+        "time_semantics": null
+      },
+      {
+        "name": "linked_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who linked them (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "linked_at",
+        "sql_type": "VARCHAR",
+        "comment": "When they were linked (UTC text).",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "entry_ioc",
+    "kind": "table",
+    "comment": "Links from entries to IOC records, at most one per pair. The engine enforces it, not a constraint: a merge repoints record_id. Unlinking removes the row.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "entry_id",
+        "sql_type": "BIGINT",
+        "comment": "The linked ox.entry.",
+        "time_semantics": null
+      },
+      {
+        "name": "record_id",
+        "sql_type": "BIGINT",
+        "comment": "The linked ox.ioc.",
+        "time_semantics": null
+      },
+      {
+        "name": "linked_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who linked them (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "linked_at",
+        "sql_type": "VARCHAR",
+        "comment": "When they were linked (UTC text).",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "evidence",
+    "kind": "table",
+    "comment": "Rows attached to entries as evidence, at most once per entry and row. The engine enforces it, not a constraint: supersession repoints row_id. The snapshot is kept when the row's source is superseded or removed.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "entry_id",
+        "sql_type": "BIGINT",
+        "comment": "The ox.entry the row is evidence for.",
+        "time_semantics": null
+      },
+      {
+        "name": "row_id",
+        "sql_type": "BIGINT",
+        "comment": "The row's _ox_row; after a newer run, the identical row's (same row_hash), or the old row's when none matches.",
+        "time_semantics": null
+      },
+      {
+        "name": "relation",
+        "sql_type": "VARCHAR",
+        "comment": "The relation the row was attached from.",
+        "time_semantics": null
+      },
+      {
+        "name": "host",
+        "sql_type": "VARCHAR",
+        "comment": "The host the row describes; NULL for a row with no host.",
+        "time_semantics": null
+      },
+      {
+        "name": "row_hash",
+        "sql_type": "VARCHAR",
+        "comment": "The row's hash when it was attached, which re-check compares and supersession matches on.",
+        "time_semantics": null
+      },
+      {
+        "name": "snapshot_json",
+        "sql_type": "VARCHAR",
+        "comment": "The row's cells as text when it was attached, as a JSON object of column name to text.",
+        "time_semantics": null
+      },
+      {
+        "name": "attached_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who attached it (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "attached_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was attached (UTC text).",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "history",
+    "kind": "table",
+    "comment": "Append-only log of every change to the case; nothing updates or deletes it.",
+    "rows": 5,
+    "columns": [
+      {
+        "name": "id",
+        "sql_type": "BIGINT",
+        "comment": "Entry id, from ox.history_seq; increases with time.",
+        "time_semantics": null
+      },
+      {
+        "name": "at",
+        "sql_type": "VARCHAR",
+        "comment": "When the change was made (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "by",
+        "sql_type": "VARCHAR",
+        "comment": "Who made it (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "target_kind",
+        "sql_type": "VARCHAR",
+        "comment": "source, relation, row_mark, row_tag, note, case, saved_view, entry, evidence, host, account, ioc, link or notebook_query.",
+        "time_semantics": null
+      },
+      {
+        "name": "target_id",
+        "sql_type": "VARCHAR",
+        "comment": "The changed object's id, as text.",
+        "time_semantics": null
+      },
+      {
+        "name": "action",
+        "sql_type": "VARCHAR",
+        "comment": "What was done, for example source_load or mark_set.",
+        "time_semantics": null
+      },
+      {
+        "name": "before_json",
+        "sql_type": "VARCHAR",
+        "comment": "The object before the change, as JSON; NULL when it did not exist.",
+        "time_semantics": null
+      },
+      {
+        "name": "after_json",
+        "sql_type": "VARCHAR",
+        "comment": "The object after the change, as JSON; NULL when it no longer exists.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "host",
+    "kind": "table",
+    "comment": "Host records, shown as H-<id>. A deleted record is kept and flagged, never removed; deleting it removes its links.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "id",
+        "sql_type": "BIGINT",
+        "comment": "Host id, from ox.host_seq.",
+        "time_semantics": null
+      },
+      {
+        "name": "name",
+        "sql_type": "VARCHAR",
+        "comment": "The host's name, as the data names it.",
+        "time_semantics": null
+      },
+      {
+        "name": "role",
+        "sql_type": "VARCHAR",
+        "comment": "What the host is, for example domain controller; empty when not set.",
+        "time_semantics": null
+      },
+      {
+        "name": "note",
+        "sql_type": "VARCHAR",
+        "comment": "The analyst's or agent's note; empty when there is none.",
+        "time_semantics": null
+      },
+      {
+        "name": "status",
+        "sql_type": "VARCHAR",
+        "comment": "unreviewed (everything an agent creates) or reviewed.",
+        "time_semantics": null
+      },
+      {
+        "name": "created_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who created it (actor label); an agent's label stays after review.",
+        "time_semantics": null
+      },
+      {
+        "name": "created_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was created (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "modified_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who changed it last (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "modified_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was changed last (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "deleted",
+        "sql_type": "BOOLEAN",
+        "comment": "True once deleted.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "inventory_dataset",
+    "kind": "table",
+    "comment": "One row per dataset of each loaded run, as its datasets.json described it.",
+    "rows": 4,
+    "columns": [
+      {
+        "name": "source_id",
+        "sql_type": "BIGINT",
+        "comment": "The ox.source (run) this inventory came from.",
+        "time_semantics": null
+      },
+      {
+        "name": "view",
+        "sql_type": "VARCHAR",
+        "comment": "The dataset's typed view name.",
+        "time_semantics": null
+      },
+      {
+        "name": "raw_view",
+        "sql_type": "VARCHAR",
+        "comment": "The dataset's all-text view name.",
+        "time_semantics": null
+      },
+      {
+        "name": "tool",
+        "sql_type": "VARCHAR",
+        "comment": "The TriageSuite tool that wrote it.",
+        "time_semantics": null
+      },
+      {
+        "name": "dataset_id",
+        "sql_type": "VARCHAR",
+        "comment": "The tool's dataset id.",
+        "time_semantics": null
+      },
+      {
+        "name": "source",
+        "sql_type": "VARCHAR",
+        "comment": "internal (a suite parser) or external (a third-party tool).",
+        "time_semantics": null
+      },
+      {
+        "name": "evidence_path_column",
+        "sql_type": "VARCHAR",
+        "comment": "The column naming the evidence path, when the dataset has one.",
+        "time_semantics": null
+      },
+      {
+        "name": "metadata_columns_json",
+        "sql_type": "VARCHAR",
+        "comment": "The injected metadata column names, as JSON.",
+        "time_semantics": null
+      },
+      {
+        "name": "columns_json",
+        "sql_type": "VARCHAR",
+        "comment": "The union of the included files' headers, as a JSON array.",
+        "time_semantics": null
+      },
+      {
+        "name": "effective_types_json",
+        "sql_type": "VARCHAR",
+        "comment": "The suite's declared column types, as a JSON object.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "inventory_file",
+    "kind": "table",
+    "comment": "One row per file of each dataset of each loaded run.",
+    "rows": 7,
+    "columns": [
+      {
+        "name": "source_id",
+        "sql_type": "BIGINT",
+        "comment": "The ox.source (run) this inventory came from.",
+        "time_semantics": null
+      },
+      {
+        "name": "view",
+        "sql_type": "VARCHAR",
+        "comment": "The dataset (typed view name) the file belongs to.",
+        "time_semantics": null
+      },
+      {
+        "name": "path",
+        "sql_type": "VARCHAR",
+        "comment": "The file's path relative to the run's output root.",
+        "time_semantics": null
+      },
+      {
+        "name": "host",
+        "sql_type": "VARCHAR",
+        "comment": "The host the file describes.",
+        "time_semantics": null
+      },
+      {
+        "name": "identity",
+        "sql_type": "VARCHAR",
+        "comment": "user:<name>, system or unknown; NULL for a merged file.",
+        "time_semantics": null
+      },
+      {
+        "name": "role",
+        "sql_type": "VARCHAR",
+        "comment": "primary, merged or slice.",
+        "time_semantics": null
+      },
+      {
+        "name": "included_in_view",
+        "sql_type": "BOOLEAN",
+        "comment": "Whether the suite included the file in its view. The case loaded it unless the load's history row lists its dataset and host under skipped.",
+        "time_semantics": null
+      },
+      {
+        "name": "derived_into",
+        "sql_type": "VARCHAR",
+        "comment": "For a slice: the merged file it was folded into.",
+        "time_semantics": null
+      },
+      {
+        "name": "header_json",
+        "sql_type": "VARCHAR",
+        "comment": "The file's own header as a JSON array; NULL when it could not be read.",
+        "time_semantics": null
+      },
+      {
+        "name": "warnings_json",
+        "sql_type": "VARCHAR",
+        "comment": "The file's warnings, as a JSON array.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "inventory_note",
+    "kind": "table",
+    "comment": "One row per run warning, dropped type override and inventory-only file of each loaded run.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "source_id",
+        "sql_type": "BIGINT",
+        "comment": "The ox.source (run) this inventory came from.",
+        "time_semantics": null
+      },
+      {
+        "name": "kind",
+        "sql_type": "VARCHAR",
+        "comment": "warning, dropped_override or inventory_only.",
+        "time_semantics": null
+      },
+      {
+        "name": "view",
+        "sql_type": "VARCHAR",
+        "comment": "The view it concerns, when it concerns one.",
+        "time_semantics": null
+      },
+      {
+        "name": "dataset_id",
+        "sql_type": "VARCHAR",
+        "comment": "The dataset id it concerns, when it concerns one.",
+        "time_semantics": null
+      },
+      {
+        "name": "detail_json",
+        "sql_type": "VARCHAR",
+        "comment": "The entry exactly as datasets.json held it, as JSON.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "ioc",
+    "kind": "table",
+    "comment": "Indicator of compromise records, shown as I-<id>; type and value are unique among live ones. A deleted record is kept and flagged, never removed; deleting it removes its links.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "id",
+        "sql_type": "BIGINT",
+        "comment": "IOC id, from ox.ioc_seq.",
+        "time_semantics": null
+      },
+      {
+        "name": "type",
+        "sql_type": "VARCHAR",
+        "comment": "ip, domain, hostname, url, email, md5, sha1, sha256, file_name, file_path, registry_key, service, scheduled_task or other.",
+        "time_semantics": null
+      },
+      {
+        "name": "value",
+        "sql_type": "VARCHAR",
+        "comment": "The indicator, validated for its type and stored in canonical form (an ip canonical, a domain, hostname or hash lower-case).",
+        "time_semantics": null
+      },
+      {
+        "name": "tool",
+        "sql_type": "VARCHAR",
+        "comment": "The tool the indicator belongs to; NULL when none.",
+        "time_semantics": null
+      },
+      {
+        "name": "attack_ids",
+        "sql_type": "VARCHAR",
+        "comment": "The ATT&CK ids (T1234 or T1234.001), as a JSON array of text.",
+        "time_semantics": null
+      },
+      {
+        "name": "note",
+        "sql_type": "VARCHAR",
+        "comment": "The analyst's or agent's note; empty when there is none.",
+        "time_semantics": null
+      },
+      {
+        "name": "status",
+        "sql_type": "VARCHAR",
+        "comment": "unreviewed (everything an agent creates) or reviewed.",
+        "time_semantics": null
+      },
+      {
+        "name": "created_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who created it (actor label); an agent's label stays after review.",
+        "time_semantics": null
+      },
+      {
+        "name": "created_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was created (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "modified_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who changed it last (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "modified_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was changed last (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "deleted",
+        "sql_type": "BOOLEAN",
+        "comment": "True once deleted.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "meta",
+    "kind": "table",
+    "comment": "Facts about the case file itself: name, format, created_by, created_at, case_id (32 lowercase hex digits, random, fixed for the life of the case).",
+    "rows": 5,
+    "columns": [
+      {
+        "name": "key",
+        "sql_type": "VARCHAR",
+        "comment": "The fact's name.",
+        "time_semantics": null
+      },
+      {
+        "name": "value",
+        "sql_type": "VARCHAR",
+        "comment": "The fact's value, as text.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "note",
+    "kind": "table",
+    "comment": "Notes on rows. A deleted note is kept and flagged, never removed.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "id",
+        "sql_type": "BIGINT",
+        "comment": "Note id, from ox.note_seq.",
+        "time_semantics": null
+      },
+      {
+        "name": "row_id",
+        "sql_type": "BIGINT",
+        "comment": "The row's _ox_row.",
+        "time_semantics": null
+      },
+      {
+        "name": "text",
+        "sql_type": "VARCHAR",
+        "comment": "The note's text.",
+        "time_semantics": null
+      },
+      {
+        "name": "written_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who wrote it (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "written_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was written (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "deleted",
+        "sql_type": "BOOLEAN",
+        "comment": "True once deleted.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "notebook_query",
+    "kind": "table",
+    "comment": "The case's notebook: saved SQL queries, listed by position. Removal is soft: a removed query keeps its row, so the history row that removed it still has its before.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "id",
+        "sql_type": "BIGINT",
+        "comment": "Query id, from ox.notebook_seq.",
+        "time_semantics": null
+      },
+      {
+        "name": "title",
+        "sql_type": "VARCHAR",
+        "comment": "The query's title.",
+        "time_semantics": null
+      },
+      {
+        "name": "sql",
+        "sql_type": "VARCHAR",
+        "comment": "The query's SQL text, as saved.",
+        "time_semantics": null
+      },
+      {
+        "name": "description",
+        "sql_type": "VARCHAR",
+        "comment": "What the query is for; empty when there is none.",
+        "time_semantics": null
+      },
+      {
+        "name": "position",
+        "sql_type": "INTEGER",
+        "comment": "Where the query is listed in the notebook, lowest first.",
+        "time_semantics": null
+      },
+      {
+        "name": "created_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who added it (actor label); an agent's label stays.",
+        "time_semantics": null
+      },
+      {
+        "name": "agent",
+        "sql_type": "BOOLEAN",
+        "comment": "True when an agent added it: everything an agent creates is labelled.",
+        "time_semantics": null
+      },
+      {
+        "name": "created_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was added (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "removed",
+        "sql_type": "BOOLEAN",
+        "comment": "True once removed; the row is kept.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "relation",
+    "kind": "table",
+    "comment": "One row per queryable relation: a view in main unioning every active source table.",
+    "rows": 4,
+    "columns": [
+      {
+        "name": "name",
+        "sql_type": "VARCHAR",
+        "comment": "The view name in schema main.",
+        "time_semantics": null
+      },
+      {
+        "name": "kind",
+        "sql_type": "VARCHAR",
+        "comment": "dataset (from a run) or file (a loose file).",
+        "time_semantics": null
+      },
+      {
+        "name": "tool",
+        "sql_type": "VARCHAR",
+        "comment": "The TriageSuite tool that wrote it; NULL for a loose file.",
+        "time_semantics": null
+      },
+      {
+        "name": "primary_time",
+        "sql_type": "VARCHAR",
+        "comment": "The timestamp column the timeline uses; NULL when there is none.",
+        "time_semantics": null
+      },
+      {
+        "name": "primary_time_chosen",
+        "sql_type": "BOOLEAN",
+        "comment": "True once an analyst set primary_time (none included): a later load leaves it alone instead of choosing a default.",
+        "time_semantics": null
+      },
+      {
+        "name": "evidence_path_column",
+        "sql_type": "VARCHAR",
+        "comment": "The column naming the evidence path, when the dataset has one.",
+        "time_semantics": null
+      },
+      {
+        "name": "host_column",
+        "sql_type": "VARCHAR",
+        "comment": "The column naming the host, when there is one.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "row_mark",
+    "kind": "table",
+    "comment": "At most one mark per row (_ox_row). The engine enforces it, not a constraint: supersession repoints row_id, so a mark is only inserted where none exists.",
+    "rows": 1,
+    "columns": [
+      {
+        "name": "row_id",
+        "sql_type": "BIGINT",
+        "comment": "The marked row's _ox_row.",
+        "time_semantics": null
+      },
+      {
+        "name": "mark",
+        "sql_type": "VARCHAR",
+        "comment": "The mark, for example suspicious.",
+        "time_semantics": null
+      },
+      {
+        "name": "marked_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who set the mark (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "marked_at",
+        "sql_type": "VARCHAR",
+        "comment": "When the mark was set (UTC text).",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "row_state",
+    "kind": "view",
+    "comment": "One row per marked row: malicious when it is evidence on a live entry an analyst created or reviewed; else agent_malicious when it is evidence only on live unreviewed agent entries; else the stored mark from ox.row_mark (suspicious; any other value is a damaged case).",
+    "rows": 1,
+    "columns": [
+      {
+        "name": "row_id",
+        "sql_type": "BIGINT",
+        "comment": "The marked row's _ox_row.",
+        "time_semantics": null
+      },
+      {
+        "name": "mark",
+        "sql_type": "VARCHAR",
+        "comment": "malicious, agent_malicious or suspicious.",
+        "time_semantics": null
+      },
+      {
+        "name": "by",
+        "sql_type": "VARCHAR",
+        "comment": "Who the mark is from (actor label): the creator of the lowest-numbered entry that gives it, or the setter of the suspicious mark.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "row_tag",
+    "kind": "table",
+    "comment": "One row per tag on a row.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "row_id",
+        "sql_type": "BIGINT",
+        "comment": "The tagged row's _ox_row.",
+        "time_semantics": null
+      },
+      {
+        "name": "tag",
+        "sql_type": "VARCHAR",
+        "comment": "The ox.tag name.",
+        "time_semantics": null
+      },
+      {
+        "name": "tagged_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who tagged the row (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "tagged_at",
+        "sql_type": "VARCHAR",
+        "comment": "When the row was tagged (UTC text).",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "run_session",
+    "kind": "table",
+    "comment": "One row per Timeline Explorer session name a loaded run carried, read when it was loaded: the <name>.tle_sess files of that name in the run's Sessions folders (the root's and each Processed-* host folder's), merged.",
+    "rows": 1,
+    "columns": [
+      {
+        "name": "source_id",
+        "sql_type": "BIGINT",
+        "comment": "The ox.source (run) the session files came with.",
+        "time_semantics": null
+      },
+      {
+        "name": "name",
+        "sql_type": "VARCHAR",
+        "comment": "The session's name: its files' name without .tle_sess.",
+        "time_semantics": null
+      },
+      {
+        "name": "files_json",
+        "sql_type": "VARCHAR",
+        "comment": "The paths the session's files name, as written (absolute, where the run was written), each once, in the order read, as a JSON array.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "saved_view",
+    "kind": "table",
+    "comment": "Saved grid views and filter presets. A deleted view is kept and flagged, never removed.",
+    "rows": 2,
+    "columns": [
+      {
+        "name": "id",
+        "sql_type": "BIGINT",
+        "comment": "View id, from ox.view_seq.",
+        "time_semantics": null
+      },
+      {
+        "name": "name",
+        "sql_type": "VARCHAR",
+        "comment": "The view's name; one name per kind.",
+        "time_semantics": null
+      },
+      {
+        "name": "kind",
+        "sql_type": "VARCHAR",
+        "comment": "view (a whole grid state) or preset (filter chips only).",
+        "time_semantics": null
+      },
+      {
+        "name": "pattern",
+        "sql_type": "VARCHAR",
+        "comment": "The relations it applies to: a relation name, where * stands for any run of characters.",
+        "time_semantics": null
+      },
+      {
+        "name": "doc_json",
+        "sql_type": "VARCHAR",
+        "comment": "What the view holds (chips, search, hosts, grouping, sort, layout, colour rules), as JSON.",
+        "time_semantics": null
+      },
+      {
+        "name": "created_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who saved it first (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "created_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was saved first (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "updated_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who saved it last (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "updated_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was saved last (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "deleted",
+        "sql_type": "BOOLEAN",
+        "comment": "True once deleted.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "setting",
+    "kind": "table",
+    "comment": "Settings of the case itself, for example display_zone (the IANA zone the case's times are shown in; UTC when absent).",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "key",
+        "sql_type": "VARCHAR",
+        "comment": "The setting's name.",
+        "time_semantics": null
+      },
+      {
+        "name": "value",
+        "sql_type": "VARCHAR",
+        "comment": "The setting's value, as text.",
+        "time_semantics": null
+      },
+      {
+        "name": "set_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who set it last (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "set_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was set last (UTC text).",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "source",
+    "kind": "table",
+    "comment": "One row per load: a TriageSuite run or a loose file. Its data lives in schema src_<id>.",
+    "rows": 2,
+    "columns": [
+      {
+        "name": "id",
+        "sql_type": "BIGINT",
+        "comment": "Source id, from ox.source_seq; names the schema src_<id>.",
+        "time_semantics": null
+      },
+      {
+        "name": "kind",
+        "sql_type": "VARCHAR",
+        "comment": "run (a TriageSuite output root) or file (a loose file).",
+        "time_semantics": null
+      },
+      {
+        "name": "path",
+        "sql_type": "VARCHAR",
+        "comment": "The path that was loaded, made absolute with links resolved at load time.",
+        "time_semantics": null
+      },
+      {
+        "name": "run_id",
+        "sql_type": "VARCHAR",
+        "comment": "The run's id from datasets.json; NULL for a loose file.",
+        "time_semantics": null
+      },
+      {
+        "name": "generation",
+        "sql_type": "VARCHAR",
+        "comment": "The datasets.json generation that was loaded; NULL for a loose file.",
+        "time_semantics": null
+      },
+      {
+        "name": "loaded_at",
+        "sql_type": "VARCHAR",
+        "comment": "When it was loaded (UTC text).",
+        "time_semantics": null
+      },
+      {
+        "name": "loaded_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who loaded it (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "manifest_json",
+        "sql_type": "VARCHAR",
+        "comment": "The text of the run's run_manifest.json, when it had one.",
+        "time_semantics": null
+      },
+      {
+        "name": "removed",
+        "sql_type": "BOOLEAN",
+        "comment": "True once removed: its schema is dropped, its annotations are kept.",
+        "time_semantics": null
+      },
+      {
+        "name": "sheet",
+        "sql_type": "VARCHAR",
+        "comment": "The worksheet an XLSX workbook's rows came from: a workbook is one source per sheet. NULL for a run and for a CSV or TSV file.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "source_dataset",
+    "kind": "table",
+    "comment": "One row per relation and host of each source; a later run of the same host supersedes it.",
+    "rows": 7,
+    "columns": [
+      {
+        "name": "source_id",
+        "sql_type": "BIGINT",
+        "comment": "The ox.source the rows came from.",
+        "time_semantics": null
+      },
+      {
+        "name": "relation",
+        "sql_type": "VARCHAR",
+        "comment": "The relation the rows feed.",
+        "time_semantics": null
+      },
+      {
+        "name": "host",
+        "sql_type": "VARCHAR",
+        "comment": "The host the rows describe; NULL for a loose file loaded without one.",
+        "time_semantics": null
+      },
+      {
+        "name": "rows",
+        "sql_type": "BIGINT",
+        "comment": "Row count for this relation and host at load time.",
+        "time_semantics": null
+      },
+      {
+        "name": "active",
+        "sql_type": "BOOLEAN",
+        "comment": "False once superseded or removed: the rows leave the relation's view.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "source_table",
+    "kind": "table",
+    "comment": "One row per table a source materialized, and the row-id range it took.",
+    "rows": 4,
+    "columns": [
+      {
+        "name": "source_id",
+        "sql_type": "BIGINT",
+        "comment": "The ox.source this table belongs to.",
+        "time_semantics": null
+      },
+      {
+        "name": "relation",
+        "sql_type": "VARCHAR",
+        "comment": "The relation (view name) the table feeds.",
+        "time_semantics": null
+      },
+      {
+        "name": "table_schema",
+        "sql_type": "VARCHAR",
+        "comment": "The schema holding the table, src_<source id>.",
+        "time_semantics": null
+      },
+      {
+        "name": "first_row",
+        "sql_type": "BIGINT",
+        "comment": "The smallest _ox_row in the table; NULL when it has no rows.",
+        "time_semantics": null
+      },
+      {
+        "name": "last_row",
+        "sql_type": "BIGINT",
+        "comment": "The largest _ox_row in the table; NULL when it has no rows.",
+        "time_semantics": null
+      },
+      {
+        "name": "rows",
+        "sql_type": "BIGINT",
+        "comment": "Row count at load time.",
+        "time_semantics": null
+      }
+    ]
+  },
+  {
+    "schema": "ox",
+    "name": "tag",
+    "kind": "table",
+    "comment": "The case's tags.",
+    "rows": 0,
+    "columns": [
+      {
+        "name": "name",
+        "sql_type": "VARCHAR",
+        "comment": "The tag's name.",
+        "time_semantics": null
+      },
+      {
+        "name": "created_by",
+        "sql_type": "VARCHAR",
+        "comment": "Who created the tag (actor label).",
+        "time_semantics": null
+      },
+      {
+        "name": "created_at",
+        "sql_type": "VARCHAR",
+        "comment": "When the tag was created (UTC text).",
+        "time_semantics": null
+      }
+    ]
+  }
+]

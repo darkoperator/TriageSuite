@@ -8,6 +8,16 @@
 // and some fixture lacks, anywhere, fails `tsc` (so `npm run build`, which type-checks the test files too). Run the
 // recorder again after a contract change.
 import type { CaseSummary } from "../contract/generated/CaseSummary";
+import type { CheckRun } from "../contract/generated/CheckRun";
+import type { Chip } from "../contract/generated/Chip";
+import type { Coverage } from "../contract/generated/Coverage";
+import type { FindResult } from "../contract/generated/FindResult";
+import type { HostCards } from "../contract/generated/HostCards";
+import type { NotebookQuery } from "../contract/generated/NotebookQuery";
+import type { SchemaRelation } from "../contract/generated/SchemaRelation";
+import type { SqlCheck } from "../contract/generated/SqlCheck";
+import type { SqlResult } from "../contract/generated/SqlResult";
+import type { Stack } from "../contract/generated/Stack";
 import type { GridCounts } from "../contract/generated/GridCounts";
 import type { GridPage } from "../contract/generated/GridPage";
 import type { GroupView } from "../contract/generated/GroupView";
@@ -19,6 +29,19 @@ import type { SavedView } from "../contract/generated/SavedView";
 import type { Session } from "../contract/generated/Session";
 import type { ValueCount } from "../contract/generated/ValueCount";
 import type { ViewListing } from "../contract/generated/ViewListing";
+import attentionJson from "./fixtures/attention.json";
+import coverageJson from "./fixtures/coverage.json";
+import findRowIdsIpJson from "./fixtures/find_row_ids_ip.json";
+import findRunIpJson from "./fixtures/find_run_ip.json";
+import hostCardsJson from "./fixtures/host_cards.json";
+import notebookListJson from "./fixtures/notebook_list.json";
+import schemaDescribeJson from "./fixtures/schema_describe.json";
+import sqlCheckOkJson from "./fixtures/sql_check_ok.json";
+import sqlCheckRefusedJson from "./fixtures/sql_check_refused.json";
+import sqlRunChannelsJson from "./fixtures/sql_run_channels.json";
+import stackChannelJson from "./fixtures/stack_channel.json";
+import stackOpenChipsChannelJson from "./fixtures/stack_open_chips_channel.json";
+import stackSqlChannelJson from "./fixtures/stack_sql_channel.json";
 import caseSummaryJson from "./fixtures/case_summary.json";
 import gridCountsEventsJson from "./fixtures/grid_counts_events.json";
 import gridGroupsChannelJson from "./fixtures/grid_groups_channel.json";
@@ -55,6 +78,19 @@ function copy<G>(json: Widen<G>): G {
 
 /** One loader per recorded file (by its name without `.json`). */
 export const FIXTURES = {
+  attention: () => copy<CheckRun[]>(attentionJson),
+  coverage: () => copy<Coverage>(coverageJson),
+  find_row_ids_ip: () => copy<number[]>(findRowIdsIpJson),
+  find_run_ip: () => copy<FindResult>(findRunIpJson),
+  host_cards: () => copy<HostCards>(hostCardsJson),
+  notebook_list: () => copy<NotebookQuery[]>(notebookListJson),
+  schema_describe: () => copy<SchemaRelation[]>(schemaDescribeJson),
+  sql_check_ok: () => copy<SqlCheck>(sqlCheckOkJson),
+  sql_check_refused: () => copy<SqlCheck>(sqlCheckRefusedJson),
+  sql_run_channels: () => copy<SqlResult>(sqlRunChannelsJson),
+  stack_channel: () => copy<Stack>(stackChannelJson),
+  stack_open_chips_channel: () => copy<Chip[]>(stackOpenChipsChannelJson),
+  stack_sql_channel: () => copy<string>(stackSqlChannelJson),
   case_summary: () => copy<CaseSummary>(caseSummaryJson),
   grid_counts_events: () => copy<GridCounts>(gridCountsEventsJson),
   grid_groups_channel: () => copy<Listing<GroupView>>(gridGroupsChannelJson),
@@ -71,6 +107,19 @@ export const FIXTURES = {
   views_list: () => copy<ViewListing<SavedView>>(viewsListJson),
 } as const;
 
+export const attention = FIXTURES.attention;
+export const coverage = FIXTURES.coverage;
+export const findRowIdsIp = FIXTURES.find_row_ids_ip;
+export const findRunIp = FIXTURES.find_run_ip;
+export const hostCards = FIXTURES.host_cards;
+export const notebookList = FIXTURES.notebook_list;
+export const schemaDescribe = FIXTURES.schema_describe;
+export const sqlCheckOk = FIXTURES.sql_check_ok;
+export const sqlCheckRefused = FIXTURES.sql_check_refused;
+export const sqlRunChannels = FIXTURES.sql_run_channels;
+export const stackChannel = FIXTURES.stack_channel;
+export const stackOpenChipsChannel = FIXTURES.stack_open_chips_channel;
+export const stackSqlChannel = FIXTURES.stack_sql_channel;
 export const caseSummary = FIXTURES.case_summary;
 export const gridCountsEvents = FIXTURES.grid_counts_events;
 export const gridGroupsChannel = FIXTURES.grid_groups_channel;

@@ -46,8 +46,13 @@ and a Hayabusa-like `mock_hayabusa`, with the backend's supersede, cancel,
 `busy` and `case-changed` behaviour. Its case record (`mock/records.ts`) holds
 an analyst's reviewed entry, an agent's unreviewed one, two undated entries,
 records of every kind, links, a tag, a note and history, with the engine
-fixtures' hostile record values (`HOSTILE_RECORD`) among their text. It is a
-compile-time switch
+fixtures' hostile record values (`HOSTILE_RECORD`) among their text. The
+Overview, Find, Stack, SQL and notebook commands answer from the recorded
+fixtures (whose relations are the engine fixtures', `evtxtriage_events` and the
+rest), `find_run` streaming its `find-progress` events a relation at a time
+(`setMockFindDelay` sets the pause; tests set 0 unless they cancel mid-stream),
+and the notebook's case queries, an analyst's and an agent's, change in memory.
+It is a compile-time switch
 (`__OXL_MOCK__`, true only for that dev server), so no other build holds any of
 it. The mock holds no rules and shows every time in UTC: use it for layout and
 interaction, never to check what the engine answers.
@@ -145,7 +150,8 @@ OXL_WRITE_CONTRACT=1 cargo test -p oxl-app --test contract
 On the front end, `app/src/api.ts` is the only caller of `invoke` and
 `listen`: one typed wrapper per command, `isCmdError`, and the event
 listeners. The engine's limits the window works within, `MAX_LIMIT` (a page
-of any listing) and `MAX_ACTION_ROWS` (an action on rows), are generated
+of any listing), `MAX_ACTION_ROWS` (an action on rows) and `MAX_HIGHLIGHTS`
+(the values one grid highlights), are generated
 beside the types into `limits.ts` from the engine's own constants; the front
 end imports them and holds no copy. The mock backend answers exactly the commands `api.ts` calls, and
 `app/src/mock/backend.test.ts` fails otherwise.
@@ -196,8 +202,10 @@ arrived in. A write that arrives while another write runs answers `busy`
 rather than queueing; after every successful write the backend sends
 `case-changed` with what it touched (`sources` for a load, `views`,
 `display_zone`; for the case record `marks`, `tags`, `notes`, `entries` and
-`records`, as `src/cmd/record.rs` lists per command), and the front end reads
-again what that affects.
+`records`, as `src/cmd/record.rs` lists per command; `notebook` for every
+notebook write, its export included), and the front end reads again what that
+affects. `views` and `notebook` move no row, so a grid keeps its rows and its
+selection through them.
 
 **A CSV export is a read and a job.** `grid_export` runs on a reader under its
 query id, announces `job-started` and `job-finished`, and registers a cancel
@@ -217,6 +225,32 @@ target part of a source between the engine's checks and its rename.
 `ioc_sightings` is a read that also carries a cancel flag, which the engine
 looks at between relations; the window sweeps one IOC at a time on the
 `sightings` slot.
+
+**Reads that fan out** carry a cancel flag in the same way, because the
+engine runs them on connections of their own that the reader's interrupt
+does not reach: `coverage` and `attention` (between relations, and inside a
+check's query), `find_row_ids` and `stack_open_chips` (their statements run
+under the engine's own interrupt), and `sql_run`, whose one SELECT runs on a
+connection made for it alone, so `query_cancel` stops it through the flag.
+Each answers `superseded` or `interrupted` when stopped, as any read does.
+
+**`find_run` streams** (ruling Q8). After each relation, in the order it
+searches them, the window hears `find-progress` with the query's id, the
+relation and that relation's hits, which are exactly the hits the answer
+holds for it; the command's answer is the whole `FindResult` after the last.
+It is the one event that carries case text, and the window draws it through
+`displaySafe` and only while its `queryId` is the find the tab shows.
+Stopped (`query_cancel`, a newer find on its slot, the case closing), it
+stops after the relation it is on and still answers what it found, with
+`cancelled: true` and the relations it searched, so the tab can say how far
+it got.
+
+**`sql_export` and `stack_export`** are reads and jobs as `grid_export` is:
+the rows are written beside any write, and the target's second check and the
+rename wait for the write gate (the guard the engine's guarded exports take).
+**`notebook_export`** is a write instead: it holds the gate for all its work,
+which is quick (at most 500 queries, one MiB), and sends `case-changed` with
+`notebook` like every notebook command.
 
 **Closing the case** stops every registered query, lets none register until
 it is done (`no_case`), waits for the readers to come back, and drops them
@@ -351,7 +385,8 @@ the rows that do not parse counted. The IOCs sheet has *Find sightings* per
 IOC and *Sweep all*, one IOC at a time on the `sightings` slot with its
 progress and *Cancel*; what they find is kept in the window until a
 `case-changed` that can move a sighting (any kind but `marks`, `tags`,
-`notes`, `entries` and `views`, so a load, a record write or a zone change),
+`notes`, `entries`, `views` and `notebook`, so a load, a record write or a
+zone change),
 which also stops a running sweep, and *Show hits* opens the find as a merged
 tab. The type strip's counts are one `ioc_type_counts` read. A grid cell
 whose value is a live IOC is underlined.

@@ -265,7 +265,8 @@ impl AppState {
         state
     }
 
-    fn emit(&self, event: &str, payload: &impl serde::Serialize) {
+    /// Send `payload` as `event` to the window.
+    pub(crate) fn emit(&self, event: &str, payload: &impl serde::Serialize) {
         send(self.events.as_ref(), event, payload);
     }
 

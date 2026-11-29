@@ -78,6 +78,9 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 const NO_RULES: ColourRule[] = [];
+
+/** The `case-changed` kinds that move no row of any grid: the saved views and the notebook's saved queries. */
+const KEEPS_ROWS: ReadonlySet<string> = new Set(["views", "notebook"]);
 /** An answer that is "not drawn", never an error. */
 const isStale = (e: unknown) => isCmdError(e) && (e.code === "superseded" || e.code === "interrupted" || e.code === "no_case");
 
@@ -372,8 +375,8 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
   // ids go to `grid_row_positions` and the selection is rebuilt from where the rows are now; a row the new answer
   // leaves out drops out. Until the answer comes nothing is selected. A selection past `MAX_ACTION_ROWS` is never
   // resolved, so a re-read clears it: Copy rows can never take rows the analyst did not pick. The focused cell is
-  // cleared. (The row detail is kept: it holds a row id.) A change to the saved views alone re-reads no rows and keeps
-  // them. Both reads are keyed by the whole state they send (`shownKey`): a change of it, or a new pick, cancels them,
+  // cleared. (The row detail is kept: it holds a row id.) A change to the saved views or the notebook alone re-reads no
+  // rows and keeps them. Both reads are keyed by the whole state they send (`shownKey`): a change of it, or a new pick, cancels them,
   // and an answer or a failure that arrives after either is dropped.
   const treeRefresh = tree.refresh;
   const seenGeneration = useRef(change.generation);
@@ -502,7 +505,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
   useEffect(() => {
     if (change.generation === seenGeneration.current) return;
     seenGeneration.current = change.generation;
-    if (change.kinds.some((k) => k !== "views")) {
+    if (change.kinds.some((k) => !KEEPS_ROWS.has(k))) {
       const sel = selectionRef.current;
       // A resolve still out may be answered under the new rows, so it is dropped; the rows in memory still belong to
       // the state before the write, so they are read instead, before `refresh` drops them.

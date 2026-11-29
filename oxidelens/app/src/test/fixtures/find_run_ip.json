@@ -1,0 +1,36 @@
+{
+  "hits": [
+    {
+      "relation": "evtxtriage_events",
+      "column": "RemoteHost",
+      "host": "WS01",
+      "count": 3,
+      "first": "2026-01-05T02:13:58.204000Z",
+      "last": "2026-01-05T02:15:46.018000Z",
+      "time_semantics": "utc"
+    },
+    {
+      "relation": "ext_hayabusa_csv_timeline",
+      "column": "Details",
+      "host": "WS01",
+      "count": 1,
+      "first": "2026-01-05T02:13:58.204000Z",
+      "last": "2026-01-05T02:13:58.204000Z",
+      "time_semantics": "utc"
+    }
+  ],
+  "searched": [
+    "evtxtriage_events",
+    "ext_hayabusa_csv_timeline",
+    "petriage_timeline",
+    "retriage_timezoneinfo_system"
+  ],
+  "no_hit": [
+    "petriage_timeline",
+    "retriage_timezoneinfo_system"
+  ],
+  "hosts_not_seen": [
+    "SRV01"
+  ],
+  "cancelled": false
+}

@@ -1,0 +1,132 @@
+{
+  "hosts": [
+    "SRV01",
+    "WS01"
+  ],
+  "hosts_total": 2,
+  "hosts_truncated": false,
+  "relations_total": 4,
+  "relations_truncated": false,
+  "tools_total": 0,
+  "tools_truncated": false,
+  "axis_from": "2026-01-03T08:00:00.000000Z",
+  "axis_to": "2026-01-05T02:33:20.461000Z",
+  "axis_from_shown": "2026-01-03 08:00:00",
+  "axis_to_shown": "2026-01-05 02:33:20.461000",
+  "axis_from_us": 1767427200000000,
+  "axis_to_us": 1767580400461000,
+  "rows": [
+    {
+      "relation": "evtxtriage_events",
+      "tool": "EvtxTriage",
+      "kind": "dataset",
+      "cells": [
+        {
+          "kind": "rows",
+          "rows": 3
+        },
+        {
+          "kind": "rows",
+          "rows": 8
+        }
+      ],
+      "loose": {
+        "kind": "not_run"
+      },
+      "earliest": "2026-01-05T02:13:58.204000Z",
+      "latest": "2026-01-05T02:33:20.461000Z",
+      "earliest_shown": "2026-01-05 02:13:58.204000",
+      "latest_shown": "2026-01-05 02:33:20.461000",
+      "earliest_us": 1767579238204000,
+      "latest_us": 1767580400461000,
+      "time_semantics": "utc",
+      "primary_time": "TimeCreated",
+      "typed": 2,
+      "conversion_failures": 1
+    },
+    {
+      "relation": "ext_hayabusa_csv_timeline",
+      "tool": "Hayabusa",
+      "kind": "dataset",
+      "cells": [
+        {
+          "kind": "not_run"
+        },
+        {
+          "kind": "rows",
+          "rows": 5
+        }
+      ],
+      "loose": {
+        "kind": "not_run"
+      },
+      "earliest": "2026-01-05T02:13:58.204000Z",
+      "latest": "2026-01-05T02:33:20.461000Z",
+      "earliest_shown": "2026-01-05 02:13:58.204000",
+      "latest_shown": "2026-01-05 02:33:20.461000",
+      "earliest_us": 1767579238204000,
+      "latest_us": 1767580400461000,
+      "time_semantics": "utc",
+      "primary_time": "Timestamp",
+      "typed": 1,
+      "conversion_failures": 1
+    },
+    {
+      "relation": "petriage_timeline",
+      "tool": "PETriage",
+      "kind": "dataset",
+      "cells": [
+        {
+          "kind": "rows",
+          "rows": 1
+        },
+        {
+          "kind": "rows",
+          "rows": 4
+        }
+      ],
+      "loose": {
+        "kind": "not_run"
+      },
+      "earliest": "2026-01-03T08:00:00.000000Z",
+      "latest": "2026-01-05T02:33:20.000000Z",
+      "earliest_shown": "2026-01-03 08:00:00",
+      "latest_shown": "2026-01-05 02:33:20",
+      "earliest_us": 1767427200000000,
+      "latest_us": 1767580400000000,
+      "time_semantics": "utc",
+      "primary_time": "RunTime",
+      "typed": 2,
+      "conversion_failures": 0
+    },
+    {
+      "relation": "retriage_timezoneinfo_system",
+      "tool": "RETriage",
+      "kind": "dataset",
+      "cells": [
+        {
+          "kind": "rows",
+          "rows": 1
+        },
+        {
+          "kind": "rows",
+          "rows": 2
+        }
+      ],
+      "loose": {
+        "kind": "not_run"
+      },
+      "earliest": null,
+      "latest": null,
+      "earliest_shown": null,
+      "latest_shown": null,
+      "earliest_us": null,
+      "latest_us": null,
+      "time_semantics": null,
+      "primary_time": null,
+      "typed": 0,
+      "conversion_failures": 0
+    }
+  ],
+  "tools": []
+}

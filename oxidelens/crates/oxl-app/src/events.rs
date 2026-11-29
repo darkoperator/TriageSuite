@@ -1,8 +1,11 @@
 //! The events the app sends the window, and where they go.
 //!
-//! Each payload is one of the structs below and nothing else: no cell text,
-//! relation or host name from the case ever rides on an event. The window
-//! re-reads what it shows when one arrives.
+//! Each payload is one of the structs below and nothing else. No cell text,
+//! relation or host name from the case rides on an event, with one
+//! exception: `find-progress` streams a find's own answer, relation by
+//! relation (ruling Q8), and carries exactly what the find answers for that
+//! relation, which the window draws through `displaySafe` as it draws the
+//! answer. Otherwise the window re-reads what it shows when one arrives.
 
 use serde::Serialize;
 
@@ -17,6 +20,8 @@ pub const JOB_FINISHED: &str = "job-finished";
 /// before the window listens: `settings_get` reports the same until the
 /// settings are next saved.
 pub const SETTINGS_DAMAGED: &str = "settings-damaged";
+/// A find (`find_run`) has searched one more relation: `FindProgress`.
+pub const FIND_PROGRESS: &str = "find-progress";
 
 /// What changed in the case, and the app's change counter after it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -43,6 +48,20 @@ pub struct JobFinished {
     pub ok: bool,
     /// The error's message when the job failed.
     pub message: Option<String>,
+}
+
+/// One relation a running find has searched, in the order it searches them
+/// (ruling Q8): the hits it found there, as the find's answer will hold
+/// them, under the window's id for the find. The window draws one only
+/// while `queryId` is the find it is showing; the find's own answer, the
+/// whole `FindResult`, comes after the last.
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+pub struct FindProgress {
+    #[serde(rename = "queryId")]
+    pub query_id: String,
+    pub relation: String,
+    /// The relation's hits; empty when it had none.
+    pub hits: Vec<oxl_engine::FindHit>,
 }
 
 /// Where events go: the window in the app, a recorder in tests.

@@ -8,8 +8,9 @@ mod common;
 
 use common::{analyst, loaded, n};
 use oxl_engine::{
-    load_run, mark_suspicious, new_entry, query_sql, query_sql_on, sources, sql_check, sql_export,
-    Case, EntryEdit, SqlResult, CASE_MEMORY_LIMIT, CASE_SPILL_MAX, SQL_TIME_LIMIT,
+    describe, describe_on, load_run, mark_suspicious, new_entry, query_sql, query_sql_on, sources,
+    sql_check, sql_export, Case, EntryEdit, SqlResult, CASE_MEMORY_LIMIT, CASE_SPILL_MAX,
+    SQL_TIME_LIMIT,
 };
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -100,6 +101,39 @@ fn a_select_runs_while_the_case_is_open_for_writing() {
         let e = query_sql_on(&case, "select 1", limit, offset, time, &go()).unwrap_err();
         assert_eq!(e.code(), "invalid", "{limit} {offset} {time:?}: {e}");
     }
+}
+
+/// The app's schema panel: `describe` cannot attach a case this process
+/// holds open, so `describe_on` reads the same catalog over the open case's
+/// own connection, and answers what `describe` answers once it is closed.
+#[test]
+fn describe_on_reads_the_case_the_app_holds() {
+    let (_d, case) = loaded();
+    let path = case.path().to_path_buf();
+    assert_eq!(describe(&path, None).unwrap_err().code(), "case_locked");
+    let open = describe_on(&case, None).unwrap();
+    let names: Vec<(&str, &str)> = open
+        .iter()
+        .map(|d| (d.schema.as_str(), d.name.as_str()))
+        .collect();
+    assert!(names.contains(&("main", "evtxtriage_events")), "{names:?}");
+    assert!(names.contains(&("ox", "entry")), "{names:?}");
+    let events = open.iter().find(|d| d.name == "evtxtriage_events").unwrap();
+    assert_eq!(events.rows, Some(11));
+    let one = describe_on(&case, Some("evtxtriage_events")).unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(
+        describe_on(&case, Some("no_such_relation"))
+            .unwrap_err()
+            .code(),
+        "not_found"
+    );
+    drop(case);
+    let closed = describe(&path, None).unwrap();
+    assert_eq!(
+        serde_json::to_value(&open).unwrap(),
+        serde_json::to_value(&closed).unwrap()
+    );
 }
 
 /// Review Focus 1: every SQL form that tries to leave the read-only path.

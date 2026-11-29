@@ -1,0 +1,23 @@
+{
+  "columns": [
+    "Channel",
+    "n"
+  ],
+  "types": [
+    "VARCHAR",
+    "BIGINT"
+  ],
+  "rows": [
+    [
+      "Security",
+      "5"
+    ],
+    [
+      "Sysmon",
+      "3"
+    ]
+  ],
+  "truncated": false,
+  "cells_clipped": false,
+  "row_id_column": null
+}

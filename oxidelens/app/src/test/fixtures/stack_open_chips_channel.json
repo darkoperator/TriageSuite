@@ -1,0 +1,14 @@
+[
+  {
+    "id": "st-661067ec7d1f04f0-0",
+    "label": "Channel = Sysmon",
+    "enabled": true,
+    "origin": "values",
+    "filter": {
+      "column": "Channel",
+      "op": "eq",
+      "value": "Sysmon",
+      "case_sensitive": true
+    }
+  }
+]

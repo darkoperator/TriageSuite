@@ -247,6 +247,112 @@ fn record_fixtures() {
         "host_zones",
         &case::host_zones(&state, at("zones")).unwrap(),
     );
+
+    // The Overview.
+    write(
+        &scrub,
+        "host_cards",
+        &cmd::overview::host_cards(&state, at("overview:cards"), "UTC").unwrap(),
+    );
+    write(
+        &scrub,
+        "coverage",
+        &cmd::overview::coverage(&state, at("overview:coverage"), "UTC").unwrap(),
+    );
+    write(
+        &scrub,
+        "attention",
+        &cmd::overview::attention(&state, at("overview:attention"), "UTC").unwrap(),
+    );
+
+    // Find everywhere: the address both hosts' events name.
+    let find: oxl_engine::FindRequest = serde_json::from_value(json!({
+        "value": "203.0.113.7", "mode": "contains", "hosts": [], "from": null, "to": null,
+    }))
+    .unwrap();
+    write(
+        &scrub,
+        "find_run_ip",
+        &cmd::find::find_run(&state, at("find:t1"), &find).unwrap(),
+    );
+    write(
+        &scrub,
+        "find_row_ids_ip",
+        &cmd::find::find_row_ids(&state, at("find:ids"), &find, 10_000).unwrap(),
+    );
+
+    // Stack: the events by Channel, as SQL, and the chips of its rarest.
+    let by = vec!["Channel".to_string()];
+    let order = oxl_engine::StackOrder::Rarest;
+    let stack = cmd::stack::stack(&state, at("stack"), &grid(EVENTS), &by, order, 50, 0).unwrap();
+    write(&scrub, "stack_channel", &stack);
+    let stack_sql =
+        cmd::stack::stack_sql(&state, at("stack:sql"), &grid(EVENTS), &by, order).unwrap();
+    write(&scrub, "stack_sql_channel", &stack_sql);
+    write(
+        &scrub,
+        "stack_open_chips_channel",
+        &cmd::stack::stack_open_chips(
+            &state,
+            at("stack:open"),
+            &grid(EVENTS),
+            &by,
+            &stack.rows[0].key,
+        )
+        .unwrap(),
+    );
+
+    // SQL: a query with a placeholder, its check, a refusal, the schema.
+    let sql = "SELECT Channel, count(*) AS n FROM evtxtriage_events \
+               WHERE _triage_host = '[host]' GROUP BY Channel ORDER BY Channel";
+    let params = std::collections::BTreeMap::from([("host".to_string(), "WS01".to_string())]);
+    write(
+        &scrub,
+        "sql_run_channels",
+        &cmd::sql::sql_run(&state, at("sql"), sql, &params, 100, 0, None).unwrap(),
+    );
+    write(
+        &scrub,
+        "sql_check_ok",
+        &cmd::sql::sql_check(&state, at("sql:check"), sql).unwrap(),
+    );
+    write(
+        &scrub,
+        "sql_check_refused",
+        &cmd::sql::sql_check(&state, at("sql:check"), "DELETE FROM ox.entry").unwrap(),
+    );
+    write(
+        &scrub,
+        "schema_describe",
+        &cmd::sql::schema_describe(&state, at("sql:schema")).unwrap(),
+    );
+
+    // The notebook: the starter set, an analyst's query and an agent's.
+    cmd::notebook::notebook_add(
+        &state,
+        "Logons by host",
+        "SELECT _triage_host, count(*) AS n FROM evtxtriage_events \
+         WHERE EventId = [event_id] GROUP BY 1",
+        "Logon events per host.",
+    )
+    .unwrap();
+    state
+        .write(&["notebook"], |c| {
+            oxl_engine::notebook_add(
+                c,
+                &oxl_engine::Actor::Agent("triage-bot".to_string()),
+                "Sysmon network connections",
+                "SELECT * FROM evtxtriage_events WHERE Channel = 'Sysmon' AND EventId = 3",
+                "",
+            )
+        })
+        .unwrap();
+    write(
+        &scrub,
+        "notebook_list",
+        &cmd::notebook::notebook_list(&state, at("notebook")).unwrap(),
+    );
+
     // Not an answer: the values the mock's `HOSTILE_RECORD` must be, so the
     // front end's copy is the engine fixtures' list.
     write(

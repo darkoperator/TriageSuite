@@ -6,8 +6,8 @@
 //! own output, `serde_json/JsonValue.ts` among them), `commands.ts`: the
 //! command names (`COMMANDS`, `Command`), each command's arguments and
 //! result (`CommandArgs`, `CommandResult`), and the events (`EVENTS`,
-//! `EventPayload`), and `limits.ts`: the engine's `MAX_LIMIT` and
-//! `MAX_ACTION_ROWS`. The files are checked in under
+//! `EventPayload`), and `limits.ts`: the engine's `MAX_LIMIT`,
+//! `MAX_ACTION_ROWS` and `MAX_HIGHLIGHTS`. The files are checked in under
 //! `app/src/contract/generated/`; `tests/contract.rs` fails when they differ
 //! from what the Rust types generate, and checks through Tauri's own IPC
 //! that every command takes exactly the arguments `signatures` gives it.
@@ -28,18 +28,21 @@
 
 use crate::cmd::case::CaseSummary;
 use crate::cmd::record::{CaseRecord, EntryChanges, RecordQuery, RecordSpec};
+use crate::cmd::sql::SchemaRelation;
 use crate::error::CmdError;
 use crate::events::{
-    CaseChanged, JobFinished, JobStarted, CASE_CHANGED, JOB_FINISHED, JOB_STARTED, SETTINGS_DAMAGED,
+    CaseChanged, FindProgress, JobFinished, JobStarted, CASE_CHANGED, FIND_PROGRESS, JOB_FINISHED,
+    JOB_STARTED, SETTINGS_DAMAGED,
 };
 use crate::settings::{DamagedSettings, Settings, SettingsReply};
 use oxl_engine::{
-    AppliedView, Candidate, CellValue, Chip, ColourRule, ColumnMeta, Entry, EntryQuery,
-    EntryStatus, Evidence, ExportReport, FileOptions, GridCounts, GridPage, GridState, GroupView,
-    Histogram, HistoryRow, HostZone, IocType, IocTypeCount, Listing, LoadReport, LogonSummary,
-    MatchPos, MatchingView, MergedSource, MergedView, Note, PageOptions, PromoteOutcome,
-    RecordKind, RecordStatus, RowOutcome, RowView, SavedView, Session, Sightings, TagInfo,
-    ValueCount, ValueOrder, ViewDoc, ViewKind, ViewListing, WindowTotal,
+    AppliedView, Candidate, CellValue, CheckRun, Chip, ColourRule, ColumnMeta, Coverage, Entry,
+    EntryQuery, EntryStatus, Evidence, ExportReport, FileOptions, FindRequest, FindResult,
+    GridCounts, GridPage, GridState, GroupView, Histogram, HistoryRow, HostCards, HostZone,
+    ImportReport, IocType, IocTypeCount, Listing, LoadReport, LogonSummary, MatchPos, MatchingView,
+    MergedSource, MergedView, Note, NotebookQuery, PageOptions, PromoteOutcome, RecordKind,
+    RecordStatus, RowOutcome, RowView, SavedView, Session, Sightings, SqlCheck, SqlResult, Stack,
+    StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc, ViewKind, ViewListing, WindowTotal,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -123,6 +126,26 @@ pub const COMMANDS: &[&str] = &[
     "export_timeline",
     "export_workbook",
     "export_report",
+    "host_cards",
+    "coverage",
+    "attention",
+    "find_run",
+    "find_row_ids",
+    "stack",
+    "stack_sql",
+    "stack_open_chips",
+    "stack_export",
+    "sql_run",
+    "sql_check",
+    "sql_export",
+    "schema_describe",
+    "notebook_list",
+    "notebook_add",
+    "notebook_edit",
+    "notebook_move",
+    "notebook_remove",
+    "notebook_import",
+    "notebook_export",
     "settings_get",
     "settings_update",
     "recent_clear",
@@ -131,7 +154,13 @@ pub const COMMANDS: &[&str] = &[
 ];
 
 /// Every event the app sends the window.
-pub const EVENTS: &[&str] = &[CASE_CHANGED, JOB_STARTED, JOB_FINISHED, SETTINGS_DAMAGED];
+pub const EVENTS: &[&str] = &[
+    CASE_CHANGED,
+    JOB_STARTED,
+    JOB_FINISHED,
+    SETTINGS_DAMAGED,
+    FIND_PROGRESS,
+];
 
 /// How the contract is generated: 64-bit integers as `number`.
 pub fn config() -> Config {
@@ -438,6 +467,72 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         read!(c, export_timeline(path: String) -> ExportReport),
         read!(c, export_workbook(path: String) -> ExportReport),
         read!(c, export_report(path: String) -> ExportReport),
+        read!(c, host_cards(zone: String) -> HostCards),
+        read!(c, coverage(zone: String) -> Coverage),
+        read!(c, attention(zone: String) -> Vec<CheckRun>),
+        read!(c, find_run(request: FindRequest) -> FindResult),
+        read!(c, find_row_ids(request: FindRequest, cap: u32) -> Vec<i64>),
+        read!(
+            c,
+            stack(
+                state: GridState,
+                by: Vec<String>,
+                order: StackOrder,
+                limit: u32,
+                offset: u64,
+            ) -> Stack
+        ),
+        read!(
+            c,
+            stack_sql(state: GridState, by: Vec<String>, order: StackOrder) -> String
+        ),
+        read!(
+            c,
+            stack_open_chips(state: GridState, by: Vec<String>, key: String) -> Vec<Chip>
+        ),
+        read!(
+            c,
+            stack_export(
+                state: GridState,
+                by: Vec<String>,
+                order: StackOrder,
+                path: String,
+            ) -> ExportReport
+        ),
+        read!(
+            c,
+            sql_run(
+                sql: String,
+                params: BTreeMap<String, String>,
+                limit: u32,
+                offset: u64,
+                timeLimitSeconds: Option<u32>,
+            ) -> SqlResult
+        ),
+        read!(c, sql_check(sql: String) -> SqlCheck),
+        read!(
+            c,
+            sql_export(sql: String, params: BTreeMap<String, String>, path: String) -> ExportReport
+        ),
+        read!(c, schema_describe() -> Vec<SchemaRelation>),
+        read!(c, notebook_list() -> Vec<NotebookQuery>),
+        cmd!(
+            c,
+            notebook_add(title: String, sql: String, description: String) -> i64
+        ),
+        cmd!(
+            c,
+            notebook_edit(
+                id: i64,
+                title: Option<String>,
+                sql: Option<String>,
+                description: Option<String>,
+            ) -> ()
+        ),
+        cmd!(c, notebook_move(id: i64, position: u32) -> ()),
+        cmd!(c, notebook_remove(id: i64) -> ()),
+        cmd!(c, notebook_import(path: String) -> ImportReport),
+        cmd!(c, notebook_export(path: String) -> u32),
         cmd!(c, settings_get() -> SettingsReply),
         cmd!(c, settings_update(settings: Settings) -> SettingsReply),
         cmd!(c, recent_clear() -> SettingsReply),
@@ -470,6 +565,7 @@ pub fn generate(dir: &Path) -> Result<(), String> {
         (JOB_STARTED, c.ty::<JobStarted>()),
         (JOB_FINISHED, c.ty::<JobFinished>()),
         (SETTINGS_DAMAGED, c.ty::<DamagedSettings>()),
+        (FIND_PROGRESS, c.ty::<FindProgress>()),
     ];
     let error = c.ty::<CmdError>();
     for found in c.found.values() {
@@ -493,9 +589,14 @@ fn limits_ts() -> String {
          \n\
          /** The most rows one action on rows takes; the engine refuses more, naming the count \
          (`MAX_ACTION_ROWS`). */\n\
-         export const MAX_ACTION_ROWS = {};\n",
+         export const MAX_ACTION_ROWS = {};\n\
+         \n\
+         /** The most values one grid highlights (`GridState.highlight`); the engine refuses \
+         more (`MAX_HIGHLIGHTS`). */\n\
+         export const MAX_HIGHLIGHTS = {};\n",
         oxl_engine::MAX_LIMIT,
-        oxl_engine::MAX_ACTION_ROWS
+        oxl_engine::MAX_ACTION_ROWS,
+        oxl_engine::MAX_HIGHLIGHTS
     )
 }
 

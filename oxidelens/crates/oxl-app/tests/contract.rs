@@ -90,6 +90,48 @@ fn the_signatures_are_the_commands() {
     let cfg = contract::config();
     let names: Vec<&str> = contract::signatures(&cfg).iter().map(|s| s.name).collect();
     assert_eq!(names, COMMANDS);
+    // The Overview, Find, Stack, SQL and notebook commands among them, each
+    // a read (`queryId` and `slot` first) or a write as its kind is.
+    let sigs = contract::signatures(&cfg);
+    let args = |name: &str| -> Vec<&str> {
+        let sig = sigs.iter().find(|s| s.name == name);
+        let sig = sig.unwrap_or_else(|| panic!("no command {name}"));
+        sig.args.iter().map(|a| a.name).collect()
+    };
+    for (name, own) in [
+        ("host_cards", &["zone"][..]),
+        ("coverage", &["zone"]),
+        ("attention", &["zone"]),
+        ("find_run", &["request"]),
+        ("find_row_ids", &["request", "cap"]),
+        ("stack", &["state", "by", "order", "limit", "offset"]),
+        ("stack_sql", &["state", "by", "order"]),
+        ("stack_open_chips", &["state", "by", "key"]),
+        ("stack_export", &["state", "by", "order", "path"]),
+        (
+            "sql_run",
+            &["sql", "params", "limit", "offset", "timeLimitSeconds"],
+        ),
+        ("sql_check", &["sql"]),
+        ("sql_export", &["sql", "params", "path"]),
+        ("schema_describe", &[]),
+        ("notebook_list", &[]),
+    ] {
+        let mut want = vec!["queryId", "slot"];
+        want.extend_from_slice(own);
+        assert_eq!(args(name), want, "{name}");
+    }
+    for (name, own) in [
+        ("notebook_add", &["title", "sql", "description"][..]),
+        ("notebook_edit", &["id", "title", "sql", "description"]),
+        ("notebook_move", &["id", "position"]),
+        ("notebook_remove", &["id"]),
+        ("notebook_import", &["path"]),
+        ("notebook_export", &["path"]),
+    ] {
+        assert_eq!(args(name), own, "{name}");
+    }
+    assert!(contract::EVENTS.contains(&"find-progress"));
 }
 
 /// A value each argument of command `cmd` takes, of the shape its type
@@ -140,6 +182,15 @@ fn sample(cmd: &str, arg: &str, dir: &Path) -> Value {
         "doc" => json!({}),
         "settings" => serde_json::to_value(oxl_app::settings::Settings::default()).unwrap(),
         "queryIds" => json!(["contract-cancel"]),
+        "request" => json!({ "value": "203.0.113.7", "mode": "exact", "hosts": [],
+                             "from": null, "to": null }),
+        "cap" => json!(10),
+        "key" => json!("0".repeat(64)),
+        "sql" => json!("SELECT 1"),
+        "params" => json!({ "time": "2026-01-05T02:14:00Z" }),
+        "timeLimitSeconds" => json!(30),
+        "title" | "description" => json!("sample"),
+        "position" => json!(0),
         other => panic!("no sample for argument {other}"),
     }
 }
@@ -275,6 +326,10 @@ fn limits_come_from_the_engine() {
                 oxl_engine::MAX_ACTION_ROWS as u64
             ),
             ("MAX_LIMIT".to_string(), u64::from(oxl_engine::MAX_LIMIT)),
+            (
+                "MAX_HIGHLIGHTS".to_string(),
+                oxl_engine::MAX_HIGHLIGHTS as u64
+            ),
         ])
     );
     let have = std::fs::read_to_string(generated_dir().join("limits.ts")).unwrap_or_default();

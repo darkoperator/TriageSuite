@@ -10,11 +10,16 @@
 //! command is the one call that reaches it.
 
 pub mod case;
+pub mod find;
 pub mod grid;
 pub mod load;
+pub mod notebook;
+pub mod overview;
 pub mod record;
 pub mod row;
 pub mod settings;
+pub mod sql;
+pub mod stack;
 pub mod views;
 
 use crate::error::CmdError;

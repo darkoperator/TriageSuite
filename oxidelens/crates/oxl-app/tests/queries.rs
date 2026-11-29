@@ -6,12 +6,15 @@
 
 mod common;
 
-use common::{calibrate, counting, exec, loaded, serial, state, wait_running, within, ENDLESS};
+use common::{
+    calibrate, counting, exec, loaded, loaded_with_zones, serial, state, wait_running, within,
+    ENDLESS,
+};
 use oxl_app::cmd;
-use oxl_app::events::{CASE_CHANGED, JOB_FINISHED, JOB_STARTED};
+use oxl_app::events::{CASE_CHANGED, FIND_PROGRESS, JOB_FINISHED, JOB_STARTED};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -557,4 +560,170 @@ fn query_cancel_refuses_bad_ids() {
         cmd::query_cancel(&state, &many).unwrap_err().code,
         "invalid"
     );
+}
+
+// ---- Find everywhere, streamed, and SQL on the app's path ----
+
+/// A find of the address both hosts' events and several other relations
+/// name, as the window sends it.
+fn find_everywhere() -> oxl_engine::FindRequest {
+    serde_json::from_value(json!({
+        "value": "203.0.113.7", "mode": "contains", "from": null, "to": null
+    }))
+    .unwrap()
+}
+
+#[test]
+fn find_run_emits_progress_per_relation_then_the_result() {
+    let _serial = serial();
+    let l = loaded_with_zones();
+    let at = cmd::At::new("f1", "find:t1");
+    let result = cmd::find::find_run(&l.state, at, &find_everywhere()).unwrap();
+    assert!(!result.cancelled);
+    assert!(result.searched.len() >= 3, "{:?}", result.searched);
+    assert!(!result.no_hit.is_empty() && !result.hits.is_empty());
+    // One event per relation searched, in the order searched, each naming
+    // the query and carrying that relation's hits exactly as the result
+    // holds them: a relation with no hit too, with none.
+    let progress = l.events.named(FIND_PROGRESS);
+    let relations: Vec<&str> = progress
+        .iter()
+        .map(|p| p["relation"].as_str().unwrap())
+        .collect();
+    assert_eq!(relations, result.searched);
+    let all = serde_json::to_value(&result.hits).unwrap();
+    for p in &progress {
+        assert_eq!(p["queryId"], json!("f1"));
+        let own: Vec<&serde_json::Value> = all
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|h| h["relation"] == p["relation"])
+            .collect();
+        assert_eq!(
+            p["hits"].as_array().unwrap().iter().collect::<Vec<_>>(),
+            own
+        );
+    }
+    // A find is a read: it changes nothing and runs no job.
+    assert_eq!(
+        l.events
+            .names()
+            .iter()
+            .filter(|n| *n != FIND_PROGRESS)
+            .count(),
+        0
+    );
+}
+
+/// Events to a recorder; the first `find-progress` waits there until the
+/// test lets it go, so a cancel lands after exactly one relation.
+struct HoldFirstProgress {
+    events: Arc<common::Recorder>,
+    reached: Mutex<Option<mpsc::Sender<()>>>,
+    go: Mutex<Option<mpsc::Receiver<()>>>,
+}
+
+impl oxl_app::events::EventSink for HoldFirstProgress {
+    fn emit(&self, event: &str, payload: serde_json::Value) {
+        self.events.emit(event, payload);
+        if event == FIND_PROGRESS {
+            if let Some(reached) = self.reached.lock().unwrap().take() {
+                reached.send(()).unwrap();
+                let go = self.go.lock().unwrap().take().unwrap();
+                go.recv().unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cancelled_find_stops_and_says_so() {
+    let _serial = serial();
+    let (reached_tx, reached) = mpsc::channel();
+    let (go, go_rx) = mpsc::channel::<()>();
+    let events = Arc::new(common::Recorder::default());
+    let sink = HoldFirstProgress {
+        events: events.clone(),
+        reached: Mutex::new(Some(reached_tx)),
+        go: Mutex::new(Some(go_rx)),
+    };
+    let state = Arc::new(oxl_app::state::AppState::new(
+        oxl_app::settings::SettingsStore::in_memory(),
+        Arc::new(sink),
+    ));
+    let d = tempfile::tempdir().unwrap();
+    cmd::case::case_new(&state, &d.path().join("case.duckdb"), "WS01 triage").unwrap();
+    cmd::load::load_run(&state, &oxl_fixtures::two_hosts(d.path())).unwrap();
+    cmd::load::load_run(&state, &oxl_fixtures::host_zones_run(d.path())).unwrap();
+    within(DEADLINE, move || {
+        let run = {
+            let state = state.clone();
+            std::thread::spawn(move || {
+                cmd::find::find_run(&state, cmd::At::new("f1", "find:t1"), &find_everywhere())
+            })
+        };
+        // Held inside the progress of the first relation searched.
+        reached.recv().unwrap();
+        cmd::query_cancel(&state, &["f1".to_string()]).unwrap();
+        go.send(()).unwrap();
+        // It answers what it found before the cancel, and says it stopped.
+        let stopped = run.join().unwrap().unwrap();
+        assert!(stopped.cancelled);
+        assert_eq!(stopped.searched.len(), 1, "{:?}", stopped.searched);
+        assert_eq!(events.named(FIND_PROGRESS).len(), 1);
+        // The next find on the slot searches every relation.
+        let whole =
+            cmd::find::find_run(&state, cmd::At::new("f2", "find:t1"), &find_everywhere()).unwrap();
+        assert!(!whole.cancelled);
+        assert!(whole.searched.len() >= 3, "{:?}", whole.searched);
+        assert_eq!(whole.searched[0], stopped.searched[0]);
+        assert_eq!(events.named(FIND_PROGRESS).len(), 1 + whole.searched.len());
+        let _keep = d;
+    });
+}
+
+/// Billions of row pairs and no row out: runs for minutes unless stopped.
+const RUNAWAY: &str = "SELECT a.range FROM range(300000) a, range(300000) b \
+                       WHERE a.range * b.range = -1";
+
+#[test]
+fn sql_run_is_cancelled_through_its_flag() {
+    let _serial = serial();
+    let l = loaded();
+    let state = l.state.clone();
+    within(DEADLINE, move || {
+        let run = {
+            let state = state.clone();
+            std::thread::spawn(move || {
+                let none = std::collections::BTreeMap::new();
+                let at = cmd::At::new("s1", "sql:t1");
+                cmd::sql::sql_run(&state, at, RUNAWAY, &none, 10, 0, Some(600))
+            })
+        };
+        wait_running(&state, "s1", Duration::from_secs(5));
+        // Well inside DuckDB's run by now.
+        std::thread::sleep(Duration::from_millis(300));
+        let start = Instant::now();
+        cmd::query_cancel(&state, &["s1".to_string()]).unwrap();
+        assert_eq!(run.join().unwrap().unwrap_err().code, "interrupted");
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+        // The reader it ran on serves the next query.
+        let none = std::collections::BTreeMap::new();
+        let next = cmd::sql::sql_run(
+            &state,
+            cmd::At::new("s2", "sql:t1"),
+            "SELECT 7 AS n",
+            &none,
+            10,
+            0,
+            None,
+        );
+        assert_eq!(next.unwrap().rows, vec![vec![Some("7".to_string())]]);
+        let _keep = &l;
+    });
 }

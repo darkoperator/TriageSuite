@@ -3,10 +3,11 @@
 //! transaction that is rolled back. The module doc of `sql` says what it
 //! shares with the locked path and what it does not have.
 
+use super::locked::describe_conn;
 use super::walk::{admit, check_catalogued, the_select};
 use super::{
     cancelled, check_request, check_text, columns_of, run_select, watched, Budget, Cells,
-    SqlResult, SQL_TIME_LIMIT_MAX,
+    Described, SqlResult, SQL_TIME_LIMIT_MAX,
 };
 use crate::case::Case;
 use crate::error::{EngineError, Result};
@@ -48,6 +49,15 @@ pub fn query_sql_on(
         }
         Err(SqlStop::Cancelled) => Err(cancelled()),
     }
+}
+
+/// `describe` over `case`, a case this process holds open: its relation
+/// views and case tables with their comments, columns and row counts, read
+/// on `case`'s own connection (`describe` cannot attach a file this process
+/// holds read-write). The answer is `describe`'s for the same case.
+/// `NotFound` when `name` names neither a relation nor a case table.
+pub fn describe_on(case: &Case, name: Option<&str>) -> Result<Vec<Described>> {
+    describe_conn(case.conn(), name)
 }
 
 /// How an engine-authored SELECT on the app's path ended without rows,

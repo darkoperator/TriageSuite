@@ -16,10 +16,13 @@ import type { RecordStatus } from "./contract/generated/RecordStatus";
 import type { JobFinished } from "./contract/generated/JobFinished";
 import type { JobStarted } from "./contract/generated/JobStarted";
 import type { FileOptions } from "./contract/generated/FileOptions";
+import type { FindProgress } from "./contract/generated/FindProgress";
+import type { FindRequest } from "./contract/generated/FindRequest";
 import type { GridState } from "./contract/generated/GridState";
 import type { MergedSource } from "./contract/generated/MergedSource";
 import type { PageOptions } from "./contract/generated/PageOptions";
 import type { Settings } from "./contract/generated/Settings";
+import type { StackOrder } from "./contract/generated/StackOrder";
 import type { ValueOrder } from "./contract/generated/ValueOrder";
 import type { ViewDoc } from "./contract/generated/ViewDoc";
 import type { ViewKind } from "./contract/generated/ViewKind";
@@ -110,6 +113,14 @@ export async function onJob(f: (e: JobEvent) => void): Promise<() => void> {
     on("job-finished", (p) => f({ phase: "finished", ...p })),
   ]);
   return () => stops.forEach((stop) => stop());
+}
+
+/**
+ * A running find searched one more relation: its hits there. Draw one only while `queryId` is the find on screen.
+ * Resolves to the function that stops listening.
+ */
+export function onFindProgress(f: (p: FindProgress) => void): Promise<() => void> {
+  return on("find-progress", f);
 }
 
 /** The settings file was unreadable and the defaults are in use. */
@@ -342,6 +353,83 @@ export const exportWorkbook = (path: string, slot: string, queryId = newQueryId(
   call<CommandResult["export_workbook"]>("export_workbook", { queryId, slot, path } satisfies Args<"export_workbook">);
 export const exportReport = (path: string, slot: string, queryId = newQueryId()) =>
   call<CommandResult["export_report"]>("export_report", { queryId, slot, path } satisfies Args<"export_report">);
+
+// the Overview: whole-case summaries, bounded by the engine (`truncated` with the total when cut), times in `zone`
+export const hostCards = (zone: string, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["host_cards"]>("host_cards", { queryId, slot, zone } satisfies Args<"host_cards">);
+export const coverage = (zone: string, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["coverage"]>("coverage", { queryId, slot, zone } satisfies Args<"coverage">);
+/** Every Needs-attention check: ran (with findings), not run (saying why), or failed. */
+export const attention = (zone: string, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["attention"]>("attention", { queryId, slot, zone } satisfies Args<"attention">);
+
+// Find everywhere
+/**
+ * Finds `request.value` in every relation. `find-progress` arrives after each relation (`onFindProgress`, keyed by
+ * this call's `queryId`), then this answers the whole result. Cancelled by its query id, it still answers what it
+ * found, with `cancelled: true`.
+ */
+export const findRun = (request: FindRequest, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["find_run"]>("find_run", { queryId, slot, request } satisfies Args<"find_run">);
+/** The ids of every row the find finds, each once; more than `cap` is `invalid` naming the count (mark all hits). */
+export const findRowIds = (request: FindRequest, cap: number, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["find_row_ids"]>("find_row_ids", { queryId, slot, request, cap } satisfies Args<"find_row_ids">);
+
+// Stack
+export const stack = (
+  state: GridState, by: string[], order: StackOrder, limit: number, offset: number, slot: string, queryId = newQueryId(),
+) => call<CommandResult["stack"]>("stack", { queryId, slot, state, by, order, limit, offset } satisfies Args<"stack">);
+/** The stack as one SELECT the analyst can keep and run: every combination, in the stack's order. */
+export const stackSql = (state: GridState, by: string[], order: StackOrder, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["stack_sql"]>("stack_sql", { queryId, slot, state, by, order } satisfies Args<"stack_sql">);
+/** The chips that open exactly the rows of one combination (its `key`); `not_found` once the rows have changed. */
+export const stackOpenChips = (state: GridState, by: string[], key: string, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["stack_open_chips"]>("stack_open_chips", { queryId, slot, state, by, key } satisfies Args<"stack_open_chips">);
+/** Every combination to a CSV file: a read and a job (`job-started`, `job-finished`), cancelled by its query id. */
+export const stackExport = (
+  state: GridState, by: string[], order: StackOrder, path: string, slot: string, queryId = newQueryId(),
+) => call<CommandResult["stack_export"]>("stack_export", { queryId, slot, state, by, order, path } satisfies Args<"stack_export">);
+
+// SQL: one read-only SELECT, its `[placeholders]` filled from `params` by the engine first
+/** A page of the query's rows; `timeLimitSeconds` null for the engine's default. Cancelled by its query id. */
+export const sqlRun = (
+  sql: string, params: Record<string, string>, limit: number, offset: number, timeLimitSeconds: number | null,
+  slot: string, queryId = newQueryId(),
+) =>
+  call<CommandResult["sql_run"]>(
+    "sql_run", { queryId, slot, sql, params, limit, offset, timeLimitSeconds } satisfies Args<"sql_run">,
+  );
+/** Whether the text would run, and why not (with where, when DuckDB says), running nothing. */
+export const sqlCheck = (sql: string, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["sql_check"]>("sql_check", { queryId, slot, sql } satisfies Args<"sql_check">);
+/** Every row of the query to a CSV file: a read and a job, cancelled by its query id. */
+export const sqlExport = (sql: string, params: Record<string, string>, path: string, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["sql_export"]>("sql_export", { queryId, slot, sql, params, path } satisfies Args<"sql_export">);
+/** Every relation view and case table with the columns a query can name, for completion. */
+export const schemaDescribe = (slot: string, queryId = newQueryId()) =>
+  call<CommandResult["schema_describe"]>("schema_describe", { queryId, slot } satisfies Args<"schema_describe">);
+
+// the notebook (writes: `case-changed` with `notebook`; renaming, reordering, editing and removing are the analyst's)
+/** The starter set (read-only), then the case's own queries by position. */
+export const notebookList = (slot: string, queryId = newQueryId()) =>
+  call<CommandResult["notebook_list"]>("notebook_list", { queryId, slot } satisfies Args<"notebook_list">);
+/** Adds a query after the case's last; its id. The SQL is kept as text, not run. */
+export const notebookAdd = (title: string, sql: string, description: string) =>
+  call<CommandResult["notebook_add"]>("notebook_add", { title, sql, description } satisfies Args<"notebook_add">);
+/** Changes a case query's title, SQL or description; null leaves one as it is. */
+export const notebookEdit = (id: number, title: string | null, sql: string | null, description: string | null) =>
+  call<CommandResult["notebook_edit"]>("notebook_edit", { id, title, sql, description } satisfies Args<"notebook_edit">);
+/** Moves a case query to `position` among the case's queries, from 0. */
+export const notebookMove = (id: number, position: number) =>
+  call<CommandResult["notebook_move"]>("notebook_move", { id, position } satisfies Args<"notebook_move">);
+export const notebookRemove = (id: number) =>
+  call<CommandResult["notebook_remove"]>("notebook_remove", { id } satisfies Args<"notebook_remove">);
+/** Adds a notebook file's queries after the case's own: how many, and each skipped with why. */
+export const notebookImport = (path: string) =>
+  call<CommandResult["notebook_import"]>("notebook_import", { path } satisfies Args<"notebook_import">);
+/** Writes the case's queries to a notebook file; how many. */
+export const notebookExport = (path: string) =>
+  call<CommandResult["notebook_export"]>("notebook_export", { path } satisfies Args<"notebook_export">);
 
 // settings
 export const settingsGet =() => call<CommandResult["settings_get"]>("settings_get");

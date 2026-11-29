@@ -1,0 +1,394 @@
+[
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:01-inventory",
+    "title": "What do I have: the datasets",
+    "sql": "-- title: What do I have: the datasets\n-- One row per dataset of every loaded run, read from the case's copy of each\n-- run's inventory rather than from datasets.json: the tool, the dataset, the\n-- relation it is queried as, how many files fed it, how many of its columns\n-- the suite types, the column the timeline uses, and the rows the case holds\n-- for it. A tool that ran and wrote nothing has no row here at all, which is\n-- itself a finding; the \"Tools that ran and wrote nothing\" check lists those.\nSELECT s.run_id,\n       d.tool,\n       d.dataset_id,\n       d.\"view\" AS relation,\n       (SELECT count(*) FROM ox.inventory_file f\n         WHERE f.source_id = d.source_id AND f.\"view\" = d.\"view\") AS files,\n       len(json_keys(d.effective_types_json)) AS typed_columns,\n       r.primary_time AS time_column,\n       (SELECT sum(sd.rows) FROM ox.source_dataset sd\n         WHERE sd.source_id = d.source_id AND sd.relation = d.\"view\" AND sd.active) AS rows_in_case\nFROM ox.inventory_dataset d\nJOIN ox.source s ON s.id = d.source_id AND NOT s.removed\nLEFT JOIN ox.relation r ON r.name = d.\"view\"\nORDER BY s.run_id, d.tool, d.dataset_id;\n",
+    "description": "One row per dataset of every loaded run, read from the case's copy of each run's inventory rather than from datasets.json: the tool, the dataset, the relation it is queried as, how many files fed it, how many of its columns the suite types, the column the timeline uses, and the rows the case holds for it. A tool that ran and wrote nothing has no row here at all, which is itself a finding; the \"Tools that ran and wrote nothing\" check lists those.",
+    "params": [],
+    "check": null,
+    "needs": [],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:02-row_counts_and_spans",
+    "title": "What do I have: row counts and time spans",
+    "sql": "-- title: What do I have: row counts and time spans\n-- needs: evtxtriage_events, mftriage_mft, mftriage_usn, petriage_timeline\n-- Row counts and the real time span of the datasets that matter most. There\n-- is no loop over relation names, and that is fine: choosing which datasets\n-- matter is the analyst's job. Add or drop legs as the case needs.\nSELECT 'evtx'    AS ds, count(*) n, min(TimeCreated) lo, max(TimeCreated) hi FROM evtxtriage_events\nUNION ALL SELECT 'mft',  count(*), min(Created0x10), max(Created0x10)         FROM mftriage_mft\nUNION ALL SELECT 'usn',  count(*), min(UpdateTimestamp), max(UpdateTimestamp) FROM mftriage_usn\nUNION ALL SELECT 'pf',   count(*), min(RunTime), max(RunTime)                 FROM petriage_timeline\nORDER BY ds;\n",
+    "description": "Row counts and the real time span of the datasets that matter most. There is no loop over relation names, and that is fine: choosing which datasets matter is the analyst's job. Add or drop legs as the case needs.",
+    "params": [],
+    "check": null,
+    "needs": [
+      "evtxtriage_events",
+      "mftriage_mft",
+      "mftriage_usn",
+      "petriage_timeline"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:03-channel_coverage",
+    "title": "Channel coverage and window",
+    "sql": "-- title: Channel coverage and window\n-- needs: evtxtriage_events\n-- Each host's event log channels: how many events, the first and last, and\n-- the days between. Run this before concluding anything from an absence of\n-- events: a Security log covering far fewer days than Application on the\n-- same machine is rollover under audit volume or a clearing.\nSELECT _triage_host AS host, Channel, count(*) AS events,\n       min(TimeCreated) AS first_event, max(TimeCreated) AS last_event,\n       date_diff('day', min(TimeCreated), max(TimeCreated)) AS days\nFROM evtxtriage_events\nGROUP BY ALL ORDER BY host, events DESC, Channel;\n",
+    "description": "Each host's event log channels: how many events, the first and last, and the days between. Run this before concluding anything from an absence of events: a Security log covering far fewer days than Application on the same machine is rollover under audit volume or a clearing.",
+    "params": [],
+    "check": null,
+    "needs": [
+      "evtxtriage_events"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:04-log_cleared",
+    "title": "Event logs cleared",
+    "sql": "-- title: Event logs cleared\n-- check: log_cleared\n-- needs: evtxtriage_events\n-- columns: host, time, channel, event_id, total\n-- Explicit clearing: Security 1102, and System 104 or 1100, one row per\n-- event. total is how many there are in all, on every row. Zero rows is a\n-- result, not a failure.\nSELECT _triage_host AS host,\n       TimeCreated AS time,\n       Channel AS channel,\n       EventId AS event_id,\n       count(*) OVER () AS total\nFROM evtxtriage_events\nWHERE (Channel = 'Security' AND EventId = 1102)\n   OR (Channel = 'System'   AND EventId IN (104, 1100))\nORDER BY time, host, channel;\n",
+    "description": "Explicit clearing: Security 1102, and System 104 or 1100, one row per event. total is how many there are in all, on every row. Zero rows is a result, not a failure.",
+    "params": [],
+    "check": "log_cleared",
+    "needs": [
+      "evtxtriage_events"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:05-channel_window",
+    "title": "A log that covers too short a window",
+    "sql": "-- title: A log that covers too short a window\n-- check: channel_window\n-- needs: evtxtriage_events\n-- columns: host, channel, events, first_event, last_event, span_seconds, longest_channel, longest_seconds\n-- On one host, among the channels with at least 10 events, a Security, System\n-- or Sysmon channel whose span is under 25 % of the host's longest channel's\n-- span, when that longest is at least 7 days. Spans are in seconds.\nWITH c AS (\n  SELECT _triage_host AS host, Channel AS channel, count(*) AS events,\n         min(TimeCreated) AS first_event, max(TimeCreated) AS last_event,\n         date_diff('second', min(TimeCreated), max(TimeCreated)) AS span_seconds\n  FROM evtxtriage_events\n  GROUP BY ALL\n  HAVING count(*) >= 10\n),\nlongest AS (\n  SELECT host, arg_max(channel, span_seconds) AS longest_channel,\n         max(span_seconds) AS longest_seconds\n  FROM c GROUP BY host\n)\nSELECT c.host, c.channel, c.events, c.first_event, c.last_event, c.span_seconds,\n       l.longest_channel, l.longest_seconds\nFROM c JOIN longest l ON l.host = c.host\nWHERE c.channel IN ('Security', 'System', 'Microsoft-Windows-Sysmon/Operational')\n  AND l.longest_seconds >= 7 * 86400\n  AND c.span_seconds * 4 < l.longest_seconds\nORDER BY c.host, c.channel;\n",
+    "description": "On one host, among the channels with at least 10 events, a Security, System or Sysmon channel whose span is under 25 % of the host's longest channel's span, when that longest is at least 7 days. Spans are in seconds.",
+    "params": [],
+    "check": "channel_window",
+    "needs": [
+      "evtxtriage_events"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:06-blackout_gap",
+    "title": "Blackout gaps, and whether they line up",
+    "sql": "-- title: Blackout gaps, and whether they line up\n-- check: blackout_gap\n-- needs: evtxtriage_events\n-- columns: host, kind, channels, gap_start, gap_end, gap_seconds, inside_channels, open_from, open_to\n-- Gaps of 24 hours or more in Security, System and Sysmon. A gap in one\n-- channel is suspicious; the same gap in all of them is the machine switched\n-- off. kind is aligned when the host has at least two of the three and every\n-- one it has is silent across the whole gap (channels lists them), and\n-- single_channel when one channel (channels) is silent while another of the\n-- three (inside_channels) has events inside the gap. open_from and open_to\n-- are the gap an hour wider at each end: the range a finding opens.\nWITH e AS (\n  SELECT _triage_host AS host, Channel AS channel, TimeCreated AS t\n  FROM evtxtriage_events\n  WHERE Channel IN ('Security', 'System', 'Microsoft-Windows-Sysmon/Operational')\n    AND TimeCreated IS NOT NULL\n),\npresent AS (\n  SELECT host, count(DISTINCT channel) AS n,\n         string_agg(DISTINCT channel, ', ' ORDER BY channel) AS channels\n  FROM e GROUP BY host\n),\nmerged AS (\n  SELECT host, t, lag(t) OVER (PARTITION BY host ORDER BY t) AS prev FROM e\n),\naligned AS (\n  SELECT m.host, 'aligned' AS kind, p.channels, m.prev AS gap_start, m.t AS gap_end,\n         CAST(NULL AS VARCHAR) AS inside_channels\n  FROM merged m JOIN present p ON p.host = m.host\n  WHERE m.prev IS NOT NULL\n    AND date_diff('second', m.prev, m.t) >= 86400\n    AND p.n >= 2\n    AND (SELECT count(DISTINCT b.channel) FROM e b\n          WHERE b.host = m.host AND b.t <= m.prev) = p.n\n    AND (SELECT count(DISTINCT a.channel) FROM e a\n          WHERE a.host = m.host AND a.t >= m.t) = p.n\n),\nown AS (\n  SELECT host, channel, t, lag(t) OVER (PARTITION BY host, channel ORDER BY t) AS prev FROM e\n),\nsingle AS (\n  SELECT o.host, 'single_channel' AS kind, o.channel AS channels,\n         o.prev AS gap_start, o.t AS gap_end,\n         (SELECT string_agg(DISTINCT i.channel, ', ' ORDER BY i.channel) FROM e i\n           WHERE i.host = o.host AND i.channel <> o.channel\n             AND i.t > o.prev AND i.t < o.t) AS inside_channels\n  FROM own o\n  WHERE o.prev IS NOT NULL AND date_diff('second', o.prev, o.t) >= 86400\n)\nSELECT host, kind, channels, gap_start, gap_end,\n       date_diff('second', gap_start, gap_end) AS gap_seconds, inside_channels,\n       gap_start - INTERVAL 1 HOUR AS open_from, gap_end + INTERVAL 1 HOUR AS open_to\nFROM (SELECT * FROM aligned\n      UNION ALL\n      SELECT * FROM single WHERE inside_channels IS NOT NULL)\nORDER BY host, gap_start, kind, channels;\n",
+    "description": "Gaps of 24 hours or more in Security, System and Sysmon. A gap in one channel is suspicious; the same gap in all of them is the machine switched off. kind is aligned when the host has at least two of the three and every one it has is silent across the whole gap (channels lists them), and single_channel when one channel (channels) is silent while another of the three (inside_channels) has events inside the gap. open_from and open_to are the gap an hour wider at each end: the range a finding opens.",
+    "params": [],
+    "check": "blackout_gap",
+    "needs": [
+      "evtxtriage_events"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:07-record_gap",
+    "title": "Record-number gaps",
+    "sql": "-- title: Record-number gaps\n-- check: record_gap\n-- needs: evtxtriage_events\n-- columns: host, source_file, after_record, next_record, missing, after_time, next_time, total\n-- Jumps of more than one in EventRecordId, per host and log file: selective\n-- record removal that leaves the time series looking continuous. Largest\n-- first; total is how many gaps there are in all, on every row. Hosts share\n-- log file paths, so a file is only ever compared with itself on its host.\nWITH r AS (\n  SELECT _triage_host AS host, SourceFile AS source_file,\n         EventRecordId AS record, TimeCreated AS t,\n         lag(EventRecordId) OVER (PARTITION BY _triage_host, SourceFile ORDER BY EventRecordId) AS prev,\n         lag(TimeCreated) OVER (PARTITION BY _triage_host, SourceFile ORDER BY EventRecordId) AS prev_time\n  FROM evtxtriage_events\n  WHERE EventRecordId IS NOT NULL\n)\nSELECT host, source_file, prev AS after_record, record AS next_record,\n       record - prev - 1 AS missing, prev_time AS after_time, t AS next_time,\n       count(*) OVER () AS total\nFROM r\nWHERE prev IS NOT NULL AND record - prev > 1\nORDER BY missing DESC, host, source_file, after_record;\n",
+    "description": "Jumps of more than one in EventRecordId, per host and log file: selective record removal that leaves the time series looking continuous. Largest first; total is how many gaps there are in all, on every row. Hosts share log file paths, so a file is only ever compared with itself on its host.",
+    "params": [],
+    "check": "record_gap",
+    "needs": [
+      "evtxtriage_events"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:08-conversion_failures",
+    "title": "Values that failed to convert",
+    "sql": "-- title: Values that failed to convert\n-- check: conversion_failures\n-- columns: relation, column, failures\n-- Typed columns with cells whose text did not convert to the column's type,\n-- by relation and column, counted when each source was loaded. A column that\n-- suddenly fails to convert is a format change or corruption, not an empty\n-- host. Only the hosts whose rows are still in view count.\nSELECT c.relation, c.\"column\", CAST(sum(c.failures) AS BIGINT) AS failures\nFROM ox.conversion_count c\nJOIN ox.source s ON s.id = c.source_id AND NOT s.removed\nJOIN ox.source_dataset d ON d.source_id = c.source_id\n                        AND d.relation = c.relation\n                        AND d.host IS NOT DISTINCT FROM c.host\n                        AND d.active\nGROUP BY c.relation, c.\"column\"\nORDER BY c.relation, c.\"column\";\n",
+    "description": "Typed columns with cells whose text did not convert to the column's type, by relation and column, counted when each source was loaded. A column that suddenly fails to convert is a format change or corruption, not an empty host. Only the hosts whose rows are still in view count.",
+    "params": [],
+    "check": "conversion_failures",
+    "needs": [],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:09-tool_failed",
+    "title": "Tools that failed",
+    "sql": "-- title: Tools that failed\n-- check: tool_failed\n-- columns: source_id, run_id, host, tool, error, records, parsed, failed, reason_samples\n-- From each run's run_manifest.json: a tool with an error, or one that failed\n-- on some input and wrote no record. reason_samples is the manifest's list,\n-- as JSON text. A later run of the same tool on the same host replaces it;\n-- a run loaded without a manifest has no row here. The block between the\n-- shared markers is the same in 10-tool_empty.sql, and a test holds the two\n-- to it.\n\n-- begin shared: manifest tools\nWITH m AS (\n  SELECT id AS source_id, run_id, CAST(manifest_json AS JSON) AS doc\n  FROM ox.source\n  WHERE NOT removed AND manifest_json IS NOT NULL AND json_valid(manifest_json)\n),\nh AS (\n  SELECT source_id, run_id,\n         unnest(CAST(json_extract(doc, '$.hosts') AS JSON[])) AS host_doc\n  FROM m\n),\nt AS (\n  SELECT source_id, run_id, host_doc ->> 'host' AS host,\n         unnest(CAST(json_extract(host_doc, '$.tools') AS JSON[])) AS tool_doc\n  FROM h\n),\ntools AS (\n  SELECT source_id, run_id, host,\n         tool_doc ->> 'tool' AS tool,\n         tool_doc ->> 'error' AS error,\n         TRY_CAST(tool_doc ->> 'records' AS BIGINT) AS records,\n         TRY_CAST(tool_doc ->> 'parsed' AS BIGINT) AS parsed,\n         TRY_CAST(tool_doc ->> 'failed' AS BIGINT) AS failed,\n         CAST(json_extract(tool_doc, '$.reason_samples') AS VARCHAR) AS reason_samples\n  FROM t\n  -- A run's entry for a tool on a host reports until a later run (a higher\n  -- source id, the load order supersession follows; not removed) lists the\n  -- same tool for the same host in its own manifest, which replaces it\n  -- whatever its outcome. A later run without that tool for the host, or\n  -- with no manifest, leaves it reporting.\n  WHERE NOT EXISTS (SELECT 1 FROM t later\n                     WHERE later.source_id > t.source_id\n                       AND later.host = t.host\n                       AND (later.tool_doc ->> 'tool') = (t.tool_doc ->> 'tool'))\n)\n-- end shared: manifest tools\nSELECT source_id, run_id, host, tool, error, records, parsed, failed, reason_samples\nFROM tools\nWHERE error IS NOT NULL OR (failed > 0 AND records = 0)\nORDER BY source_id, host, tool;\n",
+    "description": "From each run's run_manifest.json: a tool with an error, or one that failed on some input and wrote no record. reason_samples is the manifest's list, as JSON text. A later run of the same tool on the same host replaces it; a run loaded without a manifest has no row here. The block between the shared markers is the same in 10-tool_empty.sql, and a test holds the two to it.",
+    "params": [],
+    "check": "tool_failed",
+    "needs": [],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:10-tool_empty",
+    "title": "Tools that ran and wrote nothing",
+    "sql": "-- title: Tools that ran and wrote nothing\n-- check: tool_empty\n-- columns: source_id, run_id, host, tool, error, records, parsed, failed, reason_samples\n-- From each run's run_manifest.json: a tool that wrote no record and gave no\n-- error. One whose inputs failed too is also listed by \"Tools that failed\".\n-- A later run of the same tool on the same host replaces it; a run loaded\n-- without a manifest has no row here. The block between the shared markers\n-- is the same in 09-tool_failed.sql, and a test holds the two to it.\n\n-- begin shared: manifest tools\nWITH m AS (\n  SELECT id AS source_id, run_id, CAST(manifest_json AS JSON) AS doc\n  FROM ox.source\n  WHERE NOT removed AND manifest_json IS NOT NULL AND json_valid(manifest_json)\n),\nh AS (\n  SELECT source_id, run_id,\n         unnest(CAST(json_extract(doc, '$.hosts') AS JSON[])) AS host_doc\n  FROM m\n),\nt AS (\n  SELECT source_id, run_id, host_doc ->> 'host' AS host,\n         unnest(CAST(json_extract(host_doc, '$.tools') AS JSON[])) AS tool_doc\n  FROM h\n),\ntools AS (\n  SELECT source_id, run_id, host,\n         tool_doc ->> 'tool' AS tool,\n         tool_doc ->> 'error' AS error,\n         TRY_CAST(tool_doc ->> 'records' AS BIGINT) AS records,\n         TRY_CAST(tool_doc ->> 'parsed' AS BIGINT) AS parsed,\n         TRY_CAST(tool_doc ->> 'failed' AS BIGINT) AS failed,\n         CAST(json_extract(tool_doc, '$.reason_samples') AS VARCHAR) AS reason_samples\n  FROM t\n  -- A run's entry for a tool on a host reports until a later run (a higher\n  -- source id, the load order supersession follows; not removed) lists the\n  -- same tool for the same host in its own manifest, which replaces it\n  -- whatever its outcome. A later run without that tool for the host, or\n  -- with no manifest, leaves it reporting.\n  WHERE NOT EXISTS (SELECT 1 FROM t later\n                     WHERE later.source_id > t.source_id\n                       AND later.host = t.host\n                       AND (later.tool_doc ->> 'tool') = (t.tool_doc ->> 'tool'))\n)\n-- end shared: manifest tools\nSELECT source_id, run_id, host, tool, error, records, parsed, failed, reason_samples\nFROM tools\nWHERE records = 0 AND error IS NULL\nORDER BY source_id, host, tool;\n",
+    "description": "From each run's run_manifest.json: a tool that wrote no record and gave no error. One whose inputs failed too is also listed by \"Tools that failed\". A later run of the same tool on the same host replaces it; a run loaded without a manifest has no row here. The block between the shared markers is the same in 09-tool_failed.sql, and a test holds the two to it.",
+    "params": [],
+    "check": "tool_empty",
+    "needs": [],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:11-undeclared_zone",
+    "title": "Loose-file times with no declared zone",
+    "sql": "-- title: Loose-file times with no declared zone\n-- check: undeclared_zone\n-- columns: relation, column\n-- Timestamp columns of a loaded file whose zone nobody has declared: the\n-- times are read as written, and may not be UTC. Declare the zone to place\n-- them on the timeline.\nSELECT c.relation, c.name AS \"column\"\nFROM ox.column_catalog c\nJOIN ox.relation r ON r.name = c.relation\nWHERE r.kind = 'file' AND c.time_semantics = 'unknown'\nORDER BY c.relation, c.ordinal;\n",
+    "description": "Timestamp columns of a loaded file whose zone nobody has declared: the times are read as written, and may not be UTC. Declare the zone to place them on the timeline.",
+    "params": [],
+    "check": "undeclared_zone",
+    "needs": [],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:12-inventory_notes",
+    "title": "What the run's inventory warned about",
+    "sql": "-- title: What the run's inventory warned about\n-- check: inventory_notes\n-- columns: source_id, run_id, kind, view, dataset_id, detail_json\n-- Each warning and dropped type override the generator recorded in a loaded\n-- run's datasets.json. detail_json is the entry exactly as the run held it.\n-- A note is left out once later runs have superseded everything it is about:\n-- its view's datasets, or the whole run's for a note naming no view. A run\n-- that produced no dataset keeps its notes. A note names no host, so the\n-- tool checks' latest-run-per-host rule has no host to apply to here.\nSELECT n.source_id, s.run_id, n.kind, n.\"view\" AS \"view\", n.dataset_id, n.detail_json\nFROM ox.inventory_note n\nJOIN ox.source s ON s.id = n.source_id AND NOT s.removed\nWHERE n.kind IN ('warning', 'dropped_override')\n  AND (NOT EXISTS (SELECT 1 FROM ox.source_dataset d\n                    WHERE d.source_id = n.source_id\n                      AND (n.\"view\" IS NULL OR d.relation = n.\"view\"))\n       OR EXISTS (SELECT 1 FROM ox.source_dataset d\n                   WHERE d.source_id = n.source_id\n                     AND (n.\"view\" IS NULL OR d.relation = n.\"view\")\n                     AND d.active))\nORDER BY n.source_id, n.kind, n.\"view\" NULLS FIRST, n.dataset_id NULLS FIRST, n.detail_json;\n",
+    "description": "Each warning and dropped type override the generator recorded in a loaded run's datasets.json. detail_json is the entry exactly as the run held it. A note is left out once later runs have superseded everything it is about: its view's datasets, or the whole run's for a note naming no view. A run that produced no dataset keeps its notes. A note names no host, so the tool checks' latest-run-per-host rule has no host to apply to here.",
+    "params": [],
+    "check": "inventory_notes",
+    "needs": [],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:13-event_id_map",
+    "title": "What can I hunt for: the provider and event-id map",
+    "sql": "-- title: What can I hunt for: the provider and event-id map\n-- needs: evtxtriage_events\n-- The providers and event ids of one channel, with the window each id\n-- actually covers. A NULL MapDescription means no EvtxECmd map covers that\n-- event id, so its payload fields are not broken out: worth knowing before\n-- assuming a field is parsed. Change the channel to map another.\nSELECT Provider, EventId, MapDescription, count(*) AS n,\n       min(TimeCreated) AS first, max(TimeCreated) AS last\nFROM evtxtriage_events\nWHERE Channel = 'Security'\nGROUP BY ALL ORDER BY n DESC, Provider, EventId;\n",
+    "description": "The providers and event ids of one channel, with the window each id actually covers. A NULL MapDescription means no EvtxECmd map covers that event id, so its payload fields are not broken out: worth knowing before assuming a field is parsed. Change the channel to map another.",
+    "params": [],
+    "check": null,
+    "needs": [
+      "evtxtriage_events"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:14-timeline_around",
+    "title": "Timeline around an anchor",
+    "sql": "-- title: Timeline around an anchor\n-- needs: evtxtriage_events, petriage_timeline, rbtriage_main, mftriage_usn\n-- params: [time] [minutes]\n-- Every event log entry, Prefetch run, Recycle Bin deletion and journal entry\n-- within [minutes] minutes either side of [time] (UTC), across artifacts. Add\n-- or drop legs as the case needs. The CTE is anchor, not pivot: PIVOT is a\n-- reserved word in DuckDB.\nWITH anchor AS (SELECT TIMESTAMP '[time]' AS t, INTERVAL ([minutes]) MINUTE AS w)\nSELECT e.ts, e.src, e.what, e.who FROM (\n  SELECT TimeCreated AS ts, 'EVTX' AS src,\n         Channel || ' ' || EventId || ' ' || coalesce(MapDescription, '') AS what,\n         coalesce(UserName, '') AS who                          FROM evtxtriage_events\n  UNION ALL SELECT RunTime,   'Prefetch',   ExecutableName, ''   FROM petriage_timeline\n  UNION ALL SELECT DeletedOn, 'RecycleBin', FileName, TriageUser FROM rbtriage_main\n  UNION ALL SELECT UpdateTimestamp, 'USN',\n         ParentPath || '\\' || Name || ' [' || UpdateReasons || ']', '' FROM mftriage_usn\n) e, anchor p\nWHERE e.ts BETWEEN p.t - p.w AND p.t + p.w\nORDER BY e.ts;\n",
+    "description": "Every event log entry, Prefetch run, Recycle Bin deletion and journal entry within [minutes] minutes either side of [time] (UTC), across artifacts. Add or drop legs as the case needs. The CTE is anchor, not pivot: PIVOT is a reserved word in DuckDB.",
+    "params": [
+      "time",
+      "minutes"
+    ],
+    "check": null,
+    "needs": [
+      "evtxtriage_events",
+      "petriage_timeline",
+      "rbtriage_main",
+      "mftriage_usn"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:15-one_binary",
+    "title": "One binary across every execution source",
+    "sql": "-- title: One binary across every execution source\n-- needs: petriage_timeline, amcachetriage_unassociated_file_entries, appcompattriage_appcompat\n-- params: [name]\n-- Every Prefetch run, Amcache entry and AppCompat entry whose path holds\n-- [name] (lowercase), in time order: three artifacts turned into one answer.\nSELECT 'Prefetch' AS src, ExecutableName AS item, RunTime AS ts\n  FROM petriage_timeline WHERE lower(ExecutableName) LIKE '%[name]%'\nUNION ALL SELECT 'Amcache', FullPath, FileKeyLastWriteTimestamp\n  FROM amcachetriage_unassociated_file_entries WHERE lower(FullPath) LIKE '%[name]%'\nUNION ALL SELECT 'AppCompat', Path, NULL\n  FROM appcompattriage_appcompat WHERE lower(Path) LIKE '%[name]%'\nORDER BY ts NULLS LAST;\n",
+    "description": "Every Prefetch run, Amcache entry and AppCompat entry whose path holds [name] (lowercase), in time order: three artifacts turned into one answer.",
+    "params": [
+      "name"
+    ],
+    "check": null,
+    "needs": [
+      "petriage_timeline",
+      "amcachetriage_unassociated_file_entries",
+      "appcompattriage_appcompat"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:16-journal_deletions",
+    "title": "Deletion evidence from the journal",
+    "sql": "-- title: Deletion evidence from the journal\n-- needs: mftriage_usn\n-- params: [from] [to]\n-- Files the USN journal saw deleted between [from] and [to] (UTC), newest\n-- first. The journal records deletions the Recycle Bin never sees.\nSELECT UpdateTimestamp, ParentPath, Name, UpdateReasons\nFROM mftriage_usn\nWHERE UpdateReasons LIKE '%FileDelete%'\n  AND UpdateTimestamp BETWEEN TIMESTAMP '[from]' AND TIMESTAMP '[to]'\nORDER BY UpdateTimestamp DESC;\n",
+    "description": "Files the USN journal saw deleted between [from] and [to] (UTC), newest first. The journal records deletions the Recycle Bin never sees.",
+    "params": [
+      "from",
+      "to"
+    ],
+    "check": null,
+    "needs": [
+      "mftriage_usn"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:17-takajo_processes",
+    "title": "Stack: processes (Takajo StackProcesses)",
+    "sql": "-- title: Stack: processes (Takajo StackProcesses)\n-- needs: ext_hayabusa_csv_timeline\n-- Process creation, Sysmon 1 plus Security 4688, stacked per host and image\n-- from Hayabusa's timeline, with the rule levels and titles counted per\n-- process as Takajo's Levels and Alerts columns count them.\nWITH e AS (\n  SELECT _triage_host AS host,\n         trim(regexp_extract(Details, 'Proc: ([^¦]*)', 1)) AS process,\n         Level, RuleTitle\n  FROM ext_hayabusa_csv_timeline\n  WHERE EventID IN ('1', '4688')\n),\nlv AS (SELECT host, process, Level,     count(*) n FROM e GROUP BY ALL),\nal AS (SELECT host, process, RuleTitle, count(*) n FROM e GROUP BY ALL)\nSELECT e.host, count(*) AS \"Count\", e.process AS \"processes\",\n       (SELECT string_agg(Level     || ' (' || n || ')', ' | ' ORDER BY n DESC, Level)\n          FROM lv WHERE lv.host = e.host AND lv.process = e.process) AS \"Levels\",\n       (SELECT string_agg(RuleTitle || ' (' || n || ')', ' | ' ORDER BY n DESC, RuleTitle)\n          FROM al WHERE al.host = e.host AND al.process = e.process) AS \"Alerts\"\nFROM e GROUP BY e.host, e.process\nORDER BY \"Count\" DESC, e.host, e.process;\n",
+    "description": "Process creation, Sysmon 1 plus Security 4688, stacked per host and image from Hayabusa's timeline, with the rule levels and titles counted per process as Takajo's Levels and Alerts columns count them.",
+    "params": [],
+    "check": null,
+    "needs": [
+      "ext_hayabusa_csv_timeline"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:18-takajo_services",
+    "title": "Stack: services installed (Takajo StackServices)",
+    "sql": "-- title: Stack: services installed (Takajo StackServices)\n-- needs: ext_hayabusa_csv_timeline\n-- Service installation, System 7045 and Security 4697, stacked per host,\n-- service name and image path.\nSELECT _triage_host AS host, count(*) AS \"Count\", Channel, EventID,\n       trim(regexp_extract(Details, 'Svc: ([^¦]*)',  1)) AS \"ServiceName\",\n       trim(regexp_extract(Details, 'Path: ([^¦]*)', 1)) AS \"Path\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID IN ('7045', '4697')\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"ServiceName\";\n",
+    "description": "Service installation, System 7045 and Security 4697, stacked per host, service name and image path.",
+    "params": [],
+    "check": null,
+    "needs": [
+      "ext_hayabusa_csv_timeline"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:19-takajo_successful_logons",
+    "title": "Stack: successful logons (Takajo StackSuccessfulLogons)",
+    "sql": "-- title: Stack: successful logons (Takajo StackSuccessfulLogons)\n-- needs: ext_hayabusa_csv_timeline\n-- Security 4624, stacked per host, target user, logon type and source. The\n-- two filter lines are Takajo's default filter, which drops SYSTEM, anonymous\n-- and machine-account logons; drop them for its NoFiltering variant.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) AS \"TgtUser\",\n       Computer                                             AS \"TgtComp\",\n       trim(regexp_extract(Details, 'Type: ([^¦]*)',    1)) AS \"LogonType\",\n       trim(regexp_extract(Details, 'SrcIP: ([^¦]*)',   1)) AS \"SrcIP\",\n       trim(regexp_extract(Details, 'SrcComp: ([^¦]*)', 1)) AS \"SrcComp\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '4624'\n  -- Takajo's default filter. Drop these two lines for its *-NoFiltering variant.\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT IN ('SYSTEM', 'ANONYMOUS LOGON')\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT LIKE '%$'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TgtUser\";\n",
+    "description": "Security 4624, stacked per host, target user, logon type and source. The two filter lines are Takajo's default filter, which drops SYSTEM, anonymous and machine-account logons; drop them for its NoFiltering variant.",
+    "params": [],
+    "check": null,
+    "needs": [
+      "ext_hayabusa_csv_timeline"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:20-takajo_failed_logons",
+    "title": "Stack: failed logons (Takajo StackFailedLogons)",
+    "sql": "-- title: Stack: failed logons (Takajo StackFailedLogons)\n-- needs: ext_hayabusa_csv_timeline\n-- Security 4625, stacked per host, target user, logon type and source. The\n-- two filter lines are Takajo's default filter, which drops SYSTEM, anonymous\n-- and machine-account logons; drop them for its NoFiltering variant.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) AS \"TgtUser\",\n       Computer                                             AS \"TgtComp\",\n       trim(regexp_extract(Details, 'Type: ([^¦]*)',    1)) AS \"LogonType\",\n       trim(regexp_extract(Details, 'SrcIP: ([^¦]*)',   1)) AS \"SrcIP\",\n       trim(regexp_extract(Details, 'SrcComp: ([^¦]*)', 1)) AS \"SrcComp\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '4625'\n  -- Takajo's default filter. Drop these two lines for its *-NoFiltering variant.\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT IN ('SYSTEM', 'ANONYMOUS LOGON')\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT LIKE '%$'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TgtUser\";\n",
+    "description": "Security 4625, stacked per host, target user, logon type and source. The two filter lines are Takajo's default filter, which drops SYSTEM, anonymous and machine-account logons; drop them for its NoFiltering variant.",
+    "params": [],
+    "check": null,
+    "needs": [
+      "ext_hayabusa_csv_timeline"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:21-takajo_target_users",
+    "title": "Stack: target users (Takajo StackTargetUsers)",
+    "sql": "-- title: Stack: target users (Takajo StackTargetUsers)\n-- needs: ext_hayabusa_csv_timeline\n-- Every event that names a target user (logons, failed logons, explicit\n-- credentials and the rest), stacked per host and user with the event ids\n-- seen. The two filter lines are Takajo's default filter; drop them for its\n-- StackTargetUsers-NoFiltering variant, which is mostly machine accounts.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) AS \"TgtUser\",\n       string_agg(DISTINCT EventID, ', ' ORDER BY EventID) AS \"EventIDs\"\nFROM ext_hayabusa_csv_timeline\nWHERE Details LIKE '%TgtUser: %'\n  -- Takajo's default filter. Drop these two lines for its *-NoFiltering variant.\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT IN ('SYSTEM', 'ANONYMOUS LOGON')\n  AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT LIKE '%$'\nGROUP BY host, \"TgtUser\" ORDER BY \"Count\" DESC, host, \"TgtUser\";\n",
+    "description": "Every event that names a target user (logons, failed logons, explicit credentials and the rest), stacked per host and user with the event ids seen. The two filter lines are Takajo's default filter; drop them for its StackTargetUsers-NoFiltering variant, which is mostly machine accounts.",
+    "params": [],
+    "check": null,
+    "needs": [
+      "ext_hayabusa_csv_timeline"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:22-takajo_scheduled_tasks",
+    "title": "Stack: scheduled tasks (Takajo StackTasks)",
+    "sql": "-- title: Stack: scheduled tasks (Takajo StackTasks)\n-- needs: ext_hayabusa_csv_timeline\n-- Scheduled task creation, Security 4698, stacked per host, task name, what\n-- it runs and who created it.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'Name: ([^¦]*)',    1)) AS \"TaskName\",\n       trim(regexp_extract(Details, 'Content: ([^¦]*)', 1)) AS \"Content\",\n       trim(regexp_extract(Details, 'User: ([^¦]*)',    1)) AS \"User\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '4698'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TaskName\";\n",
+    "description": "Scheduled task creation, Security 4698, stacked per host, task name, what it runs and who created it.",
+    "params": [],
+    "check": null,
+    "needs": [
+      "ext_hayabusa_csv_timeline"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:23-takajo_dns_queries",
+    "title": "Stack: DNS queries (Takajo StackDNS)",
+    "sql": "-- title: Stack: DNS queries (Takajo StackDNS)\n-- needs: ext_hayabusa_csv_timeline\n-- DNS queries, Sysmon 22, stacked per host, name queried and the process\n-- that asked.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'Query: ([^¦]*)', 1)) AS \"Query\",\n       trim(regexp_extract(Details, 'Proc: ([^¦]*)',  1)) AS \"Proc\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '22'\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"Query\";\n",
+    "description": "DNS queries, Sysmon 22, stacked per host, name queried and the process that asked.",
+    "params": [],
+    "check": null,
+    "needs": [
+      "ext_hayabusa_csv_timeline"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": null,
+    "set": "starter",
+    "key": "starter:24-takajo_run_keys",
+    "title": "Stack: run keys (Takajo StackRunKeys)",
+    "sql": "-- title: Stack: run keys (Takajo StackRunKeys)\n-- needs: ext_hayabusa_csv_timeline\n-- Registry values set under a Run or RunOnce key, Sysmon 13, stacked per\n-- host, key, value written and the process that wrote it.\nSELECT _triage_host AS host, count(*) AS \"Count\",\n       trim(regexp_extract(Details, 'TgtObj: ([^¦]*)',  1)) AS \"TgtObj\",\n       trim(regexp_extract(Details, 'Details: ([^¦]*)', 1)) AS \"Details\",\n       trim(regexp_extract(Details, 'Proc: ([^¦]*)',    1)) AS \"Proc\"\nFROM ext_hayabusa_csv_timeline\nWHERE EventID = '13'\n  AND regexp_matches(Details, 'TgtObj: [^¦]*\\\\CurrentVersion\\\\Run(Once)?\\\\', 'i')\nGROUP BY ALL ORDER BY \"Count\" DESC, host, \"TgtObj\";\n",
+    "description": "Registry values set under a Run or RunOnce key, Sysmon 13, stacked per host, key, value written and the process that wrote it.",
+    "params": [],
+    "check": null,
+    "needs": [
+      "ext_hayabusa_csv_timeline"
+    ],
+    "agent": false,
+    "created_by": null
+  },
+  {
+    "id": 1,
+    "set": "case",
+    "key": "case:1",
+    "title": "Logons by host",
+    "sql": "SELECT _triage_host, count(*) AS n FROM evtxtriage_events WHERE EventId = [event_id] GROUP BY 1",
+    "description": "Logon events per host.",
+    "params": [
+      "event_id"
+    ],
+    "check": null,
+    "needs": [],
+    "agent": false,
+    "created_by": "analyst:analyst01"
+  },
+  {
+    "id": 2,
+    "set": "case",
+    "key": "case:2",
+    "title": "Sysmon network connections",
+    "sql": "SELECT * FROM evtxtriage_events WHERE Channel = 'Sysmon' AND EventId = 3",
+    "description": "",
+    "params": [],
+    "check": null,
+    "needs": [],
+    "agent": true,
+    "created_by": "agent:triage-bot"
+  }
+]

@@ -24,7 +24,7 @@ describe("recorded fixtures", () => {
 
   it("holds what the screen tests rely on", () => {
     const summary = fx.caseSummary();
-    expect(summary.format).toBe(3);
+    expect(summary.format).toBe(4);
     expect(summary.mark_counts.by_relation.map((r) => [r.relation, r.suspicious])).toEqual([["evtxtriage_events", 1]]);
     expect(summary.hosts).toEqual(["SRV01", "WS01"]);
     const page = fx.gridPageEvents();
@@ -36,5 +36,15 @@ describe("recorded fixtures", () => {
     expect(fx.rowViewFirst().fields.length).toBe(fx.rowViewFirst().detail.fields.length);
     expect(fx.viewsList().items.length).toBeGreaterThan(0);
     expect(fx.sessions()[0].relations.length).toBeGreaterThan(0);
+    // Step 4's answers: a find that searched relations without a hit, a stack whose chips open its rarest value, a
+    // notebook with an agent's query among the case's own.
+    const find = fx.findRunIp();
+    expect(find.searched.length).toBeGreaterThan(find.no_hit.length);
+    expect(find.no_hit.length).toBeGreaterThan(0);
+    expect(fx.stackChannel().rows.length).toBeGreaterThan(1);
+    expect(fx.stackOpenChipsChannel().length).toBe(1);
+    expect(fx.notebookList().filter((q) => q.set === "case").map((q) => q.agent)).toEqual([false, true]);
+    expect(fx.sqlCheckOk().ok).toBe(true);
+    expect(fx.sqlCheckRefused().ok).toBe(false);
   });
 });
