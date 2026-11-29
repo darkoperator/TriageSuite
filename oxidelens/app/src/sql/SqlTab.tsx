@@ -271,13 +271,14 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
     [entry, tab.id],
   );
   const notebookNode = useMemo(() => <Notebook host={host} slot={`tab:${tab.id}:notebook`} />, [host, tab.id]);
-  // The right pane: the entry M made, while there is one, else the notebook.
+  // The right pane: the entry M made, while there is one, else the notebook, each under its own title.
   const paneNode = entryNode ?? notebookNode;
+  const paneTitle = entryNode !== null ? "Timeline entry" : "Notebook";
   useEffect(() => {
     if (!active) return;
-    setRightPane(paneNode);
+    setRightPane(paneNode, paneTitle);
     return () => setRightPane(null);
-  }, [active, paneNode, setRightPane]);
+  }, [active, paneNode, paneTitle, setRightPane]);
   const onResultKey = (e: KeyboardEvent): boolean => (MARK_KEYS.has(e.key.toLowerCase()) ? actions.onKey(e) : false);
 
   const mounted = useRef(true);

@@ -1,11 +1,15 @@
-// The right pane: row detail (Task 22 puts it in `RightPaneContent`).
+// The right pane: what the shown tab puts in it (`RightPaneContent`), under the title it gives with it: the row detail,
+// an entry, the SQL tab's notebook. The title is also the pane's accessible name.
 import { RightPaneContent } from "./slots";
 
-export default function RightPane({ onCollapse }: { onCollapse(): void }) {
+/** The title of a pane whose content gives none: the row detail, and its empty hint. */
+export const ROW_DETAIL = "Row detail";
+
+export default function RightPane({ title, onCollapse }: { title: string; onCollapse(): void }) {
   return (
-    <aside className="pane pane-right" aria-label="Row detail">
+    <aside className="pane pane-right" aria-label={title}>
       <header className="pane-head">
-        <span>Row detail</span>
+        <span>{title}</span>
         <button type="button" className="icon-button" aria-label="Collapse right pane" title="Collapse right pane (Ctrl+])" onClick={onCollapse}>
           »
         </button>

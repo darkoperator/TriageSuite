@@ -209,6 +209,34 @@ describe("the notebook pane", () => {
     expect(within(pane()).getByText("Triage starter · shipped with the app")).toHaveFocus();
   });
 
+  // Final review Minor: the right pane's visible title and accessible name are those of what it shows. Turns red if
+  // the notebook (or the entry M shows in its place) is still titled "Row detail".
+  it("the_right_pane_is_named_by_what_it_shows", async () => {
+    overrideCommand("sql_run", () =>
+      Promise.resolve({ columns: ["Channel", "_ox_row"], types: ["VARCHAR", "BIGINT"], time_semantics: [null, null], rows: [["Security", "5"]], truncated: false, cells_clipped: false, row_id_column: 1 }),
+    );
+    const user = await openCase();
+    const right = (name: string) => screen.getByRole("complementary", { name });
+    const title = (name: string) => right(name).querySelector(".pane-head > span")?.textContent;
+    expect(title("Row detail")).toBe("Row detail");
+    await openSql(user);
+    await waitFor(() => expect(within(right("Notebook")).getByRole("region", { name: "Notebook" })).toBeInTheDocument());
+    expect(title("Notebook")).toBe("Notebook");
+    expect(screen.queryByRole("complementary", { name: "Row detail" })).toBeNull();
+    // M shows the entry in its place: the pane is named for the entry.
+    await setText("SELECT Channel, _ox_row FROM evtxtriage_events");
+    await ctrlEnter();
+    await waitFor(() => expect(resultGrid()).not.toBeNull());
+    const row = within(resultGrid()!).getAllByRole("row").find((r) => r.getAttribute("data-row-index") !== null)!;
+    await user.click(within(row).getAllByRole("gridcell")[1]);
+    await user.keyboard("m");
+    await screen.findByRole("button", { name: "Back to the notebook" });
+    expect(title("Timeline entry")).toBe("Timeline entry");
+    // Another tab: the row detail again.
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
+    await waitFor(() => expect(title("Row detail")).toBe("Row detail"));
+  });
+
   it("going_back_focuses_the_notebook_once_not_on_every_mount", async () => {
     overrideCommand("sql_run", () =>
       Promise.resolve({ columns: ["Channel", "_ox_row"], types: ["VARCHAR", "BIGINT"], time_semantics: [null, null], rows: [["Security", "5"]], truncated: false, cells_clipped: false, row_id_column: 1 }),

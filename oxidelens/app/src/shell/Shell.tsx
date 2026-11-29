@@ -29,7 +29,7 @@ import Rail from "./Rail";
 import type { MarkState } from "../contract/generated/MarkState";
 import type { RecordKind } from "../contract/generated/RecordKind";
 import { MARK_NAME } from "../records/MarkGlyph";
-import RightPane from "./RightPane";
+import RightPane, { ROW_DETAIL } from "./RightPane";
 import TabPanel from "./TabPanel";
 import StatusBar from "./StatusBar";
 import TabStrip from "./TabStrip";
@@ -100,7 +100,10 @@ export default function Shell() {
   // A neutral line beside the job line (an export was cancelled); not an error.
   const [note, setNote] = useState<string | null>(null);
   const [gridStatus, setGridStatus] = useState<ReactNode>(null);
-  const [rightPane, setRightPane] = useState<ReactNode>(null);
+  // What the right pane shows and its title, set together so a render never pairs one content with another's title.
+  const [pane, setPane] = useState<{ node: ReactNode; title: string }>({ node: null, title: ROW_DETAIL });
+  const setRightPane = useCallback((node: ReactNode, title?: string) => setPane({ node, title: title ?? ROW_DETAIL }), []);
+  const rightPane = pane.node;
   // Whether the shown dataset tab is grouped, as it says (`setGrouped`): the key strip follows it.
   const [grouped, setGrouped] = useState(false);
   // The values every grid highlights (ruling Q10): this window's, at most `MAX_HIGHLIGHTS`, never saved.
@@ -635,7 +638,7 @@ export default function Shell() {
             </div>
           </div>
           {right === "open" ? (
-            <RightPane onCollapse={() => togglePane("right_pane")} />
+            <RightPane title={pane.title} onCollapse={() => togglePane("right_pane")} />
           ) : (
             <Rail side="right" counts={summary.mark_counts} onExpand={() => togglePane("right_pane")} />
           )}
