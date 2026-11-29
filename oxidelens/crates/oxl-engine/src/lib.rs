@@ -100,6 +100,8 @@ pub use record::{
 };
 pub use search::{compile_search, parse_search, Search, SearchExpr, SearchOptions, Term};
 pub use time::{now_iso, parse_utc_text};
+#[cfg(feature = "test-support")]
+pub use view::export_csv_checkpointed;
 pub use view::{
     apply_view, around_totals, cell_value, check_export_target, count_view, create_export_partial,
     date_range_chip, default_colour_rules, delete_view, empty_columns, export_csv,

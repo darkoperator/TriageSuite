@@ -89,6 +89,37 @@ pub fn export_csv_guarded<G>(
     cancel: &AtomicBool,
     guard: impl FnOnce(&Case) -> Result<G>,
 ) -> Result<ExportReport> {
+    export_checkpointed(case, state, path, zone_times, cancel, guard, &mut |_| {})
+}
+
+/// `export_csv` with `checkpoint` told the number of rows written each time
+/// the cancel flag is looked at, just before it is: a test holds the writer
+/// at a known point of the file there (and may set the flag) instead of
+/// racing it. Built only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn export_csv_checkpointed(
+    case: &Case,
+    state: &GridState,
+    path: &Path,
+    cancel: &AtomicBool,
+    checkpoint: &mut dyn FnMut(u64),
+) -> Result<ExportReport> {
+    export_checkpointed(case, state, path, None, cancel, |_| Ok(()), checkpoint)
+}
+
+/// `export_csv_guarded`, its rows written through `write_rows` with
+/// `checkpoint` (a no-op but in a test).
+// The export's own arguments (`export_csv_guarded`'s) and the test seam beside them.
+#[allow(clippy::too_many_arguments)]
+fn export_checkpointed<G>(
+    case: &Case,
+    state: &GridState,
+    path: &Path,
+    zone_times: Option<&str>,
+    cancel: &AtomicBool,
+    guard: impl FnOnce(&Case) -> Result<G>,
+    checkpoint: &mut dyn FnMut(u64),
+) -> Result<ExportReport> {
     if let Some(zone) = zone_times {
         check_zone(zone)?;
     }
@@ -99,7 +130,7 @@ pub fn export_csv_guarded<G>(
         case,
         path,
         cancel,
-        |file| write_rows(case, &scope, &order, zone_times, file, cancel),
+        |file| write_rows(case, &scope, &order, zone_times, file, (cancel, checkpoint)),
         guard,
     )?;
     Ok(ExportReport {
@@ -200,13 +231,15 @@ fn create_partial(partial: &Path) -> Result<File> {
 }
 
 /// Stream the scope's rows into `file` as CSV; the number of data rows.
+/// `cancel` is looked at every `CANCEL_EVERY` rows, and `checkpoint` told
+/// the rows written just before each look.
 fn write_rows(
     case: &Case,
     scope: &Scope,
     order: &str,
     zone: Option<&str>,
     file: File,
-    cancel: &AtomicBool,
+    (cancel, checkpoint): (&AtomicBool, &mut dyn FnMut(u64)),
 ) -> Result<u64> {
     // Per shown column its text, and for a UTC time rendered in a zone, its
     // typed value as R1 text after it: what says it converted, and what
@@ -261,8 +294,11 @@ fn write_rows(
             })?);
         }
         for i in 0..chunk.len() {
-            if rows.is_multiple_of(CANCEL_EVERY) && cancel.load(Ordering::Relaxed) {
-                return Err(EngineError::Invalid("cancelled".to_string()));
+            if rows.is_multiple_of(CANCEL_EVERY) {
+                checkpoint(rows);
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(EngineError::Invalid("cancelled".to_string()));
+                }
             }
             let cell = |at: usize| -> Option<&str> {
                 let text = texts[at].as_string::<i32>();

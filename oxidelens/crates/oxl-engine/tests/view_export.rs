@@ -361,16 +361,17 @@ fn a_cancel_while_the_guard_is_awaited_stops_the_publish() {
 }
 
 /// The cancel flag is looked at every 10,000 rows, not only before the
-/// first: set from another thread once the partial file has its first
-/// bytes (the CSV writer's buffer is flushed only after the row-0 check),
-/// the export stops part way, removes its partial file and leaves no file at
-/// the path. The partial file is watched while it grows: an export that only
-/// looked at the flag before the first row and after the last would write
-/// all 400,000 rows first, far past the bound asserted on what was seen.
+/// first. The writer is held at a known point half way through the file (the
+/// look at 200,000 of 400,000 rows, through the test seam), where the
+/// partial file has what was written so far and the flag is set; it stops at
+/// that very look, removes its partial file and leaves no file at the path.
+/// Nothing races: the seam runs on the writer's own thread (final review
+/// Minor). An export that looked at the flag only before the first row and
+/// after the last would go on to the end, past the looks asserted on.
 #[test]
 fn export_stops_mid_file() {
-    use std::sync::atomic::Ordering;
-    const ROWS: u32 = 400_000;
+    const ROWS: u64 = 400_000;
+    const HALF: u64 = ROWS / 2;
     let d = tempfile::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let mut text = String::from("n\n");
@@ -382,41 +383,31 @@ fn export_stops_mid_file() {
     st.columns = Some(vec!["n".into()]);
     let out = d.path().join("stopped.csv");
     let cancel = AtomicBool::new(false);
-    let done = AtomicBool::new(false);
-    let (result, largest) = std::thread::scope(|s| {
-        let watcher = s.spawn(|| {
-            let mut largest = 0u64;
-            while !done.load(Ordering::SeqCst) {
-                if let Ok(meta) = std::fs::metadata(partial(&out)) {
-                    largest = largest.max(meta.len());
-                    if meta.len() > 0 {
-                        cancel.store(true, Ordering::SeqCst);
-                    }
-                }
-                std::thread::yield_now();
-            }
-            largest
-        });
-        let result = export_csv(&case, &st, &out, None, &cancel);
-        done.store(true, Ordering::SeqCst);
-        (result, watcher.join().unwrap())
+    let mut looks = Vec::new();
+    let mut held = None;
+    let result = oxl_engine::export_csv_checkpointed(&case, &st, &out, &cancel, &mut |rows| {
+        looks.push(rows);
+        if rows == HALF {
+            // Half the rows are written: the partial file holds them, but
+            // for what the writer's buffer still has.
+            held = Some(std::fs::metadata(partial(&out)).unwrap().len());
+            cancel.store(true, Ordering::SeqCst);
+        }
     });
     let err = result.unwrap_err();
     assert!(
         matches!(&err, EngineError::Invalid(m) if m.contains("cancelled")),
         "{err}"
     );
-    assert!(
-        cancel.load(Ordering::SeqCst),
-        "the watcher never saw a byte"
-    );
+    // It stopped at the look where the flag was set, and looked at every
+    // 10,000 rows until then.
+    assert_eq!(looks, (0..=HALF).step_by(10_000).collect::<Vec<_>>());
+    // Eight bytes a row: half the file was on disk when it was held.
+    let held = held.unwrap();
+    assert!(held > 0 && held <= HALF * 8, "{held} bytes when held");
     assert!(!partial(&out).exists());
     assert!(!out.exists());
-    // Eight bytes a row: what was seen stayed far below the whole file.
-    let whole = u64::from(ROWS) * 8;
-    assert!(largest < whole / 2, "{largest} of {whole} bytes written");
 }
-
 #[test]
 fn export_hostile_text_is_unchanged() {
     let d = tempfile::tempdir().unwrap();

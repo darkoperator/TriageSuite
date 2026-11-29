@@ -23,6 +23,8 @@ mod split;
 mod time;
 mod values;
 
+#[cfg(feature = "test-support")]
+pub use export::export_csv_checkpointed;
 pub(crate) use export::write_guarded;
 pub use export::{
     check_export_target, create_export_partial, export_csv, export_csv_guarded, ExportReport,
