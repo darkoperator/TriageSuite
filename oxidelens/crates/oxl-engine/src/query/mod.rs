@@ -46,6 +46,8 @@ pub use sql::{
     SQL_TIME_LIMIT, SQL_TIME_LIMIT_MAX,
 };
 pub(crate) use sql::{interruptible, is_interrupt, query_sql_engine, SqlStop};
+#[cfg(feature = "test-support")]
+pub use stack::stack_open_chips_tested;
 pub use stack::{
     stack, stack_export, stack_open_chips, stack_sql, Stack, StackMarks, StackOrder, StackRow,
     ValueKind,

@@ -23,7 +23,7 @@
 
 use super::group::{as_count, first_last_sql, primary_time_semantics, MAX_BY};
 use super::page::clip_text;
-use super::sql::{interruptible, sql_export, SQL_TEXT_MAX};
+use super::sql::{interruptible, is_interrupt, sql_export, SQL_TEXT_MAX};
 use super::{
     check_offset, find_column, mark_sql, scope, GridQuery, Scope, MARK_AGENT_MALICIOUS,
     MARK_MALICIOUS, MARK_SUSPICIOUS, ROW_ALIAS,
@@ -33,6 +33,7 @@ use crate::catalog::{ColumnInfo, TimeSemantics};
 use crate::error::{EngineError, Result};
 use crate::filter::{FilterNode, Leaf, Op};
 use crate::listing::check_limit;
+use crate::overview::{ScanEvent, ScanHook, HELD_FN};
 use crate::view::{chip_label, random_hex, with_commas, Chip, ChipOrigin, GridState, MAX_CHIPS};
 use duckdb::types::Value as SqlValue;
 use duckdb::{params_from_iter, Connection};
@@ -307,6 +308,35 @@ pub fn stack_open_chips(
     key: &str,
     cancel: &AtomicBool,
 ) -> Result<Vec<Chip>> {
+    stack_open_chips_within(case, state, by, key, cancel, None)
+}
+
+/// `stack_open_chips` with its read-back a held scan, as `coverage_tested`
+/// makes one: every batch of its rows calls `hook` with
+/// `ScanEvent::Running` from inside DuckDB, and the statement runs until
+/// something stops it; the hook hears `ScanEvent::Interrupted` when
+/// DuckDB's interrupt ended it. Built only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn stack_open_chips_tested(
+    case: &Case,
+    state: &GridState,
+    by: &[String],
+    key: &str,
+    cancel: &AtomicBool,
+    hook: std::sync::Arc<ScanHook>,
+) -> Result<Vec<Chip>> {
+    crate::overview::held::register(case.conn(), std::sync::Arc::clone(&hook))?;
+    stack_open_chips_within(case, state, by, key, cancel, Some(hook.as_ref()))
+}
+
+fn stack_open_chips_within(
+    case: &Case,
+    state: &GridState,
+    by: &[String],
+    key: &str,
+    cancel: &AtomicBool,
+    hook: Option<&ScanHook>,
+) -> Result<Vec<Chip>> {
     let (scope, by_cols) = stack_scope(case, &state.query()?, by)?;
     if key.len() != KEY_LEN || !key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         return Err(EngineError::Invalid(format!(
@@ -324,7 +354,15 @@ pub fn stack_open_chips(
         return Err(EngineError::Invalid("cancelled".to_string()));
     }
     let conn = case.conn();
-    let values = interruptible(conn, cancel, || whole_values(conn, &scope, &by_cols, key))?;
+    let values = interruptible(conn, cancel, || {
+        let read = whole_values(conn, &scope, &by_cols, key, hook.is_some());
+        if let (Some(hook), Err(EngineError::Db(e))) = (hook, &read) {
+            if is_interrupt(e) {
+                hook(ScanEvent::Interrupted);
+            }
+        }
+        read
+    })?;
     let base = random_hex()?;
     let leaf = |column: &str, op: Op, value: Value| {
         FilterNode::Leaf(Leaf {
@@ -375,14 +413,27 @@ fn whole_values(
     scope: &Scope,
     by_cols: &[ColumnInfo],
     key: &str,
+    held: bool,
 ) -> Result<Vec<Option<String>>> {
     let keys: Vec<String> = by_cols.iter().map(value_sql).collect();
+    // A held scan (`stack_open_chips_tested`): each row joined to a range
+    // no machine finishes, every batch calling `HELD_FN`, which answers
+    // NULL.
+    let (from, where_sql) = if held {
+        (
+            format!(
+                "{} CROSS JOIN range(100000000000) AS ox_held(n)",
+                scope.from_sql
+            ),
+            format!("({}) AND {HELD_FN}(ox_held.n) IS NULL", scope.where_sql),
+        )
+    } else {
+        (scope.from_sql.clone(), scope.where_sql.clone())
+    };
     let sql = format!(
         "SELECT {list} FROM {from} WHERE ({where_sql}) GROUP BY {list} \
          HAVING {key} = ? LIMIT 2",
         list = keys.join(", "),
-        from = scope.from_sql,
-        where_sql = scope.where_sql,
         key = key_sql(&keys),
     );
     let mut params = scope.params.clone();

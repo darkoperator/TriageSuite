@@ -1007,10 +1007,57 @@ fn stack_export_writes_every_combination() {
     assert!(!late.exists());
 }
 
-/// The read-back behind a stack value's chips can be cancelled: a set flag
-/// answers `cancelled` and no chips.
+/// Where `stack_open_chips_cancel_stops_a_running_read`'s hook keeps the
+/// statement, inside DuckDB, until the test lets it go on.
+#[derive(Default)]
+struct Hold {
+    open: std::sync::Mutex<bool>,
+    opened: std::sync::Condvar,
+}
+
+impl Hold {
+    /// Wait until the test opens it; given up after a minute, so a test
+    /// that never opens it ends red instead of hanging.
+    fn wait(&self) {
+        let closed = self.open.lock().unwrap();
+        let _open = self
+            .opened
+            .wait_timeout_while(closed, std::time::Duration::from_secs(60), |open| !*open)
+            .unwrap();
+    }
+
+    fn open(&self) {
+        *self.open.lock().unwrap() = true;
+        self.opened.notify_all();
+    }
+}
+
+/// What the hook hears, in order.
+#[derive(Debug, PartialEq, Eq)]
+enum Heard {
+    Held,
+    Resumed { cancelled: bool },
+    Interrupted,
+}
+
+/// Cancelling the read-back behind a stack value's chips while it runs
+/// stops it there, by DuckDB's interrupt, as
+/// `mark_all_cancel_stops_a_running_statement` proves for mark all. The
+/// hook is called from inside the statement as DuckDB executes it and keeps
+/// it there; only then is the flag set, and only after that is the
+/// statement let go on. Left alone the held statement runs until its own
+/// limit fails it, so only the interrupt ends it in time. A flag set before
+/// the call stops it before the read.
+///
+/// Red without `interruptible` around the read-back, however the flag is
+/// read before or after it.
 #[test]
-fn stack_open_chips_can_be_cancelled() {
+fn stack_open_chips_cancel_stops_a_running_read() {
+    use oxl_engine::ScanEvent;
+    use std::sync::atomic::Ordering;
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::time::{Duration, Instant};
+
     let (_d, case) = csv_case("who", "id,user\n1,x\n2,y\n", "user", &[]);
     let state = grid("who_csv");
     let by = s(&["user"]);
@@ -1023,13 +1070,59 @@ fn stack_open_chips_can_be_cancelled() {
         0,
     )
     .unwrap();
-    let key = &st.rows[0].key;
+    let key = st.rows[0].key.clone();
     assert_eq!(
-        stack_open_chips(&case, &state, &by, key, &go())
+        stack_open_chips(&case, &state, &by, &key, &go())
             .unwrap()
             .len(),
         1
     );
-    let e = stack_open_chips(&case, &state, &by, key, &AtomicBool::new(true)).unwrap_err();
+    let e = stack_open_chips(&case, &state, &by, &key, &AtomicBool::new(true)).unwrap_err();
     assert_eq!(e.to_string(), "invalid: cancelled");
+
+    let cancel = Arc::new(go());
+    let hold = Arc::new(Hold::default());
+    let (heard, events) = mpsc::channel::<Heard>();
+    let hook: Arc<dyn Fn(ScanEvent) + Send + Sync> = {
+        let (cancel, hold) = (Arc::clone(&cancel), Arc::clone(&hold));
+        let (heard, held) = (Mutex::new(heard), AtomicBool::new(false));
+        let say = move |event: Heard| drop(heard.lock().unwrap().send(event));
+        Arc::new(move |event: ScanEvent| match event {
+            ScanEvent::Running if !held.swap(true, Ordering::SeqCst) => {
+                say(Heard::Held);
+                hold.wait();
+                say(Heard::Resumed {
+                    cancelled: cancel.load(Ordering::SeqCst),
+                });
+            }
+            ScanEvent::Running => hold.wait(),
+            ScanEvent::Interrupted => say(Heard::Interrupted),
+        })
+    };
+    let (e, first, after_cancel, events) = std::thread::scope(|s| {
+        let (cancel, hold) = (&cancel, &hold);
+        let canceller = s.spawn(move || {
+            let first = events.recv_timeout(Duration::from_secs(60));
+            cancel.store(true, Ordering::SeqCst);
+            let cancelled_at = Instant::now();
+            hold.open();
+            (first, cancelled_at, events)
+        });
+        let e = oxl_engine::stack_open_chips_tested(&case, &state, &by, &key, cancel, hook)
+            .unwrap_err();
+        let ended = Instant::now();
+        let (first, cancelled_at, events) = canceller.join().unwrap();
+        (e, first, ended - cancelled_at, events)
+    });
+    assert_eq!(first, Ok(Heard::Held), "the statement never ran");
+    assert_eq!(e.to_string(), "invalid: cancelled");
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [Heard::Resumed { cancelled: true }, Heard::Interrupted],
+        "the one statement, held until the cancel, then interrupted"
+    );
+    assert!(
+        after_cancel < Duration::from_secs(10),
+        "stopped only {after_cancel:?} after the cancel"
+    );
 }
