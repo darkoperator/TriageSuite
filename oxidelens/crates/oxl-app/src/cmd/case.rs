@@ -159,17 +159,32 @@ pub fn column_declare(
 }
 
 /// Make `column` (a typed timestamp) `relation`'s primary time, or clear it
-/// with `None` (the engine's `set_primary_time`); `case-changed` with
-/// `catalog`.
+/// with `None` (the engine's `set_primary_time`). Given `sql_type` (and its
+/// `semantics`), the column is declared first, in the same transaction
+/// (`declare_primary_time`, ruling R-12c): a refusal of either part writes
+/// nothing. One `case-changed` with `catalog`.
 pub fn primary_time_set(
     state: &AppState,
     relation: &str,
     column: Option<&str>,
+    sql_type: Option<SqlType>,
+    semantics: Option<TimeSemantics>,
 ) -> Result<(), CmdError> {
     let actor = state.actor();
-    state.write(CATALOG, |c| {
-        oxl_engine::set_primary_time(c, relation, column, &actor)
-    })
+    match (column, sql_type) {
+        (_, None) if semantics.is_some() => Err(CmdError::invalid(
+            "a zone is declared with a type: give the column's type too",
+        )),
+        (None, Some(_)) => Err(CmdError::invalid(
+            "a type is declared for a column: name the column to make the primary time",
+        )),
+        (Some(column), Some(sql_type)) => state.write(CATALOG, |c| {
+            oxl_engine::declare_primary_time(c, relation, column, sql_type, semantics, &actor)
+        }),
+        (column, None) => state.write(CATALOG, |c| {
+            oxl_engine::set_primary_time(c, relation, column, &actor)
+        }),
+    }
 }
 
 pub mod commands {
@@ -254,8 +269,10 @@ pub mod commands {
         state: State<'_, AppState>,
         relation: String,
         column: Option<String>,
+        sql_type: Option<oxl_engine::SqlType>,
+        semantics: Option<oxl_engine::TimeSemantics>,
     ) -> Result<(), CmdError> {
-        super::primary_time_set(&state, &relation, column.as_deref())
+        super::primary_time_set(&state, &relation, column.as_deref(), sql_type, semantics)
     }
 
     #[tauri::command(async)]

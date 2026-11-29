@@ -28,6 +28,8 @@ import type { RowView } from "../contract/generated/RowView";
 import type { SavedView } from "../contract/generated/SavedView";
 import type { Session } from "../contract/generated/Session";
 import type { ValueCount } from "../contract/generated/ValueCount";
+import type { ColumnMeta } from "../contract/generated/ColumnMeta";
+import type { RelationInfo } from "../contract/generated/RelationInfo";
 import type { ViewListing } from "../contract/generated/ViewListing";
 import attentionJson from "./fixtures/attention.json";
 import coverageJson from "./fixtures/coverage.json";
@@ -55,6 +57,7 @@ import hostileRecordValuesJson from "./fixtures/hostile_record_values.json";
 import rowViewFirstJson from "./fixtures/row_view_first.json";
 import sessionsJson from "./fixtures/sessions.json";
 import viewsListJson from "./fixtures/views_list.json";
+import overviewRelationsJson from "./fixtures/overview_relations.json";
 
 /** `T` with string literals widened to `string`, number and boolean literals likewise, and tuples as arrays: what JSON infers. */
 type Widen<T> = T extends string
@@ -74,6 +77,13 @@ type Widen<T> = T extends string
 /** A fresh deep copy of `json` as the generated type `G`; compiles only if every part of `json` fits `G`. */
 function copy<G>(json: Widen<G>): G {
   return JSON.parse(JSON.stringify(json)) as G;
+}
+
+/** A relation of the recorded case, whole: its catalog entry, its columns and every row's cell texts. */
+export interface RecordedRelation {
+  info: RelationInfo;
+  columns: ColumnMeta[];
+  rows: Array<Array<string | null>>;
 }
 
 /** One loader per recorded file (by its name without `.json`). */
@@ -100,6 +110,8 @@ export const FIXTURES = {
   grid_page_events_ny: () => copy<GridPage>(gridPageEventsNyJson),
   grid_values_channel: () => copy<Listing<ValueCount>>(gridValuesChannelJson),
   host_zones: () => copy<HostZone[]>(hostZonesJson),
+  /** Not an answer: the recorded case's relations whole, which the mock serves beside its own. */
+  overview_relations: () => copy<RecordedRelation[]>(overviewRelationsJson),
   /** Not an answer: `oxl_fixtures::hostile_record_values()`, the values the mock's `HOSTILE_RECORD` must be. */
   hostile_record_values: () => copy<string[]>(hostileRecordValuesJson),
   row_view_first: () => copy<RowView>(rowViewFirstJson),

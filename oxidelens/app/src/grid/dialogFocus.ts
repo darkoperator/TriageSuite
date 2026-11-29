@@ -14,14 +14,21 @@ function focusables(box: HTMLElement): HTMLElement[] {
  * Focus the first control of `box` on mount; give focus back on unmount to `returnTo` (the control that asked for the
  * dialog, passed in because a menu that opened it may be gone by the time this runs) or, without one, to the element
  * focused at mount.
+ *
+ * `returnTo` may instead be a function, asked when the dialog closes: for a dialog whose outcome removes the control
+ * that opened it (a write that answers what the control offered), it names a target that stays. When it gives none,
+ * or one no longer in the page, focus goes back to the element focused at mount, as without it.
  */
-export function useDialogFocus(box: RefObject<HTMLElement | null>, returnTo?: HTMLElement | null): void {
+export function useDialogFocus(box: RefObject<HTMLElement | null>, returnTo?: HTMLElement | null | (() => HTMLElement | null)): void {
   useEffect(() => {
-    const invoker = returnTo ?? (document.activeElement as HTMLElement | null);
+    const later = typeof returnTo === "function" ? returnTo : null;
+    const invoker = (typeof returnTo === "function" ? null : returnTo) ?? (document.activeElement as HTMLElement | null);
     const el = box.current;
     if (el) (focusables(el)[0] ?? el).focus();
     return () => {
-      if (invoker && invoker.isConnected) invoker.focus();
+      const chosen = later?.() ?? null;
+      if (chosen && chosen.isConnected) chosen.focus();
+      else if (invoker && invoker.isConnected) invoker.focus();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- captured once, when the dialog opens
   }, [box]);

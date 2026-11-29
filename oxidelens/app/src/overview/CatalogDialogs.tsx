@@ -2,6 +2,9 @@
 // *Primary time* for one relation (coverage's "pick one to type it"). Each offers every value the contract types
 // allow and sends the analyst's choice; the engine decides what it accepts, and its refusal is shown in the dialog,
 // which stays open. Nothing here checks a combination: a timestamp with no zone, or `local`, is the engine's to refuse.
+//
+// A write that succeeds can remove the control that opened the dialog (the finding goes, the row gets its time), so
+// each dialog takes `afterSave`, a target that stays, and focus goes there when it closes on a save.
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { columnDeclare, columns as readColumns, primaryTimeSet } from "../api";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
@@ -27,16 +30,21 @@ const NO_ZONE = "";
 const typeText = (c: ColumnMeta) =>
   c.sql_type === null ? "text" : c.sql_type === "TIMESTAMP" ? `TIMESTAMP · ${c.time_semantics ?? "no zone"}` : c.sql_type;
 
-/** A write in flight and the engine's refusal of the last one; `run` closes the dialog when the write is done. */
-function useSave(onClose: () => void) {
+/**
+ * A write in flight and the engine's refusal of the last one; `run` closes the dialog when the write is done.
+ * `returnTo` is the dialog's focus target on close: `afterSave` after a save, else the opener.
+ */
+function useSave(onClose: () => void, afterSave: () => HTMLElement | null) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const live = useRef(true);
+  const saved = useRef(false);
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
     try {
       await work();
+      saved.current = true;
       if (live.current) onClose();
     } catch (e) {
       if (live.current) setError(messageOf(e));
@@ -48,7 +56,8 @@ function useSave(onClose: () => void) {
     live.current = false;
     onClose();
   };
-  return { busy, error, run, close };
+  const returnTo = () => (saved.current ? afterSave() : null);
+  return { busy, error, run, close, returnTo };
 }
 
 /** The relation's columns as the catalog describes them, read once for the dialog. */
@@ -58,11 +67,13 @@ function useColumns(relation: string) {
   return { columns: read?.value ?? null, error: read?.error === undefined ? null : messageOf(read.error) };
 }
 
-export function DeclareZoneDialog({ relation, column, onClose }: { relation: string; column: string; onClose(): void }): ReactNode {
+export function DeclareZoneDialog({
+  relation, column, onClose, afterSave,
+}: { relation: string; column: string; onClose(): void; afterSave(): HTMLElement | null }): ReactNode {
   const { columns, error: readError } = useColumns(relation);
   const [sqlType, setSqlType] = useState<SqlType>("TIMESTAMP");
   const [zone, setZone] = useState<TimeSemantics | typeof NO_ZONE>("utc");
-  const save = useSave(onClose);
+  const save = useSave(onClose, afterSave);
   const now = columns?.find((c) => c.name === column);
 
   const submit = (e: FormEvent) => {
@@ -70,7 +81,7 @@ export function DeclareZoneDialog({ relation, column, onClose }: { relation: str
     void save.run(() => columnDeclare(relation, column, sqlType, zone === NO_ZONE ? null : zone));
   };
   return (
-    <RecordDialog label={displaySafe(`Declare type and zone: ${relation}.${column}`)} onClose={save.close} error={save.error ?? readError}>
+    <RecordDialog label={displaySafe(`Declare type and zone: ${relation}.${column}`)} onClose={save.close} error={save.error ?? readError} returnTo={save.returnTo}>
       <form className="catalog-form" onSubmit={submit}>
         <p className="form-hint">
           {now !== undefined ? displaySafe(`Now: ${typeText(now)}.`) : readError !== null ? "The column could not be read." : "Reading the column…"}
@@ -103,13 +114,16 @@ export function DeclareZoneDialog({ relation, column, onClose }: { relation: str
 
 /**
  * The relation's primary time: one of its typed time columns, or another of its data columns typed as a time on the
- * way (declared `TIMESTAMP` in the zone chosen, then made the primary time). Either write's refusal is shown.
+ * way (declared `TIMESTAMP` in the zone chosen and made the primary time in one write, ruling R-12c). A refusal of
+ * either part writes nothing and is shown.
  */
-export function PrimaryTimeDialog({ relation, onClose }: { relation: string; onClose(): void }): ReactNode {
+export function PrimaryTimeDialog({
+  relation, onClose, afterSave,
+}: { relation: string; onClose(): void; afterSave(): HTMLElement | null }): ReactNode {
   const { columns, error: readError } = useColumns(relation);
   const [picked, setPicked] = useState<string | null>(null);
   const [zone, setZone] = useState<TimeSemantics>("utc");
-  const save = useSave(onClose);
+  const save = useSave(onClose, afterSave);
   const data = (columns ?? []).filter((c) => c.role === "data");
   const times = data.filter((c) => c.sql_type === "TIMESTAMP");
   const others = data.filter((c) => c.sql_type !== "TIMESTAMP");
@@ -119,13 +133,11 @@ export function PrimaryTimeDialog({ relation, onClose }: { relation: string; onC
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (choice === null) return;
-    void save.run(async () => {
-      if (!typed) await columnDeclare(relation, choice, "TIMESTAMP", zone);
-      await primaryTimeSet(relation, choice);
-    });
+    // One write: typing the column (when it is not a time yet) and choosing it, or neither (ruling R-12c).
+    void save.run(() => (typed ? primaryTimeSet(relation, choice) : primaryTimeSet(relation, choice, "TIMESTAMP", zone)));
   };
   return (
-    <RecordDialog label={displaySafe(`Primary time: ${relation}`)} onClose={save.close} error={save.error ?? readError}>
+    <RecordDialog label={displaySafe(`Primary time: ${relation}`)} onClose={save.close} error={save.error ?? readError} returnTo={save.returnTo}>
       <form className="catalog-form" onSubmit={submit}>
         {columns === null ? (
           <p className="form-hint">{readError !== null ? "The columns could not be read." : "Reading the columns…"}</p>

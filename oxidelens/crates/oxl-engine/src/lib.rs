@@ -40,9 +40,9 @@ pub use case::{
     CASE_MEMORY_LIMIT, CASE_SPILL_MAX,
 };
 pub use catalog::{
-    column_comments, columns, declare_type, host_zones, relation, relations, set_primary_time,
-    ColumnInfo, ColumnRole, HostZone, RelationInfo, RelationKind, SqlType, TimeSemantics,
-    TypeOrigin,
+    column_comments, columns, declare_primary_time, declare_type, host_zones, relation, relations,
+    set_primary_time, ColumnInfo, ColumnRole, HostZone, RelationInfo, RelationKind, SqlType,
+    TimeSemantics, TypeOrigin,
 };
 pub use error::{EngineError, Result};
 pub use filter::{compile_filter, parse_filter, FilterNode, Leaf, Op, SqlFragment, MARK_COLUMN};

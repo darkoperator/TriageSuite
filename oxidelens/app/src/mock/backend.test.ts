@@ -61,7 +61,10 @@ describe("mock backend", () => {
 
   it("opens a case that lists the mock relations", async () => {
     const summary = await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" });
-    expect(summary.relations.map((r) => r.name)).toEqual(["mock_events", "mock_hayabusa"]);
+    // Its generated relations, then the recorded case's, which the recorded Overview names.
+    const recorded = FIXTURES.overview_relations().map((r) => r.info.name);
+    expect(recorded).toEqual(FIXTURES.coverage().rows.map((r) => r.relation));
+    expect(summary.relations.map((r) => r.name)).toEqual(["mock_events", "mock_hayabusa", ...recorded]);
     expect(summary.relations[0].rows).toBe(EVENT_ROWS);
     expect(summary.relations[0].primary_time).toBe("TimeCreated");
     expect(await mockCall("case_close")).toBeNull();

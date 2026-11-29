@@ -6,8 +6,8 @@ mod common;
 use common::{agent, analyst, loaded, n};
 use oxl_engine::catalog::appmap::{APP_TYPES, PRIMARY_TIME};
 use oxl_engine::catalog::{
-    columns, declare_type, relation, relations, set_primary_time, ColumnRole, RelationKind,
-    SqlType, TimeSemantics, TypeOrigin,
+    columns, declare_primary_time, declare_type, relation, relations, set_primary_time, ColumnRole,
+    RelationKind, SqlType, TimeSemantics, TypeOrigin,
 };
 use oxl_engine::{load_file, FileOptions};
 use std::collections::BTreeSet;
@@ -564,6 +564,96 @@ fn set_primary_time_requires_a_catalogued_timestamp_and_is_recorded() {
         ),
         2
     );
+}
+
+/// Typing a column as a time and making it the primary time is one write:
+/// both history rows on success, and nothing at all when either part is
+/// refused.
+#[test]
+fn declare_primary_time_is_one_write() {
+    let (_d, mut case) = loaded();
+    let history = |case: &oxl_engine::Case| n(case, "select count(*) from ox.history");
+    let typing = |case: &oxl_engine::Case, column: &str| {
+        let c = columns(case, "ext_hayabusa_csv_timeline").unwrap();
+        let c = c.into_iter().find(|c| c.name == column).unwrap();
+        (c.sql_type, c.time_semantics, c.origin)
+    };
+    let before = history(&case);
+    let untyped = typing(&case, "EventID");
+    assert_eq!(untyped.0, None);
+
+    // The declaration is accepted, the primary time refused (a BIGINT is no
+    // time): the column stays untyped and no history row is written.
+    let err = declare_primary_time(
+        &mut case,
+        "ext_hayabusa_csv_timeline",
+        "EventID",
+        SqlType::BigInt,
+        None,
+        &analyst(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "invalid");
+    assert_eq!(typing(&case, "EventID"), untyped);
+    assert_eq!(history(&case), before);
+    assert_eq!(
+        relation(&case, "ext_hayabusa_csv_timeline")
+            .unwrap()
+            .primary_time
+            .as_deref(),
+        Some("Timestamp")
+    );
+
+    // A refused declaration writes nothing either.
+    let err = declare_primary_time(
+        &mut case,
+        "ext_hayabusa_csv_timeline",
+        "RuleTitle",
+        SqlType::Timestamp,
+        Some(TimeSemantics::Local),
+        &analyst(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "invalid");
+    assert_eq!(history(&case), before);
+
+    // Accepted: the column is a time in the zone given, it is the primary
+    // time, and each part has its history row.
+    declare_primary_time(
+        &mut case,
+        "ext_hayabusa_csv_timeline",
+        "RuleTitle",
+        SqlType::Timestamp,
+        Some(TimeSemantics::Unknown),
+        &analyst(),
+    )
+    .unwrap();
+    assert_eq!(
+        typing(&case, "RuleTitle"),
+        (
+            Some(SqlType::Timestamp),
+            Some(TimeSemantics::Unknown),
+            Some(TypeOrigin::Analyst)
+        )
+    );
+    assert_eq!(
+        relation(&case, "ext_hayabusa_csv_timeline")
+            .unwrap()
+            .primary_time
+            .as_deref(),
+        Some("RuleTitle")
+    );
+    assert_eq!(history(&case), before + 2);
+    let err = declare_primary_time(
+        &mut case,
+        "ext_hayabusa_csv_timeline",
+        "Details",
+        SqlType::Timestamp,
+        Some(TimeSemantics::Utc),
+        &agent(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "refused");
 }
 
 #[test]

@@ -4,6 +4,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
+import type { ColumnMeta } from "../contract/generated/ColumnMeta";
 import type { CheckRun } from "../contract/generated/CheckRun";
 import type { Coverage } from "../contract/generated/Coverage";
 import type { CoverageRow } from "../contract/generated/CoverageRow";
@@ -12,6 +13,7 @@ import type { FindingOpen } from "../contract/generated/FindingOpen";
 import type { GridState } from "../contract/generated/GridState";
 import type { HostCards } from "../contract/generated/HostCards";
 import * as dialogs from "../dialogs";
+import { mockCall } from "../mock/backend";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
 import { attention as attentionFixture, caseSummary as caseSummaryFixture, coverage as coverageFixture, hostCards as hostCardsFixture } from "../test/fixtures";
@@ -320,6 +322,40 @@ describe("the overview", () => {
   });
 });
 
+describe("the default dev:mock answers", () => {
+  // No command is overridden: the recorded Overview names the recorded case's relations, which the mock serves too.
+  const rowsShown = async () => {
+    await waitFor(() => expect(screen.getByTestId("grid-status").textContent).toMatch(/\d+ of \d+ rows/));
+    return screen.getByTestId("grid-status").textContent!.match(/(\d+) of (\d+) rows/)!.slice(1).map(Number);
+  };
+
+  it("a_default_finding_link_opens_a_tab_the_mock_fills", async () => {
+    const user = await openRecent();
+    const links = await within(overview()).findAllByRole("button", { name: /^open rows → Security log cleared on WS01/ });
+    await user.click(links[0]);
+    await screen.findByRole("tab", { name: /evtxtriage_events · WS01/, selected: true });
+    const [shown, total] = await rowsShown();
+    expect(total).toBe(11);
+    expect(shown).toBeGreaterThan(0);
+    expect(callsOf("grid_page").every((c) => (c.args as { state: GridState }).state.relation === "evtxtriage_events")).toBe(true);
+  });
+
+  it("a_default_coverage_count_opens_a_tab_the_mock_fills", async () => {
+    const user = await openRecent();
+    await user.click(await within(overview()).findByRole("button", { name: "Open evtxtriage_events on WS01: 8 rows" }));
+    await screen.findByRole("tab", { name: /evtxtriage_events · WS01/, selected: true });
+    expect(await rowsShown()).toEqual([8, 11]);
+  });
+
+  it("the_default_picker_reads_the_relation_it_names", async () => {
+    const user = await openRecent();
+    await user.click(await within(overview()).findByRole("button", { name: "pick a primary time for retriage_timezoneinfo_system" }));
+    const dialog = await screen.findByRole("dialog", { name: "Primary time: retriage_timezoneinfo_system" });
+    expect(await within(dialog).findByRole("combobox", { name: "Column" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("each_finding_opens_what_it_names", () => {
   const datasetOpen = (extra: Partial<Extract<FindingOpen, { kind: "dataset" }>> = {}): FindingOpen => ({
     kind: "dataset", relation: "mock_events", host: "WS01", chips: [], group_by: [], date_range: null, date_range_shown: null, ...extra,
@@ -407,7 +443,8 @@ describe("each_finding_opens_what_it_names", () => {
   });
 
   it("declare_zone: the column's type and zone, the engine's refusal shown in place", async () => {
-    only(finding("undeclared_zone", "mock_events.LocalTime has no zone", { kind: "declare_zone", relation: "mock_events", column: "LocalTime" }, "info", null));
+    const declare = finding("undeclared_zone", "mock_events.LocalTime has no zone", { kind: "declare_zone", relation: "mock_events", column: "LocalTime" }, "info", null);
+    only(declare);
     const user = await openRecent();
     const link = await within(overview()).findByRole("button", { name: "declare zone → mock_events.LocalTime has no zone" });
     await user.click(link);
@@ -421,18 +458,24 @@ describe("each_finding_opens_what_it_names", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("local time semantics are not supported yet");
     expect(callsOf("column_declare")).toHaveLength(1);
 
+    // The checks answer as the engine would once the zone is declared: the finding is gone.
+    overrideCommand("attention", () => (callsOf("column_declare").length < 2 ? [ran("undeclared_zone", "A check", [declare])] : [ran("undeclared_zone", "A check", [])]));
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Zone" }), "utc");
     await user.click(within(dialog).getByRole("button", { name: "Declare" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(callsOf("column_declare")[1].args).toEqual({ relation: "mock_events", column: "LocalTime", sqlType: "TIMESTAMP", semantics: "utc" });
-    expect(link).toHaveFocus();
-    // The write is the catalog's: the Overview reads its checks again.
-    await waitFor(() => expect(callsOf("attention").length).toBeGreaterThan(1));
+    // The write is the catalog's: the checks are read again and the finding goes; focus is on the panel's heading.
+    await waitFor(() => expect(link).not.toBeInTheDocument());
+    expect(within(attentionRegion()).getByRole("heading", { name: /Needs attention · 0/ })).toHaveFocus();
   });
 
-  it("pick_one_to_type_it: the primary-time picker types a column and makes it the primary time", async () => {
+  it("pick_one_to_type_it: the primary-time picker types a column and makes it the primary time, in one call", async () => {
+    // Coverage answers as the engine would: the row has no time until the pick is written, then it has one, and its
+    // "pick one to type it" is gone.
     const base = coverageFixture();
-    overrideCommand("coverage", () => ({ ...base, rows: [row("mock_hayabusa", { primary_time: null, earliest: null, latest: null, earliest_shown: null, latest_shown: null, earliest_us: null, latest_us: null, time_semantics: null })] }));
+    const untimed = { primary_time: null, earliest: null, latest: null, earliest_shown: null, latest_shown: null, earliest_us: null, latest_us: null, time_semantics: null };
+    overrideCommand("coverage", () =>
+      ({ ...base, rows: [row("mock_hayabusa", callsOf("primary_time_set").length === 0 ? untimed : { primary_time: "RuleTitle", time_semantics: "unknown" })] }));
     const user = await openRecent();
     const pick = await within(overview()).findByRole("button", { name: "pick a primary time for mock_hayabusa" });
     await user.click(pick);
@@ -447,9 +490,25 @@ describe("each_finding_opens_what_it_names", () => {
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Its zone" }), "unknown");
     await user.click(within(dialog).getByRole("button", { name: "Type it and use it" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(callsOf("column_declare").map((c) => c.args)).toEqual([{ relation: "mock_hayabusa", column: "RuleTitle", sqlType: "TIMESTAMP", semantics: "unknown" }]);
-    expect(callsOf("primary_time_set").map((c) => c.args)).toEqual([{ relation: "mock_hayabusa", column: "RuleTitle" }]);
-    expect(pick).toHaveFocus();
+    // One write (ruling R-12c): the type, the zone and the choice together.
+    expect(callsOf("column_declare")).toHaveLength(0);
+    expect(callsOf("primary_time_set").map((c) => c.args)).toEqual([{ relation: "mock_hayabusa", column: "RuleTitle", sqlType: "TIMESTAMP", semantics: "unknown" }]);
+    // The opener goes with the re-read; focus is on the row's own header, which stays.
+    await waitFor(() => expect(within(coverageTable()).queryByRole("button", { name: "pick a primary time for mock_hayabusa" })).toBeNull());
+    expect(pick).not.toBeInTheDocument();
+    expect(within(coverageTable()).getByRole("rowheader", { name: "mock_hayabusa" })).toHaveFocus();
+  });
+
+  it("pick_one_to_type_it: picking a typed time sends no type", async () => {
+    const base = coverageFixture();
+    overrideCommand("coverage", () => ({ ...base, rows: [row("mock_hayabusa", { primary_time: null })] }));
+    const user = await openRecent();
+    await user.click(await within(overview()).findByRole("button", { name: "pick a primary time for mock_hayabusa" }));
+    const dialog = await screen.findByRole("dialog", { name: "Primary time: mock_hayabusa" });
+    await within(dialog).findByRole("combobox", { name: "Column" });
+    await user.click(within(dialog).getByRole("button", { name: "Use it" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(callsOf("primary_time_set").map((c) => c.args)).toEqual([{ relation: "mock_hayabusa", column: "Timestamp", sqlType: null, semantics: null }]);
   });
 
   it("pick_one_to_type_it: a refusal keeps the picker open and sets nothing", async () => {
@@ -462,6 +521,11 @@ describe("each_finding_opens_what_it_names", () => {
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Its zone" }), "local");
     await user.click(within(dialog).getByRole("button", { name: "Type it and use it" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("local time semantics are not supported yet");
-    expect(callsOf("primary_time_set")).toHaveLength(0);
+    // The one call was refused whole: nothing was typed, and the picker stays open to try again.
+    expect(callsOf("primary_time_set")).toHaveLength(1);
+    expect(callsOf("column_declare")).toHaveLength(0);
+    expect(screen.getByRole("dialog", { name: "Primary time: mock_hayabusa" })).toBeInTheDocument();
+    const cols = (await mockCall("columns", { relation: "mock_hayabusa", slot: "check", queryId: "check" })) as ColumnMeta[];
+    expect(cols.find((c) => c.name === "Details")?.sql_type).toBeNull();
   });
 });

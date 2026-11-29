@@ -5,7 +5,7 @@
 // another case or zone is never drawn, and re-read on `case-changed` while the last answer stays up. The host cards
 // follow every change (a mark moves their counts); coverage and the checks follow only a change that can move the data
 // they read. A hidden Overview reads nothing; shown again, it reads what changed meanwhile.
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { attention, coverage as readCoverage, hostCards } from "../api";
 import type { CheckRun } from "../contract/generated/CheckRun";
 import type { Coverage as CoverageData } from "../contract/generated/Coverage";
@@ -88,6 +88,15 @@ export default function Overview({ active }: { active: boolean }): ReactNode {
   const onOpenDatasets = useCallback((host: string) => showHostDatasets?.(host), [showHostDatasets]);
   // The relation whose primary time is being picked ("pick one to type it").
   const [picking, setPicking] = useState<string | null>(null);
+  // After a pick the row's "pick one to type it" goes: focus lands on the row's own header, which stays, or else on
+  // the coverage heading.
+  const coverageBox = useRef<HTMLElement>(null);
+  const afterPick = useCallback((relation: string) => {
+    const box = coverageBox.current;
+    const name = displaySafe(relation);
+    const row = [...(box?.querySelectorAll<HTMLElement>("tbody th[scope=row]") ?? [])].find((th) => th.textContent === name);
+    return row ?? box?.querySelector<HTMLElement>("#overview-coverage-head") ?? null;
+  }, []);
 
   const covData = cov.value;
   return (
@@ -103,8 +112,8 @@ export default function Overview({ active }: { active: boolean }): ReactNode {
       </header>
       <HostCards cards={cards.value} error={cards.error} zone={displaySafe(zone)} onOpenDatasets={onOpenDatasets} />
       <Attention checks={checks.value} error={checks.error} actions={{ openFinding }} />
-      <section className="overview-panel coverage" aria-labelledby="overview-coverage-head">
-        <h3 className="overview-panel-head" id="overview-coverage-head">
+      <section className="overview-panel coverage" aria-labelledby="overview-coverage-head" ref={coverageBox}>
+        <h3 className="overview-panel-head" id="overview-coverage-head" tabIndex={-1}>
           <span>Dataset coverage</span>
           <span className="overview-panel-sub">
             {covData === null ? "" : ` · ${covData.relations_total.toLocaleString("en-US")} datasets`}
@@ -113,7 +122,7 @@ export default function Overview({ active }: { active: boolean }): ReactNode {
         </h3>
         <Coverage coverage={covData} error={cov.error} onPickPrimaryTime={setPicking} actions={{ openHost, openLoose }} />
       </section>
-      {picking !== null && <PrimaryTimeDialog relation={picking} onClose={() => setPicking(null)} />}
+      {picking !== null && <PrimaryTimeDialog relation={picking} onClose={() => setPicking(null)} afterSave={() => afterPick(picking)} />}
     </div>
   );
 }

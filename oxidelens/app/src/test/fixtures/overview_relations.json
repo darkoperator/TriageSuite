@@ -1,0 +1,635 @@
+[
+  {
+    "info": {
+      "name": "evtxtriage_events",
+      "kind": "dataset",
+      "tool": "EvtxTriage",
+      "rows": 11,
+      "hosts": [
+        "SRV01",
+        "WS01"
+      ],
+      "primary_time": "TimeCreated",
+      "evidence_path_column": "SourceFile",
+      "host_column": "_triage_host"
+    },
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "role": "run_id",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_host",
+        "role": "host",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_identity",
+        "role": "identity",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_output_file",
+        "role": "output_file",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "TimeCreated",
+        "role": "data",
+        "sql_type": "TIMESTAMP",
+        "time_semantics": "utc",
+        "origin": "suite"
+      },
+      {
+        "name": "EventId",
+        "role": "data",
+        "sql_type": "BIGINT",
+        "time_semantics": null,
+        "origin": "suite"
+      },
+      {
+        "name": "Channel",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "Computer",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "UserName",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "RemoteHost",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "MapDescription",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "PayloadData1",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "SourceFile",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      }
+    ],
+    "rows": [
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/EventLogs/evtx.csv",
+        "2026-01-05T02:13:58.2040000Z",
+        "4625",
+        "Security",
+        "WS01",
+        "Administrator",
+        "203.0.113.7",
+        "Failed logon",
+        "LogonType 10",
+        "C:\\Windows\\System32\\winevt\\Logs\\Security.evtx"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/EventLogs/evtx.csv",
+        "2026-01-05T02:14:07.9110000Z",
+        "4624",
+        "Security",
+        "WS01",
+        "svc_backup",
+        "203.0.113.7",
+        "Successful logon",
+        "LogonType 10",
+        "C:\\Windows\\System32\\winevt\\Logs\\Security.evtx"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/EventLogs/evtx.csv",
+        "2026-01-05T02:15:44.3800000Z",
+        "1",
+        "Sysmon",
+        "WS01",
+        "svc_backup",
+        null,
+        "Process creation",
+        "svch0st.exe",
+        "C:\\Windows\\System32\\winevt\\Logs\\Sysmon.evtx"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/EventLogs/evtx.csv",
+        "2026-01-05T02:15:46.0180000Z",
+        "3",
+        "Sysmon",
+        "WS01",
+        "svc_backup",
+        "203.0.113.7",
+        "Network connection",
+        "svch0st.exe:443",
+        "C:\\Windows\\System32\\winevt\\Logs\\Sysmon.evtx"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/EventLogs/evtx.csv",
+        "2026-01-05T02:17:02.6450000Z",
+        "1",
+        "Sysmon",
+        "WS01",
+        "svc_backup",
+        null,
+        "Process creation",
+        "rclone.exe",
+        "C:\\Windows\\System32\\winevt\\Logs\\Sysmon.evtx"
+      ],
+      [
+        "20260101000000-aaaa",
+        "SRV01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-SRV01-20260101000000/EventLogs/evtx.csv",
+        "2026-01-05T02:22:03.1180000Z",
+        "4624",
+        "Security",
+        "SRV01",
+        "svc_backup",
+        "WS01",
+        "Successful logon",
+        "LogonType 3",
+        "C:\\Windows\\System32\\winevt\\Logs\\Security.evtx"
+      ],
+      [
+        "20260101000000-aaaa",
+        "SRV01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-SRV01-20260101000000/EventLogs/evtx.csv",
+        "2026-01-05T02:22:04.5510000Z",
+        "5140",
+        "Security",
+        "SRV01",
+        "svc_backup",
+        "10.0.0.5",
+        "Network share accessed",
+        "\\\\*\\finance$",
+        "C:\\Windows\\System32\\winevt\\Logs\\Security.evtx"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/EventLogs/evtx.csv",
+        "2026-01-05T02:33:20.4610000Z",
+        "1102",
+        "Security",
+        "WS01",
+        "svc_backup",
+        null,
+        "Audit log cleared",
+        "wevtutil.exe",
+        "C:\\Windows\\System32\\winevt\\Logs\\Security.evtx"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/EventLogs/evtx.csv",
+        "2026-01-05T02:33:20.4610000Z",
+        "1102",
+        "Security",
+        "WS01",
+        "svc_backup",
+        null,
+        "Audit log cleared",
+        "wevtutil.exe",
+        "C:\\Windows\\System32\\winevt\\Logs\\Security.evtx"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/EventLogs/evtx.csv",
+        "not-a-time",
+        "4688",
+        "Security",
+        "WS01",
+        "SYSTEM",
+        null,
+        "Process creation",
+        "cmd.exe",
+        "C:\\Windows\\System32\\winevt\\Logs\\Security.evtx"
+      ],
+      [
+        "20260101000000-aaaa",
+        "SRV01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-SRV01-20260101000000/EventLogs/evtx.csv",
+        null,
+        "4624",
+        "Security",
+        "SRV01",
+        "svc_backup",
+        "WS01",
+        "Successful logon",
+        "LogonType 3",
+        "C:\\Windows\\System32\\winevt\\Logs\\Security.evtx"
+      ]
+    ]
+  },
+  {
+    "info": {
+      "name": "ext_hayabusa_csv_timeline",
+      "kind": "dataset",
+      "tool": "Hayabusa",
+      "rows": 5,
+      "hosts": [
+        "WS01"
+      ],
+      "primary_time": "Timestamp",
+      "evidence_path_column": null,
+      "host_column": "_triage_host"
+    },
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "role": "run_id",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_host",
+        "role": "host",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_identity",
+        "role": "identity",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_output_file",
+        "role": "output_file",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "Timestamp",
+        "role": "data",
+        "sql_type": "TIMESTAMP",
+        "time_semantics": "utc",
+        "origin": "app-map"
+      },
+      {
+        "name": "Computer",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "Channel",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "EventID",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "Level",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "RuleTitle",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "Details",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      }
+    ],
+    "rows": [
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/Hayabusa/timeline.csv",
+        "2026-01-05T02:13:58.204000Z",
+        "WS01",
+        "Sec",
+        "4625",
+        "med",
+        "Logon Failure (Wrong Password)",
+        "User: Administrator ¦ SrcIP: 203.0.113.7"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/Hayabusa/timeline.csv",
+        "2026-01-05T02:15:44.380000Z",
+        "WS01",
+        "Sysmon",
+        "1",
+        "high",
+        "Proc Exec",
+        "Proc: svch0st.exe ¦ User: svc_backup"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/Hayabusa/timeline.csv",
+        "2026-01-05T02:17:02.645000Z",
+        "WS01",
+        "Sysmon",
+        "1",
+        "crit",
+        "Rclone Execution",
+        "Proc: rclone.exe ¦ User: svc_backup"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/Hayabusa/timeline.csv",
+        "2026-01-05T02:33:20.461000Z",
+        "WS01",
+        "Sec",
+        "1102",
+        "crit",
+        "Security Log Cleared",
+        "User: svc_backup"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/Hayabusa/timeline.csv",
+        "2026-01-05 02:40:00",
+        "WS01",
+        "Sec",
+        "4624",
+        "info",
+        "Logon (Network)",
+        "User: svc_backup"
+      ]
+    ]
+  },
+  {
+    "info": {
+      "name": "petriage_timeline",
+      "kind": "dataset",
+      "tool": "PETriage",
+      "rows": 5,
+      "hosts": [
+        "SRV01",
+        "WS01"
+      ],
+      "primary_time": "RunTime",
+      "evidence_path_column": null,
+      "host_column": "_triage_host"
+    },
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "role": "run_id",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_host",
+        "role": "host",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_identity",
+        "role": "identity",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_output_file",
+        "role": "output_file",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "RunTime",
+        "role": "data",
+        "sql_type": "TIMESTAMP",
+        "time_semantics": "utc",
+        "origin": "suite"
+      },
+      {
+        "name": "ExecutableName",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "RunCount",
+        "role": "data",
+        "sql_type": "BIGINT",
+        "time_semantics": null,
+        "origin": "suite"
+      }
+    ],
+    "rows": [
+      [
+        "20260101000000-aaaa",
+        "SRV01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-SRV01-20260101000000/Execution/pf.csv",
+        "2026-01-03T08:00:00.0000000Z",
+        "CHROME.EXE",
+        "9"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/Execution/pf.csv",
+        "2026-01-04T09:00:00.0000000Z",
+        "CHROME.EXE",
+        "412"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/Execution/pf.csv",
+        "2026-01-05T02:15:44.4120000Z",
+        "SVCH0ST.EXE",
+        "1"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/Execution/pf.csv",
+        "2026-01-05T02:17:02.7010000Z",
+        "RCLONE.EXE",
+        "3"
+      ],
+      [
+        "20260101000000-aaaa",
+        "WS01",
+        null,
+        "/fixture/run-20260101000000-aaaa/Processed-WS01-20260101000000/Execution/pf.csv",
+        "2026-01-05T02:33:20.0000000Z",
+        "WEVTUTIL.EXE",
+        "2"
+      ]
+    ]
+  },
+  {
+    "info": {
+      "name": "retriage_timezoneinfo_system",
+      "kind": "dataset",
+      "tool": "RETriage",
+      "rows": 3,
+      "hosts": [
+        "SRV01",
+        "WS01"
+      ],
+      "primary_time": null,
+      "evidence_path_column": null,
+      "host_column": "_triage_host"
+    },
+    "columns": [
+      {
+        "name": "_triage_run_id",
+        "role": "run_id",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_host",
+        "role": "host",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_identity",
+        "role": "identity",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "_triage_output_file",
+        "role": "output_file",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "ValueName",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      },
+      {
+        "name": "ValueData",
+        "role": "data",
+        "sql_type": null,
+        "time_semantics": null,
+        "origin": null
+      }
+    ],
+    "rows": [
+      [
+        "20260104000000-dddd",
+        "WS01",
+        null,
+        "/fixture/run-20260104000000-dddd/Processed-WS01-20260104000000/Registry/timezoneinfo.csv",
+        "TimeZoneKeyName",
+        "Eastern Standard Time"
+      ],
+      [
+        "20260104000000-dddd",
+        "WS01",
+        null,
+        "/fixture/run-20260104000000-dddd/Processed-WS01-20260104000000/Registry/timezoneinfo.csv",
+        "Bias",
+        "300"
+      ],
+      [
+        "20260104000000-dddd",
+        "SRV01",
+        null,
+        "/fixture/run-20260104000000-dddd/Processed-SRV01-20260104000000/Registry/timezoneinfo.csv",
+        "TimeZoneKeyName",
+        "UTC"
+      ]
+    ]
+  }
+]

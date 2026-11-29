@@ -2,7 +2,7 @@
 // ▲ amber, ● info), its text and a link to what it names. A check that could not run is one line of the collapsed
 // "n checks not run", with its reason; what a check that ran could not cover is listed under it. The list is never
 // silently empty: with no finding it says how many checks ran. The engine decides every finding; this draws them.
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { CheckRun } from "../contract/generated/CheckRun";
 import type { Finding } from "../contract/generated/Finding";
 import type { FindingOpen } from "../contract/generated/FindingOpen";
@@ -56,6 +56,8 @@ export default function Attention({
 }): ReactNode {
   const [notRunOpen, setNotRunOpen] = useState(false);
   const [shown, setShown] = useState<Shown | null>(null);
+  // Where focus goes after a declaration: the finding that opened it is gone once the checks are read again.
+  const head = useRef<HTMLHeadingElement>(null);
 
   const findings = checks?.flatMap((c) => c.findings) ?? [];
   const ranChecks = checks?.filter((c) => c.state.kind === "ran") ?? [];
@@ -134,14 +136,14 @@ export default function Attention({
 
   return (
     <section className="overview-panel attention" aria-label={heading}>
-      <h3 className="overview-panel-head">
+      <h3 className="overview-panel-head" ref={head} tabIndex={-1}>
         <span>{heading}</span>
         <span className="overview-panel-sub"> · computed from the data, each opens the rows behind it</span>
       </h3>
       {body}
       {shown?.kind === "tool_log" && <ToolLogDialog finding={shown.finding} open={shown.open} onClose={() => setShown(null)} />}
       {shown?.kind === "inventory" && <InventoryDialog finding={shown.finding} open={shown.open} onClose={() => setShown(null)} />}
-      {shown?.kind === "declare_zone" && <DeclareZoneDialog relation={shown.open.relation} column={shown.open.column} onClose={() => setShown(null)} />}
+      {shown?.kind === "declare_zone" && <DeclareZoneDialog relation={shown.open.relation} column={shown.open.column} onClose={() => setShown(null)} afterSave={() => head.current} />}
     </section>
   );
 }

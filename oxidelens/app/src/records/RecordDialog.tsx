@@ -6,16 +6,18 @@ import { displaySafe } from "../text";
 import "./records.css";
 
 export default function RecordDialog({
-  label, onClose, error, children,
+  label, onClose, error, returnTo, children,
 }: {
   label: string;
   onClose(): void;
+  /** Where focus goes when the dialog closes, asked then (`useDialogFocus`); null or a gone element: the opener. */
+  returnTo?: () => HTMLElement | null;
   /** The engine's refusal of the last try, shown in the dialog (as text). */
   error?: string | null;
   children: ReactNode;
 }): ReactNode {
   const box = useRef<HTMLDivElement>(null);
-  useDialogFocus(box);
+  useDialogFocus(box, returnTo);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
       e.preventDefault();

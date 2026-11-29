@@ -268,6 +268,43 @@ pub fn declare_type(
             "an agent may not declare a column's type; an analyst must".to_string(),
         ));
     }
+    check_declaration(sql_type, semantics)?;
+    let counts = crate::load::keeps_counts(case);
+    let tx = case.conn_mut().transaction()?;
+    declare_counted(&tx, relation, column, (sql_type, semantics), counts, actor)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Declare `column`'s type as a time and make it `relation`'s primary time,
+/// in one transaction: a refusal of either part writes neither. Each part
+/// keeps its own history row (`declare_type`, then `set_primary_time`), as
+/// the two writes alone record them. An agent may do neither.
+pub fn declare_primary_time(
+    case: &mut Case,
+    relation: &str,
+    column: &str,
+    sql_type: SqlType,
+    semantics: Option<TimeSemantics>,
+    actor: &Actor,
+) -> Result<()> {
+    if actor.is_agent() {
+        return Err(EngineError::Refused(
+            "an agent may not declare a column's type or choose a relation's primary time;              an analyst must"
+                .to_string(),
+        ));
+    }
+    check_declaration(sql_type, semantics)?;
+    let counts = crate::load::keeps_counts(case);
+    let tx = case.conn_mut().transaction()?;
+    declare_counted(&tx, relation, column, (sql_type, semantics), counts, actor)?;
+    set_primary_in(&tx, relation, Some(column), actor)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// What `declare_type` accepts of a type and time semantics together.
+fn check_declaration(sql_type: SqlType, semantics: Option<TimeSemantics>) -> Result<()> {
     match (sql_type, semantics) {
         (SqlType::Timestamp, Some(TimeSemantics::Utc | TimeSemantics::Unknown)) => {}
         (SqlType::Timestamp, Some(TimeSemantics::Local)) => {
@@ -288,14 +325,24 @@ pub fn declare_type(
         }
         (_, None) => {}
     }
-    let counts = crate::load::keeps_counts(case);
-    let tx = case.conn_mut().transaction()?;
-    let filled = declare_in(&tx, relation, column, sql_type, semantics, actor)?;
+    Ok(())
+}
+
+/// `declare_in`, then (when the case keeps counts) the conversion counts of
+/// the tables it filled, in the caller's transaction.
+fn declare_counted(
+    conn: &Connection,
+    relation: &str,
+    column: &str,
+    (sql_type, semantics): (SqlType, Option<TimeSemantics>),
+    counts: bool,
+    actor: &Actor,
+) -> Result<()> {
+    let filled = declare_in(conn, relation, column, sql_type, semantics, actor)?;
     if counts {
         let tables = filled.into_iter().map(|id| (id, relation.to_string()));
-        crate::load::count_tables(&tx, &tables.collect())?;
+        crate::load::count_tables(conn, &tables.collect())?;
     }
-    tx.commit()?;
     Ok(())
 }
 
@@ -393,29 +440,40 @@ pub fn set_primary_time(
         ));
     }
     let tx = case.conn_mut().transaction()?;
-    let before = read_relation(&tx, relation)?.primary_time;
+    set_primary_in(&tx, relation, column, actor)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Set `relation`'s primary time in the caller's transaction, with its
+/// history row.
+fn set_primary_in(
+    conn: &Connection,
+    relation: &str,
+    column: Option<&str>,
+    actor: &Actor,
+) -> Result<()> {
+    let before = read_relation(conn, relation)?.primary_time;
     if let Some(column) = column {
-        let info = read_column(&tx, relation, column)?;
+        let info = read_column(conn, relation, column)?;
         if info.sql_type != Some(SqlType::Timestamp) {
             return Err(EngineError::Invalid(format!(
                 "{relation}.{column} is not a timestamp; declare its type first"
             )));
         }
     }
-    tx.execute(
+    conn.execute(
         "UPDATE ox.relation SET primary_time = ?, primary_time_chosen = true WHERE name = ?",
         params![column, relation],
     )?;
     record(
-        &tx,
+        conn,
         actor,
         relation,
         "set_primary_time",
         serde_json::json!({ "primary_time": before }),
         serde_json::json!({ "primary_time": column }),
-    )?;
-    tx.commit()?;
-    Ok(())
+    )
 }
 
 /// Give every source table of `relation` each companion column the catalog

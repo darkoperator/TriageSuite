@@ -201,7 +201,7 @@ export type CommandArgs = {
   tactics: Record<string, never>;
   display_zone_set: { zone: string };
   column_declare: { relation: string; column: string; sqlType: SqlType; semantics?: TimeSemantics | null };
-  primary_time_set: { relation: string; column?: string | null };
+  primary_time_set: { relation: string; column?: string | null; sqlType?: SqlType | null; semantics?: TimeSemantics | null };
   grid_page: { queryId: string; slot: string; state: GridState; limit: number; offset: number; options: PageOptions };
   grid_counts: { queryId: string; slot: string; state: GridState };
   grid_groups: { queryId: string; slot: string; state: GridState; by: Array<string>; parent: Array<string | null>; limit: number; offset: number; zone: string };

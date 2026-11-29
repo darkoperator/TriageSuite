@@ -294,7 +294,12 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         ),
         cmd!(
             c,
-            primary_time_set(relation: String, column: Option<String>) -> ()
+            primary_time_set(
+                relation: String,
+                column: Option<String>,
+                sqlType: Option<oxl_engine::ts::SqlTypeTs>,
+                semantics: Option<oxl_engine::ts::TimeSemanticsTs>,
+            ) -> ()
         ),
         read!(
             c,

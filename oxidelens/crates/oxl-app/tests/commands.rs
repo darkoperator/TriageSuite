@@ -304,7 +304,7 @@ fn column_declare_writes_the_catalog_and_says_so() {
 #[test]
 fn primary_time_set_writes_the_catalog_and_says_so() {
     let l = loaded_with_fw();
-    case::primary_time_set(&l.state, PREFETCH, None).unwrap();
+    case::primary_time_set(&l.state, PREFETCH, None, None, None).unwrap();
     let summary = case::case_summary(&l.state, at("summary")).unwrap();
     let pf = summary
         .relations
@@ -317,7 +317,7 @@ fn primary_time_set_writes_the_catalog_and_says_so() {
     assert_eq!(changed[0]["kinds"], json!(["catalog"]));
     assert_eq!(last_history(&l, PREFETCH).action, "set_primary_time");
 
-    case::primary_time_set(&l.state, PREFETCH, Some("RunTime")).unwrap();
+    case::primary_time_set(&l.state, PREFETCH, Some("RunTime"), None, None).unwrap();
     let summary = case::case_summary(&l.state, at("summary")).unwrap();
     let pf = summary
         .relations
@@ -327,9 +327,74 @@ fn primary_time_set_writes_the_catalog_and_says_so() {
     assert_eq!(pf.primary_time.as_deref(), Some("RunTime"));
     assert_eq!(l.events.named(CASE_CHANGED).len(), 2);
 
-    let err = case::primary_time_set(&l.state, PREFETCH, Some("ExecutableName")).unwrap_err();
+    let err =
+        case::primary_time_set(&l.state, PREFETCH, Some("ExecutableName"), None, None).unwrap_err();
     assert_eq!(err.code, "invalid");
     assert_eq!(l.events.named(CASE_CHANGED).len(), 2);
+}
+
+/// Ruling R-12c: typing a column as a time and making it the primary time
+/// is one write, one `case-changed`, and nothing when a part is refused.
+#[test]
+fn primary_time_set_with_a_type_is_one_write() {
+    let l = loaded_with_fw();
+    let typing = |l: &Loaded| {
+        let cols = case::columns(&l.state, at("cols"), "fw").unwrap();
+        let c = cols.into_iter().find(|c| c.name == "action").unwrap();
+        (c.sql_type, c.time_semantics)
+    };
+    let untyped = typing(&l);
+    let history = |l: &Loaded| {
+        cmd::record::history_list(
+            &l.state,
+            at("history"),
+            Some("relation"),
+            Some("fw"),
+            100,
+            0,
+        )
+        .unwrap()
+        .items
+        .len()
+    };
+    let before = history(&l);
+
+    // The declaration is accepted, the primary time refused: nothing is written.
+    let err = case::primary_time_set(&l.state, "fw", Some("action"), Some(SqlType::BigInt), None)
+        .unwrap_err();
+    assert_eq!(err.code, "invalid");
+    assert_eq!(typing(&l), untyped);
+    assert_eq!(history(&l), before);
+    assert!(l.events.named(CASE_CHANGED).is_empty());
+    // What cannot be one write is refused before anything runs.
+    for err in [
+        case::primary_time_set(&l.state, "fw", None, Some(SqlType::Timestamp), None),
+        case::primary_time_set(
+            &l.state,
+            "fw",
+            Some("action"),
+            None,
+            Some(TimeSemantics::Utc),
+        ),
+    ] {
+        assert_eq!(err.unwrap_err().code, "invalid");
+    }
+
+    case::primary_time_set(
+        &l.state,
+        "fw",
+        Some("time"),
+        Some(SqlType::Timestamp),
+        Some(TimeSemantics::Utc),
+    )
+    .unwrap();
+    let summary = case::case_summary(&l.state, at("summary")).unwrap();
+    let fw = summary.relations.iter().find(|r| r.name == "fw").unwrap();
+    assert_eq!(fw.primary_time.as_deref(), Some("time"));
+    let changed = l.events.named(CASE_CHANGED);
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0]["kinds"], json!(["catalog"]));
+    assert_eq!(history(&l), before + 2);
 }
 
 #[test]

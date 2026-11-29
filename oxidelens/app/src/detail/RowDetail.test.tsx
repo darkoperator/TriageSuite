@@ -150,7 +150,9 @@ describe("row detail", () => {
     const first = screen.getAllByRole("row")[1];
     expect(within(first).getByText(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/)).toBeInTheDocument();
     await userEvent.click(within(first).getByRole("button", { name: "open" }));
-    expect(open).toHaveBeenCalledWith(expect.stringMatching(/^mock_/), expect.any(Number));
+    // The earliest row around, of whichever relation the mock serves it from (its own or the recorded case's).
+    expect(open).toHaveBeenCalledWith(expect.any(String), expect.any(Number));
+    expect(first.textContent).toContain(open.mock.calls[0][0]);
   });
 
   it("merged_tab_labels_a_time_it_could_not_convert", async () => {

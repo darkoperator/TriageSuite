@@ -167,9 +167,12 @@ export const displayZoneSet = (zone: string) =>
 /** Declares a column's type and, for a timestamp, its zone; the engine refuses what it does not accept. */
 export const columnDeclare = (relation: string, column: string, sqlType: SqlType, semantics: TimeSemantics | null) =>
   call<CommandResult["column_declare"]>("column_declare", { relation, column, sqlType, semantics } satisfies Args<"column_declare">);
-/** Makes `column` (a typed timestamp) the relation's primary time, or clears it with null. */
-export const primaryTimeSet = (relation: string, column: string | null) =>
-  call<CommandResult["primary_time_set"]>("primary_time_set", { relation, column } satisfies Args<"primary_time_set">);
+/**
+ * Makes `column` (a typed timestamp) the relation's primary time, or clears it with null. Given a type (and zone), the
+ * column is declared first in the same write: a refusal of either part writes nothing (ruling R-12c).
+ */
+export const primaryTimeSet = (relation: string, column: string | null, sqlType: SqlType | null = null, semantics: TimeSemantics | null = null) =>
+  call<CommandResult["primary_time_set"]>("primary_time_set", { relation, column, sqlType, semantics } satisfies Args<"primary_time_set">);
 
 // the grid
 export const gridPage = (

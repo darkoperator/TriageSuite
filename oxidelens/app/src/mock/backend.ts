@@ -26,6 +26,8 @@ import type { Cell } from "../contract/generated/Cell";
 import type { Chip } from "../contract/generated/Chip";
 import type { ColourRule } from "../contract/generated/ColourRule";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
+import type { SqlType } from "../contract/generated/SqlType";
+import type { TimeSemantics } from "../contract/generated/TimeSemantics";
 import type { FilterNode } from "../contract/generated/FilterNode";
 import type { FindResult } from "../contract/generated/FindResult";
 import type { GridCell } from "../contract/generated/GridCell";
@@ -94,7 +96,24 @@ function relations(): MockRelation[] {
   });
 }
 
+/** Where the recorded relations' row ids start, past every generated row. */
+const RECORDED_FIRST_ID = 900_000;
+/** How many ids each recorded relation is given (each has far fewer rows). */
+const RECORDED_ID_SPAN = 10_000;
+
+/**
+ * The recorded case's relations, whole (`overview_relations.json`): the recorded Overview names them, so its finding
+ * links and coverage counts open tabs the mock fills from the same case.
+ */
+const RECORDED: MockRelation[] = fx.FIXTURES.overview_relations().map((r, i) => ({
+  info: r.info, columns: r.columns, rows: r.rows, firstId: RECORDED_FIRST_ID + i * RECORDED_ID_SPAN,
+}));
+
 function baseRelations(): MockRelation[] {
+  return [...generatedRelations(), ...RECORDED];
+}
+
+function generatedRelations(): MockRelation[] {
   return [
     {
       info: {
@@ -624,6 +643,22 @@ async function recordExport(a: { slot: string; queryId: string; path: string }) 
   }
 }
 
+/** The engine's `declare_type` refusals for a type and zone on one column, worded as it words them. */
+function checkDeclaration(relation: string, column: string, sqlType: SqlType, semantics: TimeSemantics | null): void {
+  const col = relationNamed(relation).columns.find((c) => c.name === column) ?? fail("not_found", `${relation} has no column ${column}`);
+  if (sqlType === "TIMESTAMP" && semantics === null) fail("invalid", "a timestamp needs its time semantics: utc or unknown");
+  if (sqlType === "TIMESTAMP" && semantics === "local") fail("invalid", "local time semantics are not supported yet: declare utc or unknown");
+  if (sqlType !== "TIMESTAMP" && semantics !== null) fail("invalid", `time semantics apply only to a timestamp, not to ${sqlType}`);
+  if (col.origin === "suite") fail("invalid", `${relation}.${column} is already typed by the suite; its type cannot be redeclared`);
+}
+
+function declareInMock(relation: string, column: string, sqlType: SqlType, semantics: TimeSemantics | null): void {
+  const c = theCase();
+  const e = c.catalog.get(relation) ?? { columns: {} };
+  e.columns[column] = { sql_type: sqlType, time_semantics: semantics, origin: "analyst" };
+  c.catalog.set(relation, e);
+}
+
 type Handlers = { [C in keyof CommandArgs]: (a: CommandArgs[C]) => Promise<CommandResult[C]> | CommandResult[C] };
 
 const handlers: Handlers = {
@@ -663,29 +698,28 @@ const handlers: Handlers = {
     }),
   // The engine's `declare_type` and `set_primary_time` refusals, worded as it words them.
   column_declare: (a) => {
-    const rel = relationNamed(a.relation);
-    const col = rel.columns.find((c) => c.name === a.column) ?? fail("not_found", `${a.relation} has no column ${a.column}`);
     const semantics = a.semantics ?? null;
-    if (a.sqlType === "TIMESTAMP" && semantics === null) fail("invalid", "a timestamp needs its time semantics: utc or unknown");
-    if (a.sqlType === "TIMESTAMP" && semantics === "local") fail("invalid", "local time semantics are not supported yet: declare utc or unknown");
-    if (a.sqlType !== "TIMESTAMP" && semantics !== null) fail("invalid", `time semantics apply only to a timestamp, not to ${a.sqlType}`);
-    if (col.origin === "suite") fail("invalid", `${a.relation}.${a.column} is already typed by the suite; its type cannot be redeclared`);
+    checkDeclaration(a.relation, a.column, a.sqlType, semantics);
     return write(["catalog"], () => {
-      const c = theCase();
-      const e = c.catalog.get(a.relation) ?? { columns: {} };
-      e.columns[a.column] = { sql_type: a.sqlType, time_semantics: semantics, origin: "analyst" };
-      c.catalog.set(a.relation, e);
+      declareInMock(a.relation, a.column, a.sqlType, semantics);
       return null;
     });
   },
+  // With a type, the declaration and the primary time are one write: every refusal comes before anything changes.
   primary_time_set: (a) => {
     const rel = relationNamed(a.relation);
     const column = a.column ?? null;
+    const sqlType = a.sqlType ?? null;
+    const semantics = a.semantics ?? null;
+    if (sqlType === null && semantics !== null) fail("invalid", "a zone is declared with a type: give the column's type too");
+    if (sqlType !== null && column === null) fail("invalid", "a type is declared for a column: name the column to make the primary time");
+    if (sqlType !== null && column !== null) checkDeclaration(a.relation, column, sqlType, semantics);
     if (column !== null) {
       const col = rel.columns.find((c) => c.name === column) ?? fail("not_found", `${a.relation} has no column ${column}`);
-      if (col.sql_type !== "TIMESTAMP") fail("invalid", `${a.relation}.${column} is not a timestamp; declare its type first`);
+      if ((sqlType ?? col.sql_type) !== "TIMESTAMP") fail("invalid", `${a.relation}.${column} is not a timestamp; declare its type first`);
     }
     return write(["catalog"], () => {
+      if (sqlType !== null && column !== null) declareInMock(a.relation, column, sqlType, semantics);
       const c = theCase();
       const e = c.catalog.get(a.relation) ?? { columns: {} };
       e.primaryTime = column;
@@ -939,6 +973,8 @@ const handlers: Handlers = {
       const out: MergedView[] = [];
       for (const rel of relations()) {
         const timeIx = rel.columns.findIndex((c) => c.name === rel.info.primary_time);
+        // A relation with no primary time has no row in time order: the engine lists none of it here.
+        if (timeIx < 0) continue;
         const hostIx = rel.columns.findIndex((c) => c.role === "host");
         const sumIx = rel.columns.findIndex((c) => c.name === "Message" || c.name === "Details");
         for (let i = 0; i < rel.rows.length; i++) {

@@ -21,7 +21,9 @@
 //!   the runs `/fixture/run-…`).
 //!
 //! The data is the synthetic two-host run and host-zones run of
-//! `oxl-fixtures`. Beside the answers it writes
+//! `oxl-fixtures`. `overview_relations.json` holds that case's relations
+//! whole (their catalog entry, columns and rows), which the mock serves
+//! beside its own, so the recorded Overview's links open tabs it can fill. Beside the answers it writes
 //! `hostile_record_values.json`, `oxl_fixtures::hostile_record_values()`,
 //! which the mock's `HOSTILE_RECORD` is checked against.
 
@@ -265,6 +267,25 @@ fn record_fixtures() {
         "attention",
         &cmd::overview::attention(&state, at("overview:attention"), "UTC").unwrap(),
     );
+    // The relations those three answers name, whole, so the mock serves the
+    // tabs their links open from the same case (`dev:mock`).
+    let relations: Vec<Value> = case::case_summary(&state, at("summary"))
+        .unwrap()
+        .relations
+        .into_iter()
+        .map(|info| {
+            let page =
+                g::grid_page(&state, at("rel"), &grid(&info.name), 1000, 0, &utc_page()).unwrap();
+            assert!(!page.truncated, "{} has more than one page", info.name);
+            let rows: Vec<Vec<Option<String>>> = page
+                .cells
+                .iter()
+                .map(|row| row.iter().map(|c| c.text.clone()).collect())
+                .collect();
+            json!({ "info": info, "columns": page.columns, "rows": rows })
+        })
+        .collect();
+    write(&scrub, "overview_relations", &relations);
 
     // Find everywhere: the address both hosts' events name.
     let find: oxl_engine::FindRequest = serde_json::from_value(json!({

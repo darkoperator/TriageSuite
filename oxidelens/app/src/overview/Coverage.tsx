@@ -166,7 +166,7 @@ export default function Coverage({
               const time = (shown: string | null) => (shown === null ? "—" : `${displaySafe(shown)}${tz ? " ?tz" : ""}`);
               return (
                 <tr key={r.relation}>
-                  <th scope="row" className="cov-name">
+                  <th scope="row" className="cov-name" tabIndex={-1}>
                     <Breakable text={name} />
                   </th>
                   <td className="cov-tool">{r.tool === null ? "loose file" : displaySafe(r.tool)}</td>
