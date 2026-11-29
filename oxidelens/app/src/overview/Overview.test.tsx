@@ -354,6 +354,33 @@ describe("the default dev:mock answers", () => {
     expect(await rowsShown()).toEqual([1, 11]);
   });
 
+  // Final review Minor (T12): every link the recorded Overview draws opens a tab the served mock fills: each coverage
+  // count with exactly its rows, and each conversion-failure finding with the rows that failed. Turns red if a recorded
+  // link names a relation (or a host) the mock does not serve, or opens an empty tab.
+  it("every_recorded_coverage_count_and_failure_finding_opens_a_tab_the_mock_fills", async () => {
+    const cov = coverageFixture();
+    const user = await openRecent();
+    for (const row of cov.rows) {
+      for (const [i, cell] of row.cells.entries()) {
+        if (cell.kind !== "rows") continue;
+        const host = cov.hosts[i];
+        await user.click(await within(overview()).findByRole("button", { name: `Open ${row.relation} on ${host}: ${cell.rows} rows` }));
+        await screen.findByRole("tab", { name: new RegExp(`${row.relation} · ${host}`), selected: true });
+        const [shown] = await rowsShown();
+        expect(shown, `${row.relation} on ${host}`).toBe(cell.rows);
+        await user.click(screen.getByRole("tab", { name: "Overview" }));
+      }
+    }
+    for (const f of attentionFixture().flatMap((c) => c.findings)) {
+      if (f.open.kind !== "conversion_failures") continue;
+      await user.click(await within(overview()).findByRole("button", { name: `show rows → ${f.text}` }));
+      await screen.findByRole("tab", { name: new RegExp(`${f.open.relation} · ${f.open.column} did not convert`), selected: true });
+      const [shown] = await rowsShown();
+      expect(shown, f.text).toBeGreaterThan(0);
+      await user.click(screen.getByRole("tab", { name: "Overview" }));
+    }
+  });
+
   it("the_default_picker_reads_the_relation_it_names", async () => {
     const user = await openRecent();
     await user.click(await within(overview()).findByRole("button", { name: "pick a primary time for retriage_timezoneinfo_system" }));

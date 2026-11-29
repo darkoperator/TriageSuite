@@ -295,6 +295,28 @@ fn record_fixtures() {
         "find_row_ids_ip",
         &cmd::find::find_row_ids(&state, at("find:ids"), &find, 10_000).unwrap(),
     );
+    // The address found exactly (the Find tab's default) over a time range,
+    // its bounds as `zone_to_utc` converts the UTC range recorded below
+    // ("2026-01-05 02:15:00" to "02:16:00"): the answer, the rows it names
+    // and its merged list, which the mock replays for that request rather
+    // than working out a range itself (ruling R-12d).
+    let ranged: oxl_engine::FindRequest = serde_json::from_value(json!({
+        "value": "203.0.113.7", "mode": "exact", "hosts": [],
+        "from": g::zone_to_utc(&state, at("utc"), "2026-01-05 02:15:00", "UTC", false).unwrap(),
+        "to": g::zone_to_utc(&state, at("utc"), "2026-01-05 02:16:00", "UTC", true).unwrap(),
+    }))
+    .unwrap();
+    let ranged_source = MergedSource::Find(ranged.clone());
+    write(
+        &scrub,
+        "find_ranged",
+        &json!({
+            "request": ranged,
+            "result": cmd::find::find_run(&state, at("find:t2"), &ranged, "UTC").unwrap(),
+            "row_ids": cmd::find::find_row_ids(&state, at("find:ids"), &ranged, 10_000).unwrap(),
+            "merged": row::merged_page(&state, at("merged"), &ranged_source, 1000, 0, "UTC").unwrap(),
+        }),
+    );
 
     // The engine's wall-time conversions (ruling R-13a), the table the mock's
     // `zone_to_utc` answers from: a start and an end on the mock's UTC and on

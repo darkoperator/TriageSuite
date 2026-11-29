@@ -150,21 +150,7 @@ describe("the marked worklist", () => {
     expect(found.items[0].row.summary).toBe("TimeZoneKeyName · Eastern Standard Time");
     expect(last.row.summary).toBe("TimeZoneKeyName · Eastern Standard Time");
 
-    // Either time bound leaves out a relation with no primary time (query/find.rs), however wide the bound.
-    for (const bounds of [{ from: "2000-01-01T00:00:00Z", to: null }, { from: null, to: "2100-01-01T00:00:00Z" }]) {
-      const bounded = await mockCall<Listing<MergedView>>("merged_page", {
-        ...q("fb"), source: { find: { value: "Eastern Standard Time", mode: "exact", hosts: [], ...bounds } }, limit: 10, offset: 0, zone: "UTC",
-      });
-      expect(bounded.items).toEqual([]);
-    }
-    // A bound still keeps the timed hits inside it, and drops those outside.
-    const timed = (from: string | null, to: string | null) =>
-      mockCall<Listing<MergedView>>("merged_page", {
-        ...q("ft"), source: { find: { value: "1102", mode: "exact", hosts: [], from, to } }, limit: 100, offset: 0, zone: "UTC",
-      }).then((l) => l.items.filter((v) => v.row.relation === "evtxtriage_events").length);
-    expect(await timed(null, null)).toBe(2);
-    expect(await timed("2026-01-05T02:00:00Z", "2026-01-05T03:00:00Z")).toBe(2);
-    expect(await timed("2026-01-06T00:00:00Z", null)).toBe(0);
+    // A find over a time range is the engine's recorded list, not the mock's own filter (ruling R-12d): below.
 
     // A row with no time is never within a window around one.
     const around = await mockCall<Listing<MergedView>>("merged_page", {
@@ -241,48 +227,25 @@ describe("the recorded relations in a merged list", () => {
     await mockCall("case_close");
   });
 
-  it("compares a find's bounds with a row's time as instants, not as texts", async () => {
+  // Final review Minor (T13, ruling R-12d): the mock works out no time range. A find over a range answers the engine's
+  // recorded merged list of exactly that request (`find_ranged.json`); any other range is refused, saying so.
+  it("answers a find over a time range with the engine's recorded list, and refuses a range it has none for", async () => {
     await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" });
-    // 1102 at 02:33:20.461: two events (written `.4610000Z`) and one Hayabusa row (`.461000Z`). The generated
-    // relations' hits are left out: theirs are other times.
-    const at = (l: Listing<MergedView>) => l.items.filter((v) => !v.row.relation.startsWith("mock_")).map((v) => [v.row.relation, v.row.time]);
-    const cleared = [
-      ["evtxtriage_events", "2026-01-05T02:33:20.4610000Z"],
-      ["evtxtriage_events", "2026-01-05T02:33:20.4610000Z"],
-      ["ext_hayabusa_csv_timeline", "2026-01-05T02:33:20.461000Z"],
-    ];
-    expect(at(await find("1102", null, null))).toEqual(cleared);
-    // A bound at the start of their second is before them: as text it sorts after (`.` < `Z`).
-    expect(at(await find("1102", "2026-01-05T02:33:20Z", null))).toEqual(cleared);
-    expect(at(await find("1102", null, "2026-01-05T02:33:20Z"))).toEqual([]);
-    // Inclusive at the instant itself, however many digits the bound writes it with.
-    expect(at(await find("1102", "2026-01-05T02:33:20.461Z", "2026-01-05T02:33:20.461Z"))).toEqual(cleared);
-    expect(at(await find("1102", "2026-01-05T02:33:20.461001Z", null))).toEqual([]);
-    expect(at(await find("1102", null, "2026-01-05T02:33:20.460999Z"))).toEqual([]);
-    // A row on the second exactly (`02:33:20.0000000Z`) is within a bound written without a fraction.
-    expect(at(await find("WEVTUTIL.EXE", "2026-01-05T02:33:20Z", "2026-01-05T02:33:20Z"))).toEqual([["petriage_timeline", "2026-01-05T02:33:20.0000000Z"]]);
-    // A row whose time did not convert has none, so no bound holds it; unbounded it is listed, untimed.
-    expect(at(await find("cmd.exe", null, null))).toEqual([["evtxtriage_events", null]]);
-    expect(at(await find("cmd.exe", "2000-01-01T00:00:00Z", null))).toEqual([]);
-    // Nor is it within a window around a time on its host. The untimed sort last, so every page is read.
-    const around: MergedView[] = [];
-    for (let offset = 0, more = true; more; offset += 1000) {
-      const page = await mockCall<Listing<MergedView>>("merged_page", {
-        ...q("a"), source: { around: { host: "WS01", at: "2026-01-05T02:14:00Z", window_seconds: 3600 } }, limit: 1000, offset, zone: "UTC",
-      });
-      around.push(...page.items);
-      more = page.truncated;
-    }
-    expect(around.some((v) => v.row.relation === "evtxtriage_events")).toBe(true);
-    expect(around.filter((v) => v.row.time === null)).toEqual([]);
-    // A bound that is not UTC text is refused, as the engine refuses it.
-    for (const bad of ["2026-01-05", "2026-01-05 02:33:20", "2026-13-05T02:33:20Z"]) {
-      expect(await rejection(find("1102", bad, null)), bad).toMatchObject({ code: "invalid" });
-      expect(await rejection(find("1102", null, bad)), bad).toMatchObject({ code: "invalid" });
+    const recorded = FIXTURES.find_ranged();
+    const { value, from, to } = recorded.request;
+    expect(from !== null && to !== null).toBe(true);
+    const listed = await find(value, from, to);
+    expect(listed.items.map((v) => [v.row.row_id, v.row.relation, v.row.time, v.row.summary])).toEqual(
+      recorded.merged.items.map((v) => [v.row.row_id, v.row.relation, v.row.time, v.row.summary]),
+    );
+    // Paged as the engine pages it.
+    expect((await mockCall<Listing<MergedView>>("merged_page", { ...q("p"), source: { find: recorded.request }, limit: 1, offset: 1, zone: "UTC" })).items).toEqual([]);
+    // Any other range, even one that would hold the same rows, is not worked out.
+    for (const [f, t] of [[from, null], [null, to], ["2026-01-05T02:00:00Z", "2026-01-05T03:00:00Z"]] as const) {
+      expect(await rejection(find(value, f, t)), `${f} ${t}`).toMatchObject({ code: "invalid", message: expect.stringContaining("the mock has no recorded find") });
     }
     await mockCall("case_close");
   });
-
   it("answers from a row's recorded time, not from what its cell says", async () => {
     // The recorded case has no row whose cell and recorded time disagree, so this one is patched in memory: three
     // PETriage rows whose cells say 02:00, 03:00 and 04:00 and whose recorded times are 01:00, 06:00 and 05:00.
@@ -307,13 +270,6 @@ describe("the recorded relations in a merged list", () => {
 
     // The order is the recorded times' (01:00, 05:00, 06:00); by their cells it would be 02:00, 03:00, 04:00.
     expect(await cells(null, null)).toEqual(["02:00", "04:00", "03:00"]);
-    // A bound keeps or drops a row by its recorded time. From 01:30 the 02:00 cell (recorded 01:00) is out...
-    expect(await cells("2026-01-05T01:30:00Z", null)).toEqual(["04:00", "03:00"]);
-    // ...and it alone is in up to 01:30, where no cell is, and up to 04:30, where every cell is.
-    expect(await cells(null, "2026-01-05T01:30:00Z")).toEqual(["02:00"]);
-    expect(await cells(null, "2026-01-05T04:30:00Z")).toEqual(["02:00"]);
-    // 05:30 falls between the recorded 05:00 and 06:00, and after every cell.
-    expect(await cells("2026-01-05T05:30:00Z", null)).toEqual(["03:00"]);
     await mockCall("case_close");
 
     // The patch lasts until the mock is reset.

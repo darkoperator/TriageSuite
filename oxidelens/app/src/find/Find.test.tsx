@@ -15,7 +15,7 @@ import { MAX_ACTION_ROWS } from "../contract/generated/limits";
 import { mockCall } from "../mock/backend";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
-import { findRowIdsIp, findRunIp, zoneToUtc } from "../test/fixtures";
+import { findRanged, findRowIdsIp, findRunIp, zoneToUtc } from "../test/fixtures";
 
 vi.mock("../grid/measure", () => ({ measureText: vi.fn(() => 50) }));
 vi.mock("../dialogs", () => ({ pickNewCasePath: vi.fn(), pickCaseFile: vi.fn(), pickRunFolder: vi.fn(), pickCsvFile: vi.fn() }));
@@ -377,6 +377,39 @@ describe("find everywhere", () => {
     await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
     await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("happened twice in Europe/Madrid"));
     expect(callsOf("find_run")).toHaveLength(1);
+  });
+
+  // Final review Minor (T13, ruling R-12d): with no command overridden, a time-ranged find in the mock is answered with
+  // the engine's recorded answer for that very range (its hits, the rows Mark all names, its preview), not with the
+  // unbounded find nor a range the mock works out; a range nobody recorded is refused, saying so. Turns red if the mock
+  // answers a ranged find with the unbounded one, or filters a range itself.
+  it("a_time_ranged_find_in_the_mock_replays_the_engines_recorded_range", async () => {
+    const recorded = findRanged();
+    const user = await openCase();
+    await user.click(screen.getByRole("button", { name: "Find…" }));
+    await screen.findByRole("tab", { name: "Find", selected: true });
+    await user.type(within(findPanel()).getByRole("textbox", { name: "Find value" }), IP);
+    await user.click(within(findPanel()).getByRole("button", { name: "time: any ▾" }));
+    const range = within(findPanel()).getByRole("dialog", { name: "Time range" });
+    await user.type(within(range).getByRole("textbox", { name: "From" }), "2026-01-05 02:15:00");
+    await user.type(within(range).getByRole("textbox", { name: "To" }), "2026-01-05 02:16:00");
+    await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(footer()).toHaveTextContent("1 hit in 1 dataset"), { timeout: 4000 });
+    expect((callsOf("find_run")[0].args as { request: FindRequest }).request).toEqual(recorded.request);
+    expect(resultLines()).toEqual(recorded.result.hits.map((h) => `${h.relation} ${h.column} ${h.host} ${h.count}`));
+    // The preview is the engine's merged list of the range.
+    const preview = within(findPanel()).getByRole("table", { name: "All hits, time order" });
+    await waitFor(() => expect(within(preview).getAllByRole("row")).toHaveLength(recorded.merged.items.length));
+    expect(preview).toHaveTextContent(recorded.merged.items[0].row.summary);
+    // Mark all names the rows the engine named for the range.
+    await user.click(within(findPanel()).getByRole("button", { name: "Mark all 1 suspicious" }));
+    await waitFor(() => expect(callsOf("mark_set")).toHaveLength(1));
+    expect(callsOf("mark_set")[0].args).toEqual({ rows: recorded.row_ids });
+
+    // Another range: no recording, so the mock refuses it rather than inventing an answer.
+    overrideCommand("zone_to_utc", (a) => Promise.resolve((a as { end: boolean }).end ? "2026-01-05T02:20:00.999999Z" : "2026-01-05T02:19:00.000000Z"));
+    await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("the mock has no recorded find"));
   });
 
   // Review F1: Cancel while the time range is still being converted stops the conversion too, and the run says it

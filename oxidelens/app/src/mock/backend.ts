@@ -14,7 +14,9 @@
 // relations are the engine fixtures' (`evtxtriage_events`...), not the mock's own. `find_run` streams `find-progress`
 // per relation of the recorded find, `setMockFindDelay` apart, and stops after the relation it is on when its query is
 // cancelled or superseded, answering what it found with `cancelled: true`, as the app does; each event says how many
-// relations are searched of the recorded `total`. A stack is looked up by what it asks (the relation, the enabled chips'
+// relations are searched of the recorded `total`. A find over a time range answers the engine's recorded find of that
+// very range (`find_ranged.json`: its answer, the rows it names, its merged list), and any other range is refused,
+// saying so: the mock works out no range (ruling R-12d). A stack is looked up by what it asks (the relation, the enabled chips'
 // filters, search, hosts, columns and order) among the engine's recorded stacks (`stack_answers.json`), and a stack the
 // recorder did not ask is refused, saying so. Times come as recorded, shown in UTC whatever zone is asked. The notebook keeps the
 // recorded case queries (an analyst's and an agent's) and changes them in memory; an import replays the engine's recorded
@@ -34,6 +36,7 @@ import type { ColumnMeta } from "../contract/generated/ColumnMeta";
 import type { SqlType } from "../contract/generated/SqlType";
 import type { TimeSemantics } from "../contract/generated/TimeSemantics";
 import type { FilterNode } from "../contract/generated/FilterNode";
+import type { FindRequest } from "../contract/generated/FindRequest";
 import type { FindResult } from "../contract/generated/FindResult";
 import type { GridCell } from "../contract/generated/GridCell";
 import type { GridState } from "../contract/generated/GridState";
@@ -689,14 +692,28 @@ async function exportJob(a: { slot: string; queryId: string; path: string }, row
   }
 }
 
+/**
+ * The engine's recorded answer to a find over a time range (`find_ranged.json`, ruling R-12d): the mock works out no
+ * range itself. Null for a find with no range, which the recorded unbounded find answers (`find_run_ip.json`); a range
+ * the recorder did not run is refused, saying so, rather than answered with another find's numbers.
+ */
+function recordedFindOf(request: FindRequest): fx.RecordedFind | null {
+  if (request.from === null && request.to === null) return null;
+  const r = fx.findRanged();
+  const same =
+    r.request.value === request.value && r.request.mode === request.mode && r.request.from === request.from && r.request.to === request.to &&
+    r.request.hosts.length === request.hosts.length && r.request.hosts.every((h, i) => request.hosts[i] === h);
+  return same ? r : fail("invalid", `the mock has no recorded find of ${JSON.stringify(request.value)} from ${request.from ?? "any time"} to ${request.to ?? "any time"}`);
+}
+
 /** The recorded find, streamed: after each relation's delay its `find-progress`, then, unless the query was cancelled
  *  or superseded meanwhile, the next. Stopped, it answers what it searched with `cancelled: true`, as the app does; the
  *  mock does not work out `hosts_not_seen` for a cut find and answers none. */
 async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
   // The case the find runs on: once another is open (or none), it says nothing more about it.
   const onCase = current ?? fail("no_case", "no case is open");
+  const whole = recordedFindOf(a.request)?.result ?? fx.findRunIp();
   slotQuery.set(a.slot, a.queryId);
-  const whole = fx.findRunIp();
   const searched: string[] = [];
   let stopped = false;
   try {
@@ -1128,18 +1145,18 @@ const handlers: Handlers = {
   merged_page: (a) =>
     read(a.slot, a.queryId, () => {
       const marks = theCase().marks;
-      // A find's bounds, each in microseconds once; one that is not UTC text is refused, as the engine refuses it.
-      const [from, to] = ("find" in a.source ? [a.source.find.from, a.source.find.to] : [null, null]).map((bound) =>
-        bound === null ? null : (utcMicros(bound) ?? fail("invalid", `${JSON.stringify(bound)} is not UTC text (YYYY-MM-DDTHH:MM:SS[.f]Z)`)),
-      );
-      const bounded = from !== null || to !== null;
+      // A find over a time range: the engine's recorded merged list of it, paged; the mock filters no range itself.
+      const ranged = "find" in a.source ? recordedFindOf(a.source.find) : null;
+      if (ranged !== null) {
+        const items = ranged.merged.items.map((v) => ({ ...v, row: { ...v.row, mark: marks.get(v.row.row_id) ?? v.row.mark } }));
+        return { items: items.slice(a.offset, a.offset + a.limit), truncated: items.length > a.offset + a.limit || ranged.merged.truncated };
+      }
       const out: Array<{ view: MergedView; us: number | null }> = [];
       for (const rel of relations()) {
         const timeCol = rel.columns.find((c) => c.name === rel.info.primary_time) ?? null;
-        // A row with no time is never within a window around one, nor within a find's time bounds (either bound leaves
-        // out the relations with no primary time: query/find.rs); an unbounded find or a mark lists it with a null
-        // time, last.
-        const timed = "around" in a.source || bounded;
+        // A row with no time is never within a window around one; an unbounded find or a mark lists it with a null time,
+        // last. (A find over a time range is the engine's recorded list, above.)
+        const timed = "around" in a.source;
         if (timeCol === null && timed) continue;
         const hostIx = rel.columns.findIndex((c) => c.role === "host");
         for (let i = 0; i < rel.rows.length; i++) {
@@ -1158,9 +1175,6 @@ const handlers: Handlers = {
           }
           const time = timeOf(rel, i);
           if (time === null && timed) continue;
-          // The bounds are inclusive, and compared as numbers: a time's text has six or seven fractional digits and a
-          // bound's any number up to seven, so their texts do not order as their instants do.
-          if (time !== null && ((from !== null && time.us < from) || (to !== null && time.us > to))) continue;
           out.push({
             us: time?.us ?? null,
             view: {
@@ -1369,7 +1383,7 @@ const handlers: Handlers = {
   find_run: findRun,
   find_row_ids: (a) =>
     read(a.slot, a.queryId, () => {
-      const ids = fx.findRowIdsIp();
+      const ids = recordedFindOf(a.request)?.row_ids ?? fx.findRowIdsIp();
       if (ids.length > a.cap) fail("invalid", `the find has ${ids.length.toLocaleString("en-US")} rows, over the ${a.cap.toLocaleString("en-US")} one action takes`);
       return ids;
     }),

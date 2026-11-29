@@ -11,7 +11,9 @@ import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { CheckRun } from "../contract/generated/CheckRun";
 import type { Chip } from "../contract/generated/Chip";
 import type { Coverage } from "../contract/generated/Coverage";
+import type { FindRequest } from "../contract/generated/FindRequest";
 import type { FindResult } from "../contract/generated/FindResult";
+import type { MergedView } from "../contract/generated/MergedView";
 import type { HostCards } from "../contract/generated/HostCards";
 import type { ImportReport } from "../contract/generated/ImportReport";
 import type { NotebookQuery } from "../contract/generated/NotebookQuery";
@@ -38,6 +40,7 @@ import attentionJson from "./fixtures/attention.json";
 import coverageJson from "./fixtures/coverage.json";
 import findRowIdsIpJson from "./fixtures/find_row_ids_ip.json";
 import findRunIpJson from "./fixtures/find_run_ip.json";
+import findRangedJson from "./fixtures/find_ranged.json";
 import hostCardsJson from "./fixtures/host_cards.json";
 import notebookListJson from "./fixtures/notebook_list.json";
 import notebookImportAnswersJson from "./fixtures/notebook_import_answers.json";
@@ -140,6 +143,14 @@ export interface RecordedConversion {
   error: { code: string; message: string } | null;
 }
 
+/** One find the engine ran (`find_run`), with the rows it names (`find_row_ids`) and its merged list (`merged_page`). */
+export interface RecordedFind {
+  request: FindRequest;
+  result: FindResult;
+  row_ids: number[];
+  merged: Listing<MergedView>;
+}
+
 /** One stack combination's `stack_open_chips`: the chips that select its rows, by the combination's key. */
 export interface RecordedOpen {
   key: string;
@@ -184,6 +195,8 @@ export const FIXTURES = {
   coverage: () => copy<Coverage>(coverageJson),
   find_row_ids_ip: () => copy<number[]>(findRowIdsIpJson),
   find_run_ip: () => copy<FindResult>(findRunIpJson),
+  /** The address found exactly over a recorded time range: the request, its answer, the rows it names and its merged list. */
+  find_ranged: () => copy<RecordedFind>(findRangedJson),
   host_cards: () => copy<HostCards>(hostCardsJson),
   notebook_list: () => copy<NotebookQuery[]>(notebookListJson),
   /** The engine's imports of the notebook pane's files: the table the mock's `notebook_import` answers from. */
@@ -235,6 +248,7 @@ export const attention = FIXTURES.attention;
 export const coverage = FIXTURES.coverage;
 export const findRowIdsIp = FIXTURES.find_row_ids_ip;
 export const findRunIp = FIXTURES.find_run_ip;
+export const findRanged = FIXTURES.find_ranged;
 export const hostCards = FIXTURES.host_cards;
 export const notebookList = FIXTURES.notebook_list;
 export const notebookImportAnswers = FIXTURES.notebook_import_answers;

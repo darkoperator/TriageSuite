@@ -1,0 +1,106 @@
+{
+  "request": {
+    "value": "203.0.113.7",
+    "mode": "exact",
+    "hosts": [],
+    "from": "2026-01-05T02:15:00.000000Z",
+    "to": "2026-01-05T02:16:00.999999Z"
+  },
+  "result": {
+    "hits": [
+      {
+        "relation": "evtxtriage_events",
+        "column": "RemoteHost",
+        "host": "WS01",
+        "count": 1,
+        "first": "2026-01-05T02:15:46.018000Z",
+        "last": "2026-01-05T02:15:46.018000Z",
+        "first_shown": "2026-01-05 02:15:46.018000",
+        "last_shown": "2026-01-05 02:15:46.018000",
+        "time_semantics": "utc",
+        "open": [
+          {
+            "id": "find-match",
+            "label": "RemoteHost = \"203.0.113.7\"",
+            "enabled": true,
+            "origin": "cell",
+            "filter": {
+              "column": "RemoteHost",
+              "op": "eq",
+              "value": "203.0.113.7",
+              "case_sensitive": false
+            }
+          },
+          {
+            "id": "find-host",
+            "label": "_triage_host = WS01",
+            "enabled": true,
+            "origin": "cell",
+            "filter": {
+              "column": "_triage_host",
+              "op": "eq",
+              "value": "WS01",
+              "case_sensitive": true
+            }
+          },
+          {
+            "id": "find-time",
+            "label": "TimeCreated 2026-01-05T02:15:00.000000Z → 2026-01-05T02:16:00.999999Z UTC",
+            "enabled": true,
+            "origin": "date_range",
+            "filter": {
+              "and": [
+                {
+                  "column": "TimeCreated",
+                  "op": "gte",
+                  "value": "2026-01-05T02:15:00.000000Z",
+                  "case_sensitive": false
+                },
+                {
+                  "column": "TimeCreated",
+                  "op": "lte",
+                  "value": "2026-01-05T02:16:00.999999Z",
+                  "case_sensitive": false
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "searched": [
+      "evtxtriage_events",
+      "ext_hayabusa_csv_timeline",
+      "petriage_timeline"
+    ],
+    "no_hit": [
+      "ext_hayabusa_csv_timeline",
+      "petriage_timeline"
+    ],
+    "hosts_not_seen": [
+      "SRV01"
+    ],
+    "total": 3,
+    "cancelled": false
+  },
+  "row_ids": [
+    4
+  ],
+  "merged": {
+    "items": [
+      {
+        "row": {
+          "row_id": 4,
+          "relation": "evtxtriage_events",
+          "time": "2026-01-05T02:15:46.018000Z",
+          "time_semantics": "utc",
+          "host": "WS01",
+          "summary": "Sysmon · 3 · Network connection · svc_backup",
+          "mark": null
+        },
+        "display_time": "2026-01-05 02:15:46.018000"
+      }
+    ],
+    "truncated": false
+  }
+}
