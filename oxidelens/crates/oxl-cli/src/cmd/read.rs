@@ -7,8 +7,8 @@ use super::{Ctx, Reply};
 use crate::args::{AroundArgs, FindArgs, FindModeArg, PageArgs, QueryArgs, StackOrderArg};
 use crate::envelope::wrap;
 use oxl_engine::{
-    EngineError, FindMode, FindRequest, GridQuery, Listing, MergedRow, MergedSource, Result,
-    SortKey, StackOrder, TimeSemantics,
+    Chip, ChipOrigin, EngineError, FindMode, FindRequest, GridQuery, GridState, Listing, MergedRow,
+    MergedSource, Result, SearchMode, SearchState, SortKey, StackOrder, TimeSemantics,
 };
 use serde_json::{json, Value};
 
@@ -86,6 +86,38 @@ fn grid_query(relation: &str, args: &QueryArgs) -> Result<GridQuery> {
         hosts: args.hosts.clone(),
         sort,
         columns: args.columns.clone(),
+    })
+}
+
+/// The grid state the query arguments describe, for the engine calls that
+/// take one: the filter as a single chip, the search in filter mode, and
+/// the hosts, sort and columns as given. Its `query()` is `grid_query`'s.
+fn grid_state(relation: &str, args: &QueryArgs) -> Result<GridState> {
+    let q = grid_query(relation, args)?;
+    let chips = q
+        .filter
+        .into_iter()
+        .map(|filter| Chip {
+            id: "filter".to_string(),
+            label: "--filter".to_string(),
+            enabled: true,
+            origin: ChipOrigin::Advanced,
+            filter,
+        })
+        .collect();
+    Ok(GridState {
+        relation: q.relation,
+        chips,
+        search: SearchState {
+            text: q.search.unwrap_or_default(),
+            regex: q.search_regex,
+            case_sensitive: q.search_case_sensitive,
+            mode: SearchMode::Filter,
+        },
+        hosts: q.hosts,
+        sort: q.sort,
+        columns: q.columns,
+        highlight: Vec::new(),
     })
 }
 
@@ -308,6 +340,27 @@ pub fn stack(
     })
 }
 
+/// The SELECT that gives the stack's every combination, to keep or run
+/// with `query`. It quotes the relation's and the case's text, so it goes
+/// inside the wrapper.
+pub fn stack_sql(
+    ctx: &Ctx,
+    relation: &str,
+    by: &[String],
+    order: StackOrderArg,
+    query: &QueryArgs,
+) -> Result<Reply> {
+    named("--by", by)?;
+    let state = grid_state(relation, query)?;
+    let order = match order {
+        StackOrderArg::Rarest => StackOrder::Rarest,
+        StackOrderArg::Commonest => StackOrder::Commonest,
+    };
+    let case = ctx.read_case()?;
+    let sql = oxl_engine::stack_sql(&case, &state, by, order)?;
+    Ok(Reply::new(json!({"untrusted": wrap(&json!({"sql": sql}))})))
+}
+
 /// A merged-rows reply: ids and marks outside, the readable parts inside.
 fn merged_reply(listing: &Listing<MergedRow>) -> Reply {
     let rows = &listing.items;
@@ -334,6 +387,7 @@ pub fn find(ctx: &Ctx, args: &FindArgs) -> Result<Reply> {
         mode: match args.mode {
             FindModeArg::Exact => FindMode::Exact,
             FindModeArg::Contains => FindMode::Contains,
+            FindModeArg::Subnet24 => FindMode::Subnet24,
         },
         hosts: args.hosts.clone(),
         from: args.from.clone(),

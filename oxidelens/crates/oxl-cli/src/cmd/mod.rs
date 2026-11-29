@@ -5,10 +5,14 @@ mod annot;
 mod case;
 mod describe;
 mod load;
+mod notebook;
+mod overview;
 mod read;
 mod record;
 
-use crate::args::{CaseCmd, Cli, ColumnCmd, Command, LoadCmd, MarkCmd, NoteCmd, SourceCmd, TagCmd};
+use crate::args::{
+    CaseCmd, Cli, ColumnCmd, Command, LoadCmd, MarkCmd, NoteCmd, NotebookCmd, SourceCmd, TagCmd,
+};
 use oxl_engine::{Actor, Case, EngineError, Result};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -98,6 +102,39 @@ pub fn execute(cli: &Cli) -> Result<Reply> {
             confirm_orphans,
         }) => load::remove(&ctx, *id, *confirm_orphans),
         Command::Capabilities => Ok(describe::capabilities()),
+        Command::Overview => overview::overview(&ctx),
+        Command::Attention => overview::attention(&ctx),
+        Command::Notebook(c) => match c {
+            NotebookCmd::List { page } => notebook::list(&ctx, page),
+            NotebookCmd::Show { key } => notebook::show(&ctx, key),
+            NotebookCmd::Add {
+                title,
+                sql,
+                description,
+            } => notebook::add(&ctx, title, sql, description),
+            NotebookCmd::Edit {
+                key,
+                title,
+                sql,
+                description,
+            } => notebook::edit(
+                &ctx,
+                key,
+                title.as_deref(),
+                sql.as_deref(),
+                description.as_deref(),
+            ),
+            NotebookCmd::Move { key, position } => notebook::move_to(&ctx, key, *position),
+            NotebookCmd::Remove { key } => notebook::remove(&ctx, key),
+            NotebookCmd::Export { path } => notebook::export(&ctx, path),
+            NotebookCmd::Import { path } => notebook::import(&ctx, path),
+            NotebookCmd::Run {
+                key,
+                params,
+                timeout,
+                page,
+            } => notebook::run(&ctx, key, params, *timeout, page),
+        },
         Command::Schema { relation } => describe::schema(&ctx, relation.as_deref()),
         Command::Rows {
             relation,
@@ -122,8 +159,17 @@ pub fn execute(cli: &Cli) -> Result<Reply> {
             relation,
             by,
             order,
+            sql,
             query,
             page,
+        } if *sql => read::stack_sql(&ctx, relation, by, *order, query),
+        Command::Stack {
+            relation,
+            by,
+            order,
+            query,
+            page,
+            ..
         } => read::stack(&ctx, relation, by, *order, query, page),
         Command::Find(args) => read::find(&ctx, args),
         Command::Around(args) => read::around(&ctx, args),

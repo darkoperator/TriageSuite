@@ -157,7 +157,72 @@ fn seed(p: &str) -> Ids {
         assert_eq!(code, 0, "{args:?}: {raw}");
         capture(&args, &serde_json::from_str(&raw).unwrap(), &mut ids);
     }
+    // The notebook's two queries, which the notebook calls read, run and
+    // change by key.
+    for args in notebook_calls(std::path::Path::new("."))
+        .iter()
+        .filter(|a| a[1] == "add")
+    {
+        let mut full = vec!["--case", p];
+        full.extend(args.iter().map(String::as_str));
+        let (code, raw) = ox_raw(&full);
+        assert_eq!(code, 0, "{args:?}: {raw}");
+    }
     ids
+}
+
+/// The notebook commands, in the order that keeps each query's key known:
+/// the first query a case's notebook gets is `case:1`, the second `case:2`.
+fn notebook_calls(dir: &std::path::Path) -> Vec<Vec<String>> {
+    let s = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    // Fresh names per call list: an export never writes over a file.
+    let n = (0..)
+        .find(|i| !dir.join(format!("book{i}.json")).exists())
+        .unwrap();
+    let book = dir
+        .join(format!("book{n}.json"))
+        .to_string_lossy()
+        .into_owned();
+    vec![
+        s(&["notebook", "list"]),
+        s(&[
+            "notebook",
+            "add",
+            "--title",
+            "WS01 logons",
+            "--sql",
+            "SELECT [n] AS n, '[who]' AS who",
+        ]),
+        s(&[
+            "notebook",
+            "add",
+            "--title",
+            "Second",
+            "--sql",
+            "SELECT 2 AS two",
+        ]),
+        s(&["notebook", "show", "case:1"]),
+        s(&[
+            "notebook",
+            "run",
+            "case:1",
+            "--param",
+            "n=7",
+            "--param",
+            "who=svc_backup",
+        ]),
+        s(&[
+            "notebook",
+            "edit",
+            "case:2",
+            "--description",
+            "from 203.0.113.7",
+        ]),
+        s(&["notebook", "move", "case:2", "--position", "0"]),
+        s(&["notebook", "export", &book]),
+        s(&["notebook", "import", &book]),
+        s(&["notebook", "remove", "case:2"]),
+    ]
 }
 
 /// The calls that make one entry, two hosts, two accounts, two IOCs and an
@@ -301,6 +366,11 @@ fn calls(p: &str, dir: &std::path::Path) -> Vec<Vec<String>> {
         s(&["groups", ev, "--by", "UserName"]),
         s(&["histogram", ev]),
         s(&["stack", ev, "--by", "UserName,RemoteHost"]),
+        s(&["stack", ev, "--by", "UserName,RemoteHost", "--sql"]),
+        s(&["overview"]),
+        s(&["attention"]),
+        s(&["NOTEBOOK"]),
+        s(&["find", "203.0.113.9", "--mode", "subnet24"]),
         s(&["find", "203.0.113.7"]),
         s(&["find", "203.0.113.7", "--rows"]),
         s(&["around", "--row", &r, "--window", "5m"]),
@@ -340,7 +410,9 @@ fn calls(p: &str, dir: &std::path::Path) -> Vec<Vec<String>> {
     // read and change.
     list.into_iter()
         .flat_map(|call| {
-            if call == ["RECORDS"] {
+            if call == ["NOTEBOOK"] {
+                notebook_calls(dir)
+            } else if call == ["RECORDS"] {
                 let mut records = record_setup(p);
                 records.extend(record_reads(p, dir));
                 records
@@ -442,6 +514,11 @@ const CHANGES_THE_CASE: &[&str] = &[
     "ioc status",
     "link add",
     "link remove",
+    "notebook add",
+    "notebook edit",
+    "notebook move",
+    "notebook remove",
+    "notebook import",
 ];
 
 /// Found on the first real run: every command opened the case for writing,

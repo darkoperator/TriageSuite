@@ -55,6 +55,13 @@ pub enum Command {
         /// The relation to describe; every relation is listed without it.
         relation: Option<String>,
     },
+    /// The case at a glance: a card per host and the coverage of every dataset.
+    Overview,
+    /// Run the Needs-attention checks; each says what it found or why it did not run.
+    Attention,
+    /// The notebook: saved SQL queries, the starter set and the case's own.
+    #[command(subcommand)]
+    Notebook(NotebookCmd),
     /// Show a page of a relation's rows.
     Rows {
         relation: String,
@@ -101,6 +108,10 @@ pub enum Command {
         by: Vec<String>,
         #[arg(long, value_enum, default_value_t = StackOrderArg::Rarest)]
         order: StackOrderArg,
+        /// Print the SELECT that gives the stack, every combination and not
+        /// a page, to keep or run with `query`; --limit and --offset do not apply.
+        #[arg(long)]
+        sql: bool,
         #[command(flatten)]
         query: QueryArgs,
         #[command(flatten)]
@@ -285,6 +296,8 @@ pub enum StackOrderArg {
 pub enum FindModeArg {
     Exact,
     Contains,
+    /// The cell holds an IPv4 address in the value's /24.
+    Subnet24,
 }
 
 #[derive(Subcommand, Debug)]
@@ -467,6 +480,19 @@ impl Command {
             Command::Sources => "sources",
             Command::Source(SourceCmd::Remove { .. }) => "source remove",
             Command::Capabilities => "capabilities",
+            Command::Overview => "overview",
+            Command::Attention => "attention",
+            Command::Notebook(c) => match c {
+                NotebookCmd::List { .. } => "notebook list",
+                NotebookCmd::Show { .. } => "notebook show",
+                NotebookCmd::Add { .. } => "notebook add",
+                NotebookCmd::Edit { .. } => "notebook edit",
+                NotebookCmd::Move { .. } => "notebook move",
+                NotebookCmd::Remove { .. } => "notebook remove",
+                NotebookCmd::Export { .. } => "notebook export",
+                NotebookCmd::Import { .. } => "notebook import",
+                NotebookCmd::Run { .. } => "notebook run",
+            },
             Command::Schema { .. } => "schema",
             Command::Rows { .. } => "rows",
             Command::Count { .. } => "count",
@@ -960,4 +986,71 @@ pub enum ExportCmd {
     Workbook { path: PathBuf },
     /// The timeline, hosts, accounts and IOCs as a Markdown report with evidence text escaped.
     Report { path: PathBuf },
+}
+
+/// The notebook's commands. A query is named by its key: `starter:<name>`
+/// for the read-only starter set, `case:<id>` for the case's own.
+#[derive(Subcommand, Debug)]
+pub enum NotebookCmd {
+    /// List the starter set, then the case's queries.
+    List {
+        #[command(flatten)]
+        page: PageArgs,
+    },
+    /// Show one query in full.
+    Show { key: String },
+    /// Add a query to the case's notebook; it is kept as text and not run.
+    Add {
+        #[arg(long)]
+        title: String,
+        /// The SQL, or @file to read it from a file.
+        #[arg(long)]
+        sql: String,
+        /// What the query is for, or @file.
+        #[arg(long, default_value = "")]
+        description: String,
+    },
+    /// Change a case query's title, SQL or description (analyst only).
+    Edit {
+        key: String,
+        #[arg(long)]
+        title: Option<String>,
+        /// The SQL, or @file.
+        #[arg(long)]
+        sql: Option<String>,
+        /// The description, or @file.
+        #[arg(long)]
+        description: Option<String>,
+    },
+    /// Move a case query to a position among the case's queries, from 0 (analyst only).
+    Move {
+        key: String,
+        #[arg(long)]
+        position: u32,
+    },
+    /// Remove a case query; the history keeps it (analyst only).
+    Remove { key: String },
+    /// Write the case's queries to a notebook file.
+    Export {
+        /// The file to write.
+        path: PathBuf,
+    },
+    /// Add the queries of a notebook file to the case's notebook.
+    Import {
+        /// The notebook file to read.
+        path: PathBuf,
+    },
+    /// Fill a query's placeholders and run it as `query` does.
+    Run {
+        key: String,
+        /// A placeholder's value as name=value; repeat for several.
+        #[arg(long = "param", value_name = "NAME=VALUE")]
+        params: Vec<String>,
+        /// Seconds the query may run before it is stopped, 1 to 600.
+        #[arg(long, default_value_t = QUERY_SECONDS_DEFAULT,
+              value_parser = clap::value_parser!(u64).range(1..=QUERY_SECONDS_MAX))]
+        timeout: u64,
+        #[command(flatten)]
+        page: PageArgs,
+    },
 }

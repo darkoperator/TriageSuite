@@ -67,11 +67,11 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "stack",
-        "Distinct value combinations and their host spread: stack <relation> --by a,b [--order rarest|commonest] [QUERY] [--limit N] [--offset N]. Values longer than cell_chars are cut (cells_clipped)",
+        "Distinct value combinations and their host spread: stack <relation> --by a,b [--order rarest|commonest] [--sql] [QUERY] [--limit N] [--offset N]. Values longer than cell_chars are cut (cells_clipped). --sql prints the SELECT that gives the whole stack, every combination, to keep or run with query; --limit and --offset do not apply to it",
     ),
     (
         "find",
-        "Find a value in every relation: find <value> [--mode exact|contains (default exact)] [--host h]... [--from <utc>] [--to <utc>] [--rows] [--limit N] [--offset N]. time_semantics says, per hit or row, whether its time is utc or unknown (compared with --from/--to as written)",
+        "Find a value in every relation: find <value> [--mode exact|contains|subnet24 (default exact)] [--host h]... [--from <utc>] [--to <utc>] [--rows] [--limit N] [--offset N]. time_semantics says, per hit or row, whether its time is utc or unknown (compared with --from/--to as written)",
     ),
     (
         "around",
@@ -281,6 +281,50 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         "export report",
         "Write the timeline, hosts, accounts and IOCs as a Markdown report with every value escaped: export report <path>",
+    ),
+    (
+        "overview",
+        "The case at a glance on its display zone: a card per host (OS, role, collection time, datasets, rows, run state, marks) and the coverage of every dataset by host, with each tool's per-host result. Each part holds at most 1,000 hosts, relations and tools, and says when it was cut (hosts_truncated, relations_truncated, tools_truncated) with the true total. Names and times are inside the untrusted wrapper",
+    ),
+    (
+        "attention",
+        "Run the Needs-attention checks: attention. Each check is ran, with its findings (none is a result), or not_run, with the reason in state. unchecked lists the runs a check could not cover (a run with no run_manifest.json); truncated says rows were folded into one line. Finding texts are inside the untrusted wrapper",
+    ),
+    (
+        "notebook list",
+        "List the starter set, then the case's queries: notebook list [--limit N] [--offset N]. A query's key is starter:<name> or case:<id>; titles and who added each are inside the untrusted wrapper, and agent says an agent added it",
+    ),
+    (
+        "notebook show",
+        "One query in full, its SQL and placeholders: notebook show <key>",
+    ),
+    (
+        "notebook add",
+        "Add a query to the case's notebook, kept as text and not run: notebook add --title <t> --sql <sql | @file> [--description <text | @file>]. An agent's is labelled as added by the agent",
+    ),
+    (
+        "notebook edit",
+        "Change a case query (analyst only; an agent is refused, rule D20): notebook edit <case:id> [--title t] [--sql <sql | @file>] [--description <text | @file>]. The starter set is read-only for everyone; notebook add makes an editable copy",
+    ),
+    (
+        "notebook move",
+        "Move a case query to a position among the case's queries, from 0 (analyst only): notebook move <case:id> --position N",
+    ),
+    (
+        "notebook remove",
+        "Remove a case query; the history keeps it (analyst only): notebook remove <case:id>",
+    ),
+    (
+        "notebook export",
+        "Write the case's queries (never the starter set) to a notebook file: notebook export <path>. At most 500 queries and 1 MiB, which import reads back",
+    ),
+    (
+        "notebook import",
+        "Add the queries of a notebook file to the case's notebook: notebook import <path>. The file is read, not run; a query that would be refused is skipped and listed with why. An agent's are labelled",
+    ),
+    (
+        "notebook run",
+        "Fill a query's [name] placeholders and run it as query does: notebook run <key> [--param name=value]... [--timeout S] [--limit N] [--offset N]. Inside a quoted literal a value is inserted with its quotes doubled; elsewhere it must be a decimal number; a placeholder with no value is invalid",
     ),
     (
         "query",

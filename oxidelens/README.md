@@ -160,11 +160,21 @@ command and limit and needs no case.
 | `count <relation> [QUERY]` | Count the rows a query selects |
 | `groups <relation> --by a,b [--parent <json array>] [QUERY] [--limit N] [--offset N]` | One level of grouping |
 | `histogram <relation> [--column c] [--buckets N] [QUERY]` | Rows per time bucket |
-| `stack <relation> --by a,b [--order rarest\|commonest] [QUERY] [--limit N] [--offset N]` | Distinct value combinations and how many hosts show them |
-| `find <value> [--mode exact\|contains] [--host H]... [--from T] [--to T] [--rows] [--limit N] [--offset N]` | Look a value up in every relation (default `exact`) |
+| `stack <relation> --by a,b [--order rarest\|commonest] [--sql] [QUERY] [--limit N] [--offset N]` | Distinct value combinations and how many hosts show them. `--sql` prints the SELECT that gives the whole stack, every combination and not a page, to keep or run with `query` (`--limit` and `--offset` do not apply to it) |
+| `find <value> [--mode exact\|contains\|subnet24] [--host H]... [--from T] [--to T] [--rows] [--limit N] [--offset N]` | Look a value up in every relation (default `exact`); `subnet24` takes an IPv4 address and finds cells holding any address of its /24 |
 | `around (--row <id> \| --host H --at T) --window 5m [--rows] [--limit N] [--offset N]` | What happened near a row or a moment |
 | `row <id>` | One row in full, with its mark, tags and notes; `standing` says whether it is `active`, `superseded` or `removed`, and for a superseded row `current_row` names the row now in the view with the same content, where supersession usually moved its annotations (a run in between that lacked the row leaves them on an earlier superseded copy; each `supersede` history entry lists what it moved, with `from_row` and `to_row`, and what it left behind, with `from_row`) |
 | `query <sql \| @file> [--limit N] [--offset N]` | One read-only SELECT over the case |
+| `overview` | The case at a glance, on its display zone: a card per host (OS, role, collection time, datasets, rows, run state, marks) and the coverage of every dataset by host. At most 1,000 hosts, relations and tools; `hosts_truncated`, `relations_truncated` and `tools_truncated` say when one was cut, beside the true totals. Names and times are inside the `untrusted` wrapper |
+| `attention` | Run the Needs-attention checks. Each is `ran`, with its findings (none is a result), or `not_run`, with the reason in `state`; `unchecked` lists runs a check could not cover, and `truncated` says rows were folded into one line. `checks`, `ran`, `not_run` and `findings` count them outside the wrapper; finding texts are inside it |
+| `notebook list [--limit N] [--offset N]` | The starter set, then the case's own queries. A key is `starter:<name>` or `case:<id>`; `agent` says an agent added it, and its title and who added it are inside the wrapper |
+| `notebook show <key>` | One query: SQL, description and the `[name]` placeholders it uses |
+| `notebook add --title T --sql <sql \| @file> [--description <text \| @file>]` | Add a query, kept as text and not run; an agent's is labelled `agent` ("added by agent: <name>") |
+| `notebook edit <case:id> [--title T] [--sql ..] [--description ..]` | Change a case query (analyst only) |
+| `notebook move <case:id> --position N` | Move a case query among the case's own, from 0 (analyst only) |
+| `notebook remove <case:id>` | Remove a case query; the history keeps it (analyst only) |
+| `notebook export <path>` \| `notebook import <path>` | Write the case's queries to a notebook file, or add a file's queries to the notebook; an import skips what `add` would refuse and lists each with why |
+| `notebook run <key> [--param name=value]... [--timeout S] [--limit N] [--offset N]` | Fill the `[name]` placeholders, then run the query as `query` does. Inside a quoted literal a value goes in with its quotes doubled; elsewhere it must be a decimal number; a placeholder with no value is `invalid` |
 | `mark set --rows 1,2,3` | Mark rows suspicious |
 | `mark clear --rows 1,2,3` | Clear marks |
 | `mark list [--by <actor>] [--limit N] [--offset N]` | List marked rows; `active` says whether each row is still in its relation's view |
@@ -201,6 +211,10 @@ command and limit and needs no case.
 | `ioc sightings --id <id>` | Where the IOC's value occurs in the loaded data (Find, exact), computed each time |
 | `account logons --id <id>` | The account's Security 4624 and 4625 logons by host and logon type; each count's `filter` opens its rows |
 | `export timeline\|workbook\|report <path>` | Write the timeline as CSV, or the timeline, hosts, accounts and IOCs as an XLSX workbook (every cell a string) or a Markdown report (every value escaped); the file is new |
+
+The starter set is read-only for everyone. An agent may list, show, run and add
+notebook queries; renaming, reordering, editing and removing are an analyst's alone,
+and an agent's attempt is `refused` with the rule named (D20), whoever added the query.
 
 Everything an agent creates is `unreviewed`, labelled `agent_added`, and
 stays so after an analyst reviews it. An agent changes only its own
@@ -465,6 +479,9 @@ remain.
 | Record name, label, note; IOC value | `record_name_chars`, `record_label_chars`, `record_note_chars`, `ioc_value_chars` |
 | Rows one action takes | `action_rows_max` (10,000); an agent 1,000 per call |
 | `around` window | at most 24h (`30s`, `5m`, `1h`) |
+| Notebook | At most 500 case queries and a 1 MiB file for `import`; title 1 to 200 characters; a query is at most 100,000 characters |
+| `overview` | At most 1,000 hosts, 1,000 relations and 1,000 tools, each flagged when cut |
+| `attention` | Each check reads a bounded page and folds the rest into one line (`truncated`); `unchecked` names at most 20 runs and then counts the rest |
 | `query` rows, memory, time, length | 1,000 rows at a time, 2 GiB, 30 s (`--timeout`, 1 to 600 s), 100,000 characters |
 
 `oxidelens capabilities` reports the same numbers from the build itself.
