@@ -257,6 +257,17 @@ stops after the relation it is on and still answers what it found, with
 `cancelled: true` and the relations it searched, so the tab can say how far
 it got.
 
+What a Find tab's run is at any moment is one state machine,
+`app/src/find/lifecycle.ts`: converting its time bounds, running, out of date
+and waiting for the summary to be asked again, stopping, stopped, done or
+refused. Every event goes through its `step` (the analyst's find and Cancel,
+a converted bound, progress, the answer, a refusal, `case-changed`, the
+shell's summary), which alone decides what the run becomes and which calls
+follow; `find/runner.ts` makes the calls. Two of its rules: an engine event
+is taken only for the run in the phase that waits for it, so a late one is
+never drawn, and Cancel is final, so nothing that arrives afterwards asks a
+cancelled find again. Change a rule there, not in the tab.
+
 **`schema_describe`** is bounded as the Overview is (ruling R-11e): the
 views of the first `MAX_LIMIT` relations by name and the case's own tables,
 with `total` and `truncated`. A view's row count is the stored count of its

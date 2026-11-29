@@ -14,13 +14,13 @@
 // A write to the case keeps what is drawn: a change that can move the data (a load, a catalog change) or a new display
 // zone stops the find in flight, whose later progress and answer are then never drawn, and asks again for the same
 // inputs; the lines on screen stay until the fresh answer replaces them (step 3's F6). The preview follows every write.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { findRowIds, findRun, isCmdError, markSet, mergedPage, newQueryId, onFindProgress, queryCancel, zoneToUtc } from "../api";
+//
+// What a run is at any moment (converting its bounds, running, waiting for the summary to be asked again, stopped,
+// done, refused) is one state machine, `lifecycle.ts`: this file sends it what happens and draws its state.
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { findRowIds, markSet, mergedPage, newQueryId } from "../api";
 import type { FindHit } from "../contract/generated/FindHit";
 import type { FindMode } from "../contract/generated/FindMode";
-import type { FindProgress } from "../contract/generated/FindProgress";
-import type { FindRequest } from "../contract/generated/FindRequest";
-import type { FindResult } from "../contract/generated/FindResult";
 import { MAX_ACTION_ROWS } from "../contract/generated/limits";
 import type { MergedView } from "../contract/generated/MergedView";
 import type { Listing } from "../contract/generated/Listing";
@@ -32,7 +32,9 @@ import { useShell } from "../shell/context";
 import { findTitle, type Tab } from "../shell/tabs";
 import { displaySafe } from "../text";
 import Popover from "../grid/Popover";
+import { heldOf, runOf, type Inputs } from "./lifecycle";
 import { allHitsTab, hitRowsTab } from "./open";
+import { FindRunner } from "./runner";
 import "./find.css";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -45,36 +47,6 @@ const PREVIEW_ROWS = 8;
  */
 const KEEPS_DATA: ReadonlySet<string> = new Set(["marks", "tags", "notes", "entries", "records", "views", "notebook"]);
 const MODES: ReadonlyArray<readonly [FindMode, string]> = [["exact", "exact"], ["contains", "contains"], ["subnet24", "/24"]];
-
-/** What the analyst asked for, as typed (the time range in the display zone). */
-interface Inputs {
-  value: string;
-  mode: FindMode;
-  hosts: string[];
-  from: string;
-  to: string;
-}
-
-/** One find as the tab draws it. `request` is null while the time bounds are being converted. */
-interface Run {
-  queryId: string;
-  inputs: Inputs;
-  /** The display zone it asked in: its `_shown` times are on that clock. */
-  zone: string;
-  request: FindRequest | null;
-  hits: FindHit[];
-  /** The relations searched without a hit, in the order they were. */
-  noHit: string[];
-  searched: number;
-  /** How many relations the find set out to search; null until the engine says. */
-  total: number | null;
-  /** The engine's whole answer, once it came. */
-  result: FindResult | null;
-  /** Stopped before any answer (cancelled before it started). */
-  stopped: boolean;
-  /** The engine's refusal or failure, in words. */
-  error: string | null;
-}
 
 /** A counter that rises with each `case-changed` that can move the data a find reads (as the Overview's). */
 function useDataEpoch(change: { generation: number; kinds: string[] }): number {
@@ -107,127 +79,21 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   const inputRef = useRef<HTMLInputElement>(null);
 
   // ---- the run ------------------------------------------------------------------------------------------------------------
-  const [run, setRun] = useState<Run | null>(null);
-  /** While a fresh run asked for by a change of the case or the zone loads, the run drawn before it (step 3's F6). */
-  const [held, setHeld] = useState<Run | null>(null);
-  const runRef = useRef(run);
+  // The run's whole life is the machine's (`lifecycle.ts`); the runner holds its state and makes its backend calls.
+  const [runner] = useState(() => new FindRunner(slot));
+  const life = useSyncExternalStore(runner.subscribe, runner.current);
   useEffect(() => {
-    runRef.current = run;
-  });
-  /** What the last action said: a confirmation, or the engine's refusal. A new find clears it. */
-  const [action, setAction] = useState<{ note: string | null; error: string | null } | null>(null);
+    runner.setErrorHandler(reportError);
+  }, [runner, reportError]);
+  // Listening starts before the first find is sent, so its first relation is never missed; leaving stops what runs.
+  useEffect(() => runner.attach(), [runner]);
 
-  /** The find on screen: progress and answers for any other id are never drawn. */
-  const currentId = useRef<string | null>(null);
-  /** The ids of the current run's calls still in flight (its conversions, its find): what a stop cancels. */
-  const inflight = useRef(new Set<string>());
-  /** Rises with each new run: an action's answer for an earlier one is not drawn. */
-  const actionSeq = useRef(0);
-  /**
-   * A refresh waiting for the summary that carries the change (the new zone): the run it repeats, by id, and its
-   * inputs. Any new run and Cancel clear it, so it can never replace a run the analyst started after the change.
-   */
-  const pendingRefresh = useRef<{ of: string; inputs: Inputs } | null>(null);
-
-  const onProgress = useCallback((p: FindProgress) => {
-    if (p.queryId !== currentId.current) return;
-    setRun((r) =>
-      r && r.queryId === p.queryId && r.result === null
-        ? {
-            ...r, hits: [...r.hits, ...p.hits], noHit: p.hits.length === 0 ? [...r.noHit, p.relation] : r.noHit, searched: p.searched,
-            total: p.total,
-          }
-        : r,
-    );
-  }, []);
-  // Listening starts before the first find is sent, so its first relation is never missed.
-  const listening = useRef<Promise<unknown> | null>(null);
-  useEffect(() => {
-    let live = true;
-    let stop: (() => void) | null = null;
-    listening.current = onFindProgress(onProgress).then((s) => (live ? (stop = s) : s()));
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [onProgress]);
-
-  /** Stops what the current run has in flight (its answers are dropped once it is no longer the one shown). */
-  const stopRunning = useCallback(() => {
-    const ids = [...inflight.current];
-    inflight.current.clear();
-    if (ids.length === 0) return;
-    void queryCancel(ids).catch((e: unknown) => {
-      if (!isStale(e)) reportError(e);
-    });
-  }, [reportError]);
-  useEffect(() => () => {
-    currentId.current = null;
-    stopRunning();
-  }, [stopRunning]);
-
-  /**
-   * Runs a find for these inputs: the bounds converted first, then the stream. With `keep` (the case or the zone changed
-   * under the run on screen) what is drawn stays until this run settles.
-   */
-  const start = useCallback(
-    async (input: Inputs, keep = false) => {
-      pendingRefresh.current = null;
-      stopRunning();
-      const id = newQueryId();
-      currentId.current = id;
-      actionSeq.current++;
-      const mine = () => currentId.current === id;
-      const prev = runRef.current;
-      setHeld((h) => (keep ? (h ?? (prev !== null && (prev.hits.length > 0 || prev.result !== null) ? prev : null)) : null));
-      setRun({ queryId: id, inputs: input, zone, request: null, hits: [], noHit: [], searched: 0, total: null, result: null, stopped: false, error: null });
-      setAction(null);
-      renameTab?.(tab.id, findTitle(input.value));
-      /** One call of this run, tracked so a stop cancels it. */
-      const track = async <T,>(qid: string, call: (qid: string) => Promise<T>): Promise<T> => {
-        inflight.current.add(qid);
-        try {
-          return await call(qid);
-        } finally {
-          inflight.current.delete(qid);
-        }
-      };
-      const fail = (e: unknown) => {
-        if (!mine()) return;
-        setHeld(null);
-        if (isCmdError(e) && e.code === "interrupted") setRun((r) => (r?.queryId === id ? { ...r, stopped: true } : r));
-        else if (!isStale(e)) setRun((r) => (r?.queryId === id ? { ...r, error: messageOf(e) } : r));
-      };
-      let request: FindRequest;
-      try {
-        const bounds: Array<string | null> = [null, null];
-        for (const [i, text] of [input.from, input.to].entries()) {
-          if (text === "") continue;
-          bounds[i] = await track(newQueryId(), (qid) => zoneToUtc(text, zone, i === 1, `${slot}:time`, qid));
-          if (!mine()) return;
-        }
-        request = { value: input.value, mode: input.mode, hosts: input.hosts, from: bounds[0], to: bounds[1] };
-        setRun((r) => (r?.queryId === id ? { ...r, request } : r));
-        await listening.current;
-        if (!mine()) return;
-      } catch (e) {
-        fail(e);
-        return;
-      }
-      try {
-        const result = await track(id, (qid) => findRun(request, zone, slot, qid));
-        if (!mine()) return;
-        setHeld(null);
-        setRun((r) =>
-          r?.queryId === id ? { ...r, hits: result.hits, noHit: result.no_hit, searched: result.searched.length, total: result.total, result } : r,
-        );
-      } catch (e) {
-        fail(e);
-      }
-    },
-    [stopRunning, renameTab, tab.id, slot, zone],
-  );
-  const findNow = () => void start({ value, mode, hosts, from, to });
+  /** The analyst's find for these inputs, in the display zone the window has now. */
+  const start = (inputs: Inputs) => {
+    renameTab?.(tab.id, findTitle(inputs.value));
+    runner.send({ type: "start", id: newQueryId(), inputs, zone });
+  };
+  const findNow = () => start({ value, mode, hosts, from, to });
 
   // F on a cell: the value it opened with is searched at once (exact), and focus is in the tab.
   const startRef = useRef(start);
@@ -235,72 +101,28 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
     startRef.current = start;
   });
   useEffect(() => {
-    if (opened !== "") void startRef.current({ value: opened, mode: "exact", hosts: [], from: "", to: "" });
+    if (opened !== "") startRef.current({ value: opened, mode: "exact", hosts: [], from: "", to: "" });
   }, [opened]);
-  // A change that can move what the find read, or a new display zone (its `_shown` times): the run in flight is
-  // stopped and dropped, and the same inputs are asked again while what is drawn stays. A run the analyst stopped, or
-  // one the engine refused, is left as it is.
-  //
-  // The run is dropped as soon as the `case-changed` arrives, before the summary that carries the new zone: from then
-  // on no progress or answer of it is drawn. The fresh run starts with the next summary, when the zone it must ask in
-  // is known.
+  // A change that can move what the find read, or a new display zone (its `_shown` times), is told to the machine as
+  // soon as the `case-changed` arrives, before the summary that carries the new zone; the summary is told when it
+  // arrives. This effect is declared first on purpose: when one commit brings both, the change is sent before the
+  // summary that answers it.
   const seenEpoch = useRef(dataEpoch);
   useEffect(() => {
     if (seenEpoch.current === dataEpoch) return;
     seenEpoch.current = dataEpoch;
-    const r = runRef.current;
-    if (r === null || r.error !== null || r.stopped || r.result?.cancelled === true) return;
-    stopRunning();
-    currentId.current = null;
-    setHeld((h) => h ?? (r.hits.length > 0 || r.result !== null ? r : null));
-    pendingRefresh.current = { of: r.queryId, inputs: r.inputs };
-  }, [dataEpoch, stopRunning]);
+    runner.send({ type: "case-changed" });
+  }, [dataEpoch, runner]);
   useEffect(() => {
-    const pending = pendingRefresh.current;
-    pendingRefresh.current = null;
-    // Only the run it repeats, still the one on screen: a run started since then has cleared it already.
-    const r = runRef.current;
-    if (pending !== null && r?.queryId === pending.of) {
-      void startRef.current(pending.inputs, true);
-      return;
-    }
-    // Ruling R-13c: a run asked in another zone than the summary now gives (one the analyst started in the gap, before
-    // the new zone was known) is asked again in it, through the same refresh, so every time shown is on the case's clock.
-    if (r !== null && r.zone !== summary.display_zone && r.error === null && !r.stopped && r.result?.cancelled !== true) {
-      void startRef.current(r.inputs, true);
-    }
-  }, [summary]);
+    runner.send({ type: "summary", zone: summary.display_zone, id: newQueryId() });
+  }, [summary, runner]);
   const focused = useRef(false);
   useEffect(() => {
     if (!active || focused.current) return;
     focused.current = true;
     inputRef.current?.focus();
   }, [active]);
-
-  /**
-   * Cancel: everything the run has in flight is stopped. While its bounds are still being converted nothing was
-   * searched, so it is stopped here and the conversion's answer, whatever it is, is never drawn; once the find runs, the
-   * engine answers what it searched, cancelled.
-   */
-  const cancel = () => {
-    // Whatever runs is stopped, and no refresh is asked for afterwards.
-    const pending = pendingRefresh.current;
-    pendingRefresh.current = null;
-    stopRunning();
-    const r = runRef.current;
-    if (r === null) return;
-    if (pending !== null && pending.of === r.queryId) {
-      // Between the change and its summary: nothing runs; what is drawn stays, an unfinished run marked stopped.
-      setHeld(null);
-      setRun((x) => (x?.queryId === r.queryId && x.result === null ? { ...x, stopped: true } : x));
-      return;
-    }
-    if (r.request === null) {
-      currentId.current = null;
-      setHeld(null);
-      setRun((x) => (x?.queryId === r.queryId ? { ...x, stopped: true } : x));
-    }
-  };
+  const cancel = () => runner.send({ type: "cancel" });
 
   // ---- the actions ----------------------------------------------------------------------------------------------------
   const [marking, setMarking] = useState(false);
@@ -312,17 +134,26 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       live.current = false;
     };
   }, []);
+  /** The run the machine is on, and the one held on screen while a run asked again in its place loads. */
+  const run = runOf(life);
+  const held = heldOf(life);
   /** What is drawn: the held run while a fresh one loads, else the current one. */
   const view = held ?? run;
   const request = view?.request ?? null;
   const done = view?.result ?? null;
   const hitCount = (view?.hits ?? []).reduce((n, h) => n + h.count, 0);
+  /**
+   * What the last action said: a confirmation, or the engine's refusal. It belongs to the run it was asked under (`of`):
+   * once another run is the machine's, it is no longer shown, and an answer still on its way is not drawn.
+   */
+  const [action, setAction] = useState<{ of: string; note: string | null; error: string | null } | null>(null);
+  const shownAction = action !== null && action.of === run?.id ? action : null;
 
   /** Mark all hits suspicious: the engine names the rows (refusing past the cap, with the count), then one write. */
   const markAll = async () => {
-    if (!request || marking) return;
-    const seq = actionSeq.current;
-    const mine = () => live.current && actionSeq.current === seq;
+    if (!request || run === null || marking) return;
+    const of = run.id;
+    const mine = () => live.current && runOf(runner.current())?.id === of;
     setMarking(true);
     setAction(null);
     try {
@@ -331,16 +162,16 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       const outcomes = await markSet(rows);
       if (!mine()) return;
       const marked = outcomes.filter((o) => o.done).length;
-      setAction({ note: `${plural(marked, "row", "rows")} marked suspicious`, error: rowRefusals(outcomes) });
+      setAction({ of, note: `${plural(marked, "row", "rows")} marked suspicious`, error: rowRefusals(outcomes) });
     } catch (e) {
-      if (mine() && !isStale(e)) setAction({ note: null, error: messageOf(e) });
+      if (mine() && !isStale(e)) setAction({ of, note: null, error: messageOf(e) });
     } finally {
       if (live.current) setMarking(false);
     }
   };
 
   // ---- the merged list's first rows, re-read on every write while the last answer stays up ------------------------------
-  const previewBase = done !== null && request !== null && view !== null ? `${view.queryId}|${zone}` : null;
+  const previewBase = done !== null && request !== null && view !== null ? `${view.id}|${zone}` : null;
   const preview = useCaseRead<Listing<MergedView>>(
     active ? previewBase : null,
     change.generation,
@@ -350,8 +181,14 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   const shownPreview = preview !== null && preview.base === previewBase ? preview : null;
 
   // ---- drawing -------------------------------------------------------------------------------------------------------------
-  const running = view !== null && view.result === null && view.error === null && !view.stopped;
-  const stoppedEarly = view !== null && (view.stopped || view.result?.cancelled === true);
+  const searching = life.phase === "converting" || life.phase === "running";
+  /** The case changed under what is drawn, and it is being asked again (or will be, once the summary arrives). */
+  const refreshing = life.phase === "awaiting-summary" || (searching && held !== null);
+  /**
+   * Cancel ended it short of a whole answer. A stopped run that has one is drawn as whole: Cancel reached a find that
+   * had finished, or dropped the refresh of a completed one, whose answer stays as it was.
+   */
+  const stoppedEarly = (life.phase === "stopping" || life.phase === "stopped") && done?.cancelled !== false;
   const hitRelations = new Set((view?.hits ?? []).map((h) => h.relation)).size;
   const noHitOpenDefault = done !== null && done.hits.length === 0;
   const [noHitOpen, setNoHitOpen] = useState(false);
@@ -362,23 +199,21 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   const time = (shown: string | null, semantics: FindHit["time_semantics"]) =>
     shown === null ? "—" : `${displaySafe(shown)}${semantics !== null && semantics !== "utc" ? " ?tz" : ""}`;
 
-
-  // While a fresh run replaces the held one, the footer follows the fresh run: its progress, and Cancel.
-  const fresh = held !== null && run !== null && run.queryId !== held.queryId ? run : null;
-  /** Whose progress the header counts: the fresh run during a refresh (none before it starts), else what is drawn. */
-  const counted = held !== null ? fresh : view;
+  /** Whose progress the header counts: the machine's run (the fresh one during a refresh); none while it waits to start. */
+  const counted = life.phase === "awaiting-summary" ? null : run;
   let footer: ReactNode = null;
-  if (held !== null) {
+  if (refreshing) {
+    // While a fresh run replaces the held one, the footer follows the fresh run: its progress, and Cancel.
     footer = (
       <>
         {"the case changed: finding again…"}
-        {fresh !== null && fresh.total !== null && ` · searching ${fmt(fresh.searched)} of ${fmt(fresh.total)}`}
+        {searching && run !== null && run.total !== null && ` · searching ${fmt(run.searched)} of ${fmt(run.total)}`}
         {" · "}
         <button type="button" className="link-button" onClick={cancel}>Cancel</button>
       </>
     );
-  } else if (view !== null && view.error === null) {
-    if (running) {
+  } else if (view !== null && life.phase !== "refused") {
+    if (searching) {
       footer = (
         <>
           {view.total === null ? "searching…" : `searching ${fmt(view.searched)} of ${fmt(view.total)}`}
@@ -554,8 +389,8 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
               {highlighted ? "Highlighted in every grid" : "Highlight in every grid"}
             </button>
           </div>
-          {action?.error != null && <p role="alert" className="find-error">{displaySafe(action.error)}</p>}
-          <p className="find-note" role="status" aria-label="Find action">{action?.note ?? ""}</p>
+          {shownAction?.error != null && <p role="alert" className="find-error">{displaySafe(shownAction.error)}</p>}
+          <p className="find-note" role="status" aria-label="Find action">{shownAction?.note ?? ""}</p>
           <div className="find-preview">
             <div className="find-preview-head">
               {`All hits, time order · ${shownPreview?.value?.truncated ? `first ${PREVIEW_ROWS}` : "all"}`}

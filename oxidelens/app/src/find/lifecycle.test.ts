@@ -1,0 +1,156 @@
+// The Find lifecycle as data: `step` is pure, so the orders of events a screen test can only sample are swept here.
+// `Find.test.tsx` proves the screen sends these events and draws these states.
+import { describe, expect, it } from "vitest";
+import type { FindHit } from "../contract/generated/FindHit";
+import type { FindResult } from "../contract/generated/FindResult";
+import { drawnOf, IDLE, runOf, step, type Command, type Inputs, type Life, type LifeEvent } from "./lifecycle";
+
+const plain: Inputs = { value: "203.0.113.7", mode: "exact", hosts: [], from: "", to: "" };
+const ranged: Inputs = { ...plain, from: "2026-01-05 02:15:00", to: "2026-01-05 02:16:00" };
+const hit = (relation: string): FindHit => ({
+  relation, column: "RemoteHost", host: "WS01", count: 1, first: null, last: null, first_shown: null, last_shown: null, time_semantics: null, open: [],
+});
+const result = (cancelled: boolean): FindResult => ({
+  hits: [hit("answered")], searched: ["answered"], no_hit: [], hosts_not_seen: [], total: 4, cancelled,
+});
+const progress = (id: string): LifeEvent => ({ type: "progress", progress: { queryId: id, relation: "streamed", hits: [hit("streamed")], searched: 1, total: 4 } });
+
+/** The state after `events`, and every command they gave. */
+function after(events: LifeEvent[], from: Life = IDLE): { life: Life; commands: Command[] } {
+  let life = from;
+  const commands: Command[] = [];
+  for (const e of events) {
+    const next = step(life, e);
+    life = next.life;
+    commands.push(...next.commands);
+  }
+  return { life, commands };
+}
+
+// The places a find can be when the analyst presses Cancel. A is the first find, asked in UTC; "A2" and "A3" are A
+// asked again; B is a find started between a change of the case and its summary.
+const startA: LifeEvent = { type: "start", id: "A", inputs: plain, zone: "UTC" };
+const changed: LifeEvent = { type: "case-changed" };
+const completedA: LifeEvent[] = [startA, progress("A"), { type: "answer", id: "A", result: result(false) }];
+const beforeCancel: Record<string, LifeEvent[]> = {
+  "A converting its bounds": [{ type: "start", id: "A", inputs: ranged, zone: "UTC" }],
+  "A running": [startA, progress("A")],
+  "A out of date, waiting for the summary": [startA, progress("A"), changed],
+  "completed A waiting for the summary": [...completedA, changed],
+  "B started in the gap, running": [startA, progress("A"), changed, { type: "start", id: "B", inputs: { ...plain, value: "WS01" }, zone: "UTC" }, progress("B")],
+  "B started in the gap, converting": [startA, progress("A"), changed, { type: "start", id: "B", inputs: ranged, zone: "UTC" }],
+  "completed A asked again, running": [...completedA, changed, { type: "summary", zone: "America/New_York", id: "A2" }, progress("A2")],
+  "completed A asked again, out of date again": [...completedA, changed, { type: "summary", zone: "America/New_York", id: "A2" }, changed],
+};
+const ZONES = ["UTC", "America/New_York", "Europe/Madrid"];
+/** Everything that can still arrive after Cancel: summaries in any zone, changes, and the endings of every run there was. */
+const late: LifeEvent[] = [
+  changed,
+  ...ZONES.map((zone, i): LifeEvent => ({ type: "summary", zone, id: `fresh${i}` })),
+  ...["A", "A2", "B"].flatMap((id): LifeEvent[] => [
+    { type: "converted", id, utc: "2026-01-05T02:15:00.000000Z" },
+    progress(id),
+    { type: "answer", id, result: result(true) },
+    { type: "answer", id, result: result(false) },
+    { type: "refused", id, reason: null },
+    { type: "refused", id, reason: "not a time the clock showed" },
+  ]),
+];
+
+describe("find lifecycle", () => {
+  // Turns red if any phase Cancel leaves takes a summary or a change of the case (the round-4 finding: the summary
+  // arriving before the cancelled answer restarted the find), or if a late ending moves what is drawn to another run.
+  it("after_cancel_nothing_asks_again_whatever_arrives_in_whatever_order", () => {
+    for (const [name, events] of Object.entries(beforeCancel)) {
+      const cancelled = after([...events, { type: "cancel" }]);
+      expect(["stopping", "stopped"], name).toContain(cancelled.life.phase);
+      const drawn = drawnOf(cancelled.life)!.id;
+      // Every order of three late events: each step asks for nothing, and the run on screen is still the same one.
+      for (const first of late) {
+        for (const second of late) {
+          for (const third of late) {
+            let life = cancelled.life;
+            for (const e of [first, second, third]) {
+              const next = step(life, e);
+              if (next.commands.length > 0 || drawnOf(next.life)?.id !== drawn || (next.life.phase !== "stopping" && next.life.phase !== "stopped")) {
+                throw new Error(`${name}, then Cancel, then ${JSON.stringify([first, second, third])}: ${JSON.stringify(next)}`);
+              }
+              life = next.life;
+            }
+          }
+        }
+      }
+    }
+  });
+
+  // Turns red if Cancel leaves a call in flight: it must cancel the run's calls where it has any.
+  it("cancel_stops_what_is_in_flight", () => {
+    const stopOf = (name: string) => step(after(beforeCancel[name]).life, { type: "cancel" }).commands;
+    expect(stopOf("A converting its bounds")).toEqual([{ do: "stop", run: "A" }]);
+    expect(stopOf("A running")).toEqual([{ do: "stop", run: "A" }]);
+    expect(stopOf("B started in the gap, running")).toEqual([{ do: "stop", run: "B" }]);
+    expect(stopOf("completed A asked again, running")).toEqual([{ do: "stop", run: "A2" }]);
+    // Out of date already: its calls were stopped when the case changed.
+    expect(after(beforeCancel["A out of date, waiting for the summary"]).commands).toContainEqual({ do: "stop", run: "A" });
+    expect(stopOf("A out of date, waiting for the summary")).toEqual([]);
+  });
+
+  // Turns red if an engine event is taken by its id alone, or by the phase alone: a superseded run's event, an
+  // out-of-date run's, and one a phase does not wait for must each leave the state exactly as it was.
+  it("an_event_no_phase_waits_for_changes_nothing", () => {
+    const endings = (id: string): LifeEvent[] => [
+      { type: "converted", id, utc: "2026-01-05T02:15:00.000000Z" },
+      progress(id),
+      { type: "answer", id, result: result(false) },
+      { type: "refused", id, reason: "refused in words" },
+    ];
+    const unchanged = (name: string, life: Life, events: LifeEvent[]) => {
+      for (const e of events) {
+        const next = step(life, e);
+        expect(next.life, `${name}: ${JSON.stringify(e)}`).toBe(life);
+        expect(next.commands, `${name}: ${JSON.stringify(e)}`).toEqual([]);
+      }
+    };
+    for (const [name, events] of Object.entries(beforeCancel)) {
+      const { life } = after(events);
+      // Another run's events, in every phase.
+      unchanged(name, life, endings("someone-else"));
+      // The out-of-date run's own events, while it waits for the summary.
+      if (life.phase === "awaiting-summary") unchanged(name, life, endings(runOf(life)!.id));
+    }
+    // B superseded A: nothing of A is taken.
+    unchanged("A after B", after(beforeCancel["B started in the gap, running"]).life, endings("A"));
+    // A phase takes only what it waits for: no answer or progress while a bound converts, no bound while the find runs.
+    const converting = after(beforeCancel["A converting its bounds"]).life;
+    unchanged("converting", converting, [progress("A"), { type: "answer", id: "A", result: result(false) }]);
+    unchanged("running", after(beforeCancel["A running"]).life, [{ type: "converted", id: "A", utc: "2026-01-05T02:15:00.000000Z" }]);
+    // Settled runs take nothing more.
+    unchanged("done", after(completedA).life, endings("A"));
+    unchanged("stopped", after([...beforeCancel["A converting its bounds"], { type: "cancel" }]).life, endings("A"));
+  });
+
+  // Turns red if the summary asks in the zone the run had (not the summary's), restarts another run than the one out
+  // of date, or drops what was drawn before the fresh answer.
+  it("the_summary_asks_the_out_of_date_run_again_in_its_zone_and_holds_what_was_drawn", () => {
+    const gap = after([...completedA, changed]).life;
+    const asked = step(gap, { type: "summary", zone: "America/New_York", id: "A2" });
+    expect(asked.commands).toEqual([{ do: "find", run: "A2", request: { value: plain.value, mode: "exact", hosts: [], from: null, to: null }, zone: "America/New_York" }]);
+    expect(asked.life).toMatchObject({ phase: "running", run: { id: "A2", zone: "America/New_York", hits: [] }, held: { id: "A" } });
+    expect(drawnOf(asked.life)!.id).toBe("A");
+    const settled = step(asked.life, { type: "answer", id: "A2", result: result(false) }).life;
+    expect(settled).toMatchObject({ phase: "done", run: { id: "A2" } });
+    expect(drawnOf(settled)!.id).toBe("A2");
+
+    // Ruling R-13c: B, started in the gap in the old zone, is the one asked again; the bounds are converted in the new zone.
+    const b = after([startA, changed, { type: "start", id: "B", inputs: ranged, zone: "UTC" }]);
+    const again = step(b.life, { type: "summary", zone: "America/New_York", id: "B2" });
+    expect(again.commands).toEqual([
+      { do: "stop", run: "B" },
+      { do: "convert", run: "B2", text: ranged.from, zone: "America/New_York", end: false },
+    ]);
+    // A summary in the zone the run asked in asks nothing.
+    const sameZone = step(b.life, { type: "summary", zone: "UTC", id: "B3" });
+    expect(sameZone.life).toBe(b.life);
+    expect(sameZone.commands).toEqual([]);
+  });
+});

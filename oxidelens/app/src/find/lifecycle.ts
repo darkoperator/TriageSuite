@@ -1,0 +1,244 @@
+// The life of a Find tab's run, as one state machine. Everything that happens to a find is an event handed to `step`:
+// the analyst starts one or presses Cancel, the engine converts a time bound, sends progress, answers or refuses, the
+// case changes, the shell's summary arrives. `step` is the only place that decides what a run becomes and which backend
+// calls follow (its commands); `runner.ts` makes those calls and hands their endings back as events. Nothing here calls
+// the backend or reads a clock, so every order of events can be tested as data.
+//
+// The phases:
+//
+//   idle              no find yet.
+//   converting        a time bound is at `zone_to_utc`; nothing was searched.
+//   running           `find_run` is streaming.
+//   awaiting-summary  a change of the case made the run out of date: its calls are stopped and nothing of it is drawn
+//                     any more; it is asked again when the summary arrives, in the zone that summary gives.
+//   stopping          the analyst pressed Cancel while it ran: the engine's last account (what it searched) is awaited.
+//   stopped           ended by Cancel (or cancelled under it). Final: only a new find leaves it.
+//   done              the engine's whole answer is drawn. A change of the case, or a summary in another zone than the
+//                     one it asked in (ruling R-13c), asks it again.
+//   refused           the engine refused or failed it, in its words. Final.
+//
+// The rules the machine keeps, each in one place:
+//
+// - An engine event is taken only for the run in the phase that waits for it: a time bound while converting, progress
+//   while running, the answer while running or stopping. Any other (a superseded run's, an out-of-date one's, a stopped
+//   one's) changes nothing, so it is never drawn.
+// - While a run asked again loads, the run drawn before it is `held` and stays on screen until the fresh one settles.
+// - Cancel is final. It stops what is in flight and leaves `stopping` or `stopped`, and neither takes a summary or a
+//   change of the case: nothing asks a cancelled run again, whatever arrives afterwards and in whatever order.
+import type { FindHit } from "../contract/generated/FindHit";
+import type { FindMode } from "../contract/generated/FindMode";
+import type { FindProgress } from "../contract/generated/FindProgress";
+import type { FindRequest } from "../contract/generated/FindRequest";
+import type { FindResult } from "../contract/generated/FindResult";
+
+/** What the analyst asked for, as typed (the time range in the display zone). */
+export interface Inputs {
+  value: string;
+  mode: FindMode;
+  hosts: string[];
+  from: string;
+  to: string;
+}
+
+/** One find. `id` is the query id of its `find_run`: its progress events and its answer carry it. */
+export interface Run {
+  id: string;
+  inputs: Inputs;
+  /** The display zone it asked in: its bounds were converted from that clock, and its `_shown` times are on it. */
+  zone: string;
+  /** What `find_run` was asked; null until the time bounds are converted. */
+  request: FindRequest | null;
+  hits: FindHit[];
+  /** The relations searched without a hit, in the order they were. */
+  noHit: string[];
+  searched: number;
+  /** How many relations the find set out to search; null until the engine says. */
+  total: number | null;
+  /** The engine's whole answer, once it came. */
+  result: FindResult | null;
+  /** The engine's refusal or failure, in words. */
+  error: string | null;
+}
+
+export type Life =
+  | { phase: "idle" }
+  /** `bound` is the one being converted; `from` is the converted start once `bound` is the end. */
+  | { phase: "converting"; run: Run; held: Run | null; bound: "from" | "to"; from: string | null }
+  | { phase: "running"; run: Run; held: Run | null }
+  /** `run` is the out-of-date run the summary will ask again; `held`, when set, is what is drawn instead of it. */
+  | { phase: "awaiting-summary"; run: Run; held: Run | null }
+  | { phase: "stopping"; run: Run }
+  | { phase: "stopped"; run: Run }
+  | { phase: "done"; run: Run }
+  | { phase: "refused"; run: Run };
+
+export type LifeEvent =
+  /** The analyst asks for a find. `id` is a fresh query id for it; `zone` is the display zone the window has now. */
+  | { type: "start"; id: string; inputs: Inputs; zone: string }
+  /** `zone_to_utc` answered the bound run `id` was waiting for. */
+  | { type: "converted"; id: string; utc: string }
+  | { type: "progress"; progress: FindProgress }
+  | { type: "answer"; id: string; result: FindResult }
+  /** A call of run `id` failed. `reason` is null when it was only stopped (`interrupted`, `superseded`, `no_case`). */
+  | { type: "refused"; id: string; reason: string | null }
+  | { type: "cancel" }
+  /** A `case-changed` that can move what a find reads, or its display zone. */
+  | { type: "case-changed" }
+  /** The shell's summary arrived, with the case's display zone. `id` is a fresh query id, for a run it asks again. */
+  | { type: "summary"; zone: string; id: string }
+  /** The tab is going away. */
+  | { type: "leave" };
+
+/** A backend call the runner makes. `run` is the run it belongs to: its ending comes back as an event with that id. */
+export type Command =
+  | { do: "convert"; run: string; text: string; zone: string; end: boolean }
+  | { do: "find"; run: string; request: FindRequest; zone: string }
+  /** Cancel every call of `run` still in flight. */
+  | { do: "stop"; run: string };
+
+export interface Step {
+  life: Life;
+  commands: Command[];
+}
+
+export const IDLE: Life = { phase: "idle" };
+
+/** The run the phase is about; null before the first find. */
+export const runOf = (life: Life): Run | null => (life.phase === "idle" ? null : life.run);
+/** The run kept on screen while the one asked again in its place loads. */
+export const heldOf = (life: Life): Run | null =>
+  life.phase === "converting" || life.phase === "running" || life.phase === "awaiting-summary" ? life.held : null;
+/** What is drawn. */
+export const drawnOf = (life: Life): Run | null => heldOf(life) ?? runOf(life);
+
+type InFlight = Extract<Life, { phase: "converting" | "running" }>;
+const inFlight = (life: Life): life is InFlight => life.phase === "converting" || life.phase === "running";
+const same = (life: Life): Step => ({ life, commands: [] });
+/** The cancel of what `life` has in flight (a stopping run's was sent when it was cancelled). */
+const stops = (life: Life): Command[] => (inFlight(life) ? [{ do: "stop", run: life.run.id }] : []);
+
+/** A new run's first call: its first time bound to convert, or the find itself when it has none. */
+function begin(id: string, inputs: Inputs, zone: string, held: Run | null): Step {
+  const run: Run = { id, inputs, zone, request: null, hits: [], noHit: [], searched: 0, total: null, result: null, error: null };
+  if (inputs.from !== "") {
+    return {
+      life: { phase: "converting", run, held, bound: "from", from: null },
+      commands: [{ do: "convert", run: id, text: inputs.from, zone, end: false }],
+    };
+  }
+  if (inputs.to !== "") {
+    return {
+      life: { phase: "converting", run, held, bound: "to", from: null },
+      commands: [{ do: "convert", run: id, text: inputs.to, zone, end: true }],
+    };
+  }
+  return search(run, held, null, null);
+}
+
+/** The bounds are known: the find is sent. */
+function search(run: Run, held: Run | null, from: string | null, to: string | null): Step {
+  const request: FindRequest = { value: run.inputs.value, mode: run.inputs.mode, hosts: run.inputs.hosts, from, to };
+  return { life: { phase: "running", run: { ...run, request }, held }, commands: [{ do: "find", run: run.id, request, zone: run.zone }] };
+}
+
+/**
+ * The same inputs asked again in `zone` as run `id`, in place of `life`'s run. What is drawn stays until the fresh run
+ * settles: the run already held, else `life`'s own when it has anything to show.
+ */
+function again(life: Extract<Life, { run: Run }>, id: string, zone: string): Step {
+  const { run } = life;
+  const held = heldOf(life) ?? (run.hits.length > 0 || run.result !== null ? run : null);
+  const fresh = begin(id, run.inputs, zone, held);
+  return { life: fresh.life, commands: [...stops(life), ...fresh.commands] };
+}
+
+/** The run as the engine's whole answer leaves it. */
+const answered = (run: Run, result: FindResult): Run => ({
+  ...run, hits: result.hits, noHit: result.no_hit, searched: result.searched.length, total: result.total, result,
+});
+
+/** What `event` makes of `life`, and the backend calls that follow. An event `life` does not wait for returns it as it is. */
+export function step(life: Life, event: LifeEvent): Step {
+  switch (event.type) {
+    case "start": {
+      const fresh = begin(event.id, event.inputs, event.zone, null);
+      return { life: fresh.life, commands: [...stops(life), ...fresh.commands] };
+    }
+    case "leave":
+      return { life: IDLE, commands: stops(life) };
+
+    case "cancel":
+      switch (life.phase) {
+        case "converting":
+          // Nothing was searched: what is drawn stays, and the bound's answer, whatever it is, is no longer waited for.
+          return { life: { phase: "stopped", run: life.held ?? life.run }, commands: stops(life) };
+        case "running":
+          return { life: { phase: "stopping", run: life.run }, commands: stops(life) };
+        case "awaiting-summary":
+          // Nothing runs: the run that was to be asked again is dropped, and what is drawn stays.
+          return same({ phase: "stopped", run: life.held ?? life.run });
+        default:
+          return same(life);
+      }
+
+    case "case-changed":
+      switch (life.phase) {
+        case "converting":
+        case "running":
+          return { life: { phase: "awaiting-summary", run: life.run, held: life.held }, commands: stops(life) };
+        case "done":
+          return same({ phase: "awaiting-summary", run: life.run, held: null });
+        case "stopping":
+          // The account still awaited is of the case as it was: it is not drawn. What arrived stays, stopped.
+          return same({ phase: "stopped", run: life.run });
+        default:
+          return same(life);
+      }
+
+    case "summary":
+      switch (life.phase) {
+        case "awaiting-summary":
+          return again(life, event.id, event.zone);
+        case "converting":
+        case "running":
+        case "done":
+          // Ruling R-13c: a run asked in another zone than the case now has (started before the summary gave it).
+          return life.run.zone === event.zone ? same(life) : again(life, event.id, event.zone);
+        default:
+          return same(life);
+      }
+
+    case "converted":
+      if (life.phase !== "converting" || life.run.id !== event.id) return same(life);
+      if (life.bound === "to") return search(life.run, life.held, life.from, event.utc);
+      if (life.run.inputs.to === "") return search(life.run, life.held, event.utc, null);
+      return {
+        life: { ...life, bound: "to", from: event.utc },
+        commands: [{ do: "convert", run: life.run.id, text: life.run.inputs.to, zone: life.run.zone, end: true }],
+      };
+
+    case "progress": {
+      const p = event.progress;
+      if (life.phase !== "running" || life.run.id !== p.queryId) return same(life);
+      const { run } = life;
+      return same({
+        ...life,
+        run: {
+          ...run, hits: [...run.hits, ...p.hits], noHit: p.hits.length === 0 ? [...run.noHit, p.relation] : run.noHit,
+          searched: p.searched, total: p.total,
+        },
+      });
+    }
+
+    case "answer":
+      if ((life.phase !== "running" && life.phase !== "stopping") || life.run.id !== event.id) return same(life);
+      // An answer the engine cut short is a stopped find, whoever stopped it; one awaited after Cancel is too.
+      return same({ phase: life.phase === "stopping" || event.result.cancelled ? "stopped" : "done", run: answered(life.run, event.result) });
+
+    case "refused":
+      if (!(inFlight(life) || life.phase === "stopping") || life.run.id !== event.id) return same(life);
+      // After Cancel, or stopped without words: a stopped find, never an error.
+      if (life.phase === "stopping" || event.reason === null) return same({ phase: "stopped", run: life.run });
+      return same({ phase: "refused", run: { ...life.run, error: event.reason } });
+  }
+}

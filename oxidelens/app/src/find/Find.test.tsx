@@ -582,6 +582,130 @@ describe("find everywhere", () => {
     expect(runs).toHaveLength(2); // nothing asked again
   });
 
+  // Review round 4: Cancel is final. The test above lets the cancelled answer come before the summary; here the summary
+  // (with the new zone, which B was not asked in) comes first, while B's cancelled answer is still on its way.
+  it("a_find_cancelled_in_the_gap_is_not_asked_again_when_the_summary_comes_before_its_cancelled_answer", async () => {
+    const { user, runs, summary } = await inTheGap();
+    const input = within(findPanel()).getByRole("textbox", { name: "Find value" });
+    await user.clear(input);
+    await user.type(input, "WS01");
+    await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(runs).toHaveLength(2));
+    const b = runs[1].queryId;
+    const mine: FindHit = { ...hitsOf("evtxtriage_events")[0], column: "Computer", count: 7 };
+    await progress(b, "evtxtriage_events", [mine], 1);
+    await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(b));
+
+    // The summary answers first: B asked in UTC, the case is now on New York time, and still nothing is asked.
+    await act(async () => summary.release());
+    await settle();
+    expect(runs).toHaveLength(2);
+    expect(callsOf("find_run").map((c) => (c.args as { zone: string }).zone)).toEqual(["UTC", "UTC"]);
+    // Cancel shows at once: the run says it stopped, with what had arrived, and offers no Cancel.
+    expect(footer()).toHaveTextContent("stopped after 1 of 4 datasets");
+    expect(within(footer()).queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(footer()).not.toHaveTextContent("finding again");
+
+    // B's cancelled answer, last: the engine's account of how far it got is drawn, and nothing is asked after it either.
+    const second: FindHit = { ...hitsOf("ext_hayabusa_csv_timeline")[0], count: 2 };
+    await act(async () =>
+      runs[1].answer({
+        hits: [mine, second], searched: ["evtxtriage_events", "ext_hayabusa_csv_timeline"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
+      }),
+    );
+    await waitFor(() => expect(footer()).toHaveTextContent("stopped after 2 of 4 datasets"));
+    expect(resultLines()).toEqual(["evtxtriage_events Computer WS01 7", "ext_hayabusa_csv_timeline Details WS01 2"]);
+    await settle();
+    expect(runs).toHaveLength(2);
+  });
+
+  // Review round 4: a completed find whose refresh waits for the summary. Cancel drops the refresh for good: its whole
+  // answer stays drawn as it is, and the summary, though it gives another zone than the one A asked in, asks nothing.
+  it("a_completed_find_whose_refresh_is_cancelled_in_the_gap_is_not_asked_again", async () => {
+    const user = await openCase();
+    const runs = holdFind();
+    await find(user, IP);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    await act(async () => runs[0].answer(whole));
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    const lines = ["evtxtriage_events RemoteHost WS01 3", "ext_hayabusa_csv_timeline Details WS01 1"];
+    expect(resultLines()).toEqual(lines);
+    const summary = holdNextSummary();
+    await act(async () => {
+      await mockCall("display_zone_set", { zone: "America/New_York" });
+    });
+    await waitFor(() => expect(summary.released()).toBe(true));
+    await waitFor(() => expect(footer()).toHaveTextContent("the case changed: finding again…"));
+
+    await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(footer()).not.toHaveTextContent("finding again"));
+    await act(async () => summary.release());
+    await settle();
+    expect(runs).toHaveLength(1);
+    // What was drawn stays: A's whole answer, said as whole (nothing of A was stopped), with no Cancel left.
+    expect(resultLines()).toEqual(lines);
+    expect(footer()).toHaveTextContent("4 hits in 2 datasets");
+    expect(within(footer()).queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  // Review round 4: the same completed find, its refresh already running when Cancel is pressed. Before the engine's
+  // cancelled answer comes, the case changes again: the cancelled refresh is not asked again by that change's summary,
+  // in either order of the summary and the cancelled answer, and the answer (of the case as it was) is not drawn.
+  it.each(["the summary first", "the cancelled answer first"])(
+    "a_cancelled_refresh_is_not_asked_again_when_the_case_changes_before_its_cancelled_answer (%s)",
+    async (order) => {
+      const user = await openCase();
+      const runs = holdFind();
+      await find(user, IP);
+      await waitFor(() => expect(runs).toHaveLength(1));
+      await act(async () => runs[0].answer(whole));
+      await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+      await act(async () => {
+        await mockCall("display_zone_set", { zone: "America/New_York" });
+      });
+      await waitFor(() => expect(runs).toHaveLength(2));
+      const refresh = runs[1].queryId;
+      const shown: FindHit = { ...hitsOf("evtxtriage_events")[0], first_shown: "2026-01-04 21:13:58.204000" };
+      await progress(refresh, "evtxtriage_events", [shown], 1);
+      expect(footer()).toHaveTextContent("the case changed: finding again… · searching 1 of 4 · Cancel");
+
+      await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(refresh));
+      const summary = holdNextSummary();
+      await act(async () => {
+        await mockCall("display_zone_set", { zone: "Europe/Madrid" });
+      });
+      await waitFor(() => expect(summary.released()).toBe(true));
+
+      const late: FindHit = { ...hitsOf("ext_hayabusa_csv_timeline")[0], column: "LateColumn" };
+      const answer = () =>
+        act(async () =>
+          runs[1].answer({
+            hits: [shown, late], searched: ["evtxtriage_events", "ext_hayabusa_csv_timeline"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
+          }),
+        );
+      const release = () => act(async () => summary.release());
+      if (order === "the summary first") {
+        await release();
+        await settle();
+        await answer();
+      } else {
+        await answer();
+        await settle();
+        await release();
+      }
+      await settle();
+      expect(runs).toHaveLength(2);
+      // The refresh stays as Cancel left it: what had arrived, stopped.
+      expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
+      expect(within(results()).getByText("2026-01-04 21:13:58.204000")).toBeInTheDocument();
+      expect(within(results()).queryByText("LateColumn")).toBeNull();
+      expect(footer()).toHaveTextContent("stopped after 1 of 4 datasets");
+      expect(within(footer()).queryByRole("button", { name: "Cancel" })).toBeNull();
+    },
+  );
+
   // Review F3: Escape closes a picker and gives focus back to the button that opened it.
   it("escape_closes_the_hosts_picker_and_focus_returns_to_its_button", async () => {
     const user = await openCase();
