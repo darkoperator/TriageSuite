@@ -96,6 +96,47 @@ describe("the marked worklist", () => {
     expect(only.items.map((v) => [v.row.row_id, v.row.mark])).toEqual([[1, "malicious"], [h2, "malicious"]]);
     await mockCall("case_close");
   });
+
+  it("lists a row with no time last, with a null time, as the engine does; never around a time", async () => {
+    await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" });
+    // retriage_timezoneinfo_system (recorded) has no primary time; its first row is WS01's TimeZoneKeyName.
+    const untimed = await mockCall<GridPage>("grid_page", { ...q("g"), state: state({ relation: "retriage_timezoneinfo_system" }), limit: 10, offset: 0, options: opts });
+    const [u] = untimed.row_ids;
+    setMockMarks([[u, "suspicious"], [1, "suspicious"], [HAYABUSA_FIRST_ID, "suspicious"]]);
+    const marked = await mockCall<Listing<MergedView>>("merged_page", {
+      ...q("m"), source: { marked: { marks: ["suspicious"] } }, limit: 10, offset: 0, zone: "UTC",
+    });
+    expect(marked.items.map((v) => v.row.row_id)).toEqual([HAYABUSA_FIRST_ID, 1, u]);
+    const last = marked.items[2];
+    expect([last.row.relation, last.row.time, last.row.time_semantics, last.display_time]).toEqual(["retriage_timezoneinfo_system", null, null, null]);
+
+    // A find that hits it lists it too, after every timed hit.
+    const found = await mockCall<Listing<MergedView>>("merged_page", {
+      ...q("f"), source: { find: { value: "Eastern Standard Time", mode: "exact", hosts: [], from: null, to: null } }, limit: 10, offset: 0, zone: "UTC",
+    });
+    expect(found.items.map((v) => [v.row.row_id, v.row.time])).toEqual([[u, null]]);
+
+    // A row with no time is never within a window around one.
+    const around = await mockCall<Listing<MergedView>>("merged_page", {
+      ...q("a"), source: { around: { host: "WS01", at: "2026-01-05T02:14:00Z", window_seconds: 3600 } }, limit: 1000, offset: 0, zone: "UTC",
+    });
+    expect(around.items.some((v) => v.row.relation === "retriage_timezoneinfo_system")).toBe(false);
+    await mockCall("case_close");
+  });
+
+  it("answers the conversion-failure filter from the cells the engine flagged", async () => {
+    await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" });
+    const chip = { id: "cf", label: "TimeCreated did not convert", enabled: true, origin: "advanced" as const,
+      filter: { column: "TimeCreated", op: "conversion_failed" as const, value: null, case_sensitive: false } };
+    const page = await mockCall<GridPage>("grid_page", { ...q("g"), state: state({ relation: "evtxtriage_events", chips: [chip] }), limit: 10, offset: 0, options: opts });
+    const t = page.columns.findIndex((c) => c.name === "TimeCreated");
+    expect(page.row_ids).toHaveLength(1);
+    expect(page.cells[0][t]).toMatchObject({ text: "not-a-time", failed: true, display: null });
+    // The generated relations convert every cell.
+    const none = await mockCall<GridPage>("grid_page", { ...q("g2"), state: state({ chips: [chip] }), limit: 10, offset: 0, options: opts });
+    expect(none.row_ids).toEqual([]);
+    await mockCall("case_close");
+  });
 });
 
 describe("the generated data", () => {

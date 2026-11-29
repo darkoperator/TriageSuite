@@ -22,7 +22,8 @@
 //!
 //! The data is the synthetic two-host run and host-zones run of
 //! `oxl-fixtures`. `overview_relations.json` holds that case's relations
-//! whole (their catalog entry, columns and rows), which the mock serves
+//! whole (their catalog entry, columns, rows and which cells failed to
+//! convert), which the mock serves
 //! beside its own, so the recorded Overview's links open tabs it can fill. Beside the answers it writes
 //! `hostile_record_values.json`, `oxl_fixtures::hostile_record_values()`,
 //! which the mock's `HOSTILE_RECORD` is checked against.
@@ -282,7 +283,21 @@ fn record_fixtures() {
                 .iter()
                 .map(|row| row.iter().map(|c| c.text.clone()).collect())
                 .collect();
-            json!({ "info": info, "columns": page.columns, "rows": rows })
+            // The cells whose text did not convert, as [row, column] indices:
+            // the engine's own judgement, which the mock's conversion-failure
+            // filter answers from.
+            let failed: Vec<[usize; 2]> = page
+                .cells
+                .iter()
+                .enumerate()
+                .flat_map(|(r, row)| {
+                    row.iter()
+                        .enumerate()
+                        .filter(|(_, c)| c.failed)
+                        .map(move |(c, _)| [r, c])
+                })
+                .collect();
+            json!({ "info": info, "columns": page.columns, "rows": rows, "failed": failed })
         })
         .collect();
     write(&scrub, "overview_relations", &relations);

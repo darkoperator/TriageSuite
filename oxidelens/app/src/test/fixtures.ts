@@ -84,6 +84,8 @@ export interface RecordedRelation {
   info: RelationInfo;
   columns: ColumnMeta[];
   rows: Array<Array<string | null>>;
+  /** The cells whose text did not convert, as [row, column] indices: the engine's own judgement. */
+  failed: Array<[number, number]>;
 }
 
 /** One loader per recorded file (by its name without `.json`). */

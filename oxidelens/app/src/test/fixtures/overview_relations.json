@@ -272,6 +272,12 @@
         "LogonType 3",
         "C:\\Windows\\System32\\winevt\\Logs\\Security.evtx"
       ]
+    ],
+    "failed": [
+      [
+        9,
+        4
+      ]
     ]
   },
   {
@@ -432,6 +438,12 @@
         "Logon (Network)",
         "User: svc_backup"
       ]
+    ],
+    "failed": [
+      [
+        4,
+        4
+      ]
     ]
   },
   {
@@ -545,7 +557,8 @@
         "WEVTUTIL.EXE",
         "2"
       ]
-    ]
+    ],
+    "failed": []
   },
   {
     "info": {
@@ -630,6 +643,7 @@
         "TimeZoneKeyName",
         "UTC"
       ]
-    ]
+    ],
+    "failed": []
   }
 ]

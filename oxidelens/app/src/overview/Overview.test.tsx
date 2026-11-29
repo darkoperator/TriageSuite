@@ -347,6 +347,13 @@ describe("the default dev:mock answers", () => {
     expect(await rowsShown()).toEqual([8, 11]);
   });
 
+  it("a_default_conversion_failure_finding_opens_the_rows_that_failed", async () => {
+    const user = await openRecent();
+    await user.click(await within(overview()).findByRole("button", { name: "show rows → evtxtriage_events.TimeCreated: 1 value failed to convert" }));
+    await screen.findByRole("tab", { name: /evtxtriage_events · TimeCreated did not convert/, selected: true });
+    expect(await rowsShown()).toEqual([1, 11]);
+  });
+
   it("the_default_picker_reads_the_relation_it_names", async () => {
     const user = await openRecent();
     await user.click(await within(overview()).findByRole("button", { name: "pick a primary time for retriage_timezoneinfo_system" }));

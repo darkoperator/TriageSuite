@@ -80,6 +80,8 @@ interface MockRelation {
   columns: ColumnMeta[];
   rows: ReadonlyArray<ReadonlyArray<string | null>>;
   firstId: number;
+  /** The cells whose text did not convert, by row index: a recorded relation's, as the engine flagged them. */
+  failed?: ReadonlyMap<number, ReadonlySet<number>>;
 }
 
 /** The relations as the case's catalog writes left them (`column_declare`, `primary_time_set`). */
@@ -105,9 +107,14 @@ const RECORDED_ID_SPAN = 10_000;
  * The recorded case's relations, whole (`overview_relations.json`): the recorded Overview names them, so its finding
  * links and coverage counts open tabs the mock fills from the same case.
  */
-const RECORDED: MockRelation[] = fx.FIXTURES.overview_relations().map((r, i) => ({
-  info: r.info, columns: r.columns, rows: r.rows, firstId: RECORDED_FIRST_ID + i * RECORDED_ID_SPAN,
-}));
+const RECORDED: MockRelation[] = fx.FIXTURES.overview_relations().map((r, i) => {
+  const failed = new Map<number, Set<number>>();
+  for (const [row, col] of r.failed) failed.set(row, (failed.get(row) ?? new Set()).add(col));
+  return { info: r.info, columns: r.columns, rows: r.rows, firstId: RECORDED_FIRST_ID + i * RECORDED_ID_SPAN, failed };
+});
+
+/** Whether cell `col` of row `index` failed to convert (only a recorded relation says; generated cells all convert). */
+const failedAt = (rel: MockRelation, index: number, col: number): boolean => rel.failed?.get(index)?.has(col) ?? false;
 
 function baseRelations(): MockRelation[] {
   return [...generatedRelations(), ...RECORDED];
@@ -333,7 +340,7 @@ function markMatches(leaf: Leaf, mark: string | null): boolean {
   }
 }
 
-function leafMatches(leaf: Leaf, rel: MockRelation, row: Row, mark: string | null): boolean {
+function leafMatches(leaf: Leaf, rel: MockRelation, row: Row, mark: string | null, index: number): boolean {
   if (leaf.column === "_mark") return markMatches(leaf, mark);
   const i = rel.columns.findIndex((c) => c.name === leaf.column);
   if (i < 0) fail("invalid", `the relation has no column ${leaf.column}`);
@@ -365,15 +372,15 @@ function leafMatches(leaf: Leaf, rel: MockRelation, row: Row, mark: string | nul
     case "lte": return raw !== null && compare(text, want, numeric(col)) <= 0;
     case "is_empty": return raw === null || raw === "";
     case "not_empty": return raw !== null && raw !== "";
-    case "conversion_failed": return false;
+    case "conversion_failed": return failedAt(rel, index, i);
   }
 }
 
-function nodeMatches(node: FilterNode, rel: MockRelation, row: Row, mark: string | null): boolean {
-  if ("and" in node) return node.and.every((n) => nodeMatches(n, rel, row, mark));
-  if ("or" in node) return node.or.some((n) => nodeMatches(n, rel, row, mark));
-  if ("not" in node) return !nodeMatches(node.not, rel, row, mark);
-  return leafMatches(node, rel, row, mark);
+function nodeMatches(node: FilterNode, rel: MockRelation, row: Row, mark: string | null, index: number): boolean {
+  if ("and" in node) return node.and.every((n) => nodeMatches(n, rel, row, mark, index));
+  if ("or" in node) return node.or.some((n) => nodeMatches(n, rel, row, mark, index));
+  if ("not" in node) return !nodeMatches(node.not, rel, row, mark, index);
+  return leafMatches(node, rel, row, mark, index);
 }
 
 function searchMatcher(state: GridState): ((row: Row) => boolean) | null {
@@ -413,7 +420,7 @@ function select(state: GridState, skipChips: readonly string[] = []): Selection 
     const row = rel.rows[i];
     if (state.hosts.length && !state.hosts.includes(row[hostIx] ?? "")) continue;
     const mark = marks.get(rowIdOf(rel, i)) ?? null;
-    if (!chips.every((c) => nodeMatches(c.filter, rel, row, mark))) continue;
+    if (!chips.every((c) => nodeMatches(c.filter, rel, row, mark, i))) continue;
     if (search && state.search.mode === "filter" && !search(row)) continue;
     rows.push(i);
   }
@@ -442,11 +449,11 @@ const asciiLower = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase
 /** The cell a page carries: the text cut to the engine's 2,000 characters, a utc time also as display text. A cell is
  *  flagged as an IOC when its whole text equals a live IOC's value (the engine's rule is exact, case ignored; a clipped cell is never flagged),
  *  and `hl` when its whole text, not only the part sent, contains a highlight term, ASCII case ignored. */
-function gridCell(col: ColumnMeta, v: string | null, iocs: ReadonlySet<string>, highlight: readonly string[]): GridCell {
+function gridCell(col: ColumnMeta, v: string | null, iocs: ReadonlySet<string>, highlight: readonly string[], failed = false): GridCell {
   const clipped = v !== null && v.length > 2000;
   const text = clipped ? v.slice(0, 2000) : v;
   const hl = v !== null && highlight.some((term) => asciiLower(v).includes(asciiLower(term)));
-  return { text, display: isUtc(col) && text !== null ? shown(col, text) : null, failed: false, clipped, ioc: v !== null && !clipped && iocs.has(v.toLowerCase()), hl };
+  return { text, display: isUtc(col) && text !== null && !failed ? shown(col, text) : null, failed, clipped, ioc: v !== null && !clipped && iocs.has(v.toLowerCase()), hl };
 }
 
 const rowIdOf = (rel: MockRelation, index: number) => rel.firstId + index;
@@ -748,9 +755,9 @@ const handlers: Handlers = {
         columns: cols.map((i) => sel.rel.columns[i]),
         row_ids: picked.map((i) => rowIdOf(sel.rel, i)),
         marks: picked.map((i) => marks.get(rowIdOf(sel.rel, i)) ?? null),
-        cells: picked.map((i) => cols.map((c) => gridCell(sel.rel.columns[c], sel.rel.rows[i][c], iocs, a.state.highlight))),
+        cells: picked.map((i) => cols.map((c) => gridCell(sel.rel.columns[c], sel.rel.rows[i][c], iocs, a.state.highlight, failedAt(sel.rel, i, c)))),
         row_rule: picked.map((i) => {
-          const at = rules.findIndex((r, n) => usable[n] && nodeMatches(r.filter, sel.rel, sel.rel.rows[i], marks.get(rowIdOf(sel.rel, i)) ?? null));
+          const at = rules.findIndex((r, n) => usable[n] && nodeMatches(r.filter, sel.rel, sel.rel.rows[i], marks.get(rowIdOf(sel.rel, i)) ?? null, i));
           return at < 0 ? null : at;
         }),
         rule_columns: rules.map((r) => [...new Set(leaves(r.filter).map((l) => l.column).filter((n) => n !== "_mark"))]),
@@ -973,8 +980,9 @@ const handlers: Handlers = {
       const out: MergedView[] = [];
       for (const rel of relations()) {
         const timeIx = rel.columns.findIndex((c) => c.name === rel.info.primary_time);
-        // A relation with no primary time has no row in time order: the engine lists none of it here.
-        if (timeIx < 0) continue;
+        const timeCol = timeIx < 0 ? null : rel.columns[timeIx];
+        // A row with no time is never within a window around one; a find or a mark lists it with a null time, last.
+        if (timeCol === null && "around" in a.source) continue;
         const hostIx = rel.columns.findIndex((c) => c.role === "host");
         const sumIx = rel.columns.findIndex((c) => c.name === "Message" || c.name === "Details");
         for (let i = 0; i < rel.rows.length; i++) {
@@ -991,12 +999,13 @@ const handlers: Handlers = {
             const mark = marks.get(id);
             if (!mark || !a.source.marked.marks.includes(mark)) continue;
           }
+          const time = timeCol === null ? null : row[timeIx];
           out.push({
             row: {
-              row_id: id, relation: rel.info.name, time: row[timeIx], time_semantics: rel.columns[timeIx].time_semantics,
+              row_id: id, relation: rel.info.name, time, time_semantics: timeCol?.time_semantics ?? null,
               host: row[hostIx], summary: row[sumIx] ?? "", mark: marks.get(id) ?? null,
             },
-            display_time: shown(rel.columns[timeIx], row[timeIx]),
+            display_time: timeCol === null ? null : shown(timeCol, time),
           });
         }
       }
