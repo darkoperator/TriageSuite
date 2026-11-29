@@ -41,6 +41,9 @@ ts = ["dep:ts-rs"]
 test-support = []
 
 [dev-dependencies]
+# A fresh DuckDB instance, to read the defaults a case's bounds are held
+# under (`sql_app.rs`).
+duckdb.workspace = true
 # Integration tests (files under tests/). oxl-fixtures depends on this crate,
 # so a unit test inside src/ links a second copy: it may take a directory
 # tree from it (`two_hosts`) but never a `Case` or any other engine type.

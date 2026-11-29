@@ -6,11 +6,11 @@ mod common;
 
 use common::{analyst, loaded};
 use oxl_engine::{
-    columns, export_csv, load_file, parse_filter, remove_source, sources, Case, Chip, ChipOrigin,
-    EngineError, FileOptions, GridState, SearchMode, SearchState, SortKey,
+    columns, export_csv, export_csv_guarded, load_file, parse_filter, remove_source, sources, Case,
+    Chip, ChipOrigin, EngineError, FileOptions, GridState, SearchMode, SearchState, SortKey,
 };
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const EVENTS: &str = "evtxtriage_events";
 const NY: &str = "America/New_York";
@@ -318,6 +318,44 @@ fn export_cancel_removes_the_partial() {
     assert_eq!(
         std::fs::read_to_string(&out).unwrap(),
         "an earlier export\n"
+    );
+}
+
+/// A cancel that comes once every row is written, while the export waits
+/// for its guard (the app's write gate), still stops the file being
+/// published: the flag is read again once the guard is taken.
+#[test]
+fn a_cancel_while_the_guard_is_awaited_stops_the_publish() {
+    let (d, case) = loaded();
+    let out = d.path().join("late.csv");
+    std::fs::write(
+        &out,
+        "an earlier export
+",
+    )
+    .unwrap();
+    let cancel = AtomicBool::new(false);
+    let err = export_csv_guarded(
+        &case,
+        &state(EVENTS, Vec::new()),
+        &out,
+        None,
+        &cancel,
+        |_| {
+            cancel.store(true, Ordering::SeqCst);
+            Ok(())
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&err, EngineError::Invalid(m) if m.contains("cancelled")),
+        "{err}"
+    );
+    assert!(!partial(&out).exists());
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        "an earlier export
+"
     );
 }
 

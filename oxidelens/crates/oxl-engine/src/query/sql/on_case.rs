@@ -67,20 +67,18 @@ const CANCEL_EVERY: u64 = 1_000;
 /// transaction, with `SQL_TIME_LIMIT_MAX` as its time and `cancel` read
 /// throughout. The file is written as the grid's export writes one
 /// (`write_guarded`): `Refused` inside a source or over the case file,
-/// written to `<path>.partial`, created new, checked again and renamed over
-/// `path` once complete; on any failure the partial file is removed and
-/// what was at `path` is left as it was.
-pub fn sql_export(case: &Case, sql: &str, path: &Path, cancel: &AtomicBool) -> Result<u64> {
-    sql_export_guarded(case, sql, path, cancel, |_| Ok(()))
-}
-
-/// `sql_export`, with `guard` taken once every row is written and held
-/// across the second check of the target and the rename, as
-/// `export_csv_guarded` holds it. The app passes its write gate, so that a
-/// load which made the target part of a source while the rows were written
-/// is seen and the export is `Refused`, its partial file removed. `guard`'s
-/// error ends the export the same way.
-pub fn sql_export_guarded<G>(
+/// written to `<path>.partial`, created new; then `guard` is taken and held
+/// across a last look at `cancel`, a second check of the target and the
+/// rename over `path`, as `export_csv_guarded` holds it. A caller in which
+/// the case's sources can change meanwhile passes a guard that keeps them
+/// from changing (the app, its write gate), so that a load which made the
+/// target part of a source while the rows were written is seen and the
+/// export is `Refused`. There is no form without a guard, so no caller can
+/// leave it out; one whose sources cannot change (the CLI, which holds the
+/// case alone) passes `|_| Ok(())` and says why. `guard`'s error ends the
+/// export as any other does: the partial file is removed and what was at
+/// `path` is left as it was.
+pub fn sql_export<G>(
     case: &Case,
     sql: &str,
     path: &Path,
@@ -98,6 +96,7 @@ pub fn sql_export_guarded<G>(
     write_guarded(
         case,
         path,
+        cancel,
         |file| {
             rolled_back(conn, || {
                 watched(conn, &budget, || {

@@ -721,59 +721,120 @@ fn finish_step(conn: &Connection, from: u32, to: u32, by: &str) -> Result<()> {
     Ok(())
 }
 
-/// The most memory a case's instance may use: its loads, the grid's reads
-/// and the analyst's SQL in the app (`query_sql_on`) together. DuckDB's
-/// default is 80% of physical memory, which lets one runaway query take
-/// most of the machine from everything else the analyst runs. DuckDB takes
-/// no share of memory as a setting, and the engine reads no machine's
-/// memory size, so the bound is fixed: 8 GiB holds a load of the largest
-/// runs seen and a busy grid, and what needs more spills to disk
-/// (`CASE_SPILL_MAX`) or, for a query, fails `invalid` asking for less. On a
-/// machine with less memory than this the operating system's paging is the
-/// bound, as it is under DuckDB's default.
-pub const CASE_MEMORY_LIMIT: &str = "8GiB";
+/// The most memory a case's instance may use, in bytes: its loads, the
+/// grid's reads and the analyst's SQL in the app (`query_sql_on`) together.
+/// DuckDB's default is 80% of physical memory, which lets one runaway query
+/// take most of the machine from everything else the analyst runs. The
+/// limit in force is the smaller of this cap and DuckDB's own default
+/// (`bounded`), so on a machine with little memory it is never looser than
+/// DuckDB would be. 8 GiB holds a load of the largest runs seen and a busy
+/// grid; what needs more spills to disk (`CASE_SPILL_MAX`) or, for a query,
+/// fails `invalid` asking for less.
+pub const CASE_MEMORY_LIMIT: u64 = 8 << 30;
 
-/// The most a case's instance may write to its temporary directory, which
-/// is DuckDB's own beside the case file (`<case>.tmp`), never the
-/// evidence. Loads spill there when a run's tables do not fit in
-/// `CASE_MEMORY_LIMIT`, so spilling stays allowed; DuckDB's default is 90%
-/// of the free disk, which a runaway query could fill. 100 GiB is several
-/// times the largest run loaded so far, and a query that would spill more
-/// fails instead.
-pub const CASE_SPILL_MAX: &str = "100GiB";
+/// The most a case's instance may write to its temporary directory, in
+/// bytes. The directory is DuckDB's own beside the case file
+/// (`<case>.tmp`), never the evidence. Loads spill there when a run's
+/// tables do not fit in memory, so spilling stays allowed. DuckDB's default
+/// is 90% of the disk free when it first spills, which a runaway query
+/// could fill; 100 GiB is several times the largest run loaded so far. The
+/// limit in force is the smaller of this cap and DuckDB's default when
+/// DuckDB states one in bytes; until its first spill it states only "90%
+/// of available disk space", and then the cap is set (the residual is in
+/// `bounded`'s doc).
+pub const CASE_SPILL_MAX: u64 = 100 << 30;
 
 /// The instance settings every open of a case sets, read-write and
-/// read-only alike:
-/// - no extension is installed or loaded on demand, and no community
-///   extension at all. The app runs the analyst's SQL on the case's own
-///   instance (`query_sql_on`), whose external access stays on because
-///   loading reads CSV files; with these off, no query can bring in code
-///   that reaches the network or a file the engine's own functions do not;
-/// - the memory and spill bounds above (ruling R-4a).
-const INSTANCE_SETTINGS: [(&str, &str); 5] = [
+/// read-only alike: no extension is installed or loaded on demand, and no
+/// community extension at all. The app runs the analyst's SQL on the case's
+/// own instance (`query_sql_on`), whose external access stays on because
+/// loading reads CSV files; with these off, no query can bring in code that
+/// reaches the network or a file the engine's own functions do not.
+const INSTANCE_SETTINGS: [(&str, &str); 3] = [
     ("autoinstall_known_extensions", "false"),
     ("autoload_known_extensions", "false"),
     ("allow_community_extensions", "false"),
+];
+
+/// The resource bounds every open sets once the instance is open (ruling
+/// R-4a), each to the smaller of its cap and DuckDB's own default.
+const RESOURCE_BOUNDS: [(&str, u64); 2] = [
     ("memory_limit", CASE_MEMORY_LIMIT),
     ("max_temp_directory_size", CASE_SPILL_MAX),
 ];
 
-/// Open the database with `INSTANCE_SETTINGS`, turning DuckDB's "someone
-/// else holds this file" into `CaseLocked`. DuckDB shares a file between
-/// processes that open it read-only and gives it whole to one that opens it
-/// read-write.
+/// Open the database with `INSTANCE_SETTINGS` and `RESOURCE_BOUNDS`,
+/// turning DuckDB's "someone else holds this file" into `CaseLocked`.
+/// DuckDB shares a file between processes that open it read-only and gives
+/// it whole to one that opens it read-write.
 fn connect(path: &Path, mode: AccessMode) -> Result<Connection> {
     let mut config = Config::default().access_mode(mode)?;
     for (key, value) in INSTANCE_SETTINGS {
         config = config.with(key, value)?;
     }
-    Connection::open_with_flags(path, config).map_err(|e| {
+    let conn = Connection::open_with_flags(path, config).map_err(|e| {
         if is_lock_conflict(&e) {
             EngineError::CaseLocked(path.to_path_buf())
         } else {
-            e.into()
+            EngineError::from(e)
         }
-    })
+    })?;
+    bound_resources(&conn)?;
+    Ok(conn)
+}
+
+/// Set each of `RESOURCE_BOUNDS` on `conn`'s instance to `bounded` of the
+/// value DuckDB computed for it, read on the engine's own connection before
+/// anything else runs.
+fn bound_resources(conn: &Connection) -> Result<()> {
+    for (name, cap) in RESOURCE_BOUNDS {
+        let default: String = conn.query_row(
+            "SELECT value FROM duckdb_settings() WHERE name = ?",
+            params![name],
+            |r| r.get(0),
+        )?;
+        let bytes = bounded(&default, cap);
+        conn.execute_batch(&format!("SET {name} = '{bytes} bytes'"))?;
+    }
+    Ok(())
+}
+
+/// The smaller of `cap` and `default`, a size as DuckDB writes one
+/// (`"12.3 GiB"`, `"512 bytes"`). DuckDB rounds it to one decimal, so it is
+/// read as the smallest size that rounds to it, which is never above the
+/// true value. A default that states no size (`max_temp_directory_size`
+/// before the first spill says "90% of available disk space") gives `cap`:
+/// on a volume with less than `cap / 0.9` free, that is looser than
+/// DuckDB's rule would be once computed, which only the free space of the
+/// volume could tell, and the engine does not read it.
+fn bounded(default: &str, cap: u64) -> u64 {
+    size_at_least(default).map_or(cap, |d| d.min(cap))
+}
+
+/// The smallest byte count DuckDB would write as `text`, if it is a size.
+fn size_at_least(text: &str) -> Option<u64> {
+    let (number, unit) = text.trim().split_once(' ')?;
+    let scale: u64 = match unit {
+        "bytes" | "byte" => 1,
+        "KiB" => 1 << 10,
+        "MiB" => 1 << 20,
+        "GiB" => 1 << 30,
+        "TiB" => 1 << 40,
+        "PiB" => 1 << 50,
+        _ => return None,
+    };
+    let value: f64 = number
+        .parse()
+        .ok()
+        .filter(|v: &f64| v.is_finite() && *v >= 0.0)?;
+    // One decimal shown: the true value is at least 0.05 of a unit below.
+    let rounded_from = if scale == 1 {
+        value
+    } else {
+        (value - 0.05).max(0.0)
+    };
+    // Saturates for a size too large for u64, and is whole bytes.
+    Some((rounded_from * scale as f64) as u64)
 }
 
 /// DuckDB reports a lock conflict only as message text, and the text is the
@@ -933,6 +994,31 @@ pub(crate) fn wal_path(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bound in force is the smaller of the cap and DuckDB's default,
+    /// read as no more than DuckDB's rounded text could mean: a machine
+    /// smaller than the cap keeps DuckDB's default.
+    #[test]
+    fn a_bound_is_the_smaller_of_the_cap_and_the_default() {
+        let gib = 1u64 << 30;
+        // A machine whose default is below the cap keeps (just under) it.
+        let small = bounded("3.2 GiB", 8 * gib);
+        assert!(small <= 3 * gib + gib / 5 && small > 3 * gib, "{small}");
+        // One whose default is above it gets the cap.
+        assert_eq!(bounded("100.0 GiB", 8 * gib), 8 * gib);
+        assert_eq!(bounded("1.0 TiB", 100 * gib), 100 * gib);
+        assert_eq!(bounded("512 bytes", 8 * gib), 512);
+        assert_eq!(
+            bounded("117.7 MiB", 8 * gib),
+            (117.65 * (1u64 << 20) as f64) as u64
+        );
+        // A default that states no size gives the cap.
+        assert_eq!(bounded("90% of available disk space", 100 * gib), 100 * gib);
+        assert_eq!(bounded("", 7), 7);
+        assert_eq!(bounded("NaN GiB", 7), 7);
+        assert_eq!(bounded("-1.0 GiB", 7), 7);
+        assert_eq!(bounded("1e300 PiB", 7), 7);
+    }
 
     /// Reviewed: a file that appears at the name while the copy is made is
     /// neither replaced nor removed.

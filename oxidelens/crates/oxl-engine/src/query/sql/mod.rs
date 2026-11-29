@@ -101,7 +101,7 @@
 //! and the statement inside `BEGIN … ROLLBACK`. Its time limit and its
 //! cancel interrupt that connection only (DuckDB's interrupt is per
 //! connection). Memory is the instance's `memory_limit`, which every case
-//! open sets to `CASE_MEMORY_LIMIT`, with spill to the case's own temporary
+//! open bounds by `CASE_MEMORY_LIMIT`, with spill to the case's own temporary
 //! directory bounded by `CASE_SPILL_MAX`. Every case open turns extension
 //! auto-install, auto-load and community extensions off (`case::connect`), so no query
 //! can bring in code that reads the network. External access stays on and
@@ -164,11 +164,10 @@ mod on_case;
 mod walk;
 
 pub use locked::{describe, query_sql, query_sql_within};
-pub use on_case::{query_sql_on, sql_export, sql_export_guarded};
+pub use on_case::{query_sql_on, sql_export};
 
 use super::page::clip_text;
 use super::{check_offset, ISO_FORMAT};
-use crate::case::CASE_MEMORY_LIMIT;
 use crate::error::{EngineError, Result};
 use crate::listing::check_limit;
 use crate::query::CELL_CAP;
@@ -572,7 +571,7 @@ fn query_failure(e: duckdb::Error) -> EngineError {
     if message.starts_with("Out of Memory Error") {
         return EngineError::Invalid(format!(
             "the query needs more memory than a query may use here ({SQL_MEMORY_LIMIT} on the \
-             command line's path, {CASE_MEMORY_LIMIT} for the whole case in the app); narrow \
+             command line's path, the case's memory limit in the app, at most 8 GiB); narrow \
              it or aggregate it further"
         ));
     }

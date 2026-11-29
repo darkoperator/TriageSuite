@@ -98,6 +98,7 @@ pub fn export_csv_guarded<G>(
     let rows = write_guarded(
         case,
         path,
+        cancel,
         |file| write_rows(case, &scope, &order, zone_times, file, cancel),
         guard,
     )?;
@@ -111,13 +112,16 @@ pub fn export_csv_guarded<G>(
 /// every guarded export does (the grid's `export_csv_guarded`, the SQL
 /// export): `path` is checked (`check_export_target`), `write` fills
 /// `<path>.partial`, created new beside it, and returns its row count; then
-/// `guard` is taken and held across a second check and the rename over
-/// `path`. On any failure the partial file is removed and what was at
+/// `guard` is taken and held across a look at `cancel` (`cancelled` when it
+/// is set: a cancel that came while the rows were written still stops the
+/// file being published), a second check and the rename over `path`. On
+/// any failure the partial file is removed and what was at
 /// `path` is left as it was; when the partial file cannot be removed
 /// either, the error says so beside the one that ended the export.
 pub(crate) fn write_guarded<G>(
     case: &Case,
     path: &Path,
+    cancel: &AtomicBool,
     write: impl FnOnce(File) -> Result<u64>,
     guard: impl FnOnce(&Case) -> Result<G>,
 ) -> Result<u64> {
@@ -125,6 +129,9 @@ pub(crate) fn write_guarded<G>(
     let (partial, file) = create_export_partial(path)?;
     let written = write(file).and_then(|rows| {
         let held = guard(case)?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err(EngineError::Invalid("cancelled".to_string()));
+        }
         check_export_target(case, path)?;
         let renamed = std::fs::rename(&partial, path);
         drop(held);

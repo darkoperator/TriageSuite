@@ -9,9 +9,11 @@ mod common;
 use common::{analyst, loaded, n};
 use oxl_engine::{
     load_run, mark_suspicious, new_entry, query_sql, query_sql_on, sources, sql_check, sql_export,
-    sql_export_guarded, Case, EntryEdit, SqlResult, SQL_TIME_LIMIT,
+    Case, EntryEdit, SqlResult, CASE_MEMORY_LIMIT, CASE_SPILL_MAX, SQL_TIME_LIMIT,
 };
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -30,6 +32,11 @@ fn s(text: &str) -> Option<String> {
 
 fn on(case: &Case, sql: &str) -> oxl_engine::Result<SqlResult> {
     query_sql_on(case, sql, 100, 0, SQL_TIME_LIMIT, &go())
+}
+
+/// The guard of an export whose case's sources cannot change meanwhile.
+fn no_gate(_: &Case) -> oxl_engine::Result<()> {
+    Ok(())
 }
 
 fn partial(path: &Path) -> PathBuf {
@@ -402,7 +409,7 @@ fn export_writes_every_row() {
     let (d, case) = loaded();
     let path = d.path().join("rows.csv");
     let sql = "select range as n, 'v' || range as label, NULL as nothing from range(2500)";
-    assert_eq!(sql_export(&case, sql, &path, &go()).unwrap(), 2500);
+    assert_eq!(sql_export(&case, sql, &path, &go(), no_gate).unwrap(), 2500);
     let text = std::fs::read_to_string(&path).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 2501);
@@ -419,6 +426,7 @@ fn export_writes_every_row() {
         "select TIMESTAMP '2026-01-05 02:15:44' as t, [1, 2] as l",
         &times,
         &go(),
+        no_gate,
     )
     .unwrap();
     assert_eq!(rows, 1);
@@ -429,7 +437,7 @@ fn export_writes_every_row() {
 
     // Cancelled: nothing at the target, no partial file left.
     let cancelled = d.path().join("cancelled.csv");
-    let e = sql_export(&case, sql, &cancelled, &AtomicBool::new(true)).unwrap_err();
+    let e = sql_export(&case, sql, &cancelled, &AtomicBool::new(true), no_gate).unwrap_err();
     assert!(e.to_string().contains("cancelled"), "{e}");
     assert!(!cancelled.exists() && !partial(&cancelled).exists());
 
@@ -440,7 +448,7 @@ fn export_writes_every_row() {
         "select getenv('PATH')",
         "DROP TABLE ox.entry",
     ] {
-        let e = sql_export(&case, bad, &refused, &go()).unwrap_err();
+        let e = sql_export(&case, bad, &refused, &go(), no_gate).unwrap_err();
         assert_eq!(e.code(), "invalid", "{bad}: {e}");
         assert!(!refused.exists() && !partial(&refused).exists(), "{bad}");
     }
@@ -449,14 +457,14 @@ fn export_writes_every_row() {
     let run = PathBuf::from(&sources(&case).unwrap()[0].path);
     let inside = run.join("rows.csv");
     assert_eq!(
-        sql_export(&case, "select 1", &inside, &go())
+        sql_export(&case, "select 1", &inside, &go(), no_gate)
             .unwrap_err()
             .code(),
         "refused"
     );
     assert!(!inside.exists());
     assert_eq!(
-        sql_export(&case, "select 1", case.path(), &go())
+        sql_export(&case, "select 1", case.path(), &go(), no_gate)
             .unwrap_err()
             .code(),
         "refused"
@@ -473,23 +481,25 @@ fn export_stops_when_cancelled_while_it_runs() {
             std::thread::sleep(Duration::from_millis(300));
             cancel.store(true, Ordering::SeqCst);
         });
-        sql_export(&case, RUNAWAY, &path, &cancel).unwrap_err()
+        sql_export(&case, RUNAWAY, &path, &cancel, no_gate).unwrap_err()
     });
     assert!(e.to_string().contains("cancelled"), "{e}");
     assert!(!path.exists() && !partial(&path).exists());
 }
 
-/// The app holds its write gate as the export's guard, across the second
-/// check of the target and the rename. A load that made the target's folder
-/// a source before the gate was taken is seen there: the export is refused
-/// and nothing lands inside the run. The guard here is that load.
+/// A load that made the target's folder a source while the rows were
+/// written is seen by the second check, made once the guard is taken: the
+/// export is refused and nothing lands inside the run. The load is run as
+/// the guard is taken, standing for one that finished just before the app's
+/// write gate was free; that the guard is then held across the check and
+/// the rename is `an_export_holds_its_guard_across_the_rename`'s.
 #[test]
 fn an_export_refuses_a_target_a_load_made_part_of_a_source_meanwhile() {
     let (d, mut case) = loaded();
     let reader = case.try_clone().unwrap();
     let run = oxl_fixtures::app_timed(&d.path().join("later"));
     let target = run.join("rows.csv");
-    let e = sql_export_guarded(&reader, "select 1 as n", &target, &go(), |_| {
+    let e = sql_export(&reader, "select 1 as n", &target, &go(), |_| {
         load_run(&mut case, &run, &analyst())
     })
     .unwrap_err();
@@ -497,15 +507,79 @@ fn an_export_refuses_a_target_a_load_made_part_of_a_source_meanwhile() {
     assert!(!target.exists() && !partial(&target).exists());
     // The guard's own error ends the export the same way.
     let elsewhere = d.path().join("rows.csv");
-    let e = sql_export_guarded(&reader, "select 1 as n", &elsewhere, &go(), |_| {
+    let e = sql_export(&reader, "select 1 as n", &elsewhere, &go(), |_| {
         Err::<(), _>(oxl_engine::EngineError::Invalid("cancelled".into()))
     })
     .unwrap_err();
     assert!(e.to_string().contains("cancelled"), "{e}");
     assert!(!elsewhere.exists() && !partial(&elsewhere).exists());
     // With nothing in the way it lands.
-    let rows = sql_export_guarded(&reader, "select 1 as n", &elsewhere, &go(), |_| Ok(()));
+    let rows = sql_export(&reader, "select 1 as n", &elsewhere, &go(), |_| Ok(()));
     assert_eq!(rows.unwrap(), 1);
+}
+
+/// What a test's guard records when it is released: whether the export's
+/// file was already in place, i.e. whether the guard was held across the
+/// second check and the rename.
+struct Held {
+    target: PathBuf,
+    published_while_held: Rc<Cell<Option<bool>>>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.published_while_held.set(Some(self.target.exists()));
+    }
+}
+
+/// The guard is held until the file is in place: released only after the
+/// rename, never before the second check or between it and the rename.
+#[test]
+fn an_export_holds_its_guard_across_the_rename() {
+    let (d, case) = loaded();
+    let target = d.path().join("held.csv");
+    let seen = Rc::new(Cell::new(None));
+    let rows = sql_export(&case, "select 1 as n", &target, &go(), |_| {
+        assert!(!target.exists(), "published before the guard was taken");
+        Ok(Held {
+            target: target.clone(),
+            published_while_held: Rc::clone(&seen),
+        })
+    })
+    .unwrap();
+    assert_eq!(rows, 1);
+    assert_eq!(
+        seen.get(),
+        Some(true),
+        "the guard was released before the rename"
+    );
+}
+
+/// A cancel that comes once the rows are written, while the export waits
+/// for its guard, still stops the file being published.
+#[test]
+fn a_cancel_while_the_guard_is_awaited_stops_the_publish() {
+    let (d, case) = loaded();
+    let target = d.path().join("late.csv");
+    std::fs::write(
+        &target,
+        "an earlier export
+",
+    )
+    .unwrap();
+    let cancel = go();
+    let e = sql_export(&case, "select 1 as n", &target, &cancel, |_| {
+        cancel.store(true, Ordering::SeqCst);
+        Ok(())
+    })
+    .unwrap_err();
+    assert!(e.to_string().contains("cancelled"), "{e}");
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "an earlier export
+"
+    );
+    assert!(!partial(&target).exists());
 }
 
 /// A partial file the export cannot remove is reported beside the error that
@@ -515,7 +589,7 @@ fn an_export_says_when_its_partial_file_could_not_be_removed() {
     let (d, case) = loaded();
     let target = d.path().join("stuck.csv");
     let stuck = partial(&target);
-    let e = sql_export_guarded(&case, "select 1 as n", &target, &go(), |_| {
+    let e = sql_export(&case, "select 1 as n", &target, &go(), |_| {
         // Something else takes the partial file's name meanwhile, and a
         // folder with a file in it is not removed as a file.
         std::fs::remove_file(&stuck).unwrap();
@@ -587,24 +661,84 @@ fn the_extension_settings_are_off_on_every_open() {
     assert_eq!(settings(&Case::open_read_only(&path).unwrap()), OFF);
 }
 
-/// The instance's memory and spill bounds (ruling R-4a) are set on every
-/// open, not left at DuckDB's defaults (80% of memory, 90% of the free
-/// disk). Spilling into the case's own temporary directory stays allowed:
-/// loads need it.
+/// A size as DuckDB writes one (`"12.3 GiB"`), in bytes, as written; `None`
+/// for a text that states no size.
+fn shown_bytes(text: &str) -> Option<f64> {
+    let (n, unit) = text.split_once(' ')?;
+    let scale = match unit {
+        "bytes" => 1.0,
+        "KiB" => 1024.0,
+        "MiB" => 1024.0 * 1024.0,
+        "GiB" => 1024.0 * 1024.0 * 1024.0,
+        "TiB" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        _ => return None,
+    };
+    Some(n.parse::<f64>().ok()? * scale)
+}
+
+/// The instance's memory and spill bounds (ruling R-4a) are in force on
+/// every open, each no looser than its cap nor than the default DuckDB
+/// computes on this machine (read from a fresh instance). Spilling into the
+/// case's own temporary directory stays allowed: loads need it.
 #[test]
 fn the_memory_and_spill_limits_are_set_on_every_open() {
-    let (_d, case) = loaded();
-    let path = case.path().to_path_buf();
-    let limits = |case: &Case| {
-        case.scalar_text(
-            "SELECT string_agg(name || '=' || value, ',' ORDER BY name) FROM duckdb_settings()              WHERE name IN ('memory_limit', 'max_temp_directory_size')",
+    let setting = |conn: &duckdb::Connection, name: &str| -> String {
+        conn.query_row(
+            "SELECT value FROM duckdb_settings() WHERE name = ?",
+            [name],
+            |r| r.get(0),
         )
         .unwrap()
-        .unwrap()
     };
-    const SET: &str = "max_temp_directory_size=100.0 GiB,memory_limit=8.0 GiB";
-    assert_eq!(limits(&case), SET);
-    assert_eq!(limits(&case.try_clone().unwrap()), SET);
+    let fresh = duckdb::Connection::open_in_memory().unwrap();
+    let defaults = [
+        (
+            "memory_limit",
+            setting(&fresh, "memory_limit"),
+            CASE_MEMORY_LIMIT,
+        ),
+        (
+            "max_temp_directory_size",
+            setting(&fresh, "max_temp_directory_size"),
+            CASE_SPILL_MAX,
+        ),
+    ];
+    let (_d, case) = loaded();
+    let path = case.path().to_path_buf();
+    let check = |case: &Case| {
+        for (name, default, cap) in &defaults {
+            let shown = case
+                .scalar_text(&format!(
+                    "SELECT value FROM duckdb_settings() WHERE name = '{name}'"
+                ))
+                .unwrap()
+                .unwrap();
+            let in_force = shown_bytes(&shown).unwrap_or_else(|| panic!("{name} = {shown}"));
+            // Shown to one decimal: allow that rounding.
+            let slack = in_force / 100.0;
+            assert!(
+                in_force <= *cap as f64 + slack,
+                "{name} = {shown}, cap {cap}"
+            );
+            if let Some(default) = shown_bytes(default) {
+                assert!(
+                    in_force <= default + slack,
+                    "{name} = {shown}, default {default}"
+                );
+                // And not needlessly tighter than both.
+                let expected = default.min(*cap as f64);
+                assert!(
+                    in_force >= expected * 0.98,
+                    "{name} = {shown}, expected {expected}"
+                );
+            } else {
+                // DuckDB states no size until it first spills: the cap.
+                assert!(in_force >= *cap as f64 * 0.99, "{name} = {shown}");
+            }
+        }
+    };
+    check(&case);
+    check(&case.try_clone().unwrap());
     // The temporary directory is DuckDB's own beside the case, not none.
     let temp = case
         .scalar_text("SELECT value FROM duckdb_settings() WHERE name = 'temp_directory'")
@@ -612,8 +746,8 @@ fn the_memory_and_spill_limits_are_set_on_every_open() {
         .unwrap();
     assert!(temp.ends_with(".tmp"), "{temp}");
     drop(case);
-    assert_eq!(limits(&Case::open(&path).unwrap()), SET);
-    assert_eq!(limits(&Case::open_read_only(&path).unwrap()), SET);
+    check(&Case::open(&path).unwrap());
+    check(&Case::open_read_only(&path).unwrap());
 }
 
 /// The SQL statements of the repo's `docs/DuckDB.md`, in order: every
