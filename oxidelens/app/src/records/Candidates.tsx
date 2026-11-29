@@ -36,7 +36,7 @@ export default function Candidates({
   links: EntryLink[];
   slot: string;
 }): ReactNode {
-  const { change, reportError } = useShell();
+  const { change, reportError, caseEpoch } = useShell();
   // One read per entry and write generation; a new key cancels the one in flight.
   const read = useCaseRead(`candidates:${entryId}`, change.generation, (nextId) => entryCandidates(entryId, CANDIDATES, slot, nextId()), reportError);
   const [busy, setBusy] = useState(false);
@@ -44,13 +44,19 @@ export default function Candidates({
 
   const take = async (c: Candidate) => {
     if (busy) return;
+    // "Create and link" is two writes. The link belongs to the case the click was in: once another case is open (the
+    // case closed, or another entered, while the create ran), the same entry id there is another entry, so the link is
+    // not written and nothing is drawn (final review I6).
+    const epoch = caseEpoch?.() ?? 0;
+    const holds = () => (caseEpoch?.() ?? 0) === epoch;
     setBusy(true);
     setError(null);
     try {
       const id = c.existing_id ?? (await recordUpsert(specOf(c))).id;
+      if (!holds()) return;
       await recordLink(entryId, c.kind, id);
     } catch (e) {
-      if (!isStale(e)) setError({ entryId, text: messageOf(e) });
+      if (holds() && !isStale(e)) setError({ entryId, text: messageOf(e) });
     } finally {
       setBusy(false);
     }

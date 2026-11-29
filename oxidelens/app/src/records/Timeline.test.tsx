@@ -874,4 +874,26 @@ describe("the candidates after M", () => {
     await waitFor(() => expect(linked.textContent).toContain("ip 198.51.100.9"));
     expect(linked.textContent).toContain("ACME\\jdoe");
   });
+
+  // Final review I6: "Create and link" is two writes. When another case is open by the time the create answers, the
+  // link is not written: the same entry id there is another entry. Turns red if the link is sent after the case changed.
+  it("create_and_link_does_not_link_in_a_case_opened_between_the_two_writes", async () => {
+    const offer: Candidate = { kind: "ioc", ioc_type: "ip", value: "198.51.100.9", domain: null, sid: null, column: "SourceIp", existing_id: null };
+    overrideCommand("entry_candidates", async () => ({ items: [offer], truncated: false }));
+    let created: (r: unknown) => void = () => {};
+    overrideCommand("record_upsert", () => new Promise((r) => (created = r)));
+    const { user, editor } = await promoteRow3();
+    const panel = await within(editor).findByRole("region", { name: "Candidates" });
+    await user.click(await within(panel).findByRole("button", { name: "Create and link IOC ip 198.51.100.9" }));
+    await waitFor(() => expect(callsOf("record_upsert")).toHaveLength(1));
+
+    // While the create is held, the case is closed and opened again.
+    await user.click(screen.getByRole("button", { name: "Close case" }));
+    await user.click(await screen.findByRole("button", { name: /^\/cases\/acme\.case\.duckdb$/ }));
+    await screen.findByRole("tab", { name: "Overview" });
+    await act(async () => created({ kind: "ioc", id: 4, ioc_type: "ip", value: "198.51.100.9", tool: null, attack_ids: [], note: "" }));
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(callsOf("record_link")).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });
