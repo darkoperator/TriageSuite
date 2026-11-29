@@ -1171,6 +1171,17 @@ fn a_later_run_spelling_the_host_or_tool_in_another_case_replaces_the_entry() {
     );
 }
 
+/// Final review Minor (T5): the analyst-facing note of the inventory check
+/// states R-5e as it is, per host and tool, not "latest run per host".
+/// Turns red if the wrong rule is described again.
+#[test]
+fn the_inventory_notes_check_describes_the_per_host_and_tool_rule() {
+    let sql = check_query("inventory_notes");
+    assert!(!sql.contains("latest-run-per-host"), "{sql}");
+    let words = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("same tool on the -- same host replaces"), "{sql}");
+}
+
 /// The lines from `-- begin shared: <name>` to `-- end shared: <name>`, both
 /// included.
 fn shared_block<'a>(sql: &'a str, name: &str) -> &'a str {
