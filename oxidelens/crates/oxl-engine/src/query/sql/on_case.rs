@@ -3,10 +3,10 @@
 //! transaction that is rolled back. The module doc of `sql` says what it
 //! shares with the locked path and what it does not have.
 
-use super::walk::{check_catalogued, the_select};
+use super::walk::{admit, check_catalogued, the_select};
 use super::{
-    cancelled, check_request, check_text, columns_of, run_select, watched, Budget, SqlResult,
-    SQL_TIME_LIMIT_MAX,
+    cancelled, check_request, check_text, columns_of, run_select, watched, Budget, Cells,
+    SqlResult, SQL_TIME_LIMIT_MAX,
 };
 use crate::case::Case;
 use crate::error::{EngineError, Result};
@@ -40,19 +40,87 @@ pub fn query_sql_on(
     cancel: &AtomicBool,
 ) -> Result<SqlResult> {
     check_request(sql, limit, offset, time_limit)?;
-    let admitted = the_select(sql)?;
-    if cancel.load(Ordering::SeqCst) {
-        return Err(cancelled());
+    let budget = Budget::new(time_limit, Some(cancel));
+    match select_on(case, sql, limit, offset, &budget, Cells::Clipped)? {
+        Ok(result) => Ok(result),
+        Err(SqlStop::Refused(message) | SqlStop::TimeUp(message)) => {
+            Err(EngineError::Invalid(message))
+        }
+        Err(SqlStop::Cancelled) => Err(cancelled()),
+    }
+}
+
+/// How an engine-authored SELECT on the app's path ended without rows,
+/// when it was not a fault: the outcomes `query_sql_on` reports as
+/// `Invalid` that say nothing is wrong with the engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SqlStop {
+    /// The parse gate refused it (layers 1 and 2), with the walk's reason.
+    Refused(String),
+    /// It ran past its time limit, with the message saying so.
+    TimeUp(String),
+    /// `cancel` stopped it.
+    Cancelled,
+}
+
+/// `query_sql_on` for SQL the engine wrote itself (the Needs-attention
+/// checks): the same gate, connection, transaction, time limit and cancel,
+/// from offset 0, with every cell read whole. A refusal by the gate, the
+/// time limit and the cancel come back as `SqlStop`; anything else that
+/// stops the query, a binder or conversion error included, is the `Err`
+/// it is, which for engine-authored SQL is a fault of the engine.
+pub(crate) fn query_sql_engine(
+    case: &Case,
+    sql: &str,
+    limit: u32,
+    time_limit: Duration,
+    cancel: &AtomicBool,
+) -> Result<std::result::Result<SqlResult, SqlStop>> {
+    check_request(sql, limit, 0, time_limit)?;
+    let budget = Budget::new(time_limit, Some(cancel));
+    select_on(case, sql, limit, 0, &budget, Cells::Whole)
+}
+
+/// The body both share, once the request is checked: `budget` holds the
+/// time limit and the cancel flag.
+fn select_on(
+    case: &Case,
+    sql: &str,
+    limit: u32,
+    offset: u64,
+    budget: &Budget<'_>,
+    cells: Cells,
+) -> Result<std::result::Result<SqlResult, SqlStop>> {
+    let admitted = match admit(sql)? {
+        Ok(admitted) => admitted,
+        Err(refusal) => return Ok(Err(SqlStop::Refused(refusal.message))),
+    };
+    if budget.cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+        return Ok(Err(SqlStop::Cancelled));
     }
     let own = case.try_clone()?;
     let conn = own.conn();
-    let budget = Budget::new(time_limit, Some(cancel));
-    rolled_back(conn, || {
-        watched(conn, &budget, || {
+    let out = rolled_back(conn, || {
+        watched(conn, budget, || {
             check_catalogued(conn, &admitted.qualified)?;
-            run_select(conn, &admitted.select, limit, offset, &budget)
+            run_select(conn, &admitted.select, limit, offset, budget, cells)
         })
-    })
+    });
+    // `watched` and the budget's own checks end a query they stopped with
+    // exactly these two errors; a failure of the query itself is worded by
+    // `query_failure`, never as either.
+    let spent = budget.spent();
+    let stopped = cancelled();
+    match out {
+        Ok(result) => Ok(Ok(result)),
+        Err(EngineError::Invalid(m)) if matches!(&stopped, EngineError::Invalid(c) if *c == m) => {
+            Ok(Err(SqlStop::Cancelled))
+        }
+        Err(EngineError::Invalid(m)) if matches!(&spent, EngineError::Invalid(t) if *t == m) => {
+            Ok(Err(SqlStop::TimeUp(m)))
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// How many rows are written between two looks at the cancel flag, besides

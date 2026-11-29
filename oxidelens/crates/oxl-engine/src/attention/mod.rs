@@ -21,8 +21,17 @@
 //! - the conversion check is on a case below format 4, which keeps no
 //!   counts;
 //! - `cancel` was set before it finished ("cancelled");
-//! - its query was refused or ran past its time limit (the SQL path's
-//!   message).
+//! - its query was refused by the SQL gate or ran past its time limit (the
+//!   SQL path's message, ruling R-6b).
+//!
+//! Any other failure of a check's SQL (a binder or conversion error, a
+//! fault of the case) is the engine's: `attention` fails with `Internal`
+//! naming the check, never a check quietly not run. The checks read their
+//! cells whole (`query_sql_engine`), so a filter value or a note's
+//! `detail_json` is exact, not cut at the grid's cell cap.
+//!
+//! A manifest check that ran lists in `unchecked` each loaded run it could
+//! not cover, having no `run_manifest.json` (ruling R-6a).
 //!
 //! **Times follow the display zone.** Every time a finding's text shows is
 //! on `zone`'s clock (`triage_core::timestamp::zone`, through
@@ -32,10 +41,10 @@
 mod checks;
 
 use crate::case::{Case, FORMAT_4};
-use crate::catalog::{self, ColumnInfo, SqlType, TimeSemantics};
+use crate::catalog::{self, ColumnInfo, TimeSemantics};
 use crate::error::{EngineError, Result};
-use crate::notebook::starter;
-use crate::query::{check_zone, query_sql_on, SQL_TIME_LIMIT};
+use crate::notebook::{starter, NotebookQuery};
+use crate::query::{check_zone, query_sql_engine, SqlStop, SQL_TIME_LIMIT};
 use crate::view::Chip;
 use checks::{Also, Check, Ctx, Kind};
 use std::collections::BTreeSet;
@@ -130,6 +139,11 @@ pub struct CheckRun {
     /// line that counts them (over 20 log-clearing events, the record gaps
     /// past the 20 largest), or past the page the check reads.
     pub truncated: bool,
+    /// What a check that ran could not cover, one line each (ruling R-6a):
+    /// for the manifest checks, each loaded run with no `run_manifest.json`,
+    /// whose tools are unknown. Empty for every other check. A check that
+    /// could cover nothing is `not_run` instead.
+    pub unchecked: Vec<String>,
 }
 
 /// The reason a check stopped by `cancel` gives.
@@ -145,7 +159,7 @@ const CANCELLED: &str = "cancelled";
 /// anything runs; a fault of the case or the engine (a check's SQL that no
 /// longer matches its function) is an error, never a check quietly empty.
 pub fn attention(case: &Case, zone: &str, cancel: &AtomicBool) -> Result<Vec<CheckRun>> {
-    run(case, zone, cancel, &mut |_| {})
+    run(case, zone, cancel, &mut |_| {}, starter())
 }
 
 /// `attention`, calling `pause` with each check's id once it is done, before
@@ -158,7 +172,20 @@ pub fn attention_paused(
     cancel: &AtomicBool,
     pause: &mut dyn FnMut(&str),
 ) -> Result<Vec<CheckRun>> {
-    run(case, zone, cancel, pause)
+    run(case, zone, cancel, pause, starter())
+}
+
+/// `attention` over `queries` in place of the starter set: a test gives a
+/// check SQL that is refused, or that fails, and sees what each becomes.
+/// Built only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn attention_over(
+    case: &Case,
+    zone: &str,
+    cancel: &AtomicBool,
+    queries: Vec<NotebookQuery>,
+) -> Result<Vec<CheckRun>> {
+    run(case, zone, cancel, &mut |_| {}, queries)
 }
 
 fn run(
@@ -166,6 +193,7 @@ fn run(
     zone: &str,
     cancel: &AtomicBool,
     pause: &mut dyn FnMut(&str),
+    queries: Vec<NotebookQuery>,
 ) -> Result<Vec<CheckRun>> {
     check_zone(zone)?;
     let present: BTreeSet<String> = catalog::relations(case)?
@@ -174,7 +202,7 @@ fn run(
         .collect();
     let converts = converts(case, &present)?;
     let mut out = Vec::new();
-    for query in starter() {
+    for query in queries {
         let Some(id) = query.check.as_deref() else {
             continue;
         };
@@ -190,17 +218,17 @@ fn run(
             state: CheckState::Ran,
             findings: Vec::new(),
             truncated: false,
+            unchecked: Vec::new(),
         };
-        let stopped = || cancel.load(Ordering::SeqCst);
-        let unmet = if stopped() {
+        let unmet = if cancel.load(Ordering::SeqCst) {
             Some(CANCELLED.to_string())
         } else {
             unmet(case, &query.needs, check, &present)?
         };
         match unmet {
             Some(reason) => done.state = CheckState::NotRun { reason },
-            None => match query_sql_on(case, &query.sql, check.limit, 0, SQL_TIME_LIMIT, cancel) {
-                Ok(result) => {
+            None => match query_sql_engine(case, &query.sql, check.limit, SQL_TIME_LIMIT, cancel) {
+                Ok(Ok(result)) => {
                     let ctx = Ctx {
                         check: id,
                         zone,
@@ -209,16 +237,23 @@ fn run(
                     let mapped = checks::map(check, &ctx, &result)?;
                     done.findings = mapped.findings;
                     done.truncated = mapped.truncated;
+                    if check.also == Also::Manifest {
+                        done.unchecked = without_manifest(case)?;
+                    }
                 }
-                Err(_) if stopped() => {
+                Ok(Err(SqlStop::Cancelled)) => {
                     done.state = CheckState::NotRun {
                         reason: CANCELLED.to_string(),
                     };
                 }
-                // Refused by the gate, or past its time limit: the SQL
-                // path's own words, which name what to do.
-                Err(EngineError::Invalid(reason)) => done.state = CheckState::NotRun { reason },
-                Err(other) => return Err(other),
+                // Refused by the gate, or past its time limit (ruling
+                // R-6b): the SQL path's own words, which name what to do.
+                Ok(Err(SqlStop::Refused(reason) | SqlStop::TimeUp(reason))) => {
+                    done.state = CheckState::NotRun { reason };
+                }
+                // Any other failure of SQL the engine wrote is the
+                // engine's fault, never a check that could not run.
+                Err(e) => return Err(EngineError::Internal(format!("check {id} failed: {e}"))),
             },
         }
         out.push(done);
@@ -245,13 +280,16 @@ fn unmet(
         return Ok(Some(format!("the case has no {}", missing.join(", "))));
     }
     for relation in needs {
-        let all = catalog::columns(case, relation)?;
+        let all = view_columns(case, relation)?;
         let mut absent = Vec::new();
         let mut untyped = Vec::new();
         for need in check.reads.iter().filter(|n| n.relation == relation) {
-            match column(&all, need.column) {
+            let found = all
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(need.column));
+            match found {
                 None => absent.push(need.column),
-                Some(c) if !need.kind.holds(c) => {
+                Some((_, sql_type)) if !need.kind.holds(sql_type) => {
                     untyped.push(format!("{} as {}", need.column, need.kind.shown()));
                 }
                 Some(_) => {}
@@ -293,16 +331,39 @@ fn column<'a>(all: &'a [ColumnInfo], name: &str) -> Option<&'a ColumnInfo> {
     all.iter().find(|c| c.name.eq_ignore_ascii_case(name))
 }
 
+/// The columns of `relation`'s view as the check's SQL binds them, with
+/// their DuckDB types, in order. The view, not the catalog: the view is
+/// what the query reads, and holds only the columns of its active sources
+/// (a later run whose rows lack a column supersedes the run that had it).
+fn view_columns(case: &Case, relation: &str) -> Result<Vec<(String, String)>> {
+    let mut stmt = case.conn().prepare(
+        "SELECT column_name, data_type FROM information_schema.columns \
+         WHERE table_schema = 'main' AND table_name = ? ORDER BY ordinal_position",
+    )?;
+    let rows = stmt.query_map([relation], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
 impl Kind {
-    /// Whether column `c` is typed as this kind asks.
-    fn holds(&self, c: &ColumnInfo) -> bool {
-        let typed = c.typed_column.is_some();
+    /// Whether a view column of DuckDB type `sql_type` is as this kind
+    /// asks: an untyped column's view type is `VARCHAR`.
+    fn holds(&self, sql_type: &str) -> bool {
         match self {
             Kind::Any => true,
-            Kind::Timestamp => typed && c.sql_type == Some(SqlType::Timestamp),
-            Kind::Integer => {
-                typed && matches!(c.sql_type, Some(SqlType::BigInt | SqlType::UBigInt))
-            }
+            Kind::Timestamp => sql_type == "TIMESTAMP",
+            Kind::Integer => matches!(
+                sql_type,
+                "BIGINT"
+                    | "UBIGINT"
+                    | "INTEGER"
+                    | "UINTEGER"
+                    | "SMALLINT"
+                    | "USMALLINT"
+                    | "TINYINT"
+                    | "UTINYINT"
+                    | "HUGEINT"
+                    | "UHUGEINT"
+            ),
         }
     }
 
@@ -325,6 +386,35 @@ fn runs(case: &Case) -> Result<(i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?)
+}
+
+/// Each loaded run without a readable `run_manifest.json`, as a line:
+/// "run <run id> (<hosts>) has no run_manifest.json", its hosts those its
+/// datasets were loaded for. In load order.
+fn without_manifest(case: &Case) -> Result<Vec<String>> {
+    let mut stmt = case.conn().prepare(
+        "SELECT s.id, s.run_id, \
+                (SELECT string_agg(DISTINCT d.host, ', ' ORDER BY d.host) \
+                 FROM ox.source_dataset d WHERE d.source_id = s.id) \
+         FROM ox.source s \
+         WHERE s.kind = 'run' AND NOT s.removed \
+           AND NOT coalesce(s.manifest_json IS NOT NULL AND json_valid(s.manifest_json), false) \
+         ORDER BY s.id",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
+    })?;
+    rows.map(|row| {
+        let (id, run_id, hosts) = row?;
+        let run = run_id.map_or_else(|| format!("source {id}"), |r| format!("run {r}"));
+        let hosts = hosts.map_or_else(String::new, |h| format!(" ({h})"));
+        Ok(format!("{run}{hosts} has no run_manifest.json"))
+    })
+    .collect()
 }
 
 /// Whether the event log's times are UTC, and so shown on the display

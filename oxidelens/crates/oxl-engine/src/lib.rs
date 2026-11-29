@@ -31,9 +31,9 @@ pub use annot::{
     RelationMarks, RowDetail, RowOutcome, RowPlace, RowStanding, TagInfo, AGENT_ROWS_PER_CALL,
     AGENT_TAG_PREFIX, MAX_NOTE, MAX_TAG,
 };
-#[cfg(feature = "test-support")]
-pub use attention::attention_paused;
 pub use attention::{attention, CheckRun, CheckState, Finding, FindingOpen, Severity};
+#[cfg(feature = "test-support")]
+pub use attention::{attention_over, attention_paused};
 pub use case::{
     display_zone, set_display_zone, Case, CaseInfo, CaseSize, CompactReport, CASE_FORMAT,
     CASE_MEMORY_LIMIT, CASE_SPILL_MAX,

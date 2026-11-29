@@ -3,7 +3,9 @@
 //! module doc of `sql`), for a case no connection of this process holds.
 
 use super::walk::{check_catalogued, the_select, CASE_ALIAS};
-use super::{check_request, run_select, watched, Budget, Described, DescribedColumn, SqlResult};
+use super::{
+    check_request, run_select, watched, Budget, Cells, Described, DescribedColumn, SqlResult,
+};
 use super::{SQL_MEMORY_LIMIT, SQL_TIME_LIMIT};
 use crate::case::{check_format, is_lock_conflict};
 use crate::error::{EngineError, Result};
@@ -56,7 +58,14 @@ pub fn query_sql_within(
     let budget = Budget::new(time_limit, None);
     watched(&conn, &budget, || {
         check_catalogued(&conn, &admitted.qualified)?;
-        run_select(&conn, &admitted.select, limit, offset, &budget)
+        run_select(
+            &conn,
+            &admitted.select,
+            limit,
+            offset,
+            &budget,
+            Cells::Clipped,
+        )
     })
 }
 

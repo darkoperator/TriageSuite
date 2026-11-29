@@ -10,7 +10,7 @@ use super::{Finding, FindingOpen, Severity};
 use crate::error::{EngineError, Result};
 use crate::filter::{FilterNode, Leaf, Op};
 use crate::query::{SqlResult, MAX_LIMIT};
-use crate::view::{instant_range_chip, instant_shown, Chip, ChipOrigin};
+use crate::view::{instant_range_chip, instant_shown, Chip, ChipOrigin, MAX_CHIP_LABEL};
 use serde_json::Value;
 
 /// The relation the event-log checks read.
@@ -405,11 +405,13 @@ fn dataset(
     }
 }
 
-/// The equality chip `column = value`, with id `id`.
+/// The equality chip `column = value`, with id `id`: the filter holds the
+/// whole value, the label at most `MAX_CHIP_LABEL` characters of it, as
+/// the grid takes a label.
 fn equals(id: &str, column: &str, value: &str) -> Chip {
     Chip {
         id: id.to_string(),
-        label: format!("{column} = {value}"),
+        label: cut(&format!("{column} = {value}"), MAX_CHIP_LABEL),
         enabled: true,
         origin: ChipOrigin::Cell,
         filter: eq(column, value),
@@ -501,10 +503,15 @@ fn plural<'a>(n: u64, one: &'a str, many: &'a str) -> &'a str {
 
 /// `text` cut to `QUOTE_MAX` characters, an ellipsis marking a cut.
 fn quote(text: &str) -> String {
-    if text.chars().count() <= QUOTE_MAX {
+    cut(text, QUOTE_MAX)
+}
+
+/// `text` cut to `max` characters (at least 1), an ellipsis marking a cut.
+fn cut(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
         return text.to_string();
     }
-    let mut cut: String = text.chars().take(QUOTE_MAX - 1).collect();
+    let mut cut: String = text.chars().take(max.saturating_sub(1)).collect();
     cut.push('…');
     cut
 }
@@ -622,7 +629,8 @@ fn record_gap(ctx: &Ctx<'_>, rows: &[Row<'_>]) -> Result<Vec<Finding>> {
             let missing = r.count("missing")?;
             let mut chips = vec![equals("attention-file", "SourceFile", file)];
             let mut text = format!(
-                "{file} on {host}: {missing} {} missing after record {} (the next is {})",
+                "{} on {host}: {missing} {} missing after record {} (the next is {})",
+                quote(file),
                 plural(missing, "record", "records"),
                 r.text("after_record")?,
                 r.text("next_record")?,

@@ -164,6 +164,7 @@ mod on_case;
 mod walk;
 
 pub use locked::{describe, query_sql, query_sql_within};
+pub(crate) use on_case::{query_sql_engine, SqlStop};
 pub use on_case::{query_sql_on, sql_export};
 
 use super::page::clip_text;
@@ -620,14 +621,25 @@ fn columns_of(conn: &Connection, select: &str) -> Result<(Vec<String>, Vec<Strin
     Ok((columns, types))
 }
 
+/// How a result's cells are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cells {
+    /// Cut to `CELL_CAP` characters, as every caller's page is.
+    Clipped,
+    /// Whole: the engine's own checks, whose cells become filter values
+    /// and dialog text that must be exact. Their pages are a few rows.
+    Whole,
+}
+
 /// `select` (an admitted SELECT) on `conn`: up to `limit` rows from
-/// `offset`, every cell as text, within `budget`.
+/// `offset`, every cell as text, read as `cells` says, within `budget`.
 fn run_select(
     conn: &Connection,
     select: &str,
     limit: u32,
     offset: u64,
     budget: &Budget<'_>,
+    cells_read: Cells,
 ) -> Result<SqlResult> {
     let (columns, types) = columns_of(conn, select)?;
     // The page binds the SELECT again, and a bind runs to its end however
@@ -654,7 +666,10 @@ fn run_select(
             } else {
                 format!("CAST({c} AS VARCHAR)")
             };
-            format!("left({text}, {})", CELL_CAP + 1)
+            match cells_read {
+                Cells::Clipped => format!("left({text}, {})", CELL_CAP + 1),
+                Cells::Whole => text,
+            }
         })
         .collect();
     let sql = format!(
@@ -692,7 +707,10 @@ fn run_select(
         }
         let mut row = Vec::with_capacity(width);
         for i in 0..width {
-            let (text, clipped) = clip_text(r.get(i)?);
+            let (text, clipped) = match cells_read {
+                Cells::Clipped => clip_text(r.get(i)?),
+                Cells::Whole => (r.get(i)?, false),
+            };
             out.cells_clipped |= clipped;
             row.push(text);
         }
@@ -886,7 +904,8 @@ mod tests {
             let conn = Connection::open_in_memory().unwrap();
             conn.execute_batch("CALL enable_logging('QueryLog');")
                 .unwrap();
-            let e = run_select(&conn, "SELECT 42 AS answer", 10, 0, &budget).unwrap_err();
+            let e = run_select(&conn, "SELECT 42 AS answer", 10, 0, &budget, Cells::Clipped)
+                .unwrap_err();
             assert!(e.to_string().contains(says), "{e}");
             conn.execute_batch("CALL disable_logging();").unwrap();
             let ran: Vec<String> = conn

@@ -40,6 +40,7 @@ pub use sql::{
     DescribedColumn, SqlCheck, SqlResult, SQL_MEMORY_LIMIT, SQL_TEXT_MAX, SQL_TIME_LIMIT,
     SQL_TIME_LIMIT_MAX,
 };
+pub(crate) use sql::{query_sql_engine, SqlStop};
 pub use stack::{stack, Stack, StackOrder, StackRow};
 
 use crate::case::Case;

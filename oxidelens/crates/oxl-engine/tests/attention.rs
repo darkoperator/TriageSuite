@@ -4,10 +4,10 @@
 
 mod common;
 
-use common::analyst;
+use common::{analyst, copy_tree};
 use oxl_engine::{
-    attention, attention_paused, count_view, load_file, load_run, Case, CheckRun, CheckState, Chip,
-    FileOptions, Finding, FindingOpen, GridState, Severity,
+    attention, attention_over, attention_paused, count_view, load_file, load_run, starter, Case,
+    CheckRun, CheckState, Chip, FileOptions, Finding, FindingOpen, GridState, Severity,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -556,4 +556,149 @@ fn a_cancelled_attention_returns_what_ran() {
     // Set before the call, nothing runs, and every check says so.
     let runs = attention(&case, "UTC", &AtomicBool::new(true)).unwrap();
     assert!(runs.iter().all(|r| reason(r) == "cancelled"));
+}
+
+#[test]
+fn a_check_whose_sql_fails_is_an_engine_fault_and_a_refused_one_is_not_run() {
+    let (_d, case) = attention_case();
+    let with = |id: &str, sql: &str| {
+        starter()
+            .into_iter()
+            .map(|mut q| {
+                if q.check.as_deref() == Some(id) {
+                    q.sql = sql.to_string();
+                }
+                q
+            })
+            .collect::<Vec<_>>()
+    };
+    // A binder error in engine-authored SQL: Internal, naming the check,
+    // never "not run".
+    let broken = with(
+        "log_cleared",
+        "SELECT no_such_column AS host FROM evtxtriage_events",
+    );
+    match attention_over(&case, "UTC", &go(), broken) {
+        Err(oxl_engine::EngineError::Internal(m)) => {
+            assert!(m.contains("log_cleared"), "{m}");
+            assert!(m.contains("no_such_column"), "{m}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // A conversion error is the engine's too.
+    let converting = with(
+        "conversion_failures",
+        "SELECT 'r' AS relation, 'c' AS \"column\", CAST('x' AS BIGINT) AS failures",
+    );
+    assert!(matches!(
+        attention_over(&case, "UTC", &go(), converting),
+        Err(oxl_engine::EngineError::Internal(_))
+    ));
+    // A refusal by the gate is a check that could not run, with its reason.
+    let refused = with("undeclared_zone", "SELECT * FROM read_csv('C:/x.csv')");
+    let runs = attention_over(&case, "UTC", &go(), refused).unwrap();
+    let run = check(&runs, "undeclared_zone");
+    assert!(reason(run).contains("read_csv"), "{}", reason(run));
+    assert_eq!(check(&runs, "log_cleared").state, CheckState::Ran);
+}
+
+/// `attention_run` with WS01's `Security.evtx` path made `path_chars`
+/// characters long and its inventory warning given `warning_tail` more.
+fn long_values_case(path_chars: usize, warning_tail: &str) -> (tempfile::TempDir, Case, String) {
+    let d = tempfile::tempdir().unwrap();
+    let built = oxl_fixtures::attention_run(&d.path().join("built"));
+    let root = d.path().join("run");
+    copy_tree(&built, &root);
+    let short = r"C:\Windows\System32\winevt\Logs\Security.evtx";
+    let long = format!(
+        r"C:\{}\Security.evtx",
+        // `C:\`, the directory, then `\Security.evtx`.
+        "d".repeat(path_chars - r"C:\".len() - r"\Security.evtx".len())
+    );
+    assert_eq!(long.chars().count(), path_chars);
+    let evtx = root.join("Processed-WS01-20260120000000/EventLogs/evtx.csv");
+    let text = std::fs::read_to_string(&evtx).unwrap();
+    std::fs::write(&evtx, text.replace(short, &long)).unwrap();
+    let inventory = root.join("duckdb/datasets.json");
+    let text = std::fs::read_to_string(&inventory).unwrap();
+    let skipped = "1 file was skipped: no header";
+    assert!(text.contains(skipped));
+    std::fs::write(
+        &inventory,
+        text.replace(skipped, &format!("{skipped}{warning_tail}")),
+    )
+    .unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(&mut case, &root, &analyst()).unwrap();
+    (d, case, long)
+}
+
+#[test]
+fn long_values_open_whole_with_labels_capped() {
+    // Both past the SQL page's 2,000-character cell cap.
+    let tail = format!(" {}", "x".repeat(3_000));
+    let (_d, case, long) = long_values_case(2_500, &tail);
+    let runs = run_all(&case, "UTC");
+
+    let gap = &findings(&runs, "record_gap")[0];
+    let (relation, host, chips, _, _) = dataset(gap);
+    let file_chip = &chips[0];
+    // The label is cut to what the grid takes; the filter keeps the whole
+    // path, so the chips still select records 4 and 8.
+    assert!(file_chip.label.chars().count() <= oxl_engine::MAX_CHIP_LABEL);
+    assert!(file_chip.label.ends_with('…'), "{}", file_chip.label);
+    let oxl_engine::FilterNode::Leaf(leaf) = &file_chip.filter else {
+        panic!("{:?}", file_chip.filter);
+    };
+    assert_eq!(leaf.value, serde_json::Value::String(long.clone()));
+    assert_eq!(rows_opened(&case, relation, host, chips), 2);
+    assert!(gap.text.chars().count() < 600, "{}", gap.text.len());
+
+    // The note's dialog text is the whole entry, exactly as the run held it.
+    let warning = &findings(&runs, "inventory_notes")[1];
+    let FindingOpen::Inventory { detail_json, .. } = &warning.open else {
+        panic!("{:?}", warning.open);
+    };
+    assert_eq!(
+        detail_json,
+        &format!("\"EvtxTriage / events: 1 file was skipped: no header{tail}\"")
+    );
+    assert!(warning.text.chars().count() < 400, "{}", warning.text.len());
+}
+
+#[test]
+fn a_run_without_a_manifest_is_listed_as_unchecked() {
+    let (d, mut case) = attention_case();
+    for id in ["tool_failed", "tool_empty"] {
+        assert!(check(&run_all(&case, "UTC"), id).unchecked.is_empty());
+    }
+    // A second run, with no run_manifest.json.
+    load_run(
+        &mut case,
+        &oxl_fixtures::two_hosts(&d.path().join("plain")),
+        &analyst(),
+    )
+    .unwrap();
+    let runs = run_all(&case, "UTC");
+    for id in ["tool_failed", "tool_empty"] {
+        let run = check(&runs, id);
+        assert_eq!(run.state, CheckState::Ran, "{id}");
+        assert_eq!(
+            run.unchecked,
+            ["run 20260101000000-aaaa (SRV01, WS01) has no run_manifest.json"],
+            "{id}"
+        );
+    }
+    // The first run's tools still report.
+    assert_eq!(findings(&runs, "tool_failed").len(), 1);
+    // The later run superseded both hosts' event logs with rows that have
+    // no EventRecordId: the view lacks it, whatever the catalog keeps.
+    assert_eq!(
+        reason(check(&runs, "record_gap")),
+        "evtxtriage_events has no EventRecordId"
+    );
+    // Only the manifest checks fill it.
+    for run in runs.iter().filter(|r| !r.check.starts_with("tool_")) {
+        assert!(run.unchecked.is_empty(), "{}", run.check);
+    }
 }
