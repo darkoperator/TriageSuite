@@ -697,14 +697,56 @@ describe("find everywhere", () => {
       }
       await settle();
       expect(runs).toHaveLength(2);
-      // The refresh stays as Cancel left it: what had arrived, stopped.
-      expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
-      expect(within(results()).getByText("2026-01-04 21:13:58.204000")).toBeInTheDocument();
+      // Review round 5: what was drawn before the change stays drawn. The lines are A's, not the one the refresh had
+      // streamed nor those of its late answer, and the footer says the refresh stopped and how far it had got.
+      expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3", "ext_hayabusa_csv_timeline Details WS01 1"]);
+      expect(within(results()).queryByText("2026-01-04 21:13:58.204000")).toBeNull();
       expect(within(results()).queryByText("LateColumn")).toBeNull();
-      expect(footer()).toHaveTextContent("stopped after 1 of 4 datasets");
+      expect(footer()).toHaveTextContent("the case changed: finding again stopped after 1 of 4 datasets");
       expect(within(footer()).queryByRole("button", { name: "Cancel" })).toBeNull();
     },
   );
+
+  // Review round 5: Cancel of a refresh that is running never changes which lines are drawn. They stay A's, from before
+  // the change, and the footer says so: first while the refresh has drawn nothing, then when its cancelled answer
+  // comes with a partial result. An ordinary find cancelled mid-stream keeps its own lines, as
+  // `cancel_keeps_what_arrived_and_says_stopped` pins.
+  it("cancel_of_a_running_refresh_keeps_the_lines_drawn_before_the_change", async () => {
+    const user = await openCase();
+    const runs = holdFind();
+    await find(user, IP);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    await act(async () => runs[0].answer(whole));
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    const lines = ["evtxtriage_events RemoteHost WS01 3", "ext_hayabusa_csv_timeline Details WS01 1"];
+    expect(resultLines()).toEqual(lines);
+    await act(async () => {
+      await mockCall("display_zone_set", { zone: "America/New_York" });
+    });
+    await waitFor(() => expect(runs).toHaveLength(2));
+    const refresh = runs[1].queryId;
+    await waitFor(() => expect(footer()).toHaveTextContent("the case changed: finding again…"));
+
+    // The refresh has streamed nothing yet: Cancel does not empty the table.
+    await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(refresh));
+    await waitFor(() => expect(within(footer()).queryByRole("button", { name: "Cancel" })).toBeNull());
+    expect(resultLines()).toEqual(lines);
+    expect(footer()).toHaveTextContent("the case changed: finding again stopped before any dataset was searched");
+
+    // Its cancelled answer: the footer says how far it got, and its partial hits do not take the place of A's lines.
+    const partial: FindHit = { ...hitsOf("evtxtriage_events")[0], column: "PartialColumn", count: 9 };
+    await act(async () =>
+      runs[1].answer({ hits: [partial], searched: ["evtxtriage_events"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true }),
+    );
+    await waitFor(() => expect(footer()).toHaveTextContent("the case changed: finding again stopped after 1 of 4 datasets"));
+    expect(resultLines()).toEqual(lines);
+    expect(within(results()).queryByText("PartialColumn")).toBeNull();
+    // What the lines are is still said: A's own account, from before the change, with the hosts it did not see.
+    expect(footer()).toHaveTextContent("before the change: 4 hits in 2 datasets");
+    expect(footer()).toHaveTextContent("SRV01: not seen");
+    expect(runs).toHaveLength(2);
+  });
 
   // Review F3: Escape closes a picker and gives focus back to the button that opened it.
   it("escape_closes_the_hosts_picker_and_focus_returns_to_its_button", async () => {

@@ -65,14 +65,18 @@ describe("find lifecycle", () => {
       const cancelled = after([...events, { type: "cancel" }]);
       expect(["stopping", "stopped"], name).toContain(cancelled.life.phase);
       const drawn = drawnOf(cancelled.life)!.id;
-      // Every order of three late events: each step asks for nothing, and the run on screen is still the same one.
+      const own = runOf(cancelled.life)!.id;
+      // Every order of three late events: each step asks for nothing, and the run on screen is still the same one. The
+      // one thing that may take its place is the cancelled run's own whole answer, when the cancel reached it finished.
       for (const first of late) {
         for (const second of late) {
           for (const third of late) {
             let life = cancelled.life;
             for (const e of [first, second, third]) {
               const next = step(life, e);
-              if (next.commands.length > 0 || drawnOf(next.life)?.id !== drawn || (next.life.phase !== "stopping" && next.life.phase !== "stopped")) {
+              const shown = drawnOf(next.life);
+              const sameRun = shown?.id === drawn || (shown?.id === own && shown.result?.cancelled === false);
+              if (next.commands.length > 0 || !sameRun || (next.life.phase !== "stopping" && next.life.phase !== "stopped")) {
                 throw new Error(`${name}, then Cancel, then ${JSON.stringify([first, second, third])}: ${JSON.stringify(next)}`);
               }
               life = next.life;
@@ -81,6 +85,61 @@ describe("find lifecycle", () => {
         }
       }
     }
+  });
+
+  // Turns red if stopping a run that was asked again drops `held` (the round-5 finding: Cancel during a running refresh
+  // switched the tab from A's drawn result to the refresh's partial or empty one).
+  it("a_stopped_refresh_keeps_what_was_drawn_before_it", () => {
+    const refreshing = after(beforeCancel["completed A asked again, running"]).life;
+    expect(refreshing).toMatchObject({ phase: "running", run: { id: "A2" }, held: { id: "A" } });
+
+    // running -> stopping: A is still held, and still what is drawn, though the refresh has streamed a hit of its own.
+    const stopping = step(refreshing, { type: "cancel" }).life;
+    expect(stopping).toMatchObject({ phase: "stopping", run: { id: "A2", hits: [{ relation: "streamed" }] }, held: { id: "A" } });
+    expect(drawnOf(stopping)!.id).toBe("A");
+    // stopping -> stopped, by the engine's cancelled answer: the refresh has how far it got; A is still drawn.
+    const settled = step(stopping, { type: "answer", id: "A2", result: result(true) }).life;
+    expect(settled).toMatchObject({ phase: "stopped", run: { id: "A2", searched: 1, total: 4, result: { cancelled: true } }, held: { id: "A" } });
+    expect(drawnOf(settled)!.id).toBe("A");
+    // stopping -> stopped, by a refusal or a change of the case in place of that answer: the same.
+    const otherEndings: LifeEvent[] = [{ type: "refused", id: "A2", reason: null }, { type: "refused", id: "A2", reason: "in words" }, changed];
+    for (const e of otherEndings) {
+      const ended = step(stopping, e).life;
+      expect(ended, JSON.stringify(e)).toMatchObject({ phase: "stopped", run: { id: "A2" }, held: { id: "A" } });
+      expect(drawnOf(ended)!.id, JSON.stringify(e)).toBe("A");
+    }
+    // The one ending that replaces A: the refresh's whole answer, which is what it was asked for.
+    const whole = step(stopping, { type: "answer", id: "A2", result: result(false) }).life;
+    expect(whole).toMatchObject({ phase: "stopped", run: { id: "A2", result: { cancelled: false } }, held: null });
+    expect(drawnOf(whole)!.id).toBe("A2");
+
+    // A refresh the engine cut short, or stopped without words, with no Cancel pressed: A stays drawn too.
+    for (const e of [{ type: "answer", id: "A2", result: result(true) }, { type: "refused", id: "A2", reason: null }] satisfies LifeEvent[]) {
+      const ended = step(refreshing, e).life;
+      expect(ended, JSON.stringify(e)).toMatchObject({ phase: "stopped", run: { id: "A2" }, held: { id: "A" } });
+    }
+    // Cancel while the refresh still converts its bounds, and while it waits, out of date again, for the next summary.
+    const ranged2: LifeEvent[] = [
+      { type: "start", id: "A", inputs: ranged, zone: "UTC" },
+      { type: "converted", id: "A", utc: "2026-01-05T02:15:00.000000Z" },
+      { type: "converted", id: "A", utc: "2026-01-05T02:16:00.999999Z" },
+      { type: "answer", id: "A", result: result(false) },
+      changed,
+      { type: "summary", zone: "America/New_York", id: "A2" },
+    ];
+    expect(after(ranged2).life).toMatchObject({ phase: "converting", run: { id: "A2" }, held: { id: "A" } });
+    expect(after([...ranged2, { type: "cancel" }]).life).toMatchObject({ phase: "stopped", run: { id: "A2" }, held: { id: "A" } });
+    expect(after([...beforeCancel["completed A asked again, out of date again"], { type: "cancel" }]).life).toMatchObject({
+      phase: "stopped", run: { id: "A2" }, held: { id: "A" },
+    });
+
+    // An ordinary run has nothing held: cancelled mid-stream, it keeps showing what it has streamed.
+    const ordinary = step(after(beforeCancel["A running"]).life, { type: "cancel" }).life;
+    expect(ordinary).toMatchObject({ phase: "stopping", run: { id: "A", hits: [{ relation: "streamed" }] }, held: null });
+    expect(drawnOf(ordinary)!.id).toBe("A");
+    expect(step(ordinary, { type: "answer", id: "A", result: result(true) }).life).toMatchObject({
+      phase: "stopped", run: { id: "A", hits: [{ relation: "answered" }] }, held: null,
+    });
   });
 
   // Turns red if Cancel leaves a call in flight: it must cancel the run's calls where it has any.

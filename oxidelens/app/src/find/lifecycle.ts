@@ -12,7 +12,8 @@
 //   awaiting-summary  a change of the case made the run out of date: its calls are stopped and nothing of it is drawn
 //                     any more; it is asked again when the summary arrives, in the zone that summary gives.
 //   stopping          the analyst pressed Cancel while it ran: the engine's last account (what it searched) is awaited.
-//   stopped           ended by Cancel (or cancelled under it). Final: only a new find leaves it.
+//   stopped           ended by Cancel (or cancelled under it). Final: only a new find leaves it. When the stopped run
+//                     was one asked again, the run drawn before it is still `held`, and still what is drawn.
 //   done              the engine's whole answer is drawn. A change of the case, or a summary in another zone than the
 //                     one it asked in (ruling R-13c), asks it again.
 //   refused           the engine refused or failed it, in its words. Final.
@@ -22,7 +23,9 @@
 // - An engine event is taken only for the run in the phase that waits for it: a time bound while converting, progress
 //   while running, the answer while running or stopping. Any other (a superseded run's, an out-of-date one's, a stopped
 //   one's) changes nothing, so it is never drawn.
-// - While a run asked again loads, the run drawn before it is `held` and stays on screen until the fresh one settles.
+// - While a run asked again loads, the run drawn before it is `held` and stays on screen until the fresh one settles
+//   with an answer of its own. Stopping the fresh run is not that: Cancel never changes which run is drawn. Only the
+//   fresh run's whole answer (or its refusal in words) takes the place of what is held.
 // - Cancel is final. It stops what is in flight and leaves `stopping` or `stopped`, and neither takes a summary or a
 //   change of the case: nothing asks a cancelled run again, whatever arrives afterwards and in whatever order.
 import type { FindHit } from "../contract/generated/FindHit";
@@ -67,8 +70,9 @@ export type Life =
   | { phase: "running"; run: Run; held: Run | null }
   /** `run` is the out-of-date run the summary will ask again; `held`, when set, is what is drawn instead of it. */
   | { phase: "awaiting-summary"; run: Run; held: Run | null }
-  | { phase: "stopping"; run: Run }
-  | { phase: "stopped"; run: Run }
+  /** `held`, in both: the run drawn before the stopped one was asked in its place; it stays what is drawn. */
+  | { phase: "stopping"; run: Run; held: Run | null }
+  | { phase: "stopped"; run: Run; held: Run | null }
   | { phase: "done"; run: Run }
   | { phase: "refused"; run: Run };
 
@@ -105,9 +109,8 @@ export const IDLE: Life = { phase: "idle" };
 
 /** The run the phase is about; null before the first find. */
 export const runOf = (life: Life): Run | null => (life.phase === "idle" ? null : life.run);
-/** The run kept on screen while the one asked again in its place loads. */
-export const heldOf = (life: Life): Run | null =>
-  life.phase === "converting" || life.phase === "running" || life.phase === "awaiting-summary" ? life.held : null;
+/** The run kept on screen while the one asked again in its place loads, and after that one is stopped. */
+export const heldOf = (life: Life): Run | null => (life.phase === "idle" || life.phase === "done" || life.phase === "refused" ? null : life.held);
 /** What is drawn. */
 export const drawnOf = (life: Life): Run | null => heldOf(life) ?? runOf(life);
 
@@ -157,6 +160,12 @@ const answered = (run: Run, result: FindResult): Run => ({
   ...run, hits: result.hits, noHit: result.no_hit, searched: result.searched.length, total: result.total, result,
 });
 
+/**
+ * `run` stopped. The run drawn before it (`held`) stays drawn, unless `run` has the engine's whole answer after all (the
+ * stop reached a find that had finished): that answer is what it was asked again for, and it is drawn.
+ */
+const stopped = (run: Run, held: Run | null): Life => ({ phase: "stopped", run, held: run.result !== null && !run.result.cancelled ? null : held });
+
 /** What `event` makes of `life`, and the backend calls that follow. An event `life` does not wait for returns it as it is. */
 export function step(life: Life, event: LifeEvent): Step {
   switch (event.type) {
@@ -170,13 +179,13 @@ export function step(life: Life, event: LifeEvent): Step {
     case "cancel":
       switch (life.phase) {
         case "converting":
-          // Nothing was searched: what is drawn stays, and the bound's answer, whatever it is, is no longer waited for.
-          return { life: { phase: "stopped", run: life.held ?? life.run }, commands: stops(life) };
+          // Nothing was searched, and the bound's answer, whatever it is, is no longer waited for.
+          return { life: stopped(life.run, life.held), commands: stops(life) };
         case "running":
-          return { life: { phase: "stopping", run: life.run }, commands: stops(life) };
+          return { life: { phase: "stopping", run: life.run, held: life.held }, commands: stops(life) };
         case "awaiting-summary":
-          // Nothing runs: the run that was to be asked again is dropped, and what is drawn stays.
-          return same({ phase: "stopped", run: life.held ?? life.run });
+          // Nothing runs: the run is not asked again.
+          return same(stopped(life.run, life.held));
         default:
           return same(life);
       }
@@ -189,8 +198,8 @@ export function step(life: Life, event: LifeEvent): Step {
         case "done":
           return same({ phase: "awaiting-summary", run: life.run, held: null });
         case "stopping":
-          // The account still awaited is of the case as it was: it is not drawn. What arrived stays, stopped.
-          return same({ phase: "stopped", run: life.run });
+          // The account still awaited is of the case as it was: it is not taken. What is drawn stays, stopped.
+          return same(stopped(life.run, life.held));
         default:
           return same(life);
       }
@@ -233,12 +242,16 @@ export function step(life: Life, event: LifeEvent): Step {
     case "answer":
       if ((life.phase !== "running" && life.phase !== "stopping") || life.run.id !== event.id) return same(life);
       // An answer the engine cut short is a stopped find, whoever stopped it; one awaited after Cancel is too.
-      return same({ phase: life.phase === "stopping" || event.result.cancelled ? "stopped" : "done", run: answered(life.run, event.result) });
+      return same(
+        life.phase === "stopping" || event.result.cancelled
+          ? stopped(answered(life.run, event.result), life.held)
+          : { phase: "done", run: answered(life.run, event.result) },
+      );
 
     case "refused":
       if (!(inFlight(life) || life.phase === "stopping") || life.run.id !== event.id) return same(life);
       // After Cancel, or stopped without words: a stopped find, never an error.
-      if (life.phase === "stopping" || event.reason === null) return same({ phase: "stopped", run: life.run });
+      if (life.phase === "stopping" || event.reason === null) return same(stopped(life.run, life.held));
       return same({ phase: "refused", run: { ...life.run, error: event.reason } });
   }
 }

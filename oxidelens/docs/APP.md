@@ -263,10 +263,12 @@ and waiting for the summary to be asked again, stopping, stopped, done or
 refused. Every event goes through its `step` (the analyst's find and Cancel,
 a converted bound, progress, the answer, a refusal, `case-changed`, the
 shell's summary), which alone decides what the run becomes and which calls
-follow; `find/runner.ts` makes the calls. Two of its rules: an engine event
+follow; `find/runner.ts` makes the calls. Three of its rules: an engine event
 is taken only for the run in the phase that waits for it, so a late one is
-never drawn, and Cancel is final, so nothing that arrives afterwards asks a
-cancelled find again. Change a rule there, not in the tab.
+never drawn; Cancel is final, so nothing that arrives afterwards asks a
+cancelled find again; and Cancel never changes which run is drawn, so a
+refresh stopped mid-stream leaves the lines from before the change, which
+the footer says. Change a rule there, not in the tab.
 
 **`schema_describe`** is bounded as the Overview is (ruling R-11e): the
 views of the first `MAX_LIMIT` relations by name and the case's own tables,

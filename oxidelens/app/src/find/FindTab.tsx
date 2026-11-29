@@ -32,7 +32,7 @@ import { useShell } from "../shell/context";
 import { findTitle, type Tab } from "../shell/tabs";
 import { displaySafe } from "../text";
 import Popover from "../grid/Popover";
-import { heldOf, runOf, type Inputs } from "./lifecycle";
+import { heldOf, runOf, type Inputs, type Run } from "./lifecycle";
 import { allHitsTab, hitRowsTab } from "./open";
 import { FindRunner } from "./runner";
 import "./find.css";
@@ -47,6 +47,9 @@ const PREVIEW_ROWS = 8;
  */
 const KEEPS_DATA: ReadonlySet<string> = new Set(["marks", "tags", "notes", "entries", "records", "views", "notebook"]);
 const MODES: ReadonlyArray<readonly [FindMode, string]> = [["exact", "exact"], ["contains", "contains"], ["subnet24", "/24"]];
+/** How far a stopped run got, in the footer's words. */
+const stoppedAt = (run: Run) =>
+  run.total === null ? "stopped before any dataset was searched" : `stopped after ${fmt(run.searched)} of ${fmt(run.total)} datasets`;
 
 /** A counter that rises with each `case-changed` that can move the data a find reads (as the Overview's). */
 function useDataEpoch(change: { generation: number; kinds: string[] }): number {
@@ -184,11 +187,17 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   const searching = life.phase === "converting" || life.phase === "running";
   /** The case changed under what is drawn, and it is being asked again (or will be, once the summary arrives). */
   const refreshing = life.phase === "awaiting-summary" || (searching && held !== null);
+  const ended = life.phase === "stopping" || life.phase === "stopped";
   /**
-   * Cancel ended it short of a whole answer. A stopped run that has one is drawn as whole: Cancel reached a find that
-   * had finished, or dropped the refresh of a completed one, whose answer stays as it was.
+   * A run asked again was stopped: what is drawn is still the run from before the change (`held`), and the footer says
+   * the lines are from then.
    */
-  const stoppedEarly = (life.phase === "stopping" || life.phase === "stopped") && done?.cancelled !== false;
+  const refreshStopped = ended && held !== null;
+  /**
+   * Cancel ended what is drawn short of a whole answer. A stopped run that has one is drawn as whole: Cancel reached a
+   * find that had finished, or dropped the refresh of a completed one before it started, whose answer stays as it was.
+   */
+  const stoppedEarly = ended && !refreshStopped && done?.cancelled !== false;
   const hitRelations = new Set((view?.hits ?? []).map((h) => h.relation)).size;
   const noHitOpenDefault = done !== null && done.hits.length === 0;
   const [noHitOpen, setNoHitOpen] = useState(false);
@@ -224,13 +233,12 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
     } else {
       const notSeen = done?.hosts_not_seen ?? [];
       const head = stoppedEarly
-        ? view.total === null
-          ? "stopped before any dataset was searched"
-          : `stopped after ${fmt(view.searched)} of ${fmt(view.total)} datasets`
+        ? stoppedAt(view)
         : hitCount === 0
           ? `No hit in ${plural(view.searched, "dataset", "datasets")} searched`
           : `${plural(hitCount, "hit", "hits")} in ${plural(hitRelations, "dataset", "datasets")}`;
-      footer = (
+      /** What is drawn, in words: how it ended, the datasets with no hit, the hosts not seen. */
+      const account = (
         <>
           {head}
           {view.noHit.length > 0 && (
@@ -246,6 +254,22 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
           {done !== null && ` · ${notSeen.length === 0 ? "every host searched was seen" : `${notSeen.map((h) => displaySafe(h)).join(", ")}: not seen`}`}
         </>
       );
+      // A stopped refresh: the note stays, with how far the refresh got, so the lines are known to be from before the
+      // change; their own account follows when the run they are from had its whole answer.
+      footer =
+        refreshStopped && run !== null ? (
+          <>
+            {`the case changed: finding again ${stoppedAt(run)}`}
+            {done !== null && (
+              <>
+                {" · before the change: "}
+                {account}
+              </>
+            )}
+          </>
+        ) : (
+          account
+        );
     }
   }
 
