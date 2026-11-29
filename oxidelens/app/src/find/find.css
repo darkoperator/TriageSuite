@@ -14,12 +14,10 @@
 .find-toggle-on { background: var(--raised-2); border-color: var(--line-faint); color: var(--text); }
 .find-go { white-space: nowrap; }
 
-/* The hosts and time pickers: a small panel under their button, not modal (Escape closes it). */
+/* The hosts and time pickers: the grid's popover under their button (Escape or a press outside closes it). */
 .find-pop { position: relative; }
-.find-popover {
-  position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; display: flex; flex-direction: column; gap: 6px; min-width: 220px;
-  max-height: 320px; overflow: auto; padding: 8px 10px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 6px;
-}
+/* Under the grid's popover rules (placed under its button, focus in and back): a little more room. */
+.find-popover { gap: 6px; min-width: 220px; overflow: auto; padding: 8px 10px; }
 .find-check { display: flex; align-items: center; gap: 6px; font: var(--cell-font); white-space: nowrap; }
 .find-field { display: flex; flex-direction: column; gap: 2px; color: var(--muted); }
 .find-field input { font: var(--cell-font); }

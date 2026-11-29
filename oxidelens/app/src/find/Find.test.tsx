@@ -12,6 +12,7 @@ import type { FindResult } from "../contract/generated/FindResult";
 import type { GridState } from "../contract/generated/GridState";
 import type { MergedSource } from "../contract/generated/MergedSource";
 import { MAX_ACTION_ROWS } from "../contract/generated/limits";
+import { mockCall } from "../mock/backend";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
 import { findRowIdsIp, findRunIp, zoneToUtc } from "../test/fixtures";
@@ -356,7 +357,7 @@ describe("find everywhere", () => {
     await screen.findByRole("tab", { name: "Find", selected: true });
     await user.type(within(findPanel()).getByRole("textbox", { name: "Find value" }), IP);
     await user.click(within(findPanel()).getByRole("button", { name: "time: any ▾" }));
-    const range = within(findPanel()).getByRole("group", { name: "Time range" });
+    const range = within(findPanel()).getByRole("dialog", { name: "Time range" });
     await user.type(within(range).getByRole("textbox", { name: "From" }), "2026-01-05 02:15:00");
     await user.type(within(range).getByRole("textbox", { name: "To" }), "2026-01-05 02:16:00");
     await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
@@ -376,5 +377,98 @@ describe("find everywhere", () => {
     await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
     await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("happened twice in Europe/Madrid"));
     expect(callsOf("find_run")).toHaveLength(1);
+  });
+
+  // Review F1: Cancel while the time range is still being converted stops the conversion too, and the run says it
+  // stopped, whatever the conversion answers afterwards.
+  it("cancel_during_the_time_conversion_stops_it_and_says_stopped", async () => {
+    const user = await openCase();
+    let refuse!: (e: unknown) => void;
+    overrideCommand("zone_to_utc", () => new Promise((_resolve, reject) => (refuse = reject)));
+    await user.click(screen.getByRole("button", { name: "Find…" }));
+    await screen.findByRole("tab", { name: "Find", selected: true });
+    await user.type(within(findPanel()).getByRole("textbox", { name: "Find value" }), IP);
+    await user.click(within(findPanel()).getByRole("button", { name: "time: any ▾" }));
+    await user.type(within(within(findPanel()).getByRole("dialog", { name: "Time range" })).getByRole("textbox", { name: "From" }), "2026-01-05 02:15:00");
+    await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(callsOf("zone_to_utc")).toHaveLength(1));
+    const conversion = (callsOf("zone_to_utc")[0].args as { queryId: string }).queryId;
+
+    await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(footer()).toHaveTextContent("stopped before any dataset was searched"));
+    await waitFor(() => expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(conversion));
+    // The held conversion's late refusal is not drawn, and nothing is searched.
+    await act(async () => refuse({ code: "invalid", message: "not a time the clock showed" }));
+    await settle();
+    expect(within(findPanel()).queryByRole("alert")).toBeNull();
+    expect(footer()).toHaveTextContent("stopped before any dataset was searched");
+    expect(callsOf("find_run")).toHaveLength(0);
+  });
+
+  // Review F2: a new display zone mid-run drops the run in flight (its later progress and answer are never drawn),
+  // keeps what is drawn, and draws the fresh run's answer when it comes.
+  it("a_zone_change_mid_run_drops_the_old_run_and_draws_the_fresh_answer", async () => {
+    const user = await openCase();
+    const runs = holdFind();
+    await find(user, IP);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    const old = runs[0].queryId;
+    await progress(old, "evtxtriage_events", hitsOf("evtxtriage_events"), 1);
+    expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
+
+    await act(async () => {
+      await mockCall("display_zone_set", { zone: "America/New_York" });
+    });
+    await waitFor(() => expect(runs).toHaveLength(2));
+    const fresh = runs[1].queryId;
+    expect((callsOf("find_run")[1].args as { zone: string }).zone).toBe("America/New_York");
+    expect(runs[1].request).toEqual(runs[0].request);
+    expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(old);
+    // What is drawn stays while the fresh run loads.
+    expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
+
+    // The old run's late progress and answer are never drawn.
+    const late: FindHit = { ...hitsOf("ext_hayabusa_csv_timeline")[0], column: "LateColumn" };
+    await progress(old, "ext_hayabusa_csv_timeline", [late], 2);
+    await act(async () => runs[0].answer({ ...whole, hits: [...whole.hits, late] }));
+    await settle();
+    expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
+
+    // The fresh answer replaces it.
+    const shown: FindHit = { ...hitsOf("evtxtriage_events")[0], first_shown: "2026-01-04 21:13:58.204000" };
+    await progress(fresh, "evtxtriage_events", [shown], 1);
+    await act(async () => runs[1].answer({ ...whole, hits: [shown, ...hitsOf("ext_hayabusa_csv_timeline")] }));
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3", "ext_hayabusa_csv_timeline Details WS01 1"]);
+    expect(within(results()).getByText("2026-01-04 21:13:58.204000")).toBeInTheDocument();
+    expect(within(results()).queryByText("LateColumn")).toBeNull();
+    expect(runs).toHaveLength(2); // one fresh run for the one change
+  });
+
+  // Review F3: Escape closes a picker and gives focus back to the button that opened it.
+  it("escape_closes_the_hosts_picker_and_focus_returns_to_its_button", async () => {
+    const user = await openCase();
+    await user.click(screen.getByRole("button", { name: "Find…" }));
+    await screen.findByRole("tab", { name: "Find", selected: true });
+    const button = within(findPanel()).getByRole("button", { name: "Hosts: all 2 ▾" });
+    await user.click(button);
+    const picker = within(findPanel()).getByRole("dialog", { name: "Hosts" });
+    await waitFor(() => expect(picker.contains(document.activeElement)).toBe(true));
+    await user.keyboard("{Escape}");
+    expect(within(findPanel()).queryByRole("dialog", { name: "Hosts" })).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it("escape_closes_the_time_picker_and_focus_returns_to_its_button", async () => {
+    const user = await openCase();
+    await user.click(screen.getByRole("button", { name: "Find…" }));
+    await screen.findByRole("tab", { name: "Find", selected: true });
+    const button = within(findPanel()).getByRole("button", { name: "time: any ▾" });
+    await user.click(button);
+    const picker = within(findPanel()).getByRole("dialog", { name: "Time range" });
+    await waitFor(() => expect(within(picker).getByRole("textbox", { name: "From" })).toHaveFocus());
+    await user.keyboard("{Escape}");
+    expect(within(findPanel()).queryByRole("dialog", { name: "Time range" })).toBeNull();
+    expect(button).toHaveFocus();
   });
 });

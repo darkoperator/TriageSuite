@@ -11,9 +11,10 @@
 // (an empty one, one too long, a /24 of anything but an IPv4 address) and the screen shows its reason: it judges no
 // value itself. Every text from the case goes through `displaySafe`; every time is the engine's `_shown` text.
 //
-// A write to the case keeps what is drawn: a change that can move the data (a load, a catalog change, the zone) says
-// the lines may be out of date and offers to find again; the preview of the merged list follows every write.
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+// A write to the case keeps what is drawn: a change that can move the data (a load, a catalog change) or a new display
+// zone stops the find in flight, whose later progress and answer are then never drawn, and asks again for the same
+// inputs; the lines on screen stay until the fresh answer replaces them (step 3's F6). The preview follows every write.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { findRowIds, findRun, isCmdError, markSet, mergedPage, newQueryId, onFindProgress, queryCancel, zoneToUtc } from "../api";
 import type { FindHit } from "../contract/generated/FindHit";
 import type { FindMode } from "../contract/generated/FindMode";
@@ -30,6 +31,7 @@ import { useCaseRead } from "../records/useCaseRead";
 import { useShell } from "../shell/context";
 import { findTitle, type Tab } from "../shell/tabs";
 import { displaySafe } from "../text";
+import Popover from "../grid/Popover";
 import { allHitsTab, hitRowsTab } from "./open";
 import "./find.css";
 
@@ -37,8 +39,11 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 const plural = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? one : many}`;
 /** How many rows of the merged list the tab previews under its actions (screen 04). */
 const PREVIEW_ROWS = 8;
-/** The `case-changed` kinds that move nothing a find reads: the analyst's own notes on the data. */
-const KEEPS_DATA: ReadonlySet<string> = new Set(["marks", "tags", "notes", "entries", "records", "views", "notebook"]);
+/**
+ * The `case-changed` kinds that move nothing a find reads: the analyst's own notes on the data, and the display zone,
+ * which the tab follows through the summary's zone itself (the event comes before the summary that carries it).
+ */
+const KEEPS_DATA: ReadonlySet<string> = new Set(["marks", "tags", "notes", "entries", "records", "views", "notebook", "display_zone"]);
 const MODES: ReadonlyArray<readonly [FindMode, string]> = [["exact", "exact"], ["contains", "contains"], ["subnet24", "/24"]];
 
 /** What the analyst asked for, as typed (the time range in the display zone). */
@@ -67,8 +72,6 @@ interface Run {
   stopped: boolean;
   /** The engine's refusal or failure, in words. */
   error: string | null;
-  /** The data epoch it was asked at: a later one means the case moved under it. */
-  epoch: number;
 }
 
 /** A counter that rises with each `case-changed` that can move the data a find reads (as the Overview's). */
@@ -85,10 +88,6 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   const zone = summary.display_zone;
   const slot = `tab:${tab.id}:find`;
   const dataEpoch = useDataEpoch(change);
-  const epochRef = useRef(dataEpoch);
-  useEffect(() => {
-    epochRef.current = dataEpoch;
-  });
 
   // ---- inputs ---------------------------------------------------------------------------------------------------------
   const opened = tab.find?.value ?? "";
@@ -99,17 +98,29 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [timeOpen, setTimeOpen] = useState(false);
+  const hostsButton = useRef<HTMLButtonElement>(null);
+  const timeButton = useRef<HTMLButtonElement>(null);
+  const closeHosts = useCallback(() => setHostsOpen(false), []);
+  const closeTime = useCallback(() => setTimeOpen(false), []);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // ---- the run ------------------------------------------------------------------------------------------------------------
   const [run, setRun] = useState<Run | null>(null);
+  /** While a fresh run asked for by a change of the case or the zone loads, the run drawn before it (step 3's F6). */
+  const [held, setHeld] = useState<Run | null>(null);
+  const runRef = useRef(run);
+  useEffect(() => {
+    runRef.current = run;
+  });
   /** What the last action said: a confirmation, or the engine's refusal. A new find clears it. */
   const [action, setAction] = useState<{ note: string | null; error: string | null } | null>(null);
 
   /** The find on screen: progress and answers for any other id are never drawn. */
   const currentId = useRef<string | null>(null);
-  /** The find still running, if any: the one a newer find or leaving stops. */
-  const runningId = useRef<string | null>(null);
+  /** The ids of the current run's calls still in flight (its conversions, its find): what a stop cancels. */
+  const inflight = useRef(new Set<string>());
+  /** Rises with each new run: an action's answer for an earlier one is not drawn. */
+  const actionSeq = useRef(0);
 
   const onProgress = useCallback((p: FindProgress) => {
     if (p.queryId !== currentId.current) return;
@@ -134,12 +145,12 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
     };
   }, [onProgress]);
 
-  /** Stops the running find, if any (its answer, cancelled, is dropped when it is no longer the one shown). */
+  /** Stops what the current run has in flight (its answers are dropped once it is no longer the one shown). */
   const stopRunning = useCallback(() => {
-    const id = runningId.current;
-    if (id === null) return;
-    runningId.current = null;
-    void queryCancel([id]).catch((e: unknown) => {
+    const ids = [...inflight.current];
+    inflight.current.clear();
+    if (ids.length === 0) return;
+    void queryCancel(ids).catch((e: unknown) => {
       if (!isStale(e)) reportError(e);
     });
   }, [reportError]);
@@ -148,20 +159,34 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
     stopRunning();
   }, [stopRunning]);
 
-  /** Runs a find for these inputs: the bounds converted first, then the stream. */
+  /**
+   * Runs a find for these inputs: the bounds converted first, then the stream. With `keep` (the case or the zone changed
+   * under the run on screen) what is drawn stays until this run settles.
+   */
   const start = useCallback(
-    async (input: Inputs) => {
+    async (input: Inputs, keep = false) => {
       stopRunning();
       const id = newQueryId();
       currentId.current = id;
-      runningId.current = id;
+      actionSeq.current++;
       const mine = () => currentId.current === id;
-      setRun({ queryId: id, inputs: input, request: null, hits: [], noHit: [], searched: 0, total: null, result: null, stopped: false, error: null, epoch: epochRef.current });
+      const prev = runRef.current;
+      setHeld((h) => (keep ? (h ?? (prev !== null && (prev.hits.length > 0 || prev.result !== null) ? prev : null)) : null));
+      setRun({ queryId: id, inputs: input, request: null, hits: [], noHit: [], searched: 0, total: null, result: null, stopped: false, error: null });
       setAction(null);
       renameTab?.(tab.id, findTitle(input.value));
+      /** One call of this run, tracked so a stop cancels it. */
+      const track = async <T,>(qid: string, call: (qid: string) => Promise<T>): Promise<T> => {
+        inflight.current.add(qid);
+        try {
+          return await call(qid);
+        } finally {
+          inflight.current.delete(qid);
+        }
+      };
       const fail = (e: unknown) => {
         if (!mine()) return;
-        runningId.current = null;
+        setHeld(null);
         if (isCmdError(e) && e.code === "interrupted") setRun((r) => (r?.queryId === id ? { ...r, stopped: true } : r));
         else if (!isStale(e)) setRun((r) => (r?.queryId === id ? { ...r, error: messageOf(e) } : r));
       };
@@ -170,7 +195,7 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
         const bounds: Array<string | null> = [null, null];
         for (const [i, text] of [input.from, input.to].entries()) {
           if (text === "") continue;
-          bounds[i] = await zoneToUtc(text, zone, i === 1, `${slot}:time`);
+          bounds[i] = await track(newQueryId(), (qid) => zoneToUtc(text, zone, i === 1, `${slot}:time`, qid));
           if (!mine()) return;
         }
         request = { value: input.value, mode: input.mode, hosts: input.hosts, from: bounds[0], to: bounds[1] };
@@ -182,9 +207,9 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
         return;
       }
       try {
-        const result = await findRun(request, zone, slot, id);
+        const result = await track(id, (qid) => findRun(request, zone, slot, qid));
         if (!mine()) return;
-        runningId.current = null;
+        setHeld(null);
         setRun((r) =>
           r?.queryId === id ? { ...r, hits: result.hits, noHit: result.no_hit, searched: result.searched.length, total: result.total, result } : r,
         );
@@ -204,6 +229,18 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   useEffect(() => {
     if (opened !== "") void startRef.current({ value: opened, mode: "exact", hosts: [], from: "", to: "" });
   }, [opened]);
+  // A change that can move what the find read, or a new display zone (its `_shown` times): the run in flight is
+  // stopped and dropped, and the same inputs are asked again while what is drawn stays. A run the analyst stopped, or
+  // one the engine refused, is left as it is.
+  const changeKey = `${dataEpoch}|${zone}`;
+  const seenChange = useRef(changeKey);
+  useEffect(() => {
+    if (seenChange.current === changeKey) return;
+    seenChange.current = changeKey;
+    const r = runRef.current;
+    if (r === null || r.error !== null || r.stopped || r.result?.cancelled === true) return;
+    void startRef.current(r.inputs, true);
+  }, [changeKey]);
   const focused = useRef(false);
   useEffect(() => {
     if (!active || focused.current) return;
@@ -211,12 +248,20 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
     inputRef.current?.focus();
   }, [active]);
 
+  /**
+   * Cancel: everything the run has in flight is stopped. While its bounds are still being converted nothing was
+   * searched, so it is stopped here and the conversion's answer, whatever it is, is never drawn; once the find runs, the
+   * engine answers what it searched, cancelled.
+   */
   const cancel = () => {
-    const id = runningId.current;
-    if (id === null) return;
-    void queryCancel([id]).catch((e: unknown) => {
-      if (!isStale(e)) reportError(e);
-    });
+    const r = runRef.current;
+    if (r === null) return;
+    if (r.request === null) {
+      currentId.current = null;
+      setHeld(null);
+      setRun((x) => (x?.queryId === r.queryId ? { ...x, stopped: true } : x));
+    }
+    stopRunning();
   };
 
   // ---- the actions ----------------------------------------------------------------------------------------------------
@@ -229,15 +274,17 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       live.current = false;
     };
   }, []);
-  const request = run?.request ?? null;
-  const done = run?.result ?? null;
-  const hitCount = (run?.hits ?? []).reduce((n, h) => n + h.count, 0);
+  /** What is drawn: the held run while a fresh one loads, else the current one. */
+  const view = held ?? run;
+  const request = view?.request ?? null;
+  const done = view?.result ?? null;
+  const hitCount = (view?.hits ?? []).reduce((n, h) => n + h.count, 0);
 
   /** Mark all hits suspicious: the engine names the rows (refusing past the cap, with the count), then one write. */
   const markAll = async () => {
-    if (!run || !request || marking) return;
-    const id = run.queryId;
-    const mine = () => live.current && currentId.current === id;
+    if (!request || marking) return;
+    const seq = actionSeq.current;
+    const mine = () => live.current && actionSeq.current === seq;
     setMarking(true);
     setAction(null);
     try {
@@ -255,7 +302,7 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   };
 
   // ---- the merged list's first rows, re-read on every write while the last answer stays up ------------------------------
-  const previewBase = done !== null && request !== null && run !== null ? `${run.queryId}|${zone}` : null;
+  const previewBase = done !== null && request !== null && view !== null ? `${view.queryId}|${zone}` : null;
   const preview = useCaseRead<Listing<MergedView>>(
     active ? previewBase : null,
     change.generation,
@@ -265,32 +312,25 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
   const shownPreview = preview !== null && preview.base === previewBase ? preview : null;
 
   // ---- drawing -------------------------------------------------------------------------------------------------------------
-  const running = run !== null && run.result === null && run.error === null && !run.stopped;
-  const stoppedEarly = run !== null && (run.stopped || run.result?.cancelled === true);
-  const hitRelations = new Set((run?.hits ?? []).map((h) => h.relation)).size;
+  const running = view !== null && view.result === null && view.error === null && !view.stopped;
+  const stoppedEarly = view !== null && (view.stopped || view.result?.cancelled === true);
+  const hitRelations = new Set((view?.hits ?? []).map((h) => h.relation)).size;
   const noHitOpenDefault = done !== null && done.hits.length === 0;
   const [noHitOpen, setNoHitOpen] = useState(false);
   const showNoHit = noHitOpen || noHitOpenDefault;
-  const stale = run !== null && run.epoch !== dataEpoch;
   const highlighted = request !== null && (highlight ?? []).includes(request.value);
   const allOfThem = request === null ? null : allHitsTab(request);
 
   const time = (shown: string | null, semantics: FindHit["time_semantics"]) =>
     shown === null ? "—" : `${displaySafe(shown)}${semantics !== null && semantics !== "utc" ? " ?tz" : ""}`;
 
-  const onPopoverKey = (e: KeyboardEvent, close: () => void) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    e.stopPropagation();
-    close();
-  };
 
   let footer: ReactNode = null;
-  if (run !== null && run.error === null) {
+  if (view !== null && view.error === null) {
     if (running) {
       footer = (
         <>
-          {run.total === null ? "searching…" : `searching ${fmt(run.searched)} of ${fmt(run.total)}`}
+          {view.total === null ? "searching…" : `searching ${fmt(view.searched)} of ${fmt(view.total)}`}
           {" · "}
           <button type="button" className="link-button" onClick={cancel}>Cancel</button>
         </>
@@ -298,18 +338,18 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
     } else {
       const notSeen = done?.hosts_not_seen ?? [];
       const head = stoppedEarly
-        ? run.total === null
+        ? view.total === null
           ? "stopped before any dataset was searched"
-          : `stopped after ${fmt(run.searched)} of ${fmt(run.total)} datasets`
+          : `stopped after ${fmt(view.searched)} of ${fmt(view.total)} datasets`
         : hitCount === 0
-          ? `No hit in ${plural(run.searched, "dataset", "datasets")} searched`
+          ? `No hit in ${plural(view.searched, "dataset", "datasets")} searched`
           : `${plural(hitCount, "hit", "hits")} in ${plural(hitRelations, "dataset", "datasets")}`;
       footer = (
         <>
           {head}
-          {run.noHit.length > 0 && (
+          {view.noHit.length > 0 && (
             <>
-              {` · ${plural(run.noHit.length, "dataset", "datasets")} searched with no hit `}
+              {` · ${plural(view.noHit.length, "dataset", "datasets")} searched with no hit `}
               {!noHitOpenDefault && (
                 <button type="button" className="link-button" aria-expanded={showNoHit} onClick={() => setNoHitOpen((o) => !o)}>
                   {showNoHit ? "list ▴" : "list ▾"}
@@ -318,6 +358,7 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
             </>
           )}
           {done !== null && ` · ${notSeen.length === 0 ? "every host searched was seen" : `${notSeen.map((h) => displaySafe(h)).join(", ")}: not seen`}`}
+          {held !== null && " · the case changed: finding again…"}
         </>
       );
     }
@@ -328,7 +369,7 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       <div className="find-head">
         <h2>Find everywhere</h2>
         <span className="find-tagline">one value, every dataset, every host</span>
-        {run !== null && run.total !== null && <span className="find-counter">{`${fmt(run.searched)} of ${plural(run.total, "dataset", "datasets")} searched`}</span>}
+        {view !== null && view.total !== null && <span className="find-counter">{`${fmt(view.searched)} of ${plural(view.total, "dataset", "datasets")} searched`}</span>}
       </div>
 
       <form
@@ -356,11 +397,11 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
           ))}
         </span>
         <span className="find-pop">
-          <button type="button" className="find-toggle" aria-expanded={hostsOpen} onClick={() => setHostsOpen((o) => !o)}>
+          <button ref={hostsButton} type="button" className="find-toggle" aria-expanded={hostsOpen} onClick={() => setHostsOpen((o) => !o)}>
             {hosts.length === 0 ? `Hosts: all ${fmt(summary.hosts.length)} ▾` : `Hosts: ${fmt(hosts.length)} of ${fmt(summary.hosts.length)} ▾`}
           </button>
           {hostsOpen && (
-            <div className="find-popover" role="group" aria-label="Hosts" onKeyDown={(e) => onPopoverKey(e, () => setHostsOpen(false))}>
+            <Popover label="Hosts" anchor={hostsButton} onClose={closeHosts} className="find-popover">
               {summary.hosts.map((h) => (
                 <label key={h} className="find-check">
                   <input
@@ -373,15 +414,15 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
               ))}
               {summary.hosts.length === 0 && <p className="find-note">The case names no host.</p>}
               <button type="button" className="link-button" onClick={() => setHosts([])}>every host</button>
-            </div>
+            </Popover>
           )}
         </span>
         <span className="find-pop">
-          <button type="button" className="find-toggle" aria-expanded={timeOpen} onClick={() => setTimeOpen((o) => !o)}>
+          <button ref={timeButton} type="button" className="find-toggle" aria-expanded={timeOpen} onClick={() => setTimeOpen((o) => !o)}>
             {from === "" && to === "" ? "time: any ▾" : `time: ${from === "" ? "…" : displaySafe(from)} to ${to === "" ? "…" : displaySafe(to)} ▾`}
           </button>
           {timeOpen && (
-            <div className="find-popover" role="group" aria-label="Time range" onKeyDown={(e) => onPopoverKey(e, () => setTimeOpen(false))}>
+            <Popover label="Time range" anchor={timeButton} onClose={closeTime} className="find-popover">
               <label className="find-field">
                 From
                 <input type="text" value={from} placeholder="YYYY-MM-DD HH:MM:SS" spellCheck={false} onChange={(e) => setFrom(e.target.value)} />
@@ -392,21 +433,13 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
               </label>
               <p className="find-note">{`Times are in ${displaySafe(zone)}, both included. Datasets with no primary time are left out of a range.`}</p>
               <button type="button" className="link-button" onClick={() => (setFrom(""), setTo(""))}>any time</button>
-            </div>
+            </Popover>
           )}
         </span>
         <button type="submit" className="find-go">Find</button>
       </form>
 
-      {run?.error != null && <p role="alert" className="find-error">{displaySafe(run.error)}</p>}
-      {stale && (
-        <p className="find-note">
-          {"The case changed since this find. "}
-          <button type="button" className="link-button" onClick={() => void start(run.inputs)}>
-            Find again
-          </button>
-        </p>
-      )}
+      {view?.error != null && <p role="alert" className="find-error">{displaySafe(view.error)}</p>}
 
       <div className="find-panel">
         <table className="find-table" aria-label="Find results">
@@ -422,7 +455,7 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
             </tr>
           </thead>
           <tbody>
-            {(run?.hits ?? []).map((h) => {
+            {(view?.hits ?? []).map((h) => {
               const rows = hitRowsTab(h);
               return (
                 <tr key={`${h.relation}\u0000${h.column}\u0000${h.host ?? ""}`}>
@@ -442,16 +475,16 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
             })}
           </tbody>
         </table>
-        {run === null && <p className="find-note find-pad">Type a value and press Enter: every dataset of the case is searched, on every host.</p>}
+        {view === null && <p className="find-note find-pad">Type a value and press Enter: every dataset of the case is searched, on every host.</p>}
         <p className="find-footer" role="status" aria-label="Find progress">{footer}</p>
-        {showNoHit && run !== null && run.noHit.length > 0 && (
+        {showNoHit && view !== null && view.noHit.length > 0 && (
           <ul className="find-nohit" aria-label="Datasets with no hit">
-            {run.noHit.map((r) => <li key={r}>{displaySafe(r)}</li>)}
+            {view.noHit.map((r) => <li key={r}>{displaySafe(r)}</li>)}
           </ul>
         )}
       </div>
 
-      {done !== null && request !== null && run!.hits.length > 0 && (
+      {done !== null && request !== null && view!.hits.length > 0 && (
         <>
           <div className="find-actions">
             <button type="button" className="find-primary" onClick={() => allOfThem && openScoped(allOfThem)}>Open all hits as one time-ordered tab</button>

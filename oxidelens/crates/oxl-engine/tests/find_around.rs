@@ -1400,56 +1400,160 @@ fn find_hits_show_their_times_on_the_display_zone() {
     assert_eq!(e.code(), "invalid");
 }
 
-/// Each hit's rows, opened by its `open` chips in its relation's grid.
-fn opened_rows(case: &oxl_engine::Case, hit: &oxl_engine::FindHit) -> u64 {
+/// The ids of the rows a hit's `open` chips select in its relation's grid.
+fn opened_ids(case: &oxl_engine::Case, hit: &oxl_engine::FindHit) -> Vec<i64> {
     let state: oxl_engine::GridState = serde_json::from_value(serde_json::json!({
         "relation": hit.relation,
         "chips": hit.open,
     }))
     .unwrap();
-    oxl_engine::count_view(case, &state).unwrap().rows
+    // Every row the chips select, and no more: the count bounds the range read.
+    assert_eq!(
+        oxl_engine::count_view(case, &state).unwrap().rows,
+        hit.count,
+        "{hit:?}"
+    );
+    let mut ids = oxl_engine::row_ids_at(case, &state, &[(0, hit.count - 1)]).unwrap();
+    ids.sort_unstable();
+    ids
 }
 
-/// Ruling R-13b: a hit's `open` chips select exactly the rows it counts,
-/// for an exact, a contains and a /24 find, with and without a host or
-/// time scope, and on a relation with no host column.
+/// The SQL test, written here and not taken from the engine, that a row of
+/// `hit`'s relation is one of the rows `f` counts for it: its cell in the
+/// hit's column matches (exact or contains without regard to case, or the
+/// /24's boundary regex of ruling Q9), its host is the hit's (NULL for
+/// none), and its primary time is within the find's bounds.
+fn expected_sql(case: &oxl_engine::Case, f: &FindRequest, hit: &oxl_engine::FindHit) -> String {
+    let q = |s: &str| {
+        assert!(!s.contains('\''), "{s}");
+        format!("'{s}'")
+    };
+    let id = |s: &str| format!("\"{s}\"");
+    let cols = oxl_engine::columns(case, &hit.relation).unwrap();
+    let info = oxl_engine::relation(case, &hit.relation).unwrap();
+    let text = |name: &str| {
+        cols.iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .text_column
+            .clone()
+    };
+    let cell = format!("CAST({} AS VARCHAR)", id(&text(&hit.column)));
+    let mut tests = vec![match f.mode {
+        FindMode::Exact => format!("lower({cell}) = lower({})", q(&f.value)),
+        FindMode::Contains => format!("instr(lower({cell}), lower({})) > 0", q(&f.value)),
+        FindMode::Subnet24 => {
+            let prefix = f.value.rsplit_once('.').unwrap().0.replace('.', r"\.");
+            format!(
+                r"regexp_matches({cell}, '(^|[^0-9.]){prefix}\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])($|[^0-9.])')"
+            )
+        }
+    }];
+    if let Some(h) = &info.host_column {
+        let host = format!("CAST({} AS VARCHAR)", id(&text(h)));
+        tests.push(match &hit.host {
+            Some(v) => format!("{host} = {}", q(v)),
+            None => format!("{host} IS NULL"),
+        });
+    }
+    if let Some(time) = &info.primary_time {
+        let typed = cols
+            .iter()
+            .find(|c| &c.name == time)
+            .and_then(|c| c.typed_column.clone());
+        for (bound, cmp) in [(&f.from, ">="), (&f.to, "<=")] {
+            if let Some(b) = bound {
+                let typed = typed
+                    .as_deref()
+                    .expect("a bounded find searches typed times only");
+                tests.push(format!(
+                    "{} {cmp} CAST({} AS TIMESTAMP)",
+                    id(typed),
+                    q(b.trim_end_matches('Z'))
+                ));
+            }
+        }
+    }
+    tests.join(" AND ")
+}
+
+/// Ruling R-13b and review F4: a hit's `open` chips select exactly the rows
+/// it counts, compared row by row with a test written independently here,
+/// for an exact, a contains and a /24 find, with and without a host or time
+/// scope, across two hosts with the same number of rows in one column (so a
+/// chip that picked the other host would still match the count), and on a
+/// relation with no host column.
 #[test]
 fn a_hits_open_chips_select_exactly_its_rows() {
+    let check = |case: &oxl_engine::Case, f: &FindRequest| {
+        let r = find(case, f, "UTC", &mut |_| true).unwrap();
+        assert!(!r.hits.is_empty(), "{f:?} found nothing");
+        for hit in &r.hits {
+            let opened = opened_ids(case, hit);
+            assert_eq!(opened.len() as u64, hit.count, "{f:?}: {hit:?}");
+            let test = expected_sql(case, f, hit);
+            let rel = format!("\"{}\"", hit.relation);
+            assert_eq!(
+                n(case, &format!("SELECT count(*) FROM {rel} WHERE {test}")) as u64,
+                hit.count,
+                "{f:?}: {test}"
+            );
+            for row in &opened {
+                assert_eq!(
+                    n(
+                        case,
+                        &format!("SELECT count(*) FROM {rel} WHERE _ox_row = {row} AND {test}")
+                    ),
+                    1,
+                    "{f:?}: row {row}: {test}"
+                );
+            }
+        }
+        r
+    };
     let (_d, case) = loaded();
     let mut scoped = req("203.0.113.7", FindMode::Contains);
     scoped.from = Some("2026-01-05T02:15:00Z".into());
     scoped.to = Some("2026-01-05T02:16:00Z".into());
     let mut by_host = req("svc_backup", FindMode::Exact);
     by_host.hosts = s(&["SRV01"]);
-    let finds = [
+    for f in [
         req("svc_backup", FindMode::Exact),
         req("203.0.113.7", FindMode::Contains),
         req("203.0.113.7", FindMode::Subnet24),
         scoped,
         by_host,
-    ];
-    for f in &finds {
-        let r = find(&case, f, "UTC", &mut |_| true).unwrap();
-        assert!(!r.hits.is_empty(), "{f:?} found nothing");
-        for hit in &r.hits {
-            assert_eq!(opened_rows(&case, hit), hit.count, "{f:?}: {hit:?}");
-        }
+    ] {
+        check(&case, &f);
     }
+    // Two hosts with two rows each in one column: each host's chips open its own two rows, not the other's.
+    let r = check(&case, &req("Logon", FindMode::Contains));
+    let equal: Vec<_> = r
+        .hits
+        .iter()
+        .filter(|h| h.column == "MapDescription")
+        .collect();
+    assert_eq!(
+        equal
+            .iter()
+            .map(|h| (h.host.as_deref(), h.count))
+            .collect::<Vec<_>>(),
+        [(Some("SRV01"), 2), (Some("WS01"), 2)]
+    );
+    let (a, b) = (opened_ids(&case, equal[0]), opened_ids(&case, equal[1]));
+    assert!(a.iter().all(|id| !b.contains(id)), "{a:?} {b:?}");
+
     // A /24 opens what it matches and not its lookalikes, on a relation
-    // with no host column.
+    // with no host column: rows 1 and 4, not 2, 3 or 5.
     let (_d, net) = csv_case(
         "net",
         "id,v\n1,x 203.0.113.250:443\n2,1203.0.113.7\n3,203.0.113.256\n4,(203.0.113.9)\n5,203.0.113.7.5\n",
     );
-    let r = find(
-        &net,
-        &req("203.0.113.7", FindMode::Subnet24),
-        "UTC",
-        &mut |_| true,
-    )
-    .unwrap();
+    let r = check(&net, &req("203.0.113.7", FindMode::Subnet24));
     assert_eq!(r.hits.len(), 1);
-    assert_eq!(r.hits[0].count, 2);
     assert!(r.hits[0].open.iter().all(|c| c.id != "find-host"));
-    assert_eq!(opened_rows(&net, &r.hits[0]), 2);
+    assert_eq!(
+        opened_ids(&net, &r.hits[0]),
+        ids_of(&net, "net_csv", &["1", "4"])
+    );
 }
