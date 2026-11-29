@@ -496,6 +496,9 @@ describe("find everywhere", () => {
   }
 
   // Review round 3: a refresh waiting on the summary never replaces a find the analyst started after the change.
+  // Review round 3 and ruling R-13c: a refresh waiting on the summary never restarts A over a find B the analyst started
+  // after the change; B, asked in the old zone, is asked again in the new one when the summary gives it, and B's
+  // old-zone answer is not drawn after that.
   it("a_find_started_in_the_gap_is_not_replaced_by_the_pending_refresh", async () => {
     const { user, runs, summary } = await inTheGap();
     const a = runs[0].queryId;
@@ -506,24 +509,37 @@ describe("find everywhere", () => {
     await waitFor(() => expect(runs).toHaveLength(2));
     const b = runs[1].queryId;
     expect(runs[1].request.value).toBe("WS01");
-
-    // The summary answers: A is not asked again, and B stays the find on screen.
-    await act(async () => summary.release());
-    await settle();
-    expect(runs).toHaveLength(2);
-    expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).not.toContain(b);
-    expect(screen.getByRole("tab", { name: "Find: WS01", selected: true })).toBeInTheDocument();
-
-    // A's late events are not drawn; B's are.
-    await progress(a, "ext_hayabusa_csv_timeline", hitsOf("ext_hayabusa_csv_timeline"), 2);
-    await act(async () => runs[0].answer(whole));
+    expect((callsOf("find_run")[1].args as { zone: string }).zone).toBe("UTC"); // the new zone is not known yet
     const mine: FindHit = { ...hitsOf("evtxtriage_events")[0], column: "Computer", count: 7 };
     await progress(b, "evtxtriage_events", [mine], 1);
+    expect(resultLines()).toEqual(["evtxtriage_events Computer WS01 7"]);
+
+    // The summary answers with the new zone: B (not A) is asked again in it, and B's old-zone run is stopped.
+    await act(async () => summary.release());
+    await waitFor(() => expect(runs).toHaveLength(3));
+    const b2 = runs[2].queryId;
+    expect(runs[2].request).toEqual(runs[1].request);
+    expect((callsOf("find_run")[2].args as { zone: string }).zone).toBe("America/New_York");
+    expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(b);
+    expect(screen.getByRole("tab", { name: "Find: WS01", selected: true })).toBeInTheDocument();
+    expect(resultLines()).toEqual(["evtxtriage_events Computer WS01 7"]); // drawn until the fresh answer comes
+
+    // A's and B's old-zone late events are not drawn; the fresh run's answer is.
+    await progress(a, "ext_hayabusa_csv_timeline", hitsOf("ext_hayabusa_csv_timeline"), 2);
+    await act(async () => runs[0].answer(whole));
+    const utc: FindHit = { ...mine, column: "OldZoneColumn" };
+    await act(async () => runs[1].answer({ ...whole, hits: [utc], no_hit: whole.searched.slice(1) }));
+    await settle();
+    expect(within(results()).queryByText("OldZoneColumn")).toBeNull();
+    const ny: FindHit = { ...mine, first_shown: "2026-01-04 21:13:58.204000" };
+    await progress(b2, "evtxtriage_events", [ny], 1);
     expect(footer()).toHaveTextContent("searching 1 of 4");
-    await act(async () => runs[1].answer({ ...whole, hits: [mine], no_hit: whole.searched.slice(1) }));
+    await act(async () => runs[2].answer({ ...whole, hits: [ny], no_hit: whole.searched.slice(1) }));
     await waitFor(() => expect(footer()).toHaveTextContent("7 hits in 1 dataset"));
     expect(resultLines()).toEqual(["evtxtriage_events Computer WS01 7"]);
-    expect(runs).toHaveLength(2);
+    expect(within(results()).getByText("2026-01-04 21:13:58.204000")).toBeInTheDocument();
+    expect(within(results()).queryByText("OldZoneColumn")).toBeNull();
+    expect(runs).toHaveLength(3);
   });
 
   it("cancel_in_the_gap_leaves_nothing_running_and_draws_no_late_event", async () => {

@@ -59,6 +59,8 @@ interface Inputs {
 interface Run {
   queryId: string;
   inputs: Inputs;
+  /** The display zone it asked in: its `_shown` times are on that clock. */
+  zone: string;
   request: FindRequest | null;
   hits: FindHit[];
   /** The relations searched without a hit, in the order they were. */
@@ -178,7 +180,7 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       const mine = () => currentId.current === id;
       const prev = runRef.current;
       setHeld((h) => (keep ? (h ?? (prev !== null && (prev.hits.length > 0 || prev.result !== null) ? prev : null)) : null));
-      setRun({ queryId: id, inputs: input, request: null, hits: [], noHit: [], searched: 0, total: null, result: null, stopped: false, error: null });
+      setRun({ queryId: id, inputs: input, zone, request: null, hits: [], noHit: [], searched: 0, total: null, result: null, stopped: false, error: null });
       setAction(null);
       renameTab?.(tab.id, findTitle(input.value));
       /** One call of this run, tracked so a stop cancels it. */
@@ -257,8 +259,16 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
     const pending = pendingRefresh.current;
     pendingRefresh.current = null;
     // Only the run it repeats, still the one on screen: a run started since then has cleared it already.
-    if (pending === null || runRef.current?.queryId !== pending.of) return;
-    void startRef.current(pending.inputs, true);
+    const r = runRef.current;
+    if (pending !== null && r?.queryId === pending.of) {
+      void startRef.current(pending.inputs, true);
+      return;
+    }
+    // Ruling R-13c: a run asked in another zone than the summary now gives (one the analyst started in the gap, before
+    // the new zone was known) is asked again in it, through the same refresh, so every time shown is on the case's clock.
+    if (r !== null && r.zone !== summary.display_zone && r.error === null && !r.stopped && r.result?.cancelled !== true) {
+      void startRef.current(r.inputs, true);
+    }
   }, [summary]);
   const focused = useRef(false);
   useEffect(() => {
