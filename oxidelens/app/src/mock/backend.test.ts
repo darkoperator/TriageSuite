@@ -115,6 +115,25 @@ describe("the marked worklist", () => {
       ...q("f"), source: { find: { value: "Eastern Standard Time", mode: "exact", hosts: [], from: null, to: null } }, limit: 10, offset: 0, zone: "UTC",
     });
     expect(found.items.map((v) => [v.row.row_id, v.row.time])).toEqual([[u, null]]);
+    // Its summary is the engine's fallback: the first non-empty values of its plain data columns.
+    expect(found.items[0].row.summary).toBe("TimeZoneKeyName · Eastern Standard Time");
+    expect(last.row.summary).toBe("TimeZoneKeyName · Eastern Standard Time");
+
+    // Either time bound leaves out a relation with no primary time (query/find.rs), however wide the bound.
+    for (const bounds of [{ from: "2000-01-01T00:00:00Z", to: null }, { from: null, to: "2100-01-01T00:00:00Z" }]) {
+      const bounded = await mockCall<Listing<MergedView>>("merged_page", {
+        ...q("fb"), source: { find: { value: "Eastern Standard Time", mode: "exact", hosts: [], ...bounds } }, limit: 10, offset: 0, zone: "UTC",
+      });
+      expect(bounded.items).toEqual([]);
+    }
+    // A bound still keeps the timed hits inside it, and drops those outside.
+    const timed = (from: string | null, to: string | null) =>
+      mockCall<Listing<MergedView>>("merged_page", {
+        ...q("ft"), source: { find: { value: "1102", mode: "exact", hosts: [], from, to } }, limit: 100, offset: 0, zone: "UTC",
+      }).then((l) => l.items.filter((v) => v.row.relation === "evtxtriage_events").length);
+    expect(await timed(null, null)).toBe(2);
+    expect(await timed("2026-01-05T02:00:00Z", "2026-01-05T03:00:00Z")).toBe(2);
+    expect(await timed("2026-01-06T00:00:00Z", null)).toBe(0);
 
     // A row with no time is never within a window around one.
     const around = await mockCall<Listing<MergedView>>("merged_page", {
