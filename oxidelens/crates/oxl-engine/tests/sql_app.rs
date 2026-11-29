@@ -436,6 +436,26 @@ fn check_reports_the_position() {
     );
     let fine = sql_check("select count(*) from evtxtriage_events").unwrap();
     assert_eq!((fine.ok, fine.message, fine.position), (true, None, None));
+    assert!(fine.params.is_empty());
+}
+
+#[test]
+fn check_names_the_placeholders_in_order_of_first_use() {
+    // The SQL tab's fill-in boxes come from here, so the window never parses a placeholder itself: the names are
+    // `params_of`'s, each once, in the order first used, and a comment's or a quoted identifier's are not counted.
+    let c = sql_check(
+        "-- [ignored]\nselect '[host]' as h, \"[nope]\" from t where n > [min] and h = '[host]' and m < [max]",
+    )
+    .unwrap();
+    assert_eq!(c.params, vec!["host", "min", "max"]);
+    // A refused text still names them: the boxes do not vanish while the analyst is typing.
+    let refused = sql_check("select [n] from").unwrap();
+    assert!(!refused.ok);
+    assert_eq!(refused.params, vec!["n"]);
+    // A text over the cap is not scanned: it names none.
+    let long = format!("select [a] {}", " ".repeat(oxl_engine::SQL_TEXT_MAX));
+    let over = sql_check(&long).unwrap();
+    assert!(!over.ok && over.params.is_empty());
 }
 
 #[test]

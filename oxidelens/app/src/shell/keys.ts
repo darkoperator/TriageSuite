@@ -30,6 +30,13 @@ const CELL_KEYS: KeyLine = [
   ["Ctrl+Shift+C", "copy rows"],
 ];
 const PANE_KEYS: KeyLine = [["Ctrl+[ Ctrl+]", "panes"]];
+/** A SQL tab's keys (`sql/SqlTab.tsx`): run in the editor, and the marking keys on a result that keeps `_ox_row`. */
+const SQL_KEYS: KeyLine = [
+  ["Ctrl+Enter", "run"],
+  ["S", "suspicious"],
+  ["U", "clear mark"],
+  ["M", "malicious → timeline"],
+];
 /** The Timeline sheet's keys (`records/TimelineSheet.tsx`). */
 const TIMELINE_KEYS: KeyLine = [
   ["N", "new entry"],
@@ -47,7 +54,8 @@ const RECORD_KEYS: KeyLine = [
 /** The keys live on a tab of `kind`, in the order the key strip shows them: only what works there. A grouped grid
  *  (`grouped`) takes the row keys, I and F on its focused data row, and none of the flat grid's other cell keys; the Timeline
  *  sheet (`timeline`) has its own, and the record sheets (`sheet`) theirs. */
-export function keyStrip(kind: "overview" | "sheet" | "timeline" | "dataset" | "merged" | "find" | "grouped" | null): KeyLine {
+export function keyStrip(kind: "overview" | "sheet" | "timeline" | "dataset" | "merged" | "find" | "sql" | "grouped" | null): KeyLine {
+  if (kind === "sql") return [...SQL_KEYS, ...PANE_KEYS];
   if (kind === "timeline") return [...TIMELINE_KEYS, ...PANE_KEYS];
   if (kind === "dataset") return [...ROW_KEYS, ...CELL_KEYS, ...PANE_KEYS];
   if (kind === "grouped") return [...ROW_KEYS, ...CELL_KEYS.slice(0, 2), ...PANE_KEYS];

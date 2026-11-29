@@ -229,6 +229,10 @@ pub struct SqlCheck {
     pub message: Option<String>,
     /// Where in the text, in characters from 0, when DuckDB says.
     pub position: Option<u32>,
+    /// The text's placeholders, each once, in the order first used
+    /// (`params_of`), whether it passes or not: the SQL tab's fill-in
+    /// boxes. None for a text over `SQL_TEXT_MAX`, which is not scanned.
+    pub params: Vec<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -275,25 +279,31 @@ pub const SQL_TEXT_MAX: usize = 100_000;
 /// gives one, for a text over `SQL_TEXT_MAX` characters, anything that is
 /// not exactly one SELECT, and anything the walk refuses. A qualified name
 /// is looked up only when the query runs, so a name the case does not have
-/// passes here. `Err` only for a fault of the parser itself.
+/// passes here. Beside the verdict, the text's placeholders (`params_of`),
+/// so the window never scans for them itself. `Err` only for a fault of the
+/// parser itself.
 pub fn sql_check(sql: &str) -> Result<SqlCheck> {
     if let Err(EngineError::Invalid(message)) = check_text(sql) {
         return Ok(SqlCheck {
             ok: false,
             message: Some(message),
             position: None,
+            params: Vec::new(),
         });
     }
+    let params = crate::notebook::params_of(sql);
     Ok(match walk::admit(sql)? {
         Ok(_) => SqlCheck {
             ok: true,
             message: None,
             position: None,
+            params,
         },
         Err(refusal) => SqlCheck {
             ok: false,
             message: Some(refusal.message),
             position: refusal.position,
+            params,
         },
     })
 }

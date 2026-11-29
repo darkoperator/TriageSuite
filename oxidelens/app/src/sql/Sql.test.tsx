@@ -1,0 +1,360 @@
+// The SQL tab (screen 05 without the notebook pane): editor, schema, placeholders, run bar and result. Against the mock
+// backend through the real `api.ts`, with the whole shell mounted. A test that needs to hold a query back answers
+// `sql_run` itself, keyed by the query id the tab sent.
+import { CompletionContext } from "@codemirror/autocomplete";
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SqlCheck } from "../contract/generated/SqlCheck";
+import type { SqlResult } from "../contract/generated/SqlResult";
+import * as dialogs from "../dialogs";
+import { HOSTILE } from "../mock/generated";
+import Shell from "../shell/Shell";
+import { callsOf, emitEvent, overrideCommand } from "../test/backend";
+import { schemaDescribe, sqlRunChannels } from "../test/fixtures";
+import { displaySafe } from "../text";
+import { schemaCompletion } from "./complete";
+
+vi.mock("../grid/measure", () => ({ measureText: vi.fn(() => 50) }));
+vi.mock("../dialogs", () => ({
+  pickNewCasePath: vi.fn(), pickCaseFile: vi.fn(), pickRunFolder: vi.fn(), pickCsvFile: vi.fn(), pickCsvSavePath: vi.fn(),
+}));
+
+// jsdom has no layout: every element is 1200 x 440, so the result's virtualiser draws rows. Its ranges have no
+// rectangles at all, which CodeMirror measures text with: they are given empty ones.
+const noRect = () => ({ x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, toJSON: () => ({}) }) as DOMRect;
+beforeEach(() => {
+  Object.defineProperty(Range.prototype, "getClientRects", {
+    configurable: true,
+    value: () => Object.assign([], { item: () => null }) as unknown as DOMRectList,
+  });
+  Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value: noRect });
+  localStorage.clear();
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 440 });
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 1200 });
+});
+afterEach(() => vi.restoreAllMocks());
+
+// ---- helpers ------------------------------------------------------------------------------------------------------------
+async function openCase() {
+  const user = userEvent.setup();
+  render(<Shell />);
+  await user.click(await screen.findByRole("button", { name: /^\/cases\/acme\.case\.duckdb$/ }));
+  await screen.findByRole("tab", { name: "Overview" });
+  return user;
+}
+
+const panel = () => screen.getByRole("tabpanel", { name: /^SQL/ });
+/** Opens a SQL tab from the top bar; the editor has focus. */
+async function openSql(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "SQL" }));
+  await screen.findByRole("tab", { name: "SQL", selected: true });
+  await waitFor(() => expect(panel().querySelector(".cm-content")).toHaveFocus());
+}
+const editor = () => EditorView.findFromDOM(panel().querySelector(".cm-editor") as HTMLElement)!;
+const text = () => editor().state.doc.toString();
+/** Replaces the editor's text, the cursor at its end, as typing would. */
+const setText = (sql: string) =>
+  act(() => {
+    const v = editor();
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: sql }, selection: { anchor: sql.length }, userEvent: "input.type" });
+  });
+const ctrlEnter = () => act(() => void fireEvent.keyDown(panel().querySelector(".cm-content")!, { key: "Enter", code: "Enter", keyCode: 13, ctrlKey: true }));
+const runStatus = () => within(panel()).getByRole("status", { name: "Run status" });
+const resultFooter = () => within(panel()).getByRole("status", { name: "Result footer" });
+const resultGrid = () => within(panel()).getByRole("grid", { name: "SQL result" });
+/** The result's column names, the mark column left out. */
+const headers = () => within(resultGrid()).getAllByRole("columnheader").map((h) => h.querySelector(".col-name")?.textContent).filter((t) => t !== undefined);
+const dataRows = () => within(resultGrid()).queryAllByRole("row").filter((r) => r.getAttribute("data-row-index") !== null);
+const settle = () => act(() => new Promise((r) => setTimeout(r, 30)));
+type Held = { queryId: string; args: Record<string, unknown>; answer(r: SqlResult): void; fail(e: unknown): void };
+/** `sql_run` held: each call's query id and arguments, and a way to answer it. */
+function holdRuns(): Held[] {
+  const runs: Held[] = [];
+  overrideCommand("sql_run", (args) => {
+    const a = args as Record<string, unknown>;
+    return new Promise((resolve, reject) => runs.push({ queryId: a.queryId as string, args: a, answer: resolve, fail: reject }));
+  });
+  return runs;
+}
+const result = (columns: string[], rows: Array<Array<string | null>>, rowId: number | null = null): SqlResult => ({
+  columns, types: columns.map((c) => (c === "_ox_row" ? "BIGINT" : "VARCHAR")), rows, truncated: false, cells_clipped: false, row_id_column: rowId,
+});
+
+// ---- tests ----------------------------------------------------------------------------------------------------------------
+describe("the SQL tab", () => {
+  it("ctrl_enter_runs_and_shows_the_status", async () => {
+    const user = await openCase();
+    await openSql(user);
+    const sql = "SELECT Channel, count(*) AS n FROM evtxtriage_events GROUP BY Channel";
+    await setText(sql);
+    await ctrlEnter();
+    await waitFor(() => expect(callsOf("sql_run")).toHaveLength(1));
+    // One page of the default limit, from the start, on the tab's own slot, with the engine's default time limit.
+    expect(callsOf("sql_run")[0].args).toMatchObject({ sql, params: {}, limit: 1000, offset: 0, timeLimitSeconds: null });
+    await waitFor(() => expect(runStatus()).toHaveTextContent(/^2 rows · \d+\.\d\d s · read-only connection$/));
+    expect(dataRows()).toHaveLength(2);
+    expect(within(resultGrid()).getByText("Security")).toBeInTheDocument();
+    expect(headers()).toEqual(["Channel", "n"]);
+    // The result is read-only, and says so.
+    expect(resultFooter()).toHaveTextContent("sort and filter are not offered on a SQL result");
+    // The limit picker asks the next run for a smaller page.
+    await user.selectOptions(within(panel()).getByRole("combobox", { name: "Limit" }), "100");
+    await user.click(within(panel()).getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(callsOf("sql_run")).toHaveLength(2));
+    expect(callsOf("sql_run")[1].args).toMatchObject({ limit: 100, offset: 0 });
+  });
+
+  it("a_refused_query_shows_the_reason_under_the_editor", async () => {
+    const reason = "a query may not call read_csv: it reads a file";
+    overrideCommand("sql_run", () => Promise.reject({ code: "invalid", message: reason }));
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT * FROM read_csv('C:/x.csv')");
+    await ctrlEnter();
+    const refusal = await within(panel()).findByRole("alert", { name: "Run refusal" });
+    expect(refusal).toHaveTextContent(reason);
+    // Under the editor, in the tab: no dialog, nothing in the status bar's error area.
+    expect(panel().querySelector(".sql-editor-pane")!.contains(refusal)).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(runStatus()).toHaveTextContent("refused");
+    expect(within(panel()).queryByRole("grid", { name: "SQL result" })).toBeNull();
+  });
+
+  it("placeholders_become_boxes_and_reach_sql_run", async () => {
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]' AND EventId = [event_id] OR _triage_host = '[host]'");
+    // The names are the engine's (`sql_check`'s `params`), each once, in the order first used.
+    const boxes = await within(panel()).findAllByRole("textbox", { name: /^\[/ });
+    expect(boxes.map((b) => b.getAttribute("aria-label"))).toEqual(["[host]", "[event_id]"]);
+    await user.type(boxes[0], "WS01");
+    await user.type(boxes[1], "4624");
+    await user.click(within(panel()).getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(callsOf("sql_run")).toHaveLength(1));
+    expect(callsOf("sql_run")[0].args).toMatchObject({ params: { host: "WS01", event_id: "4624" } });
+    // The values are the tab's: a change of the text that keeps a name keeps its value.
+    await setText("SELECT count(*) FROM evtxtriage_events WHERE _triage_host = '[host]'");
+    await waitFor(() => expect(within(panel()).getAllByRole("textbox", { name: /^\[/ })).toHaveLength(1));
+    expect(within(panel()).getByRole("textbox", { name: "[host]" })).toHaveValue("WS01");
+  });
+
+  it("the_check_underlines_the_error_position", async () => {
+    // DuckDB counts characters (code points); the editor counts UTF-16 units. The astral character before the error is
+    // one of the first and two of the second, so reading the position as the editor's would underline the word before.
+    const answer: SqlCheck = { ok: false, message: 'syntax error at or near "1"', position: 11, params: [] };
+    overrideCommand("sql_check", () => answer);
+    const user = await openCase();
+    await openSql(user);
+    await setText("-- \u{1D4B3}\nSELEC");
+    // Debounced: nothing is asked while the analyst types.
+    expect(callsOf("sql_check")).toHaveLength(0);
+    await setText("-- \u{1D4B3}\nSELEC 1");
+    await waitFor(() => expect(callsOf("sql_check")).toHaveLength(1), { timeout: 2000 });
+    expect(callsOf("sql_check")[0].args).toMatchObject({ sql: "-- \u{1D4B3}\nSELEC 1" });
+    // The message under the editor, and the word at the engine's position underlined.
+    expect(await within(panel()).findByRole("status", { name: "Check" })).toHaveTextContent('syntax error at or near "1"');
+    await waitFor(() => expect(panel().querySelector(".cm-sql-error")?.textContent).toBe("1"));
+    // A text the check passes clears both.
+    overrideCommand("sql_check", () => ({ ok: true, message: null, position: null, params: [] }));
+    await setText("SELECT 1");
+    await waitFor(() => expect(panel().querySelector(".cm-sql-error")).toBeNull(), { timeout: 2000 });
+    expect(within(panel()).getByRole("status", { name: "Check" })).toHaveTextContent("");
+  });
+
+  it("schema_click_inserts_a_quoted_name", async () => {
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT  FROM ");
+    const schema = within(panel()).getByRole("complementary", { name: "Schema" });
+    // Relations with their stored row counts; the case's own tables under their own heading.
+    const events = await within(schema).findByRole("button", { name: "insert evtxtriage_events" });
+    expect(within(schema).getByText("case tables · read-only here")).toBeInTheDocument();
+    await user.click(events);
+    expect(text()).toBe('SELECT  FROM "evtxtriage_events"');
+    expect(panel().querySelector(".cm-content")).toHaveFocus();
+    // A column, at the cursor the analyst puts in the select list.
+    act(() => editor().dispatch({ selection: { anchor: 7 } }));
+    await user.click(within(schema).getByRole("button", { name: "columns of evtxtriage_events" }));
+    await user.click(within(schema).getByRole("button", { name: "insert TimeCreated" }));
+    expect(text()).toBe('SELECT "TimeCreated" FROM "evtxtriage_events"');
+    // A case table goes in with its schema.
+    await user.click(within(schema).getByRole("button", { name: "insert ox.entry" }));
+    expect(text()).toBe('SELECT "TimeCreated""ox"."entry" FROM "evtxtriage_events"');
+  });
+
+  it("completion_offers_relations_and_columns", () => {
+    const listing = schemaDescribe();
+    const source = schemaCompletion(listing.items);
+    const at = (doc: string, pos: number) => source(new CompletionContext(EditorState.create({ doc }), pos, true));
+    const labels = (doc: string, pos: number) => {
+      const r = at(doc, pos);
+      if (r === null || r instanceof Promise) throw new Error("no completion");
+      return r.options.map((o) => o.label);
+    };
+    const relations = listing.items.map((r) => (r.schema === "ox" ? `ox.${r.name}` : r.name));
+    const eventColumns = listing.items.find((r) => r.name === "evtxtriage_events")!.columns.map((c) => c.name);
+    // Nothing named in the text: the relations only.
+    expect(labels("SELECT ", 7)).toEqual(relations);
+    // A relation named in the text: the relations first, then that relation's columns, and no other's.
+    const named = labels("SELECT  FROM evtxtriage_events", 7);
+    expect(named).toEqual([...relations, ...eventColumns]);
+    const petriage = listing.items.find((r) => r.name === "petriage_timeline")!.columns.map((c) => c.name);
+    expect(petriage.some((c) => !eventColumns.includes(c) && named.includes(c))).toBe(false);
+    // Ranked the same way: a relation never sorts below a column.
+    const r = at("SELECT  FROM evtxtriage_events", 7) as unknown as { options: Array<{ boost?: number; label: string }> };
+    const boost = (label: string) => r.options.find((o) => o.label === label)!.boost ?? 0;
+    expect(boost("petriage_timeline")).toBeGreaterThan(boost("TimeCreated"));
+  });
+
+  it("s_marks_rows_when_the_result_keeps_the_row_id", async () => {
+    // Row ids that differ from the rows' places, so marking by index would mark others; the re-read after the write
+    // puts the marked row first, so a selection kept by place would move to another row.
+    let reads = 0;
+    overrideCommand("sql_run", () =>
+      reads++ === 0
+        ? result(["Channel", "_ox_row"], [["Security", "3"], ["Sysmon", "7"]], 1)
+        : result(["Channel", "_ox_row"], [["Sysmon", "7"], ["Security", "3"], ["System", "9"]], 1),
+    );
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT Channel, _ox_row FROM evtxtriage_events");
+    await ctrlEnter();
+    await waitFor(() => expect(dataRows()).toHaveLength(2));
+    expect(resultFooter()).not.toHaveTextContent("marking needs");
+    await user.click(within(dataRows()[1]).getAllByRole("gridcell")[1]);
+    await user.keyboard("s");
+    await waitFor(() => expect(callsOf("mark_set")).toHaveLength(1));
+    expect(callsOf("mark_set")[0].args).toEqual({ rows: [7] });
+    // The write changes the case: the result is read again, and the same row stays selected by its id.
+    await waitFor(() => expect(dataRows()).toHaveLength(3));
+    expect(dataRows()[0]).toHaveAttribute("aria-selected", "true");
+    expect(dataRows()[1]).toHaveAttribute("aria-selected", "false");
+    // U clears, through the same rows.
+    await user.keyboard("u");
+    await waitFor(() => expect(callsOf("mark_clear")).toHaveLength(1));
+    expect(callsOf("mark_clear")[0].args).toEqual({ rows: [7] });
+  });
+
+  it("marking_without_a_row_id_says_why", async () => {
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT Channel, count(*) AS n FROM evtxtriage_events GROUP BY Channel");
+    await ctrlEnter();
+    await waitFor(() => expect(dataRows()).toHaveLength(sqlRunChannels().rows.length));
+    expect(resultFooter()).toHaveTextContent("marking needs _ox_row in the result");
+    await user.click(within(dataRows()[0]).getAllByRole("gridcell")[1]);
+    await user.keyboard("s");
+    await user.keyboard("m");
+    await settle();
+    expect(callsOf("mark_set")).toHaveLength(0);
+    expect(callsOf("rows_promote")).toHaveLength(0);
+    expect(await screen.findByRole("alert")).toHaveTextContent("marking needs _ox_row in the result");
+  });
+
+  it("export_runs_as_a_job_and_cancels", async () => {
+    vi.mocked(dialogs.pickCsvSavePath).mockResolvedValue("/out/query.csv");
+    let finish: (e: unknown) => void = () => {};
+    overrideCommand("sql_export", () => {
+      emitEvent("job-started", { kind: "export", label: "query.csv" });
+      return new Promise((_, reject) => {
+        finish = reject;
+      });
+    });
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]'");
+    await user.type(await within(panel()).findByRole("textbox", { name: "[host]" }), "WS01");
+    await user.click(within(panel()).getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(dataRows().length).toBeGreaterThan(0));
+    await user.click(within(panel()).getByRole("button", { name: "Export CSV" }));
+    await waitFor(() => expect(callsOf("sql_export")).toHaveLength(1));
+    // The query the analyst ran, with its values (ruling R-11b).
+    const sent = callsOf("sql_export")[0].args as Record<string, unknown>;
+    expect(sent).toMatchObject({ sql: "SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]'", params: { host: "WS01" }, path: "/out/query.csv" });
+    expect(await screen.findByTestId("progress")).toHaveTextContent("Exporting query.csv…");
+    expect(within(panel()).getByRole("button", { name: "Export CSV" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Cancel export" }));
+    await waitFor(() => expect(callsOf("query_cancel")).toHaveLength(1));
+    expect(callsOf("query_cancel")[0].args).toEqual({ queryIds: [sent.queryId] });
+    act(() => {
+      emitEvent("job-finished", { kind: "export", ok: false, message: null });
+      finish({ code: "interrupted", message: "the query was cancelled" });
+    });
+    expect(await within(panel()).findByText("Export cancelled.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(within(panel()).getByRole("button", { name: "Export CSV" })).toBeEnabled());
+  });
+
+  it("a_late_result_from_an_earlier_run_is_not_drawn", async () => {
+    const runs = holdRuns();
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT 'first' AS which");
+    await ctrlEnter();
+    await waitFor(() => expect(runs).toHaveLength(1));
+    await setText("SELECT 'second' AS which");
+    await ctrlEnter();
+    await waitFor(() => expect(runs).toHaveLength(2));
+    // The first run was cancelled when the second started.
+    expect(callsOf("query_cancel").flatMap((c) => (c.args as { queryIds: string[] }).queryIds)).toContain(runs[0].queryId);
+    act(() => runs[1].answer(result(["which"], [["second"], ["second again"], ["and a third"]])));
+    await waitFor(() => expect(runStatus()).toHaveTextContent(/^3 rows/));
+    // The first run's answer arrives last: it is not drawn, and the status stays the second's.
+    act(() => runs[0].answer(result(["first_column"], [["first"]])));
+    await settle();
+    expect(within(resultGrid()).queryByText("first")).toBeNull();
+    expect(headers()).toEqual(["which"]);
+    expect(runStatus()).toHaveTextContent(/^3 rows/);
+
+    // A change of the case keeps the drawn rows until the fresh answer, and drops an answer to the run it replaced.
+    act(() => emitEvent("case-changed", { kinds: ["marks"], generation: 50 }));
+    await waitFor(() => expect(runs).toHaveLength(3));
+    expect(within(resultGrid()).getByText("second again")).toBeInTheDocument();
+    act(() => runs[2].answer(result(["which"], [["fresh"]])));
+    await waitFor(() => expect(within(resultGrid()).getByText("fresh")).toBeInTheDocument());
+    expect(within(resultGrid()).queryByText("second again")).toBeNull();
+  });
+
+  it("hostile_cell_text_renders_as_text", async () => {
+    const rows = [[HOSTILE.html], [HOSTILE.bidi], [HOSTILE.bell], [HOSTILE.joiner], [HOSTILE.formula]];
+    overrideCommand("sql_run", () => result([HOSTILE.html], rows));
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT 1");
+    await ctrlEnter();
+    await waitFor(() => expect(dataRows()).toHaveLength(rows.length));
+    const grid = resultGrid();
+    expect(grid.querySelector("img")).toBeNull();
+    for (const [v] of rows) expect(within(grid).getAllByText(displaySafe(v)).length).toBeGreaterThan(0);
+    expect(grid.textContent).not.toContain("\u202E");
+    expect(grid.textContent).not.toContain("\u0007");
+    // A refusal's words are text too.
+    overrideCommand("sql_run", () => Promise.reject({ code: "invalid", message: HOSTILE.bidi }));
+    await ctrlEnter();
+    expect(await within(panel()).findByRole("alert", { name: "Run refusal" })).toHaveTextContent(displaySafe(HOSTILE.bidi));
+    expect(panel().textContent).not.toContain("\u202E");
+  });
+
+  it("open_result_as_tab_runs_the_text_with_its_values", async () => {
+    const user = await openCase();
+    await openSql(user);
+    const sql = "SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]'";
+    await setText(sql);
+    await user.type(await within(panel()).findByRole("textbox", { name: "[host]" }), "WS01");
+    await user.click(within(panel()).getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(dataRows().length).toBeGreaterThan(0));
+    await user.click(within(panel()).getByRole("button", { name: "Open result as tab" }));
+    await screen.findByRole("tab", { name: "SQL 2", selected: true });
+    // A tab of its own, run as soon as it opens, with the text and values that were run.
+    await waitFor(() => expect(callsOf("sql_run")).toHaveLength(2));
+    expect(callsOf("sql_run")[1].args).toMatchObject({ sql, params: { host: "WS01" } });
+    expect(text()).toBe(sql);
+    expect(await within(panel()).findByRole("textbox", { name: "[host]" })).toHaveValue("WS01");
+    // The first tab keeps its own text.
+    await user.click(screen.getByRole("tab", { name: "SQL" }));
+    expect(text()).toBe(sql);
+  });
+});

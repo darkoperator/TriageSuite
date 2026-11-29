@@ -32,7 +32,7 @@ export const sheetTabId = (kind: SheetKind) => `sheet:${kind}`;
 
 export interface Tab {
   id: string;
-  kind: "overview" | "sheet" | "dataset" | "merged" | "find";
+  kind: "overview" | "sheet" | "dataset" | "merged" | "find" | "sql";
   /** A pinned case sheet: which one. It is never saved (the sheets always exist) and never closed. */
   sheet?: SheetKind;
   /** The relation a dataset tab shows; `null` for the Overview. */
@@ -46,6 +46,18 @@ export interface Tab {
   reveal?: number;
   /** A Find tab (find everywhere): the value it opened with, searched at once unless empty. Not saved, as merged tabs are not. */
   find?: { value: string };
+  /**
+   * A SQL tab: the text and placeholder values it opened with, and whether it runs them at once (*Open result as tab*).
+   * Not saved: what the analyst types in it is kept while the window lives.
+   */
+  sql?: SqlOpening;
+}
+
+/** What a SQL tab opens with. */
+export interface SqlOpening {
+  text: string;
+  params: Record<string, string>;
+  run: boolean;
 }
 
 export interface TabsState {
@@ -81,6 +93,9 @@ export function openScoped(s: TabsState, tab: Tab): TabsState {
 
 /** A Find tab's title: `Find: <value>` (the strip cuts it at 280 px), or `Find` before anything is searched. */
 export const findTitle = (value: string): string => (value === "" ? "Find" : `Find: ${value}`);
+
+/** A SQL tab's title: `SQL` for the window's first, then `SQL 2`, `SQL 3`… */
+export const sqlTitle = (n: number): string => (n === 1 ? "SQL" : `SQL ${n}`);
 
 /** Gives an open tab a new title (a Find tab names what it searched last); the same state when nothing changes. */
 export function retitle(s: TabsState, id: string, title: string): TabsState {

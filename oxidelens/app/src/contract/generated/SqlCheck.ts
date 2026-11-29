@@ -15,4 +15,10 @@ message: string | null,
 /**
  * Where in the text, in characters from 0, when DuckDB says.
  */
-position: number | null, };
+position: number | null, 
+/**
+ * The text's placeholders, each once, in the order first used
+ * (`params_of`), whether it passes or not: the SQL tab's fill-in
+ * boxes. None for a text over `SQL_TEXT_MAX`, which is not scanned.
+ */
+params: Array<string>, };

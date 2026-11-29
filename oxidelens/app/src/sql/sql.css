@@ -1,0 +1,49 @@
+/* The SQL tab (screen 05 without the notebook pane). Colours are theme tokens only; nothing from the data is a class
+   name, a style value or markup. */
+.sql { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr); height: 100%; min-height: 0; }
+
+/* The schema sidebar. */
+.sql-schema { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: auto; padding: 10px 10px 12px; border-right: 1px solid var(--line); background: var(--surface); }
+.sql-schema-head { margin: 6px 0 2px; color: var(--muted); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+.sql-faint { color: var(--muted); }
+.sql-search { font: var(--ui-font); padding: 4px 8px; }
+.sql-rels, .sql-cols { margin: 0; padding: 0; list-style: none; }
+.sql-cols { padding-left: 14px; }
+.sql-rel-line { display: flex; align-items: center; gap: 2px; }
+.sql-twist { flex: none; width: 16px; padding: 0; background: none; border: 0; color: var(--muted); cursor: pointer; }
+.sql-name, .sql-col { min-width: 0; padding: 1px 2px; background: none; border: 0; color: var(--text); font: var(--cell-font); text-align: left; cursor: pointer; }
+.sql-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sql-col { display: flex; width: 100%; gap: 8px; color: var(--text-2); }
+.sql-name:hover, .sql-name:focus-visible, .sql-col:hover, .sql-col:focus-visible { background: var(--raised-2); outline: none; }
+.sql-col-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sql-col-type { flex: none; color: var(--muted); font-size: 11px; }
+.sql-utc { color: var(--ok); }
+.sql-count { flex: none; color: var(--muted); font: var(--cell-font); font-size: 11px; }
+.sql-note { margin: auto 0 0; padding: 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--card); color: var(--muted); overflow-wrap: anywhere; }
+
+/* The editor, its check and a refusal, the run bar, the result and its footer. */
+.sql-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.sql-editor-pane { display: flex; flex-direction: column; flex: 0 0 38%; min-height: 120px; border-bottom: 1px solid var(--line); }
+.sql-editor { flex: 1; min-height: 0; overflow: hidden; }
+.sql-editor .cm-editor { height: 100%; }
+.sql-check { margin: 0; min-height: 1.4em; padding: 2px 12px; color: var(--danger); overflow-wrap: anywhere; }
+.sql-refusal { margin: 0; padding: 4px 12px 6px; color: var(--danger); background: var(--danger-bg); overflow-wrap: anywhere; }
+.sql-runbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.sql-run { background: var(--accent); color: var(--on-accent); border-color: var(--accent); white-space: nowrap; }
+.sql-param { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font: var(--cell-font); }
+.sql-param input { width: 16ch; font: var(--cell-font); }
+.sql-limit { font: var(--ui-font); }
+.sql-status { color: var(--ok); }
+.sql-status-refused { color: var(--danger); }
+.sql-spacer { flex: 1; }
+.sql-pop { position: relative; }
+.sql-popover { gap: 6px; padding: 8px 10px; }
+.sql-field { display: flex; flex-direction: column; gap: 2px; color: var(--muted); }
+.sql-note-line { margin: 0; padding: 2px 12px; color: var(--muted); }
+.sql-error { color: var(--danger); overflow-wrap: anywhere; }
+.sql-result { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sql-pad { padding: 10px 12px; margin: 0; }
+.sql-hcell { cursor: default; }
+.sql-hcell:hover { background: var(--raised); }
+.sql-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 4px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.sql-footer code { font: var(--cell-font); font-size: 11px; }

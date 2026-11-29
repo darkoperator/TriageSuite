@@ -1316,13 +1316,18 @@ const handlers: Handlers = {
     }),
   stack_export: (a) => exportJob(a, () => fx.stackChannel().distinct),
 
-  // SQL: the recorded query's rows, whatever is asked; a check passes what starts as a SELECT or WITH
+  // SQL: the recorded query's rows, whatever is asked; a check passes what starts as a SELECT or WITH, and names the
+  // text's placeholders as the mock's notebook queries do (`paramsOf`)
   sql_run: (a) =>
     read(a.slot, a.queryId, () => {
       const r = fx.sqlRunChannels();
       return { ...r, rows: r.rows.slice(a.offset, a.offset + a.limit), truncated: a.offset + a.limit < r.rows.length };
     }),
-  sql_check: (a) => read(a.slot, a.queryId, () => (/^\s*(select|with)\b/i.test(a.sql) ? fx.sqlCheckOk() : fx.sqlCheckRefused())),
+  sql_check: (a) =>
+    read(a.slot, a.queryId, () => ({
+      ...(/^\s*(select|with)\b/i.test(a.sql) ? fx.sqlCheckOk() : fx.sqlCheckRefused()),
+      params: paramsOf(a.sql),
+    })),
   sql_export: (a) => exportJob(a, () => fx.sqlRunChannels().rows.length),
   schema_describe: (a) => read(a.slot, a.queryId, () => fx.schemaDescribe()),
 

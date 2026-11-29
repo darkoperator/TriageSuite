@@ -7,7 +7,7 @@ import type { ColumnLayout } from "../contract/generated/ColumnLayout";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { RecordKind } from "../contract/generated/RecordKind";
 import type { Settings } from "../contract/generated/Settings";
-import type { SheetKind, Tab } from "./tabs";
+import type { SheetKind, SqlOpening, Tab } from "./tabs";
 
 /** A saved view the engine resolved for one relation, on its way to the tab that takes it. */
 export interface AppliedDelivery {
@@ -101,6 +101,11 @@ export interface ShellContext {
   addHighlight?(value: string): boolean;
   /** Opens a new Find tab for `value` (searched at once, exact), or an empty one for `""`. */
   openFind?(value: string): void;
+  /**
+   * Opens a new SQL tab with `opening`'s text and placeholder values (empty when absent), run at once when `run` is set:
+   * the top bar's *SQL*, *Open result as tab*, and the Stack's "open as SQL".
+   */
+  openSql?(opening?: Partial<SqlOpening>): void;
   /** Gives an open tab a new title (a Find tab, when it searches another value). */
   renameTab?(tabId: string, title: string): void;
 }

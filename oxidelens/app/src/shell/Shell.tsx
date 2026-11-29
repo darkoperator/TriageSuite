@@ -33,7 +33,7 @@ import TabPanel from "./TabPanel";
 import StatusBar from "./StatusBar";
 import TabStrip from "./TabStrip";
 import {
-  activate, closeTab, datasetTabId, findTitle, initialTabs, loadTabs, SHEETS, openDataset, openScoped, retitle, saveTabs, sheetTabId, OVERVIEW_ID, ScrollStore, type SheetKind, type Tab,
+  activate, closeTab, datasetTabId, findTitle, sqlTitle, initialTabs, loadTabs, SHEETS, openDataset, openScoped, retitle, saveTabs, sheetTabId, OVERVIEW_ID, ScrollStore, type SheetKind, type SqlOpening, type Tab,
   type TabsState,
 } from "./tabs";
 import TopBar from "./TopBar";
@@ -466,6 +466,13 @@ export default function Shell() {
     const id = `find:${++findCount.current}`;
     setTabs((t) => openScoped(t, { id, kind: "find", relation: null, title: findTitle(value), find: { value } }));
   }, []);
+  // SQL: a new tab each time, numbered for this window; each keeps its own text while the window lives.
+  const sqlCount = useRef(0);
+  const openSql = useCallback((opening: Partial<SqlOpening> = {}) => {
+    const n = ++sqlCount.current;
+    const sql: SqlOpening = { text: opening.text ?? "", params: opening.params ?? {}, run: opening.run ?? false };
+    setTabs((t) => openScoped(t, { id: `sql:${n}`, kind: "sql", relation: null, title: sqlTitle(n), sql }));
+  }, []);
   const renameTab = useCallback((id: string, title: string) => setTabs((t) => retitle(t, id, title)), []);
   const addHighlight = useCallback(
     (value: string) => {
@@ -514,10 +521,10 @@ export default function Shell() {
         ? {
             summary, settings, change, openDataset: openTab, openScoped: openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setGridStatus, setRightPane, setGrouped, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram,
             activeTab: tabs.tabs.find((t) => t.id === tabs.active) ?? null, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport,
-            highlight, addHighlight, openFind, renameTab,
+            highlight, addHighlight, openFind, openSql, renameTab,
           }
         : null,
-    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, renameTab],
+    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, openSql, renameTab],
   );
 
   const dismissNote = damaged && (
@@ -574,6 +581,7 @@ export default function Shell() {
           onOpenCsv={() => void runLoad(pickCsvFile, (p) => loadFile(p))}
           onClose={() => void close()}
           onFind={() => openFind("")}
+          onSql={() => openSql()}
           onSettings={setSettingsOpen}
         />
         {settingsOpen !== null && (

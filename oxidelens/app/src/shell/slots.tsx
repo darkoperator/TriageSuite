@@ -11,6 +11,7 @@
 // area is the shell's own job line.
 import type { ReactNode } from "react";
 import FindTab from "../find/FindTab";
+import SqlTab from "../sql/SqlTab";
 import Grid from "../grid/Grid";
 import { MergedTab } from "../grid/MergedTab";
 import AccountsSheet from "../records/AccountsSheet";
@@ -39,6 +40,7 @@ export function TabBody(props: TabBodyProps): ReactNode {
   if (props.tab.kind === "sheet" && props.tab.sheet === "iocs") return <IocsSheet {...props} />;
   if (props.tab.kind === "merged") return <MergedTab tab={props.tab} active={props.active} />;
   if (props.tab.kind === "find") return <FindTab tab={props.tab} active={props.active} />;
+  if (props.tab.kind === "sql") return <SqlTab tab={props.tab} active={props.active} />;
   return <Grid {...props} />;
 }
 
