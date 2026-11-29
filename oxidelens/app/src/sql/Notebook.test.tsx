@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotebookQuery } from "../contract/generated/NotebookQuery";
 import * as dialogs from "../dialogs";
 import Shell from "../shell/Shell";
+import type { SqlResult } from "../contract/generated/SqlResult";
+import { mockCall } from "../mock/backend";
 import { callsOf, overrideCommand } from "../test/backend";
 import { notebookImportAnswers, notebookList } from "../test/fixtures";
 import { displaySafe } from "../text";
@@ -64,6 +66,8 @@ const caseItems = () => within(pane()).queryByRole("list", { name: "This case" }
 const opener = (item: HTMLElement) => item.querySelector<HTMLButtonElement>("button.nb-open")!;
 const titles = (items: HTMLElement[]) => items.map((li) => opener(li).textContent);
 const itemTitled = (items: HTMLElement[], title: string) => items.find((li) => opener(li).textContent === displaySafe(title))!;
+const ctrlEnter = () => act(() => void fireEvent.keyDown(panel().querySelector(".cm-content")!, { key: "Enter", code: "Enter", keyCode: 13, ctrlKey: true }));
+const resultGrid = () => within(panel()).queryByRole("grid", { name: "SQL result" });
 const settle = () => act(() => new Promise((r) => setTimeout(r, 30)));
 
 const starters = notebookList().filter((q) => q.set === "starter");
@@ -129,6 +133,80 @@ describe("the notebook pane", () => {
     await waitFor(() => expect(text()).toBe("SELECT 42 AS typed"));
     await settle();
     expect(callsOf("sql_run")).toHaveLength(0);
+  });
+
+  it("text_a_tab_opened_with_is_kept_until_it_is_the_notebooks", async () => {
+    const user = await openCase();
+    await openSql(user);
+    // A result opened as a tab: its text came from a run, not from the notebook.
+    const sql = "SELECT Channel, count(*) AS n FROM evtxtriage_events GROUP BY Channel";
+    await setText(sql);
+    await ctrlEnter();
+    await waitFor(() => expect(resultGrid()).not.toBeNull());
+    await user.click(within(panel()).getByRole("button", { name: "Open result as tab" }));
+    await screen.findByRole("tab", { name: "SQL 2", selected: true });
+    await waitFor(() => expect(caseItems().length).toBeGreaterThan(0));
+    // The first notebook click opens a new tab; the opened text stays where it was.
+    await user.click(opener(itemTitled(caseItems(), logons.title)));
+    await screen.findByRole("tab", { name: "SQL 3", selected: true });
+    await waitFor(() => expect(text()).toBe(logons.sql));
+    // A tab whose text is a notebook query's takes the next query in place.
+    await waitFor(() => expect(caseItems().length).toBeGreaterThan(0));
+    await user.click(opener(itemTitled(caseItems(), agents.title)));
+    expect(text()).toBe(agents.sql);
+    expect(screen.getAllByRole("tab", { name: /^SQL/ })).toHaveLength(3);
+    await user.click(screen.getByRole("tab", { name: "SQL 2" }));
+    await waitFor(() => expect(text()).toBe(sql));
+  });
+
+  it("loading_a_query_clears_the_placeholder_values_and_the_run", async () => {
+    const user = await openCase();
+    // Two case queries that both name [host] (texts the engine checked: their params are its).
+    const first = "SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]'";
+    const second = "SELECT count(*) FROM evtxtriage_events WHERE _triage_host = '[host]'";
+    await act(async () => {
+      await mockCall("notebook_add", { title: "Events on a host", sql: first, description: "" });
+      await mockCall("notebook_add", { title: "Count on a host", sql: second, description: "" });
+    });
+    const rows = (sql: string): SqlResult => ({
+      columns: ["q"], types: ["VARCHAR"], rows: [[sql === first ? "first" : "second"]], truncated: false, cells_clipped: false, row_id_column: null,
+    });
+    overrideCommand("sql_run", (args) => Promise.resolve(rows((args as { sql: string }).sql)));
+    await openSql(user);
+    await user.click(opener(itemTitled(caseItems(), "Events on a host")));
+    await user.type(await within(panel()).findByRole("textbox", { name: "[host]" }), "WS01");
+    await user.click(within(panel()).getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(within(resultGrid()!).getByText("first")).toBeInTheDocument());
+    expect(callsOf("sql_run")[0].args).toMatchObject({ sql: first, params: { host: "WS01" } });
+    // The second loads in place: its [host] box is empty, and the first query's rows are gone.
+    await user.click(opener(itemTitled(caseItems(), "Count on a host")));
+    expect(text()).toBe(second);
+    expect(resultGrid()).toBeNull();
+    expect(await within(panel()).findByRole("textbox", { name: "[host]" })).toHaveValue("");
+    await user.click(within(panel()).getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(callsOf("sql_run")).toHaveLength(2));
+    expect(callsOf("sql_run")[1].args).toMatchObject({ sql: second, params: {} });
+  });
+
+  it("the_entry_editor_goes_back_to_the_notebook", async () => {
+    overrideCommand("sql_run", () =>
+      Promise.resolve({ columns: ["Channel", "_ox_row"], types: ["VARCHAR", "BIGINT"], rows: [["Security", "5"]], truncated: false, cells_clipped: false, row_id_column: 1 }),
+    );
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT Channel, _ox_row FROM evtxtriage_events");
+    await ctrlEnter();
+    await waitFor(() => expect(resultGrid()).not.toBeNull());
+    const row = within(resultGrid()!).getAllByRole("row").find((r) => r.getAttribute("data-row-index") !== null)!;
+    await user.click(within(row).getAllByRole("gridcell")[1]);
+    await user.keyboard("m");
+    // M shows the entry in the right pane, with the way back.
+    const back = await screen.findByRole("button", { name: "Back to the notebook" });
+    expect(screen.queryByRole("region", { name: "Notebook" })).toBeNull();
+    await user.click(back);
+    await waitFor(() => expect(caseItems().length).toBeGreaterThan(0));
+    // Focus goes with the analyst: to the notebook's heading.
+    expect(within(pane()).getByText("Triage starter · shipped with the app")).toHaveFocus();
   });
 
   it("copy_to_this_case_makes_an_editable_copy", async () => {

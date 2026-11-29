@@ -29,7 +29,10 @@ import { exportNotebook, importNotebook, importSummary, type FileOutcome } from 
 export interface NotebookHost {
   /** The editor's text now. */
   text(): string;
-  /** Whether the editor holds text that is not saved: typed since the tab opened, or since it last loaded or saved a query. */
+  /**
+   * Whether the editor holds text that is not saved: any text but the one it last loaded from or saved to the notebook
+   * (typed, or what the tab opened with from a stack or a result).
+   */
   unsaved(): boolean;
   /** Puts `sql` in the editor in place of its text, not run; that text counts as saved. */
   load(sql: string): void;
@@ -54,7 +57,12 @@ type Asking = { kind: "edit"; query: NotebookQuery; sql: string } | { kind: "rem
 /** Where focus goes once the list is drawn again: the query with `key`, after the list `after` is replaced (null: now). */
 type FocusWanted = { key: string; after: NotebookQuery[] | null };
 
-export default function Notebook({ host, slot }: { host: NotebookHost; slot: string }): ReactNode {
+export default function Notebook({ host, slot, focusSeq = 0 }: {
+  host: NotebookHost;
+  slot: string;
+  /** Rises when the analyst comes back to the notebook (from the entry editor): its heading takes focus. */
+  focusSeq?: number;
+}): ReactNode {
   const { summary, change, reportError, openSql, caseEpoch } = useShell();
   const epoch = useNotebookEpoch(change);
   const read = useCaseRead<NotebookQuery[]>(`notebook:${summary.case_id}`, epoch, (next) => notebookList(slot, next()), reportError);
@@ -89,6 +97,10 @@ export default function Notebook({ host, slot }: { host: NotebookHost; slot: str
 
   // ---- focus ------------------------------------------------------------------------------------------------------------
   const pane = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusSeq > 0) heading.current?.focus();
+  }, [focusSeq]);
   const openers = useRef(new Map<string, HTMLButtonElement>());
   const newButton = useRef<HTMLButtonElement>(null);
   const [wanted, setWanted] = useState<FocusWanted | null>(null);
@@ -121,8 +133,10 @@ export default function Notebook({ host, slot }: { host: NotebookHost; slot: str
   };
 
   // ---- opening and copying --------------------------------------------------------------------------------------------
+  // Text the notebook holds as one of its queries is saved, whichever tab it is in.
   const open = (q: NotebookQuery) => {
-    if (host.unsaved()) openSql?.({ text: q.sql, params: {}, run: false });
+    const text = host.text();
+    if (host.unsaved() && !(list ?? []).some((x) => x.sql === text)) openSql?.({ text: q.sql, params: {}, run: false });
     else host.load(q.sql);
   };
   const copy = async (q: NotebookQuery) => {
@@ -251,7 +265,7 @@ export default function Notebook({ host, slot }: { host: NotebookHost; slot: str
       {read?.error !== undefined && <p className="nb-error" role="alert">{displaySafe(messageOf(read.error))}</p>}
       {list === null && read?.error === undefined && <p className="nb-faint">Loading…</p>}
 
-      <h3 className="nb-head">Triage starter · shipped with the app</h3>
+      <h3 ref={heading} className="nb-head" tabIndex={-1}>Triage starter · shipped with the app</h3>
       {list !== null && (
         <ul className="nb-list" aria-label="Triage starter">
           {starter.map((q) => (

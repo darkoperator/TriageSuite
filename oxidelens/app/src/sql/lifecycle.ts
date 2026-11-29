@@ -84,7 +84,9 @@ export type LifeEvent =
   /** The tab came on screen. `id` is a fresh id, for a run it asks again. */
   | { type: "shown"; id: string }
   /** The tab is going away. */
-  | { type: "leave" };
+  | { type: "leave" }
+  /** Another text was loaded into the tab (a notebook query): the old text's run stops and nothing of it stays drawn. */
+  | { type: "clear" };
 
 /** A backend call the runner makes. `run` is the run it belongs to: its ending comes back as an event with that id. */
 export type Command =
@@ -155,6 +157,7 @@ export function step(life: Life, event: LifeEvent): Step {
       return { life: fresh.life, commands: [...stops(life), ...fresh.commands] };
     }
     case "leave":
+    case "clear":
       return { life: IDLE, commands: stops(life) };
 
     case "cancel":

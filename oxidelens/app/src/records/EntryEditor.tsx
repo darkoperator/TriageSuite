@@ -107,7 +107,7 @@ function changesOf(e: Entry, f: Fields): EntryChanges | null {
 
 // ---- the editor ---------------------------------------------------------------------------------------------------------
 export default function EntryEditor({
-  entryId, slot = "editor", candidates = false, review, focusSeq = 0, onBack,
+  entryId, slot = "editor", candidates = false, review, focusSeq = 0, onBack, backLabel = "Back to the row",
 }: {
   entryId: number;
   /** The slot prefix its reads run on. */
@@ -119,6 +119,8 @@ export default function EntryEditor({
   /** Rises when the sheet asks the editor to take focus (Enter): the title field is focused. */
   focusSeq?: number;
   onBack?: (() => void) | null;
+  /** What the back button says: where it goes back to. */
+  backLabel?: string;
 }): ReactNode {
   const { change, reportError, openRow, openSheet } = useShell();
   const gen = change.generation;
@@ -218,7 +220,7 @@ export default function EntryEditor({
         </div>
         {onBack && (
           <button type="button" className="detail-toggle" onClick={onBack}>
-            Back to the row
+            {backLabel}
           </button>
         )}
       </header>

@@ -673,11 +673,22 @@ fn record_notebook_imports(state: &oxl_app::state::AppState, scrub: &Scrub, dir:
             .filter(|q| q.id.is_some())
             .collect()
     };
-    let entries = || {
+    // An entry the query that writes would delete, seeded here so its survival
+    // proves the import ran nothing (an empty `ox.entry` would prove nothing).
+    let seeded = cmd::record::entry_new(
+        state,
+        &oxl_app::cmd::record::EntryChanges {
+            title: Some("Kept by the import".to_string()),
+            ..oxl_app::cmd::record::EntryChanges::default()
+        },
+    )
+    .unwrap()
+    .id;
+    let entry_ids = || -> Vec<Option<String>> {
         cmd::sql::sql_run(
             state,
             at("sql"),
-            "SELECT count(*) FROM ox.entry",
+            "SELECT CAST(id AS VARCHAR) FROM ox.entry WHERE NOT deleted ORDER BY id",
             &BTreeMap::new(),
             10,
             0,
@@ -685,8 +696,15 @@ fn record_notebook_imports(state: &oxl_app::state::AppState, scrub: &Scrub, dir:
         )
         .unwrap()
         .rows
+        .into_iter()
+        .map(|row| row.into_iter().next().flatten())
+        .collect()
     };
-    let entries_before = entries();
+    let entries_before = entry_ids();
+    assert!(
+        entries_before.contains(&Some(seeded.to_string())),
+        "{entries_before:?}"
+    );
     let answers: Vec<Value> = files
         .into_iter()
         .map(|(name, text)| {
@@ -706,8 +724,14 @@ fn record_notebook_imports(state: &oxl_app::state::AppState, scrub: &Scrub, dir:
             })
         })
         .collect();
-    // The query that writes was kept as text: nothing ran it.
-    assert_eq!(entries_before, entries());
+    // The query that writes was kept as text: nothing ran it, and the seeded
+    // entry is still there.
+    let entries_after = entry_ids();
+    assert!(
+        entries_after.contains(&Some(seeded.to_string())),
+        "{entries_after:?}"
+    );
+    assert_eq!(entries_before, entries_after);
     write(scrub, "notebook_import_answers", &answers);
 }
 

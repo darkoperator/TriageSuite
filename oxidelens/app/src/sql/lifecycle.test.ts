@@ -29,6 +29,17 @@ const changed = (id: string, shown = true): LifeEvent => ({ type: "case-changed"
 const drawnTag = (life: Life) => drawnOf(life)?.rows[0]?.[1] ?? null;
 
 describe("sql lifecycle", () => {
+  it("clear_stops_the_run_in_flight_and_draws_nothing", () => {
+    // A query loaded in place: the run of the text it replaced is stopped, and none of its rows stay drawn.
+    const running = after([startA]);
+    expect(after([{ type: "clear" }], running.life)).toEqual({ life: IDLE, commands: [{ do: "stop", run: "A" }] });
+    const done = after([startA, answerA]);
+    expect(drawnTag(done.life)).toBe("A-0");
+    expect(after([{ type: "clear" }], done.life)).toEqual({ life: IDLE, commands: [] });
+    // A late page of the cleared run is not drawn.
+    expect(after([{ type: "clear" }, answerA], running.life).life).toEqual(IDLE);
+  });
+
   it("reads_pages_of_at_most_max_limit_until_the_limit", () => {
     const req = request(2500);
     let s = after([{ type: "start", id: "A", request: req }]);
