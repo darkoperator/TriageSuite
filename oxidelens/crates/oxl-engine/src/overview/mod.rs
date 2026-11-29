@@ -67,10 +67,11 @@ use crate::error::{EngineError, Result};
 use crate::load::conversion_counts;
 use crate::notebook::manifest_tools;
 use crate::query::{
-    as_count, check_zone, in_order, interruptible, read_mark, scope_of, subjects, subjects_first,
-    typed_primary_time, GridQuery, MarkState, Scope, Subject, ISO_FORMAT, MAX_LIMIT, ROW_ALIAS,
+    as_count, check_zone, in_order, interruptible, is_interrupt, read_mark, scope_of, subjects,
+    subjects_first, typed_primary_time, GridQuery, MarkState, Scope, Subject, ISO_FORMAT,
+    MAX_LIMIT, ROW_ALIAS,
 };
-use crate::record::{has_records, marks_relation};
+use crate::record::{has_records, host_fold_sql, host_key, marks_relation};
 use crate::time::parse_utc_text;
 use crate::view::instant_shown;
 use duckdb::types::Value as SqlValue;
@@ -340,7 +341,7 @@ fn cards_within(case: &Case, zone: &str, limit: usize) -> Result<HostCards> {
         cards.push(HostCard {
             host: host.clone(),
             os: latest.and_then(|m| m.os.clone()),
-            role: roles.get(&host.to_lowercase()).cloned(),
+            role: roles.get(&host_key(host)).cloned(),
             collection: latest.and_then(|m| m.collection.clone()),
             collected_at_shown: collected_at
                 .as_deref()
@@ -369,11 +370,26 @@ pub fn coverage(case: &Case, zone: &str, cancel: &AtomicBool) -> Result<Coverage
     coverage_within(case, zone, cancel, limit(), None)
 }
 
+/// What `coverage_tested`'s hook hears of one relation's statement, on the
+/// worker's thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanEvent {
+    /// It is about to run, under the watchdog that cancels it, the cancel
+    /// flag already read for the last time before it.
+    Began,
+    /// It ended with DuckDB's own interrupt error: the watchdog stopped it
+    /// while it ran, not a check of the flag before or after it.
+    Interrupted,
+}
+
+/// The test hook `coverage_within` calls with each `ScanEvent`.
+type ScanHook<'a> = &'a (dyn Fn(ScanEvent) + Sync);
+
 /// `coverage` with at most `limit` hosts, relations and tools in place of
-/// `MAX_LIMIT`. With `started`, each relation's statement is made to run
-/// for minutes (joined to a large range), and `started` is called on the
-/// worker's thread as each begins, under the watchdog that cancels it: a
-/// test waits for that call, then cancels the statement while it runs.
+/// `MAX_LIMIT`. With `hook`, each relation's statement is made to run for
+/// minutes (joined to a large range), and `hook` hears when each begins and
+/// whether DuckDB's interrupt ended it: a test cancels once a statement has
+/// begun, and sees that the interrupt, not a check of the flag, stopped it.
 /// Built only with `test-support`.
 #[cfg(feature = "test-support")]
 pub fn coverage_tested(
@@ -381,19 +397,19 @@ pub fn coverage_tested(
     zone: &str,
     cancel: &AtomicBool,
     limit: usize,
-    started: Option<&(dyn Fn() + Sync)>,
+    hook: Option<ScanHook<'_>>,
 ) -> Result<Coverage> {
-    coverage_within(case, zone, cancel, limit, started)
+    coverage_within(case, zone, cancel, limit, hook)
 }
 
-/// `coverage`; `started`, the test hook of `coverage_tested`, is `None`
+/// `coverage`; `hook`, the test hook of `coverage_tested`, is `None`
 /// outside tests.
 fn coverage_within(
     case: &Case,
     zone: &str,
     cancel: &AtomicBool,
     limit: usize,
-    started: Option<&(dyn Fn() + Sync)>,
+    hook: Option<ScanHook<'_>>,
 ) -> Result<Coverage> {
     check_zone(zone)?;
     let stopped = || cancel.load(Ordering::SeqCst);
@@ -414,7 +430,7 @@ fn coverage_within(
     let kept = hosts_truncated.then_some(facts.hosts.as_slice());
     let reads = subjects
         .iter()
-        .map(|subject| scan_read(case, subject, kept, started.is_some()))
+        .map(|subject| scan_read(case, subject, kept, hook.is_some()))
         .collect::<Result<Vec<_>>>()?;
     let mut rows = Vec::new();
     let finished = in_order(
@@ -425,10 +441,15 @@ fn coverage_within(
                 return Err(cancelled());
             }
             interruptible(conn, cancel, || {
-                if let Some(started) = started {
-                    started();
+                let Some(hook) = hook else {
+                    return scan(conn, read);
+                };
+                hook(ScanEvent::Began);
+                let scanned = scan(conn, read);
+                if matches!(&scanned, Err(EngineError::Db(e)) if is_interrupt(e)) {
+                    hook(ScanEvent::Interrupted);
                 }
-                scan(conn, read)
+                scanned
             })
         },
         |read, scanned| {
@@ -534,7 +555,7 @@ impl Facts {
         let mut datasets = active_datasets(conn, &hosts)?;
         let mut manifest_hosts = read_manifest_hosts(conn, block, &hosts)?;
         let mut tools = read_tools(conn, block, &hosts)?;
-        // Every reader matched the kept names without regard to case; each
+        // Every reader matched the kept names ASCII case ignored; each
         // name is spelled as the host list spells it.
         for m in &mut manifest_hosts {
             m.host = spelled(&hosts, &m.host);
@@ -574,20 +595,20 @@ impl Facts {
 }
 
 /// `name` as `hosts` spells it: itself when it is one of them, else the
-/// first that differs from it only in case, else itself.
+/// first that differs from it only in ASCII case, else itself.
 fn spelled(hosts: &[String], name: &str) -> String {
     if hosts.iter().any(|k| k == name) {
         return name.to_string();
     }
-    let folded = name.to_lowercase();
     hosts
         .iter()
-        .find(|k| k.to_lowercase() == folded)
+        .find(|k| k.eq_ignore_ascii_case(name))
         .cloned()
         .unwrap_or_else(|| name.to_string())
 }
 
-/// `lower(<column>) IN (?, …)` over `hosts`, lowercased, with its values:
+/// `<column>` folded as a host name is (`host_fold_sql`) `IN (?, …)` over
+/// `hosts`' keys, with its values:
 /// `FALSE` for no host.
 fn host_in(column: &str, hosts: &[String]) -> (String, Vec<SqlValue>) {
     if hosts.is_empty() {
@@ -595,18 +616,15 @@ fn host_in(column: &str, hosts: &[String]) -> (String, Vec<SqlValue>) {
     }
     let slots = vec!["?"; hosts.len()].join(", ");
     (
-        format!("lower({column}) IN ({slots})"),
-        hosts
-            .iter()
-            .map(|h| SqlValue::Text(h.to_lowercase()))
-            .collect(),
+        format!("{} IN ({slots})", host_fold_sql(column)),
+        hosts.iter().map(|h| SqlValue::Text(host_key(h))).collect(),
     )
 }
 
 /// The first `limit` of the case's hosts, sorted, and how many it has, in
 /// one statement: the hosts with active datasets, and those a loaded
 /// manifest lists (decoded by the checks' block) that differ from every one
-/// of them by more than case.
+/// of them by more than ASCII case.
 fn first_hosts(conn: &Connection, block: &str, limit: usize) -> Result<(Vec<String>, u64)> {
     let sql = format!(
         // A newline before the comma: the block ends on a comment line.
@@ -618,8 +636,10 @@ fn first_hosts(conn: &Connection, block: &str, limit: usize) -> Result<(Vec<Stri
          ox_named AS (SELECT host FROM ox_data \
                       UNION SELECT l.host FROM ox_listed l \
                       WHERE l.host IS NOT NULL AND NOT EXISTS \
-                            (SELECT 1 FROM ox_data x WHERE lower(x.host) = lower(l.host))) \
-         SELECT host AS ox_v FROM ox_named"
+                            (SELECT 1 FROM ox_data x WHERE {data} = {listed})) \
+         SELECT host AS ox_v FROM ox_named",
+        data = host_fold_sql("x.host"),
+        listed = host_fold_sql("l.host"),
     );
     first_counted(conn, &sql, limit)
 }
@@ -647,7 +667,7 @@ fn first_counted(conn: &Connection, sql: &str, limit: usize) -> Result<(Vec<Stri
     Ok((values, as_count(total)))
 }
 
-/// The active datasets of `hosts` (case ignored) and of no host.
+/// The active datasets of `hosts` (ASCII case ignored) and of no host.
 fn active_datasets(conn: &Connection, hosts: &[String]) -> Result<Vec<Dataset>> {
     let (kept, params) = host_in("d.host", hosts);
     let mut stmt = conn.prepare(&format!(
@@ -669,7 +689,7 @@ fn active_datasets(conn: &Connection, hosts: &[String]) -> Result<Vec<Dataset>> 
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
-/// The host entries of `hosts` (case ignored) in every loaded manifest,
+/// The host entries of `hosts` (ASCII case ignored) in every loaded manifest,
 /// decoded by the checks' block.
 fn read_manifest_hosts(
     conn: &Connection,
@@ -697,7 +717,7 @@ fn read_manifest_hosts(
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
-/// The tool entries of `hosts` (case ignored) that still report, decoded
+/// The tool entries of `hosts` (ASCII case ignored) that still report, decoded
 /// by the checks' block, with `tool_failed`'s rule for a failure.
 fn read_tools(conn: &Connection, block: &str, hosts: &[String]) -> Result<Vec<ToolEntry>> {
     let (kept, params) = host_in("host", hosts);
@@ -919,7 +939,7 @@ fn coverage_row(
 }
 
 /// The first `limit` of the tools the loaded manifests list (on any host)
-/// that no relation of the case comes from, by name, case ignored (the
+/// that no relation of the case comes from, by name, ASCII case ignored (the
 /// least spelling shown), and how many there are: one statement, by the
 /// checks' block.
 fn tool_names(conn: &Connection, limit: usize) -> Result<(Vec<String>, u64)> {
@@ -927,8 +947,10 @@ fn tool_names(conn: &Connection, limit: usize) -> Result<(Vec<String>, u64)> {
     let sql = format!(
         "{block}\nSELECT min(tool) AS ox_v FROM tools \
          WHERE host IS NOT NULL AND tool IS NOT NULL \
-           AND lower(tool) NOT IN (SELECT lower(tool) FROM ox.relation WHERE tool IS NOT NULL) \
-         GROUP BY lower(tool)"
+           AND {entry} NOT IN (SELECT {relation} FROM ox.relation WHERE tool IS NOT NULL) \
+         GROUP BY {entry}",
+        entry = host_fold_sql("tool"),
+        relation = host_fold_sql("tool"),
     );
     first_counted(conn, &sql, limit)
 }
@@ -1049,8 +1071,9 @@ fn roles(case: &Case, hosts: &[String]) -> Result<BTreeMap<String, String>> {
     }
     let (kept, params) = host_in("name", hosts);
     let mut stmt = case.conn().prepare(&format!(
-        "SELECT lower(name), role FROM ox.host \
-         WHERE NOT deleted AND role <> '' AND {kept} ORDER BY id DESC"
+        "SELECT {}, role FROM ox.host \
+         WHERE NOT deleted AND role <> '' AND {kept} ORDER BY id DESC",
+        host_fold_sql("name")
     ))?;
     let rows = stmt.query_map(params_from_iter(&params), |r| Ok((r.get(0)?, r.get(1)?)))?;
     // Read highest id first, so the lowest id's role is the one kept.

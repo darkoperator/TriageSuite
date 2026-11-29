@@ -48,6 +48,7 @@ pub use accounts::{
     AccountSpec,
 };
 pub use candidates::{candidates, entry_candidates, Candidate};
+pub(crate) use hosts::{host_fold_sql, host_key};
 pub use hosts::{
     host_record, hosts, hosts_matching, hosts_ordered, upsert_host, HostRecord, HostSpec,
 };

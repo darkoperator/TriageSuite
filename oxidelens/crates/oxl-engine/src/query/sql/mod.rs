@@ -417,13 +417,19 @@ pub(crate) fn interruptible<T>(
     watched(conn, &Budget::new(NO_TIME_LIMIT, Some(cancel)), run)
 }
 
+/// Whether `e` is DuckDB's error for a statement its connection's interrupt
+/// stopped. DuckDB gives it no code of its own, only this text.
+pub(crate) fn is_interrupt(e: &duckdb::Error) -> bool {
+    e.to_string().starts_with("INTERRUPT Error")
+}
+
 /// `result` as the call reports it: the time-limit error when the watchdog
 /// interrupted for the time, `cancelled` when it interrupted for the cancel,
 /// and as it is otherwise. A query that finished, or failed on its own, as
 /// its time ran out keeps its own outcome.
 fn timed<T>(stopped: Stopped, budget: &Budget<'_>, result: Result<T>) -> Result<T> {
     match result {
-        Err(EngineError::Db(e)) if e.to_string().starts_with("INTERRUPT Error") => match stopped {
+        Err(EngineError::Db(e)) if is_interrupt(&e) => match stopped {
             Stopped::TimeUp => Err(budget.spent()),
             Stopped::Cancelled => Err(cancelled()),
             Stopped::No => Err(EngineError::Db(e)),

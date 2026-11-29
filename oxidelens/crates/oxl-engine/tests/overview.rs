@@ -9,7 +9,8 @@ use duckdb::types::Value;
 use oxl_engine::{
     count_view, coverage, coverage_tested, host_cards, host_cards_within, load_file, load_run,
     mark_suspicious, relation, set_primary_time, upsert_host, Case, Coverage, CoverageRow,
-    FileOptions, GridState, HostCard, HostCell, HostSpec, RelationKind, RunState, TimeSemantics,
+    FileOptions, GridState, HostCard, HostCell, HostSpec, RelationKind, RunState, ScanEvent,
+    TimeSemantics,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
@@ -538,37 +539,147 @@ fn a_later_empty_dataset_is_not_the_hosts_run() {
     assert_eq!(ws.run_state, RunState::Unchecked);
 }
 
-/// Cancelling while a relation's statement runs stops it there: each
-/// statement is made to run for minutes, the hook says when the first has
-/// begun, and only then is the flag set; the call ends soon after.
+/// Cancelling while a relation's statement runs stops it there, by
+/// DuckDB's interrupt: each statement is made to run for minutes, the hook
+/// says when the first has begun (the flag already read for the last time
+/// before it), the flag is set a moment later, and the hook hears that the
+/// statement itself ended interrupted, which no check of the flag before or
+/// after it could cause. The call ends soon after the cancel.
 #[test]
 fn cancel_stops_a_running_scan() {
     let (_d, case) = attention_case();
     let cancel = go();
-    let (began, begun) = mpsc::channel::<()>();
-    let began = Mutex::new(began);
-    let signal = || {
-        // A later statement's signal, after the test stopped listening, is
-        // not an error.
-        let _ = began.lock().unwrap().send(());
+    let (heard, events) = mpsc::channel::<ScanEvent>();
+    let heard = Mutex::new(heard);
+    let hook = |event: ScanEvent| {
+        // An event after the test stopped listening is not an error.
+        let _ = heard.lock().unwrap().send(event);
     };
     let cancel_ref = &cancel;
-    let (e, after_cancel) = std::thread::scope(|s| {
-        let cancelled_at = s.spawn(move || {
+    let (e, after_cancel, events) = std::thread::scope(|s| {
+        let canceller = s.spawn(move || {
             // Generous: the scan only has to start, which takes a moment.
-            begun.recv_timeout(Duration::from_secs(60)).unwrap();
+            let first = events.recv_timeout(Duration::from_secs(60)).unwrap();
+            assert_eq!(first, ScanEvent::Began);
+            // Well inside a statement that runs for minutes.
+            std::thread::sleep(Duration::from_millis(200));
             cancel_ref.store(true, Ordering::SeqCst);
-            Instant::now()
+            (Instant::now(), events)
         });
-        let e = coverage_tested(&case, "UTC", &cancel, 1000, Some(&signal)).unwrap_err();
+        let e = coverage_tested(&case, "UTC", &cancel, 1000, Some(&hook)).unwrap_err();
         let ended = Instant::now();
-        (e, ended - cancelled_at.join().unwrap())
+        let (cancelled_at, events) = canceller.join().unwrap();
+        (e, ended - cancelled_at, events)
     });
     assert_eq!(e.to_string(), "invalid: cancelled");
     assert!(
         after_cancel < Duration::from_secs(10),
         "stopped only {after_cancel:?} after the cancel"
     );
+    let rest: Vec<ScanEvent> = events.try_iter().collect();
+    assert!(
+        rest.contains(&ScanEvent::Interrupted),
+        "no statement ended interrupted: {rest:?}"
+    );
+}
+
+/// A host name is matched as the engine matches one everywhere: ASCII case
+/// ignored and nothing more (`record/hosts.rs`). `ÉWS01` and `éWS01` are two
+/// hosts, each with its own rows, and a host record for one gives its role
+/// to that one alone.
+#[test]
+fn hosts_differing_beyond_ascii_case_stay_two() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    for (host, dir) in [("ÉWS01", "upper"), ("éWS01", "lower")] {
+        let dir = d.path().join(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        load_file(
+            &mut case,
+            &oxl_fixtures::loose_fw_csv(&dir),
+            FileOptions {
+                host: Some(host.into()),
+                ..Default::default()
+            },
+            &analyst(),
+        )
+        .unwrap();
+    }
+    upsert_host(
+        &mut case,
+        &HostSpec {
+            name: "ÉWS01".into(),
+            role: "jump host".into(),
+            ..Default::default()
+        },
+        &analyst(),
+    )
+    .unwrap();
+    let cards = cards_of(&case, "UTC");
+    assert_eq!(
+        cards.iter().map(|c| c.host.as_str()).collect::<Vec<_>>(),
+        ["ÉWS01", "éWS01"]
+    );
+    assert_eq!(card(&cards, "ÉWS01").role.as_deref(), Some("jump host"));
+    assert_eq!(card(&cards, "éWS01").role, None);
+    for c in &cards {
+        assert_eq!((c.datasets, c.rows), (1, 3), "{}", c.host);
+    }
+    let cov = coverage(&case, "UTC", &go()).unwrap();
+    assert_eq!(cov.hosts, ["ÉWS01", "éWS01"]);
+    for r in &cov.rows {
+        assert_eq!(
+            r.cells.iter().filter(|c| **c == rows(3)).count(),
+            1,
+            "{r:?}"
+        );
+    }
+}
+
+/// A tool name is matched by the same rule: with a relation of tool
+/// `éTool`, a manifest's `ÉTool` is another tool, which has no relation and
+/// is a row of its own; `éTool` reports in its relation's row.
+#[test]
+fn tools_differing_beyond_ascii_case_each_report() {
+    let d = tempfile::tempdir().unwrap();
+    let root = oxl_fixtures::two_hosts(d.path());
+    // The prefetch dataset, as if a tool named éTool had written it.
+    let inventory = root.join("duckdb").join("datasets.json");
+    let text = std::fs::read_to_string(&inventory).unwrap();
+    let renamed = text.replace("\"PETriage\"", "\"éTool\"");
+    assert_ne!(renamed, text, "the inventory names PETriage");
+    std::fs::write(&inventory, renamed).unwrap();
+    oxl_fixtures::write_run_manifest(
+        &root,
+        "20260101000000-aaaa",
+        &[
+            oxl_fixtures::ManifestFile::tool(
+                "WS01",
+                "éTool",
+                "Processed-WS01-20260101000000/Execution/pf.csv",
+            ),
+            oxl_fixtures::ManifestFile::tool(
+                "WS01",
+                "ÉTool",
+                "Processed-WS01-20260101000000/Execution/pf.csv",
+            ),
+        ],
+    );
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(&mut case, &root, &analyst()).unwrap();
+    let cov = coverage(&case, "UTC", &go()).unwrap();
+    let pf = row(&cov, "petriage_timeline");
+    assert_eq!(pf.tool.as_deref(), Some("éTool"));
+    assert_eq!(cell(&cov, pf, "WS01"), rows(4));
+    // The fixture's manifest says each tool wrote 8 records.
+    assert_eq!(
+        cov.tools
+            .iter()
+            .map(|t| (t.tool.as_str(), t.cells.clone()))
+            .collect::<Vec<_>>(),
+        [("ÉTool", vec![HostCell::NotRun, rows(8)])]
+    );
+    assert_eq!((cov.tools_total, cov.tools_truncated), (1, false));
 }
 
 /// Ruling R-7b: at most the limit of hosts, relations and tools, each cut

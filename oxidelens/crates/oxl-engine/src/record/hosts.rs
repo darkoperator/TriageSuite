@@ -72,6 +72,20 @@ pub struct HostSpec {
     pub note: String,
 }
 
+/// SQL folding the text `expr` as a host name is compared: ASCII letters
+/// lowered and nothing else, as `eq_ignore_ascii_case` and
+/// `to_ascii_lowercase` fold (`lower()` would fold more, so `É` and `é`
+/// would be one host). Compare it with a `host_key`.
+pub(crate) fn host_fold_sql(expr: &str) -> String {
+    format!("translate({expr}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')")
+}
+
+/// A host name as `host_fold_sql` folds it: two names are one host when
+/// their keys are equal.
+pub(crate) fn host_key(name: &str) -> String {
+    name.to_ascii_lowercase()
+}
+
 /// The id of the live host record named `name`, ASCII case ignored (the
 /// lowest id should there be more than one); `None` when there is none.
 pub(crate) fn find_host(conn: &Connection, name: &str) -> Result<Option<i64>> {
@@ -89,18 +103,17 @@ pub(crate) fn find_host(conn: &Connection, name: &str) -> Result<Option<i64>> {
 /// While one does, the record keeps that name (ruling S7): renaming it, or
 /// merging it into a host of another name, is refused.
 pub(crate) fn evidence_holder(conn: &Connection, host_id: i64, name: &str) -> Result<Option<i64>> {
-    // `translate` folds ASCII letters only, as `eq_ignore_ascii_case` does;
-    // `lower()` would fold more.
     Ok(conn
         .query_row(
-            "SELECT l.entry_id FROM ox.entry_host l \
-             JOIN ox.entry e ON e.id = l.entry_id \
-             JOIN ox.evidence v ON v.entry_id = e.id \
-             WHERE l.record_id = ? AND NOT e.deleted \
-             AND translate(v.host, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', \
-             'abcdefghijklmnopqrstuvwxyz') = ? \
-             ORDER BY l.entry_id LIMIT 1",
-            params![host_id, name.to_ascii_lowercase()],
+            &format!(
+                "SELECT l.entry_id FROM ox.entry_host l \
+                 JOIN ox.entry e ON e.id = l.entry_id \
+                 JOIN ox.evidence v ON v.entry_id = e.id \
+                 WHERE l.record_id = ? AND NOT e.deleted AND {} = ? \
+                 ORDER BY l.entry_id LIMIT 1",
+                host_fold_sql("v.host")
+            ),
+            params![host_id, host_key(name)],
             |r| r.get(0),
         )
         .optional()?)

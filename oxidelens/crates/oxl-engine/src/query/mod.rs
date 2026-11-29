@@ -43,7 +43,7 @@ pub use sql::{
     DescribedColumn, SqlCheck, SqlResult, ENGINE_CELL_MAX, SQL_MEMORY_LIMIT, SQL_TEXT_MAX,
     SQL_TIME_LIMIT, SQL_TIME_LIMIT_MAX,
 };
-pub(crate) use sql::{interruptible, query_sql_engine, SqlStop};
+pub(crate) use sql::{interruptible, is_interrupt, query_sql_engine, SqlStop};
 pub use stack::{stack, Stack, StackOrder, StackRow};
 
 use crate::case::Case;
