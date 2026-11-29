@@ -676,7 +676,7 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   notebook_edit: { id: 1, title: "Logons by host", sql: null, description: null },
   notebook_move: { id: 2, position: 0 },
   notebook_remove: { id: 1 },
-  notebook_import: { path: "/in/queries.oxlnotebook.json" },
+  notebook_import: { path: "/in/notebook.json" },
   notebook_export: { ...q("notebook:export"), path: "/out/queries.oxlnotebook.json" },
   settings_get: {},
   settings_update: {
@@ -923,6 +923,23 @@ describe("the step 4 commands", () => {
     const id = await mockCall<number>("notebook_add", { title: "Window", sql: "SELECT [from_x], [to_x]", description: "" });
     const added = (await mockCall<NotebookQuery[]>("notebook_list", q("notebook"))).find((x) => x.id === id)!;
     expect(added.params).toEqual(["from_x", "to_x"]);
+  });
+
+  it("notebook_import replays the engine's recorded import of a file of the same name, and refuses any other", async () => {
+    await open();
+    const list = () => mockCall<NotebookQuery[]>("notebook_list", q("notebook"));
+    const before = (await list()).filter((x) => x.set === "case").length;
+    // A recorded report: the engine's, with the queries it added (their text and params as the engine stored them).
+    const mixed = FIXTURES.notebook_import_answers().find((r) => r.file === "notebook.json")!;
+    expect(await mockCall("notebook_import", { path: "C:\\in\\notebook.json" })).toEqual(mixed.report);
+    const added = (await list()).filter((x) => x.set === "case").slice(before);
+    expect(added.map((x) => [x.title, x.sql, x.params])).toEqual(mixed.added.map((x) => [x.title, x.sql, x.params]));
+    // A recorded refusal, in the engine's words; nothing added.
+    const large = FIXTURES.notebook_import_answers().find((r) => r.file === "too_large.json")!;
+    expect(await rejection(mockCall("notebook_import", { path: "/in/too_large.json" }))).toEqual(large.error);
+    // A file the recorder did not import is refused, saying so: the mock checks no notebook file itself.
+    expect(await rejection(mockCall("notebook_import", { path: "/in/other.json" }))).toMatchObject({ code: "invalid", message: expect.stringContaining("no recorded import of other.json") });
+    expect((await list()).filter((x) => x.set === "case")).toHaveLength(before + mixed.added.length);
   });
 
   it("sql_check refuses a text over the cap unscanned, as the engine did, naming no placeholder", async () => {

@@ -51,7 +51,11 @@ Overview, Find, Stack, SQL and notebook commands answer from the recorded
 fixtures (whose relations are the engine fixtures', `evtxtriage_events` and the
 rest), `find_run` streaming its `find-progress` events a relation at a time
 (`setMockFindDelay` sets the pause; tests set 0 unless they cancel mid-stream),
-and the notebook's case queries, an analyst's and an agent's, change in memory.
+and the notebook's case queries, an analyst's and an agent's, change in memory;
+an import replays the engine's recorded import of a file of the same name
+(`notebook_import_answers.json`: Review Focus 5's hostile file and the files
+refused for size, format, version and count), and under `dev:mock` *Import…*
+picks `notebook.json`.
 The recorded relations' rows carry what the engine's merged list says of each
 (`overview_relations.json`: its summary, and its primary time in UTC
 microseconds), and the mock repeats that instead of working it out.

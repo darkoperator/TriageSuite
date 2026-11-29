@@ -17,7 +17,8 @@
 // relations are searched of the recorded `total`. A stack is looked up by what it asks (the relation, the enabled chips'
 // filters, search, hosts, columns and order) among the engine's recorded stacks (`stack_answers.json`), and a stack the
 // recorder did not ask is refused, saying so. Times come as recorded, shown in UTC whatever zone is asked. The notebook keeps the
-// recorded case queries (an analyst's and an agent's) and changes them in memory. The recorded relations' rows carry
+// recorded case queries (an analyst's and an agent's) and changes them in memory; an import replays the engine's recorded
+// import of a file of the same name (`notebook_import_answers.json`). The recorded relations' rows carry
 // what the engine's merged list says of each (`overview_relations.json`: its summary, and its primary time in
 // microseconds), which the mock repeats in its merged lists, the detail pane and the case record, and does not work out.
 //
@@ -1408,8 +1409,9 @@ const handlers: Handlers = {
   schema_describe: (a) => read(a.slot, a.queryId, () => fx.schemaDescribe()),
 
   // the notebook
+  // Copies, as the app's answer is serialised: a later edit in memory never reaches an answer already drawn.
   notebook_list: (a) =>
-    read(a.slot, a.queryId, () => [...fx.notebookList().filter((q) => q.set === "starter"), ...theCase().notebook]),
+    read(a.slot, a.queryId, () => structuredClone([...fx.notebookList().filter((q) => q.set === "starter"), ...theCase().notebook])),
   notebook_add: (a) =>
     write(NOTEBOOK, () => {
       const c = theCase();
@@ -1448,8 +1450,21 @@ const handlers: Handlers = {
       theCase().notebook = theCase().notebook.filter((x) => x !== q);
       return null;
     }),
-  // The mock has no files: an import adds nothing; an export, a read, answers the count it would write.
-  notebook_import: () => write(NOTEBOOK, () => ({ added: 0, skipped: [] })),
+  // The mock has no files: an import replays the engine's recorded import of a file of the same name (its report and the
+  // queries it added, or its refusal), and an export, a read, answers the count it would write.
+  notebook_import: (a) =>
+    write(NOTEBOOK, () => {
+      const name = a.path.split(/[\\/]/).pop() ?? a.path;
+      const r = fx.notebookImportAnswers().find((x) => x.file === name) ?? fail("invalid", `the mock has no recorded import of ${name}`);
+      if (r.error !== null) fail(r.error.code as CmdCode, r.error.message);
+      const c = theCase();
+      for (const q of r.added) {
+        // Only the id is the mock's own, so a file imported twice adds its queries twice, as the engine would.
+        const id = c.nextNotebookId++;
+        c.notebook.push({ ...q, id, key: `case:${id}` });
+      }
+      return r.report ?? fail("internal", `the recorded import of ${name} has neither a report nor an error`);
+    }),
   notebook_export: (a) => read(a.slot, a.queryId, () => theCase().notebook.length),
 
   // settings (the file in the app's config folder, not the case: no `case-changed`)

@@ -1,0 +1,105 @@
+[
+  {
+    "file": "notebook.json",
+    "report": {
+      "added": 3,
+      "skipped": [
+        {
+          "index": 3,
+          "reason": "invalid: a notebook title is 1 to 200 characters, not 0"
+        },
+        {
+          "index": 4,
+          "reason": "invalid: a notebook title holds no control characters"
+        },
+        {
+          "index": 5,
+          "reason": "not a notebook query: unknown field `<img src=x onerror=alert(2)>`, expected one of `title`, `sql`, `description`"
+        }
+      ]
+    },
+    "error": null,
+    "added": [
+      {
+        "id": 3,
+        "set": "case",
+        "key": "case:3",
+        "title": "Failed logons on a host",
+        "sql": "SELECT * FROM evtxtriage_events WHERE EventId = 4625 AND _triage_host = '[host]'",
+        "description": "",
+        "params": [
+          "host"
+        ],
+        "check": null,
+        "needs": [],
+        "agent": false,
+        "created_by": "analyst:analyst01",
+        "stack": false
+      },
+      {
+        "id": 4,
+        "set": "case",
+        "key": "case:4",
+        "title": "<img src=x onerror=alert(1)>‮gpj.exe",
+        "sql": "SELECT 1",
+        "description": "",
+        "params": [],
+        "check": null,
+        "needs": [],
+        "agent": false,
+        "created_by": "analyst:analyst01",
+        "stack": false
+      },
+      {
+        "id": 5,
+        "set": "case",
+        "key": "case:5",
+        "title": "Clear the timeline",
+        "sql": "DELETE FROM ox.entry",
+        "description": "",
+        "params": [],
+        "check": null,
+        "needs": [],
+        "agent": false,
+        "created_by": "analyst:analyst01",
+        "stack": false
+      }
+    ]
+  },
+  {
+    "file": "too_large.json",
+    "report": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a notebook file is at most 1048576 bytes; /fixture/too_large.json is larger"
+    },
+    "added": []
+  },
+  {
+    "file": "unknown_format.json",
+    "report": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a notebook file has format \"oxidelens-notebook\", not \"something-else\""
+    },
+    "added": []
+  },
+  {
+    "file": "unknown_version.json",
+    "report": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a notebook file of version 2; this build reads version 1"
+    },
+    "added": []
+  },
+  {
+    "file": "too_many.json",
+    "report": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a notebook file holds at most 500 queries, not 501"
+    },
+    "added": []
+  }
+]

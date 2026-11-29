@@ -1,4 +1,4 @@
-/* The SQL tab (screen 05 without the notebook pane). Colours are theme tokens only; nothing from the data is a class
+/* The SQL tab (screen 05) and its notebook pane. Colours are theme tokens only; nothing from the data is a class
    name, a style value or markup. */
 .sql { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr); height: 100%; min-height: 0; }
 
@@ -47,3 +47,28 @@
 .sql-hcell:hover { background: var(--raised); }
 .sql-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 4px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .sql-footer code { font: var(--cell-font); font-size: 11px; }
+
+/* The notebook pane (the right pane): the starter set, then the case's queries. A query's placeholders are in the accent;
+   "agent" is in the agent colour, which names the same thing the agent's purple mark does. */
+.nb { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.nb-head { margin: 8px 0 2px; color: var(--muted); font-size: 11px; font-weight: normal; letter-spacing: 0.04em; text-transform: uppercase; }
+.nb-head-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; text-transform: none; letter-spacing: normal; }
+.nb-head-row .nb-head { margin: 0; }
+.nb-spacer { flex: 1; }
+.nb-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.nb-item { padding: 3px 4px; border-radius: 4px; }
+.nb-item:hover, .nb-item:focus-within { background: var(--raised-2); }
+.nb-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
+.nb-open { min-width: 0; max-width: 100%; padding: 1px 2px; background: none; border: 0; color: var(--text); font: var(--ui-font); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.nb-open:focus-visible { outline: 1px solid var(--cell-focus); }
+.nb-params { color: var(--accent-text); font: var(--cell-font); font-size: 11px; overflow-wrap: anywhere; }
+.nb-agent { color: var(--agent); font-size: 11px; }
+.nb-actions { display: flex; flex-wrap: wrap; gap: 0 8px; padding-left: 2px; font-size: 11px; }
+.nb-actions .link-button { font-size: 11px; }
+.nb-form { display: flex; flex-wrap: wrap; gap: 4px; }
+.nb-form input { flex: 1; min-width: 8em; font: var(--ui-font); }
+.nb-faint { margin: 0; color: var(--muted); }
+.nb-note { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.nb-report-head { margin: 0; }
+.nb-skipped { margin: 2px 0 0; padding-left: 16px; }
+.nb-error { margin: 0; color: var(--danger); overflow-wrap: anywhere; }

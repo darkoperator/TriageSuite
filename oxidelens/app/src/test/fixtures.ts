@@ -13,6 +13,7 @@ import type { Chip } from "../contract/generated/Chip";
 import type { Coverage } from "../contract/generated/Coverage";
 import type { FindResult } from "../contract/generated/FindResult";
 import type { HostCards } from "../contract/generated/HostCards";
+import type { ImportReport } from "../contract/generated/ImportReport";
 import type { NotebookQuery } from "../contract/generated/NotebookQuery";
 import type { SchemaListing } from "../contract/generated/SchemaListing";
 import type { SqlCheck } from "../contract/generated/SqlCheck";
@@ -39,6 +40,7 @@ import findRowIdsIpJson from "./fixtures/find_row_ids_ip.json";
 import findRunIpJson from "./fixtures/find_run_ip.json";
 import hostCardsJson from "./fixtures/host_cards.json";
 import notebookListJson from "./fixtures/notebook_list.json";
+import notebookImportAnswersJson from "./fixtures/notebook_import_answers.json";
 import schemaDescribeJson from "./fixtures/schema_describe.json";
 import sqlCheckOkJson from "./fixtures/sql_check_ok.json";
 import sqlCheckRefusedJson from "./fixtures/sql_check_refused.json";
@@ -164,6 +166,17 @@ export interface RecordedPage {
   stack: Stack;
 }
 
+/**
+ * One notebook file the engine imported (`notebook_import`), by its file's name: its report or its refusal, and the case
+ * queries it added (Review Focus 5's hostile file, and the files refused by size, format, version and count).
+ */
+export interface RecordedImport {
+  file: string;
+  report: ImportReport | null;
+  error: { code: string; message: string } | null;
+  added: NotebookQuery[];
+}
+
 /** One loader per recorded file (by its name without `.json`). */
 export const FIXTURES = {
   attention: () => copy<CheckRun[]>(attentionJson),
@@ -172,6 +185,8 @@ export const FIXTURES = {
   find_run_ip: () => copy<FindResult>(findRunIpJson),
   host_cards: () => copy<HostCards>(hostCardsJson),
   notebook_list: () => copy<NotebookQuery[]>(notebookListJson),
+  /** The engine's imports of the notebook pane's files: the table the mock's `notebook_import` answers from. */
+  notebook_import_answers: () => copy<RecordedImport[]>(notebookImportAnswersJson),
   schema_describe: () => copy<SchemaListing>(schemaDescribeJson),
   sql_check_ok: () => copy<SqlCheck>(sqlCheckOkJson),
   sql_check_refused: () => copy<SqlCheck>(sqlCheckRefusedJson),
@@ -219,6 +234,7 @@ export const findRowIdsIp = FIXTURES.find_row_ids_ip;
 export const findRunIp = FIXTURES.find_run_ip;
 export const hostCards = FIXTURES.host_cards;
 export const notebookList = FIXTURES.notebook_list;
+export const notebookImportAnswers = FIXTURES.notebook_import_answers;
 export const schemaDescribe = FIXTURES.schema_describe;
 export const sqlCheckOk = FIXTURES.sql_check_ok;
 export const sqlCheckRefused = FIXTURES.sql_check_refused;

@@ -27,6 +27,19 @@ export async function pickRunFolder(): Promise<string | null> {
 }
 
 const VIEW_FILTER = [{ name: "OxideLens view", extensions: ["json"] }];
+const NOTEBOOK_FILTER = [{ name: "OxideLens notebook", extensions: ["json"] }, { name: "All files", extensions: ["*"] }];
+
+/** Where the case's notebook file goes (a save dialog); `null` when the analyst cancels. */
+export async function pickNotebookSavePath(): Promise<string | null> {
+  if (__OXL_MOCK__) return "/mock/notebook-export.json";
+  return save({ title: "Export notebook", filters: NOTEBOOK_FILTER, defaultPath: "notebook.json" });
+}
+
+/** A notebook file to import. Under `dev:mock`, the name of the file whose recorded import the mock replays. */
+export async function pickNotebookFile(): Promise<string | null> {
+  if (__OXL_MOCK__) return "/mock/notebook.json";
+  return single(await open({ title: "Import notebook", multiple: false, directory: false, filters: NOTEBOOK_FILTER }));
+}
 
 /** Where a grid's CSV export goes (a save dialog); `null` when the analyst cancels. */
 export async function pickCsvSavePath(): Promise<string | null> {

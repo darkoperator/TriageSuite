@@ -86,6 +86,16 @@ impl Scrub {
                 return format!("{ROOT}{}", rest.replace('\\', "/"));
             }
         }
+        // A path inside a message (a refusal naming its file): up to the
+        // next space, which none of the recorder's file names hold.
+        for root in &self.roots {
+            if let Some(at) = s.find(root.as_str()) {
+                let rest = &s[at + root.len()..];
+                let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+                let path = rest[..end].replace('\\', "/");
+                return format!("{}{ROOT}{path}{}", &s[..at], &rest[end..]);
+            }
+        }
         s
     }
 }
@@ -593,8 +603,112 @@ fn record_fixtures() {
 
     record_gaps_stack(&state, &scrub, &dir);
     record_many_stack(&state, &scrub, &dir);
+    // Last, so no answer above sees the queries it adds.
+    record_notebook_imports(&state, &scrub, &dir);
 
     cmd::case::case_close(&state).unwrap();
+}
+
+/// The notebook pane's imports, as the engine answers them
+/// (`notebook_import_answers`), each by its file's name: what it answered
+/// (the report, or its refusal) and the case queries it added, so the mock
+/// replays the engine's checks and holds none of them. Review Focus 5's
+/// hostile file:
+///
+/// - `notebook.json`: a query with a placeholder, one whose title is markup
+///   with a bidi override, one whose SQL writes (kept as text, never run),
+///   and three the engine skips (no title, a control character, a field
+///   named in markup);
+/// - `too_large.json`, one byte over `MAX_NOTEBOOK_FILE_BYTES`, refused by
+///   its size before it is parsed;
+/// - `unknown_format.json` and `unknown_version.json`;
+/// - `too_many.json`: one query over `MAX_NOTEBOOK_QUERIES`.
+fn record_notebook_imports(state: &oxl_app::state::AppState, scrub: &Scrub, dir: &Path) {
+    let file = |format: &str, version: u64, queries: Vec<Value>| -> String {
+        serde_json::to_string(&json!({ "format": format, "version": version, "queries": queries }))
+            .unwrap()
+    };
+    let query = |title: &str, sql: &str| json!({ "title": title, "sql": sql, "description": "" });
+    let mixed = file(
+        "oxidelens-notebook",
+        1,
+        vec![
+            query(
+                "Failed logons on a host",
+                "SELECT * FROM evtxtriage_events WHERE EventId = 4625 AND _triage_host = '[host]'",
+            ),
+            query("<img src=x onerror=alert(1)>\u{202E}gpj.exe", "SELECT 1"),
+            query("Clear the timeline", "DELETE FROM ox.entry"),
+            query("", "SELECT 2"),
+            query("bell\u{7}title", "SELECT 3"),
+            json!({ "title": "extra", "sql": "SELECT 4", "<img src=x onerror=alert(2)>": 1 }),
+        ],
+    );
+    let max = oxl_engine::MAX_NOTEBOOK_FILE_BYTES;
+    let padded = file("oxidelens-notebook", 1, vec![]);
+    let too_large = format!("{padded}{}", " ".repeat(max + 1 - padded.len()));
+    let files: Vec<(&str, String)> = vec![
+        ("notebook.json", mixed),
+        ("too_large.json", too_large),
+        ("unknown_format.json", file("something-else", 1, vec![])),
+        (
+            "unknown_version.json",
+            file("oxidelens-notebook", 2, vec![]),
+        ),
+        (
+            "too_many.json",
+            file(
+                "oxidelens-notebook",
+                1,
+                (0..=oxl_engine::MAX_NOTEBOOK_QUERIES)
+                    .map(|i| query(&format!("q{i}"), "SELECT 1"))
+                    .collect(),
+            ),
+        ),
+    ];
+    let case_queries = || -> Vec<oxl_engine::NotebookQuery> {
+        cmd::notebook::notebook_list(state, at("notebook"))
+            .unwrap()
+            .into_iter()
+            .filter(|q| q.id.is_some())
+            .collect()
+    };
+    let entries = || {
+        cmd::sql::sql_run(
+            state,
+            at("sql"),
+            "SELECT count(*) FROM ox.entry",
+            &BTreeMap::new(),
+            10,
+            0,
+            None,
+        )
+        .unwrap()
+        .rows
+    };
+    let entries_before = entries();
+    let answers: Vec<Value> = files
+        .into_iter()
+        .map(|(name, text)| {
+            let path = dir.join(name);
+            std::fs::write(&path, text).unwrap();
+            let before = case_queries();
+            let answer = cmd::notebook::notebook_import(state, &path);
+            let added: Vec<oxl_engine::NotebookQuery> = case_queries()
+                .into_iter()
+                .filter(|q| !before.iter().any(|b| b.id == q.id))
+                .collect();
+            json!({
+                "file": name,
+                "report": answer.as_ref().ok(),
+                "error": answer.as_ref().err().map(|e| json!({ "code": e.code, "message": e.message })),
+                "added": added,
+            })
+        })
+        .collect();
+    // The query that writes was kept as text: nothing ran it.
+    assert_eq!(entries_before, entries());
+    write(scrub, "notebook_import_answers", &answers);
 }
 
 /// The stacks the mock answers by request (`stack_answers`): each the

@@ -1,6 +1,7 @@
 // The SQL editor: CodeMirror 6 with SQL highlighting, completion from the case's schema (`complete.ts`), Ctrl+Enter to
 // run, and the check's error underlined at the position the engine gave. The editor owns its text while the tab lives;
-// the tab hears every change through `onChange` and reaches the editor through the handle (insert at the cursor, focus).
+// the tab hears every change through `onChange` and reaches the editor through the handle (insert at the cursor, replace
+// the whole text, focus).
 //
 // Everything is bundled: no part of CodeMirror is fetched at run time.
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
@@ -16,6 +17,8 @@ import { schemaCompletion } from "./complete";
 export interface EditorHandle {
   /** Puts `text` in place of the selection (at the cursor) and gives the editor focus. */
   insert(text: string): void;
+  /** Puts `text` in place of the whole text, the cursor at its start, and gives the editor focus (a notebook query loaded). */
+  replace(text: string): void;
   focus(): void;
 }
 
@@ -161,6 +164,12 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor({ initial, 
       const v = view.current;
       if (!v) return;
       v.dispatch(v.state.replaceSelection(text), { scrollIntoView: true, userEvent: "input" });
+      v.focus();
+    },
+    replace(text: string) {
+      const v = view.current;
+      if (!v) return;
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, selection: { anchor: 0 }, scrollIntoView: true, userEvent: "input" });
       v.focus();
     },
     focus() {

@@ -1,4 +1,5 @@
-// The SQL tab (screen 05, without the notebook pane): the schema on the left, the editor, the run bar and the result.
+// The SQL tab (screen 05): the schema on the left, the editor, the run bar and the result, and the notebook in the right
+// pane (`Notebook.tsx`), which loads a query's text into this tab while its text is saved, else into a new SQL tab.
 // A SQL tab opens from the top bar's *SQL* (empty), from *Open result as tab* (the text and values that were run, to run
 // again with *Run*) and from anything else that hands `useShell().openSql` a text. It is not saved with the tabs; its text and
 // placeholder values are its own while the window lives.
@@ -31,6 +32,7 @@ import type { Tab } from "../shell/tabs";
 import { displaySafe } from "../text";
 import Editor, { type EditorHandle } from "./Editor";
 import { drawnOf, heldOf, runOf, type Run } from "./lifecycle";
+import Notebook, { type NotebookHost } from "./Notebook";
 import ResultGrid from "./ResultGrid";
 import { SqlRunner } from "./runner";
 import Schema from "./Schema";
@@ -137,6 +139,21 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
   useEffect(() => {
     latest.current = { text, values, limit };
   });
+  // The notebook's seam: the text the tab opened with, or last loaded from or saved to the notebook, is saved; anything
+  // else in the editor is the analyst's unsaved text, which a query opened from the notebook never replaces.
+  const savedText = useRef(opening.text);
+  const [host] = useState<NotebookHost>(() => ({
+    text: () => latest.current.text,
+    unsaved: () => latest.current.text !== "" && latest.current.text !== savedText.current,
+    load: (sql) => {
+      savedText.current = sql;
+      latest.current = { ...latest.current, text: sql };
+      editor.current?.replace(sql);
+    },
+    saved: (sql) => {
+      savedText.current = sql;
+    },
+  }));
   const run = useCallback(() => {
     const { text: sql, values: params, limit: rows } = latest.current;
     runner.send({ type: "start", id: newQueryId(), request: { sql, params, limit: rows } });
@@ -220,11 +237,14 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
     () => (entry === null ? null : <EntryEditor key={entry} entryId={entry} slot={`tab:${tab.id}:entry`} candidates />),
     [entry, tab.id],
   );
+  const notebookNode = useMemo(() => <Notebook host={host} slot={`tab:${tab.id}:notebook`} />, [host, tab.id]);
+  // The right pane: the entry M made, while there is one, else the notebook.
+  const paneNode = entryNode ?? notebookNode;
   useEffect(() => {
-    if (!active || entryNode === null) return;
-    setRightPane(entryNode);
+    if (!active) return;
+    setRightPane(paneNode);
     return () => setRightPane(null);
-  }, [active, entryNode, setRightPane]);
+  }, [active, paneNode, setRightPane]);
   const onResultKey = (e: KeyboardEvent): boolean => (MARK_KEYS.has(e.key.toLowerCase()) ? actions.onKey(e) : false);
 
   const mounted = useRef(true);
@@ -369,7 +389,10 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
             <button ref={saveButton} type="button" className="link-button" aria-expanded={saveOpen} disabled={text === ""} onClick={() => setSaveOpen((o) => !o)}>
               Save to notebook
             </button>
-            {saveOpen && <SaveToNotebook anchor={saveButton} sql={text} onClose={closeSave} onSaved={(t) => setNote({ text: t, error: false })} />}
+            {saveOpen && <SaveToNotebook anchor={saveButton} sql={text} onClose={closeSave} onSaved={(t) => {
+              host.saved(text);
+              setNote({ text: t, error: false });
+            }} />}
           </span>
           <button type="button" className="link-button" disabled={drawn === null} onClick={openResult}>Open result as tab</button>
           <button type="button" className="link-button" disabled={!runnable || exportJob != null} onClick={() => void exportCsv()}>Export CSV</button>

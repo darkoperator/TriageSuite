@@ -57,6 +57,16 @@ describe("recorded fixtures", () => {
     expect(fx.stackMany().map((p) => [p.offset, p.stack.rows.length, p.stack.truncated])).toEqual([[0, 1000, true], [1000, 5, false]]);
     expect(fx.notebookList().filter((q) => q.stack).every((q) => q.set === "starter")).toBe(true);
     expect(fx.notebookList().filter((q) => q.set === "case").map((q) => q.agent)).toEqual([false, true]);
+    // Review Focus 5: a hostile file's report (markup with a bidi override kept as a title, SQL that writes kept as text,
+    // three skipped) and the files refused whole before they are parsed.
+    const imports = fx.notebookImportAnswers();
+    const mixed = imports.find((r) => r.file === "notebook.json")!;
+    expect(mixed.report!.skipped.map((s) => s.index)).toEqual([3, 4, 5]);
+    expect(mixed.added.some((q) => q.title.includes("<img") && q.title.includes("‮"))).toBe(true);
+    expect(mixed.added.map((q) => q.sql)).toContain("DELETE FROM ox.entry");
+    expect(imports.filter((r) => r.error !== null).map((r) => [r.file, r.added.length])).toEqual([
+      ["too_large.json", 0], ["unknown_format.json", 0], ["unknown_version.json", 0], ["too_many.json", 0],
+    ]);
     expect(fx.sqlCheckOk().ok).toBe(true);
     expect(fx.sqlCheckRefused().ok).toBe(false);
   });
