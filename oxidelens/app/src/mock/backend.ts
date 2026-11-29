@@ -694,10 +694,18 @@ async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
 const recordedCheck = (sql: string) => fx.sqlCheckAnswers().find((c) => c.sql === sql)?.check;
 
 /**
- * The placeholders a query's text names, as the engine named them for that text: the mock scans for none itself. A text
- * the recorder did not check names none.
+ * MOCK ONLY, APPROXIMATE, NOT THE ENGINE'S RULE (ruling R-15b): every `[name]` with `name` matching
+ * `[a-z][a-z0-9_]{0,31}`, each once, in the order first seen. Unlike the engine's `params_of` it does not skip
+ * comments or quoted identifiers. Used only for a text the recorder did not check, so `dev:mock` still shows boxes for
+ * SQL typed freely or a notebook query added or edited there.
  */
-const recordedParams = (sql: string): string[] => recordedCheck(sql)?.params ?? [];
+const approximateParams = (sql: string): string[] => [...new Set([...sql.matchAll(/\[([a-z][a-z0-9_]{0,31})\]/g)].map((m) => m[1]))];
+
+/**
+ * The placeholders a query's text names: the engine's own answer when the recorder checked that text, else the mock's
+ * approximation.
+ */
+const recordedParams = (sql: string): string[] => recordedCheck(sql)?.params ?? approximateParams(sql);
 
 /** The engine's answer to `sql` run with `params` when the recorder ran exactly that (`sql_run_refusals.json`). */
 function recordedRun(sql: string, params: Record<string, string>) {
@@ -1331,7 +1339,7 @@ const handlers: Handlers = {
   // SQL: the engine's recorded answers, looked up by text. A text the recorder ran (Review Focus 1's forms, a missing
   // relation, a placeholder value bound inert) answers as the engine did; any other answers the recorded query's rows.
   // A check of a text the recorder checked is the engine's, placeholders included; any other passes what starts as a
-  // SELECT or WITH and names no placeholder.
+  // SELECT or WITH and names the placeholders the mock's approximation finds (`approximateParams`, ruling R-15b).
   sql_run: (a) =>
     read(a.slot, a.queryId, () => {
       const hit = recordedRun(a.sql, a.params);
@@ -1341,7 +1349,7 @@ const handlers: Handlers = {
     }),
   sql_check: (a) =>
     read(a.slot, a.queryId, () =>
-      recordedCheck(a.sql) ?? { ...(/^\s*(select|with)\b/i.test(a.sql) ? fx.sqlCheckOk() : fx.sqlCheckRefused()), params: [] },
+      recordedCheck(a.sql) ?? { ...(/^\s*(select|with)\b/i.test(a.sql) ? fx.sqlCheckOk() : fx.sqlCheckRefused()), params: approximateParams(a.sql) },
     ),
   sql_export: (a) => exportJob(a, () => fx.sqlRunChannels().rows.length),
   schema_describe: (a) => read(a.slot, a.queryId, () => fx.schemaDescribe()),

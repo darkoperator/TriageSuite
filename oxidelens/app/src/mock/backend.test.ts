@@ -22,6 +22,7 @@ import type { FindProgress } from "../contract/generated/FindProgress";
 import type { FindRequest } from "../contract/generated/FindRequest";
 import type { FindResult } from "../contract/generated/FindResult";
 import type { NotebookQuery } from "../contract/generated/NotebookQuery";
+import type { SqlCheck } from "../contract/generated/SqlCheck";
 import { MAX_HIGHLIGHTS } from "../contract/generated/limits";
 import {
   HOSTILE, HOSTILE_RECORD, HAYABUSA_COLUMNS, HAYABUSA_FIRST_ID, EVENT_COLUMNS, EVENT_ROWS, eventRows, hayabusaRows,
@@ -843,6 +844,20 @@ describe("the step 4 commands", () => {
     jobs.length = 0;
     await mockCall("notebook_export", SAMPLES.notebook_export);
     expect(jobs).toEqual([]);
+  });
+
+  it("sql_check names the engine's recorded placeholders, and approximates only an unrecorded text (R-15b)", async () => {
+    await open();
+    const check = (sql: string) => mockCall<SqlCheck>("sql_check", { ...q("sql:check"), sql });
+    // Recorded: the engine left out the comment's and the quoted identifier's brackets, which the approximation keeps.
+    const recorded = FIXTURES.sql_check_answers().find((c) => c.sql.startsWith("-- [ignored]"))!;
+    expect((await check(recorded.sql)).params).toEqual(["host"]);
+    // Unrecorded: the approximation's names, each once, in the order first seen.
+    expect((await check("SELECT [b], '[a]', [b] FROM t")).params).toEqual(["b", "a"]);
+    // The notebook takes the same: a query added in the mock with an unrecorded text still names its placeholders.
+    const id = await mockCall<number>("notebook_add", { title: "Window", sql: "SELECT [from_x], [to_x]", description: "" });
+    const added = (await mockCall<NotebookQuery[]>("notebook_list", q("notebook"))).find((x) => x.id === id)!;
+    expect(added.params).toEqual(["from_x", "to_x"]);
   });
 
   it("notebook writes emit case-changed with notebook, and the agent's query is labelled", async () => {

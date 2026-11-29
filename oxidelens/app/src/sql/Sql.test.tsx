@@ -416,6 +416,17 @@ describe("the SQL tab's other paths", () => {
     expect(within(panel()).getAllByRole("textbox", { name: /^\[/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["[host]"]);
   });
 
+  it("an_unrecorded_text_gets_boxes_in_the_mock", async () => {
+    // No recorded check for this text: the mock's approximation names its placeholders (ruling R-15b).
+    const sql = "SELECT * FROM evtxtriage_events WHERE EventId = [event_id] AND _triage_host = '[host_name]'";
+    expect(sqlCheckAnswers().some((c) => c.sql === sql)).toBe(false);
+    const user = await openCase();
+    await openSql(user);
+    await setText(sql);
+    await within(panel()).findByRole("textbox", { name: "[event_id]" });
+    expect(within(panel()).getAllByRole("textbox", { name: /^\[/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["[event_id]", "[host_name]"]);
+  });
+
   it("a_query_refused_for_a_missing_relation_runs_again_after_a_load", async () => {
     const missing = recorded.find((r) => r.name === "missing_relation")!;
     const user = await openCase();
