@@ -34,8 +34,9 @@ export interface GridBodyProps {
 
 export function CellText({ cell }: { cell: GridCell }): ReactNode {
   const text = displaySafe(cell.display ?? cell.text ?? "");
-  // An IOC cell is underlined in the accent (grid.css). Never a mark colour: those are reserved for marks.
-  const cls = ["cell-text", cell.failed ? "cell-failed" : "", cell.ioc ? "cell-ioc" : ""].filter(Boolean).join(" ");
+  // An IOC cell is underlined in the accent, and a highlighted one (`hl`, ruling Q10) outlined in it (grid.css). Never a
+  // mark colour: those are reserved for marks.
+  const cls = ["cell-text", cell.failed ? "cell-failed" : "", cell.ioc ? "cell-ioc" : "", cell.hl ? "cell-hl" : ""].filter(Boolean).join(" ");
   return (
     <span className={cls} title={cell.failed ? "did not convert" : undefined} data-clipped={cell.clipped ? "true" : undefined}>
       {text}

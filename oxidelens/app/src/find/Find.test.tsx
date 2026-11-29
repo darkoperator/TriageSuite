@@ -1,0 +1,337 @@
+// Find everywhere (screen 04's left half): the Find tab, F on a grid cell, and the highlight every grid draws. Against
+// the mock backend through the real `api.ts`, with the whole shell mounted, so a tab the Find tab opens is the shell's.
+// A test that needs to hold the stream back answers `find_run` itself and sends `find-progress` by hand, keyed by the
+// query id the screen sent.
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FindHit } from "../contract/generated/FindHit";
+import type { FindRequest } from "../contract/generated/FindRequest";
+import type { FindResult } from "../contract/generated/FindResult";
+import type { GridState } from "../contract/generated/GridState";
+import type { MergedSource } from "../contract/generated/MergedSource";
+import { MAX_ACTION_ROWS } from "../contract/generated/limits";
+import Shell from "../shell/Shell";
+import { callsOf, emitEvent, overrideCommand } from "../test/backend";
+import { findRowIdsIp, findRunIp } from "../test/fixtures";
+
+vi.mock("../grid/measure", () => ({ measureText: vi.fn(() => 50) }));
+vi.mock("../dialogs", () => ({ pickNewCasePath: vi.fn(), pickCaseFile: vi.fn(), pickRunFolder: vi.fn(), pickCsvFile: vi.fn() }));
+
+// jsdom has no layout: every element is 1200 x 440, and scrollTop is kept per element so a grid can scroll.
+const scrollTops = new WeakMap<Element, number>();
+beforeEach(() => {
+  localStorage.clear();
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 440 });
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 1200 });
+  Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+    configurable: true,
+    get() {
+      return scrollTops.get(this) ?? 0;
+    },
+    set(v: number) {
+      scrollTops.set(this, v);
+      queueMicrotask(() => (this as HTMLElement).dispatchEvent(new Event("scroll")));
+    },
+  });
+});
+afterEach(() => vi.restoreAllMocks());
+
+const gridCss = readFileSync("src/grid/grid.css", "utf8");
+const IP = "203.0.113.7";
+
+// ---- helpers ------------------------------------------------------------------------------------------------------------
+const dataRows = () => screen.queryAllByRole("row").filter((r) => r.getAttribute("data-row-index") !== null);
+const rowOf = (i: number) => dataRows().find((r) => r.getAttribute("data-row-index") === String(i))!;
+const header = (name: string) => {
+  const h = screen.getAllByRole("columnheader").find((el) => el.querySelector(".col-name")?.textContent === name);
+  if (!h) throw new Error(`no header ${name}`);
+  return h;
+};
+const cellOf = (row: HTMLElement, name: string) => {
+  const at = Number(header(name).getAttribute("aria-colindex"));
+  const c = within(row).getAllByRole("gridcell").find((el) => Number(el.getAttribute("aria-colindex")) === at);
+  if (!c) throw new Error(`no cell ${name}`);
+  return c;
+};
+const lastGridState = (): GridState => (callsOf("grid_page").at(-1)!.args as { state: GridState }).state;
+const settle = () => act(() => new Promise((r) => setTimeout(r, 30)));
+
+async function openCase() {
+  const user = userEvent.setup();
+  render(<Shell />);
+  await user.click(await screen.findByRole("button", { name: /^\/cases\/acme\.case\.duckdb$/ }));
+  await screen.findByRole("tab", { name: "Overview" });
+  return user;
+}
+
+/** The shell with `relation`'s grid showing rows. */
+async function openGrid(user: ReturnType<typeof userEvent.setup>, relation = "mock_events") {
+  const left = screen.getByRole("complementary", { name: "Case" });
+  await user.click(within(left).getByRole("button", { name: new RegExp(`^${relation}`) }));
+  await screen.findByRole("tab", { name: new RegExp(relation), selected: true });
+  await waitFor(() => expect(dataRows().length).toBeGreaterThan(10));
+  await waitFor(() => expect(cellOf(rowOf(0), "SourceIp").textContent).not.toBe(""));
+}
+
+const findPanel = () => screen.getByRole("tabpanel", { name: /^Find/ });
+const results = () => within(findPanel()).getByRole("table", { name: "Find results" });
+/** The results' lines as "relation column host hits" (the header left out). */
+const resultLines = () =>
+  within(results())
+    .queryAllByRole("row")
+    .slice(1)
+    .map((r) => within(r).getAllByRole("cell").slice(0, 4).map((c) => c.textContent).join(" "));
+const footer = () => within(findPanel()).getByRole("status", { name: "Find progress" });
+
+/** Opens an empty Find tab from the top bar and searches `value` (`mode` picked first). */
+async function find(user: ReturnType<typeof userEvent.setup>, value: string, mode: "exact" | "contains" | "/24" = "exact") {
+  await user.click(screen.getByRole("button", { name: "Find…" }));
+  await screen.findByRole("tab", { name: "Find", selected: true });
+  const input = within(findPanel()).getByRole("textbox", { name: "Find value" });
+  await waitFor(() => expect(input).toHaveFocus()); // focus moves with the analyst into the new tab
+  await user.type(input, value);
+  if (mode !== "exact") await user.click(within(findPanel()).getByRole("button", { name: mode }));
+  await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+}
+
+/** `find_run` held: each call's query id, request and a way to answer it. Progress is sent by hand. */
+function holdFind() {
+  const runs: Array<{ queryId: string; request: FindRequest; answer(r: FindResult): void; fail(e: unknown): void }> = [];
+  overrideCommand("find_run", (args) => {
+    const a = args as { queryId: string; request: FindRequest };
+    return new Promise((resolve, reject) => runs.push({ queryId: a.queryId, request: a.request, answer: resolve, fail: reject }));
+  });
+  return runs;
+}
+
+const progress = (queryId: string, relation: string, hits: FindHit[], searched: number, total = 4) =>
+  act(async () => {
+    emitEvent("find-progress", { queryId, relation, hits, searched, total });
+  });
+
+const whole = findRunIp();
+const hitsOf = (relation: string) => whole.hits.filter((h) => h.relation === relation);
+
+// ---- tests ----------------------------------------------------------------------------------------------------------------
+describe("find everywhere", () => {
+  it("results_arrive_per_dataset", async () => {
+    const user = await openCase();
+    const runs = holdFind();
+    await find(user, IP);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0].request).toEqual({ value: IP, mode: "exact", hosts: [], from: null, to: null });
+    expect(screen.getByRole("tab", { name: `Find: ${IP}`, selected: true })).toBeInTheDocument();
+    const id = runs[0].queryId;
+
+    await progress(id, "evtxtriage_events", hitsOf("evtxtriage_events"), 1);
+    expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
+    // The hit's times are the engine's `_shown` text, as given.
+    expect(within(results()).getByText("2026-01-05 02:13:58.204000")).toBeInTheDocument();
+    expect(footer()).toHaveTextContent("searching 1 of 4");
+    expect(within(footer()).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+
+    await progress(id, "ext_hayabusa_csv_timeline", hitsOf("ext_hayabusa_csv_timeline"), 2);
+    expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3", "ext_hayabusa_csv_timeline Details WS01 1"]);
+    expect(footer()).toHaveTextContent("searching 2 of 4");
+    await progress(id, "petriage_timeline", [], 3);
+    expect(resultLines()).toHaveLength(2);
+    expect(footer()).toHaveTextContent("searching 3 of 4");
+
+    await act(async () => runs[0].answer(whole));
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    expect(within(footer()).queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  it("cancel_keeps_what_arrived_and_says_stopped", async () => {
+    const user = await openCase();
+    const runs = holdFind();
+    await find(user, IP);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    const id = runs[0].queryId;
+    await progress(id, "evtxtriage_events", hitsOf("evtxtriage_events"), 1);
+
+    await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds)).toContainEqual([id]));
+    // The engine stops after the relation it is on and answers what it found, cancelled.
+    await act(async () =>
+      runs[0].answer({
+        hits: hitsOf("evtxtriage_events"), searched: ["evtxtriage_events"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
+      }),
+    );
+    await waitFor(() => expect(footer()).toHaveTextContent("stopped after 1 of 4 datasets"));
+    expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3"]);
+    expect(footer()).not.toHaveTextContent("searching");
+  });
+
+  it("a_new_search_drops_late_events_of_the_old_one", async () => {
+    const user = await openCase();
+    const runs = holdFind();
+    await find(user, IP);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    const old = runs[0].queryId;
+    await progress(old, "evtxtriage_events", hitsOf("evtxtriage_events"), 1);
+
+    const input = within(findPanel()).getByRole("textbox", { name: "Find value" });
+    await user.clear(input);
+    await user.type(input, "WS01");
+    await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(runs).toHaveLength(2));
+    const now = runs[1].queryId;
+    expect(now).not.toBe(old);
+    // The old find is stopped, and its slot is the new one's, so the engine supersedes it too.
+    expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds)).toContainEqual([old]);
+    expect((callsOf("find_run")[1].args as { slot: string }).slot).toBe((callsOf("find_run")[0].args as { slot: string }).slot);
+    expect(screen.getByRole("tab", { name: "Find: WS01", selected: true })).toBeInTheDocument();
+    expect(resultLines()).toEqual([]); // the old find's lines are not the new one's
+
+    // The old find's late progress and its late answer are never drawn.
+    await progress(old, "ext_hayabusa_csv_timeline", hitsOf("ext_hayabusa_csv_timeline"), 2);
+    await act(async () => runs[0].answer({ ...whole, cancelled: true }));
+    await settle();
+    expect(resultLines()).toEqual([]);
+    expect(footer()).toHaveTextContent("searching");
+
+    const mine: FindHit = { ...hitsOf("evtxtriage_events")[0], column: "Computer", count: 7 };
+    await progress(now, "evtxtriage_events", [mine], 1);
+    expect(resultLines()).toEqual(["evtxtriage_events Computer WS01 7"]);
+    await act(async () => runs[1].answer({ ...whole, hits: [mine], no_hit: whole.searched.slice(1) }));
+    await waitFor(() => expect(footer()).toHaveTextContent("7 hits in 1 dataset"));
+    expect(resultLines()).toEqual(["evtxtriage_events Computer WS01 7"]);
+  });
+
+  it("no_hit_datasets_and_hosts_not_seen_are_listed", async () => {
+    const user = await openCase();
+    await find(user, IP, "contains");
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    expect((callsOf("find_run")[0].args as { request: FindRequest }).request.mode).toBe("contains");
+    expect(footer()).toHaveTextContent("2 datasets searched with no hit");
+    expect(footer()).toHaveTextContent("SRV01: not seen");
+    expect(within(findPanel()).queryByRole("list", { name: "Datasets with no hit" })).toBeNull();
+    await user.click(within(footer()).getByRole("button", { name: "list ▾" }));
+    const list = within(findPanel()).getByRole("list", { name: "Datasets with no hit" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["petriage_timeline", "retriage_timezoneinfo_system"]);
+
+    // A find with no hit at all still says where it looked and which hosts it did not see.
+    overrideCommand("find_run", () => ({ ...whole, hits: [], no_hit: [...whole.searched], hosts_not_seen: ["SRV01", "WS01"] }));
+    const input = within(findPanel()).getByRole("textbox", { name: "Find value" });
+    await user.clear(input);
+    await user.type(input, "nothing-here");
+    await user.click(within(findPanel()).getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(footer()).toHaveTextContent("No hit in 4 datasets searched"));
+    expect(footer()).toHaveTextContent("SRV01, WS01: not seen");
+    const none = within(findPanel()).getByRole("list", { name: "Datasets with no hit" }); // shown at once when nothing hit
+    expect(within(none).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("f_on_a_cell_opens_find_for_its_value", async () => {
+    const user = await openCase();
+    await openGrid(user);
+    const cell = cellOf(rowOf(0), "SourceIp");
+    const value = cell.textContent!;
+    expect(value).not.toBe("");
+
+    // Keys are inactive while a text field has focus: F typed into the grid's search box is text.
+    const search = screen.getByRole("searchbox", { name: "Search" });
+    await user.click(search);
+    await user.keyboard("f");
+    expect(screen.queryByRole("tab", { name: /^Find/ })).toBeNull();
+
+    await user.click(cell);
+    await user.keyboard("f");
+    const tab = await screen.findByRole("tab", { name: `Find: ${value}`, selected: true });
+    expect(tab).toBeInTheDocument();
+    await waitFor(() => expect(callsOf("find_run")).toHaveLength(1));
+    expect((callsOf("find_run")[0].args as { request: FindRequest }).request).toEqual({ value, mode: "exact", hosts: [], from: null, to: null });
+    expect(within(findPanel()).getByRole("textbox", { name: "Find value" })).toHaveValue(value);
+    expect(within(findPanel()).getByRole("button", { name: "exact" })).toHaveAttribute("aria-pressed", "true");
+    // The key strip names F on a grid.
+    await user.click(screen.getByRole("tab", { name: /mock_events/ }));
+    expect(screen.getByLabelText("Keys")).toHaveTextContent("F find everywhere");
+  });
+
+  it("subnet_on_a_non_ipv4_shows_the_reason", async () => {
+    const user = await openCase();
+    // The engine's refusal (query/find.rs `SUBNET_NEEDS`); the screen does not judge the value itself.
+    overrideCommand("find_run", () => Promise.reject({ code: "invalid", message: "/24 needs an IPv4 address, such as 203.0.113.7" }));
+    await find(user, "fe80::1", "/24");
+    await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("/24 needs an IPv4 address, such as 203.0.113.7"));
+    expect((callsOf("find_run")[0].args as { request: FindRequest }).request).toEqual({ value: "fe80::1", mode: "subnet24", hosts: [], from: null, to: null });
+    expect(footer()).not.toHaveTextContent("searching");
+    expect(within(findPanel()).queryByRole("button", { name: /^Mark all/ })).toBeNull();
+  });
+
+  it("mark_all_over_the_cap_shows_the_count", async () => {
+    const user = await openCase();
+    await find(user, IP);
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    overrideCommand("find_row_ids", () => Promise.reject({ code: "invalid", message: "the find has 12,345 rows, over the 10,000 one action takes" }));
+    await user.click(within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" }));
+    await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("the find has 12,345 rows, over the 10,000 one action takes"));
+    const asked = callsOf("find_row_ids")[0].args as { request: FindRequest; cap: number };
+    expect(asked.cap).toBe(MAX_ACTION_ROWS);
+    expect(asked.request).toEqual({ value: IP, mode: "exact", hosts: [], from: null, to: null });
+    expect(callsOf("mark_set")).toHaveLength(0);
+    expect(screen.queryByRole("dialog")).toBeNull(); // no dialog either way
+
+    // Under the cap: the rows the engine names are marked, with no dialog.
+    overrideCommand("find_row_ids", () => findRowIdsIp());
+    await user.click(within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" }));
+    await waitFor(() => expect(callsOf("mark_set")).toHaveLength(1));
+    expect((callsOf("mark_set")[0].args as { rows: number[] }).rows).toEqual(findRowIdsIp());
+    await waitFor(() => expect(within(findPanel()).getByRole("status", { name: "Find action" })).toHaveTextContent("4 rows marked suspicious"));
+    expect(within(findPanel()).queryByRole("alert")).toBeNull();
+  });
+
+  it("highlight_outlines_cells_and_clears_from_the_chip", async () => {
+    const user = await openCase();
+    await openGrid(user);
+    const value = cellOf(rowOf(0), "SourceIp").textContent!;
+    expect(document.querySelectorAll(".cell-hl")).toHaveLength(0);
+    await user.click(cellOf(rowOf(0), "SourceIp"));
+    await user.keyboard("f");
+    await screen.findByRole("tab", { name: `Find: ${value}`, selected: true });
+    const highlight = await within(findPanel()).findByRole("button", { name: "Highlight in every grid" });
+    await user.click(highlight);
+    const chip = screen.getByRole("status", { name: "Highlights" });
+    expect(chip).toHaveTextContent("highlighting 1 value");
+
+    // Back on the grid: the engine is asked to flag the value, and the cells it flags carry the outline.
+    await user.click(screen.getByRole("tab", { name: /mock_events/ }));
+    await waitFor(() => expect(lastGridState().highlight).toEqual([value]));
+    await waitFor(() => expect(cellOf(rowOf(0), "SourceIp").querySelector(".cell-hl")).not.toBeNull());
+    const flagged = [...document.querySelectorAll(".cell-hl")].map((el) => el.textContent);
+    expect(flagged.length).toBeGreaterThan(0);
+    expect(flagged.every((t) => t!.toLowerCase().includes(value.toLowerCase()))).toBe(true);
+    // An accent outline, never a mark colour.
+    const rule = gridCss.match(/\.cell-hl\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(rule).toMatch(/outline:[^;]*var\(--accent\)/);
+    expect(rule).not.toMatch(/--suspicious|--malicious|--agent/);
+
+    await user.click(within(chip).getByRole("button", { name: "Clear highlights" }));
+    expect(screen.queryByRole("status", { name: "Highlights" })).toBeNull();
+    await waitFor(() => expect(lastGridState().highlight).toEqual([]));
+    await waitFor(() => expect(document.querySelectorAll(".cell-hl")).toHaveLength(0));
+  });
+
+  it("open_all_hits_opens_a_merged_tab", async () => {
+    const user = await openCase();
+    await find(user, IP);
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    // The first hits of the merged list, under the actions.
+    const preview = within(findPanel()).getByRole("table", { name: "All hits, time order" });
+    await waitFor(() => expect(within(preview).getAllByRole("row").length).toBeGreaterThan(0));
+    const asked = callsOf("merged_page").map((c) => c.args as { source: MergedSource; limit: number });
+    expect(asked[0]).toMatchObject({ source: { find: { value: IP, mode: "exact", hosts: [], from: null, to: null } }, limit: 8 });
+
+    const before = callsOf("merged_page").length;
+    await user.click(within(findPanel()).getByRole("button", { name: "Open all hits as one time-ordered tab" }));
+    const tab = await screen.findByRole("tab", { name: `All hits: ${IP}`, selected: true });
+    expect(tab).toBeInTheDocument();
+    await waitFor(() => expect(callsOf("merged_page").length).toBeGreaterThan(before));
+    const opened = callsOf("merged_page").at(-1)!.args as { source: MergedSource; slot: string };
+    expect(opened.source).toEqual({ find: { value: IP, mode: "exact", hosts: [], from: null, to: null } });
+    expect(opened.slot).toMatch(/:merged:0$/);
+  });
+});

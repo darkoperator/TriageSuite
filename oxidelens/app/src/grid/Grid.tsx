@@ -28,7 +28,7 @@ import type { SearchState } from "../contract/generated/SearchState";
 import RowDetail from "../detail/RowDetail";
 import EntryCard from "../records/EntryCard";
 import EntryEditor from "../records/EntryEditor";
-import { tooManyRows } from "../records/outcomes";
+import { reportFailure, tooManyRows } from "../records/outcomes";
 import { useRowActions, type RowSource } from "../records/useRowActions";
 import { useShell } from "../shell/context";
 import { isTypingTarget } from "../shell/keys";
@@ -78,6 +78,7 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 const NO_RULES: ColourRule[] = [];
+const NO_HIGHLIGHT: readonly string[] = [];
 
 /** The `case-changed` kinds that move no row of any grid: the saved views and the notebook's saved queries. */
 const KEEPS_ROWS: ReadonlySet<string> = new Set(["views", "notebook"]);
@@ -100,7 +101,7 @@ interface Focus {
 export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyProps): ReactNode {
   const {
     summary, settings, change, setGridStatus, setGrouped, reportError, saveLayout, saveColourRules, openScoped, setHistogram, setRightPane, pendingRow, clearPendingRow,
-    pendingApply, clearPendingApply, exportJob, exportRunning, beginExport, endExport,
+    pendingApply, clearPendingApply, exportJob, exportRunning, beginExport, endExport, highlight = NO_HIGHLIGHT, openFind,
   } = useShell();
   const relation = tab.relation ?? "";
 
@@ -140,6 +141,10 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
   const resolved = useMemo(() => (allMetas ? resolve(layout, allMetas) : null), [layout, allMetas]);
   const fetched = useMemo(() => (resolved && allMetas ? fetchedColumns(resolved, allMetas) : null), [resolved, allMetas]);
   const shownState = useMemo<GridState>(() => ({ ...state, columns: fetched }), [state, fetched]);
+  // The pages carry the window's highlights (ruling Q10): the engine flags each cell that contains one (`hl`). They
+  // narrow nothing, so they go only to the reads that draw cells; the selection, the counts' meaning and an export do
+  // not follow them. A change re-reads the rows drawn.
+  const pageState = useMemo<GridState>(() => ({ ...shownState, highlight: [...highlight] }), [shownState, highlight]);
 
   // Colour rules: this relation's saved list, or (no saved entry) the engine's defaults, read once. Until one of them is
   // known no page is asked for, so the first rows are never drawn untinted and then tinted. An edit stores the whole list.
@@ -174,12 +179,12 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
   };
 
   const data = useGridData({
-    tabId: tab.id, state: shownState, zone: summary.display_zone, rules, enabled: active && allMetas !== null && rulesReady && !grouped,
+    tabId: tab.id, state: pageState, zone: summary.display_zone, rules, enabled: active && allMetas !== null && rulesReady && !grouped,
     onError: reportError,
   });
   const { want, refresh, rowAt, beginCopy, loadedTexts } = data;
   const tree = useGroupTree({
-    tabId: tab.id, state: shownState, by, zone: summary.display_zone, enabled: active && allMetas !== null && grouped, onError: reportError,
+    tabId: tab.id, state: pageState, by, zone: summary.display_zone, enabled: active && allMetas !== null && grouped, onError: reportError,
   });
   const rowCount = grouped ? tree.items.length : data.total;
 
@@ -988,6 +993,20 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
   };
   const rowActions = useRowActions(rowSource, { report: reportError, onEntry: editEntry, enabled: active });
 
+  /** F: a Find tab for the focused cell's whole value, exact (a cut cell's whole text is read first). */
+  const findFocused = () => {
+    if (!openFind) return;
+    void rowSource.cellValue!().then(
+      (value) => {
+        if (value === null) return; // the focus moved on while the value was read
+        if (value === "") reportError(new Error("the focused cell is empty: there is no value to find"));
+        else openFind(value);
+      },
+      (e: unknown) => reportFailure(e, reportError),
+    );
+  };
+  const isFindKey = (e: KeyboardEvent) => !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "f" && openFind !== undefined;
+
   /** Moves the grouped list's focus to the next or previous data row (`dr`) or column (`dc`). */
   const moveGroupFocus = (dr: number, dc: number) => {
     const rows = tree.items.flatMap((it, i) => (it.kind === "row" ? [{ i, rowId: it.page.row_ids[it.k] }] : []));
@@ -1012,6 +1031,9 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
       } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
         moveGroupFocus(0, e.key === "ArrowRight" ? 1 : -1);
+      } else if (isFindKey(e)) {
+        e.preventDefault();
+        findFocused();
       } else rowActions.onKey(e);
       return;
     }
@@ -1025,6 +1047,11 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
       return;
     }
     if (rowActions.onKey(e)) return;
+    if (isFindKey(e)) {
+      e.preventDefault();
+      if (focus) findFocused();
+      return;
+    }
     switch (e.key) {
       case "F3": e.preventDefault(); stepMatch(e.shiftKey ? -1 : 1); break;
       case " ":

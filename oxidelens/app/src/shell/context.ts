@@ -92,6 +92,17 @@ export interface ShellContext {
   setHistogram(on: boolean): void;
   /** Shows a command error (code and message) in the status bar. */
   reportError(e: unknown): void;
+  /**
+   * The values every grid highlights (ruling Q10): this window's list, at most `MAX_HIGHLIGHTS`, not saved. A grid sends
+   * them as its state's `highlight`, and the engine flags the cells that contain one (`GridCell.hl`).
+   */
+  highlight?: readonly string[];
+  /** Adds a value to the highlights (one already there is kept once); false, with the reason shown, when the list is full. */
+  addHighlight?(value: string): boolean;
+  /** Opens a new Find tab for `value` (searched at once, exact), or an empty one for `""`. */
+  openFind?(value: string): void;
+  /** Gives an open tab a new title (a Find tab, when it searches another value). */
+  renameTab?(tabId: string, title: string): void;
 }
 
 export const ShellCtx = createContext<ShellContext | null>(null);

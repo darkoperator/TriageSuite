@@ -5,7 +5,12 @@ import { displaySafe } from "../text";
 
 export default function StatusBar({
   progress, progressKind = null, onCancel = null, exportZone = null, note = null, error, zone, zoneOffset, gridStatus, onDismissError,
+  highlights = 0, onClearHighlights = null,
 }: {
+  /** How many values every grid highlights; the chip shows while there are any. */
+  highlights?: number;
+  /** Clears the highlights (the chip's ×). */
+  onClearHighlights?: (() => void) | null;
   /** The running job's kind (`export` says "Exporting"; any other says "Loading"). */
   progressKind?: string | null;
   /** Set while a cancellable job runs (an export): the status bar offers *Cancel*. */
@@ -42,6 +47,14 @@ export default function StatusBar({
         </span>
       )}
       <span className="status-spacer" />
+      {highlights > 0 && (
+        <span className="status-highlights" role="status" aria-label="Highlights">
+          {`highlighting ${highlights} ${highlights === 1 ? "value" : "values"}`}
+          <button type="button" className="icon-button" aria-label="Clear highlights" title="Clear highlights" onClick={() => onClearHighlights?.()}>
+            ×
+          </button>
+        </span>
+      )}
       <span className="status-zone">
         {`TZ ${displaySafe(zone)}${zoneOffset === null ? "" : ` (${zoneOffset})`} · ${
           exportZone === null ? "storage and export stay UTC" : `storage stays UTC; this export's times are in ${displaySafe(exportZone)}`

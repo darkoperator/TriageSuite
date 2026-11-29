@@ -32,7 +32,7 @@ export const sheetTabId = (kind: SheetKind) => `sheet:${kind}`;
 
 export interface Tab {
   id: string;
-  kind: "overview" | "sheet" | "dataset" | "merged";
+  kind: "overview" | "sheet" | "dataset" | "merged" | "find";
   /** A pinned case sheet: which one. It is never saved (the sheets always exist) and never closed. */
   sheet?: SheetKind;
   /** The relation a dataset tab shows; `null` for the Overview. */
@@ -44,6 +44,8 @@ export interface Tab {
   merged?: { source: MergedSource };
   /** A tab opened to show one row (the *open* link's "unfiltered" tab): the row it scrolls to when it first opens. Not saved. */
   reveal?: number;
+  /** A Find tab (find everywhere): the value it opened with, searched at once unless empty. Not saved, as merged tabs are not. */
+  find?: { value: string };
 }
 
 export interface TabsState {
@@ -75,6 +77,16 @@ export function openDataset(s: TabsState, relation: string): TabsState {
 export function openScoped(s: TabsState, tab: Tab): TabsState {
   if (s.tabs.some((t) => t.id === tab.id)) return { ...s, active: tab.id };
   return { tabs: [...s.tabs, tab], active: tab.id };
+}
+
+/** A Find tab's title: `Find: <value>` (the strip cuts it at 280 px), or `Find` before anything is searched. */
+export const findTitle = (value: string): string => (value === "" ? "Find" : `Find: ${value}`);
+
+/** Gives an open tab a new title (a Find tab names what it searched last); the same state when nothing changes. */
+export function retitle(s: TabsState, id: string, title: string): TabsState {
+  const t = s.tabs.find((x) => x.id === id);
+  if (!t || t.title === title) return s;
+  return { ...s, tabs: s.tabs.map((x) => (x.id === id ? { ...x, title } : x)) };
 }
 
 export function activate(s: TabsState, id: string): TabsState {

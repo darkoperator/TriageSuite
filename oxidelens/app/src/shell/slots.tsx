@@ -10,6 +10,7 @@
 // The status bar's areas are fed through the context: `setGridStatus(node)` for the grid-status area; the progress
 // area is the shell's own job line.
 import type { ReactNode } from "react";
+import FindTab from "../find/FindTab";
 import Grid from "../grid/Grid";
 import { MergedTab } from "../grid/MergedTab";
 import AccountsSheet from "../records/AccountsSheet";
@@ -37,6 +38,7 @@ export function TabBody(props: TabBodyProps): ReactNode {
   if (props.tab.kind === "sheet" && props.tab.sheet === "accounts") return <AccountsSheet {...props} />;
   if (props.tab.kind === "sheet" && props.tab.sheet === "iocs") return <IocsSheet {...props} />;
   if (props.tab.kind === "merged") return <MergedTab tab={props.tab} active={props.active} />;
+  if (props.tab.kind === "find") return <FindTab tab={props.tab} active={props.active} />;
   return <Grid {...props} />;
 }
 

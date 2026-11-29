@@ -700,7 +700,7 @@ describe("fix round 1", () => {
     await user.click(within(left).getByRole("button", { name: /^mock_events/ }));
     await screen.findByRole("tab", { name: /mock_events/, selected: true });
     expect(strip()).toBe(
-      "S suspicious · U clear mark · M malicious → timeline · T tag · N note · A attach · I add as IOC · " +
+      "S suspicious · U clear mark · M malicious → timeline · T tag · N note · A attach · I add as IOC · F find everywhere · " +
         "Space full value · Enter row detail · Ctrl+C copy · Ctrl+Shift+C copy rows · Ctrl+[ Ctrl+] panes",
     );
     await user.click(within(left).getByRole("button", { name: "Suspicious 3" }));
@@ -880,7 +880,7 @@ describe("fix round 2", () => {
     const strip = () => screen.getByLabelText("Keys").textContent;
     fireEvent.contextMenu(header("Channel"));
     await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Group by this column" }));
-    await waitFor(() => expect(strip()).toBe("S suspicious · U clear mark · M malicious → timeline · T tag · N note · A attach · I add as IOC · Ctrl+[ Ctrl+] panes"));
+    await waitFor(() => expect(strip()).toBe("S suspicious · U clear mark · M malicious → timeline · T tag · N note · A attach · I add as IOC · F find everywhere · Ctrl+[ Ctrl+] panes"));
     // Ungrouped again, the flat grid's keys come back.
     await user.click(screen.getByRole("button", { name: "Remove grouping Channel" }));
     await waitFor(() => expect(strip()).toContain("Space full value · Enter row detail · Ctrl+C copy · Ctrl+Shift+C copy rows"));

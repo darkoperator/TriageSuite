@@ -1,0 +1,51 @@
+/* Find everywhere (screen 04, left half). Colours are theme tokens only; the mark button carries the suspicious colour
+   because it writes that mark, and the result lines never take a mark colour. */
+.find { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 16px; min-width: 0; }
+
+.find-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.find-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.find-tagline { flex: 1 1 240px; color: var(--muted); }
+.find-counter { color: var(--muted); font: var(--cell-font); }
+
+.find-inputs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.find-value { flex: 1 1 280px; min-width: 0; font: var(--cell-font); padding: 5px 8px; }
+.find-modes { display: inline-flex; gap: 6px; }
+.find-toggle { white-space: nowrap; }
+.find-toggle-on { background: var(--raised-2); border-color: var(--line-faint); color: var(--text); }
+.find-go { white-space: nowrap; }
+
+/* The hosts and time pickers: a small panel under their button, not modal (Escape closes it). */
+.find-pop { position: relative; }
+.find-popover {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; display: flex; flex-direction: column; gap: 6px; min-width: 220px;
+  max-height: 320px; overflow: auto; padding: 8px 10px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 6px;
+}
+.find-check { display: flex; align-items: center; gap: 6px; font: var(--cell-font); white-space: nowrap; }
+.find-field { display: flex; flex-direction: column; gap: 2px; color: var(--muted); }
+.find-field input { font: var(--cell-font); }
+
+.find-note { margin: 0; color: var(--muted); }
+.find-pad { padding: 6px 12px; }
+.find-error { margin: 0; color: var(--danger); overflow-wrap: anywhere; }
+.find-faint { color: var(--faint); }
+
+/* The result lines and the preview: plain tables on the card. */
+.find-panel, .find-preview { min-width: 0; overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.find-table { width: 100%; border-collapse: collapse; font: var(--cell-font); color: var(--text-2); }
+/* Cells wrap rather than clip, so every column (the times, *rows →*) stays in view down to 1277 px; nothing is cut. */
+.find-table th { text-align: left; font: var(--ui-font); color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.find-table td { padding: 3px 10px; height: calc(var(--row-h) + 4px); border-top: 1px solid var(--line); vertical-align: top; }
+.find-table tbody tr:first-child td { border-top: 0; }
+.find-table .find-name { overflow-wrap: anywhere; }
+.find-num, .find-open, .find-host { white-space: nowrap; }
+.find-num, .find-open { text-align: right; }
+.find-glyph { width: 18px; }
+.find-footer { margin: 0; padding: 6px 12px; color: var(--muted); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.find-footer:empty { display: none; }
+.find-nohit { margin: 0; padding: 4px 12px 8px 28px; color: var(--muted); font: var(--cell-font); }
+
+.find-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.find-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.find-mark { color: var(--suspicious); }
+.find-mark::before { content: "● "; }
+.find-preview-head { padding: 6px 12px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }

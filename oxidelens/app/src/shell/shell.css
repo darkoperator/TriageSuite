@@ -60,6 +60,7 @@ kbd { font: var(--cell-font); color: var(--text-2); background: var(--raised); b
 .status-bar { display: flex; align-items: center; gap: 12px; padding: 3px 12px; background: var(--surface); border-top: 1px solid var(--line); color: var(--muted); }
 .status-progress { color: var(--in-progress); }
 .status-error { color: var(--malicious); }
+.status-highlights { display: inline-flex; align-items: center; gap: 2px; color: var(--accent-text); white-space: nowrap; }
 .welcome-error { padding: 8px 16px; }
 .key-strip { padding: 3px 12px; background: var(--bg); border-top: 1px solid var(--line); color: var(--faint); }
 .settings-note { display: flex; justify-content: space-between; padding: 4px 12px; background: var(--raised); color: var(--text-2); border-bottom: 1px solid var(--line-strong); }

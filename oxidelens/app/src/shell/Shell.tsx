@@ -7,6 +7,7 @@ import {
   sessions as readSessions, settingsGet, settingsUpdate,
 } from "../api";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
+import { MAX_HIGHLIGHTS } from "../contract/generated/limits";
 import { sessionTabs } from "../views/sessions";
 import type { ColumnLayout } from "../contract/generated/ColumnLayout";
 import type { ColourRule } from "../contract/generated/ColourRule";
@@ -32,7 +33,8 @@ import TabPanel from "./TabPanel";
 import StatusBar from "./StatusBar";
 import TabStrip from "./TabStrip";
 import {
-  activate, closeTab, datasetTabId, initialTabs, loadTabs, SHEETS, openDataset, openScoped, saveTabs, sheetTabId, OVERVIEW_ID, ScrollStore, type SheetKind, type Tab, type TabsState,
+  activate, closeTab, datasetTabId, findTitle, initialTabs, loadTabs, SHEETS, openDataset, openScoped, retitle, saveTabs, sheetTabId, OVERVIEW_ID, ScrollStore, type SheetKind, type Tab,
+  type TabsState,
 } from "./tabs";
 import TopBar from "./TopBar";
 import { useCaseChanged } from "./useCaseChanged";
@@ -100,6 +102,14 @@ export default function Shell() {
   const [rightPane, setRightPane] = useState<ReactNode>(null);
   // Whether the shown dataset tab is grouped, as it says (`setGrouped`): the key strip follows it.
   const [grouped, setGrouped] = useState(false);
+  // The values every grid highlights (ruling Q10): this window's, at most `MAX_HIGHLIGHTS`, never saved.
+  const [highlight, setHighlight] = useState<readonly string[]>([]);
+  // The list as last set, read at the moment of asking: two adds in one tick both see the first.
+  const highlightRef = useRef<readonly string[]>([]);
+  const putHighlight = useCallback((h: readonly string[]) => {
+    highlightRef.current = h;
+    setHighlight(h);
+  }, []);
   const [store] = useState(() => new ScrollStore());
   // The left pane's Datasets narrowed to one host (the Overview's *open datasets →*), and a request to focus them
   // that rises with each ask, so asking twice for the same host still moves focus.
@@ -302,6 +312,7 @@ export default function Shell() {
       setTabs(restored.state);
       setTabsCase(s.case_id);
       setDatasetHost(null);
+      putHighlight([]); // the values are the case's text: another case starts with none
       setSummary(s);
       setError(null);
       setNote(null);
@@ -311,7 +322,7 @@ export default function Shell() {
       const sentAt = recentGen.current;
       settingsGet().then((r) => (adoptSettings(r.settings, sentAt), setActor(r.actor)), reportError); // the open put the case first in `recent`
     },
-    [adoptSettings, readSessionsNow, reportError, store],
+    [adoptSettings, putHighlight, readSessionsNow, reportError, store],
   );
 
   // A write changed the case: re-read what is shown. Tabs, filters, selection and scroll are not touched.
@@ -449,6 +460,27 @@ export default function Shell() {
     });
   }, []);
 
+  // Find everywhere: a new tab each time (F on a cell, or the top bar's *Find…*), numbered for this window.
+  const findCount = useRef(0);
+  const openFind = useCallback((value: string) => {
+    const id = `find:${++findCount.current}`;
+    setTabs((t) => openScoped(t, { id, kind: "find", relation: null, title: findTitle(value), find: { value } }));
+  }, []);
+  const renameTab = useCallback((id: string, title: string) => setTabs((t) => retitle(t, id, title)), []);
+  const addHighlight = useCallback(
+    (value: string) => {
+      const h = highlightRef.current;
+      if (h.includes(value)) return true;
+      if (h.length >= MAX_HIGHLIGHTS) {
+        setError(`Every grid highlights at most ${MAX_HIGHLIGHTS} values: clear them from the status bar first.`);
+        return false;
+      }
+      putHighlight([...h, value]);
+      return true;
+    },
+    [putHighlight],
+  );
+
   // A mark count in the left pane: the worklist of every row with that mark, across the datasets (a merged tab).
   const openWorklist = useCallback((mark: MarkState) => {
     const source = { marked: { marks: [mark] } };
@@ -482,9 +514,10 @@ export default function Shell() {
         ? {
             summary, settings, change, openDataset: openTab, openScoped: openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setGridStatus, setRightPane, setGrouped, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram,
             activeTab: tabs.tabs.find((t) => t.id === tabs.active) ?? null, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport,
+            highlight, addHighlight, openFind, renameTab,
           }
         : null,
-    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport],
+    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, renameTab],
   );
 
   const dismissNote = damaged && (
@@ -540,6 +573,7 @@ export default function Shell() {
           onLoadRun={() => void runLoad(pickRunFolder, loadRun)}
           onOpenCsv={() => void runLoad(pickCsvFile, (p) => loadFile(p))}
           onClose={() => void close()}
+          onFind={() => openFind("")}
           onSettings={setSettingsOpen}
         />
         {settingsOpen !== null && (
@@ -587,7 +621,7 @@ export default function Shell() {
             <Rail side="right" counts={summary.mark_counts} onExpand={() => togglePane("right_pane")} />
           )}
         </div>
-        <StatusBar progress={job?.label ?? null} progressKind={job?.kind ?? null} onCancel={exportJob === null ? null : () => void cancelJob(exportJob.queryId, reportError)} exportZone={exportJob?.zoneTimes ? summary.display_zone : null} note={note} error={error} zone={summary.display_zone} zoneOffset={zoneOffset} gridStatus={gridStatus} onDismissError={() => setError(null)} />
+        <StatusBar progress={job?.label ?? null} progressKind={job?.kind ?? null} onCancel={exportJob === null ? null : () => void cancelJob(exportJob.queryId, reportError)} exportZone={exportJob?.zoneTimes ? summary.display_zone : null} note={note} error={error} zone={summary.display_zone} zoneOffset={zoneOffset} gridStatus={gridStatus} onDismissError={() => setError(null)} highlights={highlight.length} onClearHighlights={() => putHighlight([])} />
         <KeyStrip kind={activeKind === "dataset" && grouped ? "grouped" : activeTab?.sheet === "timeline" ? "timeline" : activeKind} />
       </div>
     </ShellCtx.Provider>
