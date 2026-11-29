@@ -104,10 +104,29 @@ describe("sql lifecycle", () => {
     expect(hidden).toMatchObject({ life: { phase: "stopped" }, commands: [] });
   });
 
-  it("a_refusal_in_words_is_final_and_a_stale_one_is_a_stop", () => {
-    const refused = after([startA, { type: "refused", id: "A", reason: "fill in [time]" }]);
-    expect(refused.life).toMatchObject({ phase: "refused", run: { error: "fill in [time]" } });
-    expect(step(refused.life, changed("A2")).life).toBe(refused.life);
+  it("a_refusal_is_asked_again_by_a_change_of_the_case_and_a_stale_one_is_a_stop", () => {
+    const missing = "the query failed: Catalog Error: Table with name not_loaded_yet does not exist!";
+    const refused = after([startA, { type: "refused", id: "A", reason: missing }]);
+    expect(refused.life).toMatchObject({ phase: "refused", run: { error: missing } });
+    // Nothing but a change of the case moves it: not a late page, not being shown, not Cancel.
+    for (const e of [answerA, { type: "shown", id: "S" } as LifeEvent, { type: "cancel" } as LifeEvent]) {
+      expect(step(refused.life, e).life, e.type).toBe(refused.life);
+    }
+    // A load may bring the relation: the query is asked again, its refusal drawn until the fresh answer.
+    const again = after([changed("A2")], refused.life);
+    expect(again.commands).toEqual([{ do: "page", run: "A2", request: request(), offset: 0, limit: 100 }]);
+    expect(drawnOf(again.life)?.error).toBe(missing);
+    const loaded = after([{ type: "page", id: "A2", offset: 0, result: page("A2", 2, false), ms: 4 }], again.life);
+    expect(loaded.life.phase).toBe("done");
+    expect(drawnOf(loaded.life)).toMatchObject({ error: null });
+    expect(drawnTag(loaded.life)).toBe("A2-0");
+    // Hidden: out of date, asked again once shown.
+    const hidden = after([changed("H", false)], refused.life);
+    expect(hidden).toMatchObject({ life: { phase: "outdated" }, commands: [] });
+    expect(after([{ type: "shown", id: "H2" }], hidden.life).commands).toEqual([{ do: "page", run: "H2", request: request(), offset: 0, limit: 100 }]);
+    // A refusal Cancel stopped is not: a stopped run stays stopped.
+    const stopped = after([startA, { type: "cancel" }, { type: "refused", id: "A", reason: missing }, changed("C")]);
+    expect(stopped).toMatchObject({ life: { phase: "stopped" }, commands: [] });
     const stale = after([startA, { type: "refused", id: "A", reason: null }]);
     expect(stale.life).toMatchObject({ phase: "stopped", run: { error: null } });
   });

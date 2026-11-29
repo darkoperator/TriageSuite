@@ -690,9 +690,21 @@ async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
   };
 }
 
-/** The placeholders a notebook query's text names, each once in order. Unlike the engine's `params_of` it does not
- *  skip comments and quoted identifiers: the mock's queries have none. */
-const paramsOf = (sql: string) => [...new Set([...sql.matchAll(/\[([a-z][a-z0-9_]{0,31})\]/g)].map((m) => m[1]))];
+/** The engine's check of `sql` when the recorder checked that text (`sql_check_answers.json`); undefined otherwise. */
+const recordedCheck = (sql: string) => fx.sqlCheckAnswers().find((c) => c.sql === sql)?.check;
+
+/**
+ * The placeholders a query's text names, as the engine named them for that text: the mock scans for none itself. A text
+ * the recorder did not check names none.
+ */
+const recordedParams = (sql: string): string[] => recordedCheck(sql)?.params ?? [];
+
+/** The engine's answer to `sql` run with `params` when the recorder ran exactly that (`sql_run_refusals.json`). */
+function recordedRun(sql: string, params: Record<string, string>) {
+  const same = (a: Record<string, string>, b: Record<string, string>) =>
+    Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v);
+  return fx.sqlRunRefusals().find((r) => r.sql === sql && same(Object.fromEntries(r.params), params));
+}
 
 function notebookQuery(id: number): NotebookQuery {
   return theCase().notebook.find((q) => q.id === id) ?? fail("not_found", `no notebook query ${id}`);
@@ -1316,18 +1328,21 @@ const handlers: Handlers = {
     }),
   stack_export: (a) => exportJob(a, () => fx.stackChannel().distinct),
 
-  // SQL: the recorded query's rows, whatever is asked; a check passes what starts as a SELECT or WITH, and names the
-  // text's placeholders as the mock's notebook queries do (`paramsOf`)
+  // SQL: the engine's recorded answers, looked up by text. A text the recorder ran (Review Focus 1's forms, a missing
+  // relation, a placeholder value bound inert) answers as the engine did; any other answers the recorded query's rows.
+  // A check of a text the recorder checked is the engine's, placeholders included; any other passes what starts as a
+  // SELECT or WITH and names no placeholder.
   sql_run: (a) =>
     read(a.slot, a.queryId, () => {
-      const r = fx.sqlRunChannels();
+      const hit = recordedRun(a.sql, a.params);
+      if (hit?.error) fail(hit.error.code as CmdCode, hit.error.message);
+      const r = hit?.result ?? fx.sqlRunChannels();
       return { ...r, rows: r.rows.slice(a.offset, a.offset + a.limit), truncated: a.offset + a.limit < r.rows.length };
     }),
   sql_check: (a) =>
-    read(a.slot, a.queryId, () => ({
-      ...(/^\s*(select|with)\b/i.test(a.sql) ? fx.sqlCheckOk() : fx.sqlCheckRefused()),
-      params: paramsOf(a.sql),
-    })),
+    read(a.slot, a.queryId, () =>
+      recordedCheck(a.sql) ?? { ...(/^\s*(select|with)\b/i.test(a.sql) ? fx.sqlCheckOk() : fx.sqlCheckRefused()), params: [] },
+    ),
   sql_export: (a) => exportJob(a, () => fx.sqlRunChannels().rows.length),
   schema_describe: (a) => read(a.slot, a.queryId, () => fx.schemaDescribe()),
 
@@ -1339,7 +1354,7 @@ const handlers: Handlers = {
       const c = theCase();
       const id = c.nextNotebookId++;
       c.notebook.push({
-        id, set: "case", key: `case:${id}`, title: a.title, sql: a.sql, description: a.description, params: paramsOf(a.sql),
+        id, set: "case", key: `case:${id}`, title: a.title, sql: a.sql, description: a.description, params: recordedParams(a.sql),
         check: null, needs: [], agent: false, created_by: analyst(),
       });
       return id;
@@ -1352,7 +1367,7 @@ const handlers: Handlers = {
       if (title !== null) q.title = title;
       if (sql !== null) {
         q.sql = sql;
-        q.params = paramsOf(sql);
+        q.params = recordedParams(sql);
       }
       if (description !== null) q.description = description;
       return null;

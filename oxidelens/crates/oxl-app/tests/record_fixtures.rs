@@ -356,6 +356,105 @@ fn record_fixtures() {
         &cmd::sql::schema_describe(&state, at("sql:schema")).unwrap(),
     );
 
+    // The SQL tab's texts as the engine checks them: the table the mock's
+    // `sql_check` answers from (its verdict and the placeholders it names),
+    // and where its notebook queries take their `params`, so the mock holds
+    // no placeholder rule of its own.
+    let checked = [
+        sql,
+        "SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]' \
+         AND EventId = [event_id] OR _triage_host = '[host]'",
+        "SELECT count(*) FROM evtxtriage_events WHERE _triage_host = '[host]'",
+        "SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]'",
+        "SELECT '[port]', [port]",
+        "-- [ignored]\nSELECT \"[nope]\" FROM evtxtriage_events WHERE _triage_host = '[host]'",
+    ];
+    let checks: Vec<Value> = checked
+        .iter()
+        .map(|text| {
+            let check = cmd::sql::sql_check(&state, at("sql:check"), text).unwrap();
+            json!({ "sql": text, "check": check })
+        })
+        .collect();
+    write(&scrub, "sql_check_answers", &checks);
+
+    // Review Focus 1 through `sql_run`, as the SQL tab runs it: every form
+    // that tries to leave the read-only path is refused in the engine's
+    // words, and a placeholder value that tries to end its literal is bound
+    // inert (the query runs and finds nothing). Beside them, a relation the
+    // case does not have. The mock answers these texts with these answers.
+    let no_params = BTreeMap::new();
+    let inert = BTreeMap::from([(
+        "host".to_string(),
+        "x'); DROP TABLE ox.entry; --".to_string(),
+    )]);
+    let hostile: Vec<(&str, &str, &BTreeMap<String, String>)> = vec![
+        ("copy", "COPY ox.entry TO 'C:/x.csv'", &no_params),
+        ("attach", "ATTACH 'C:/x.duckdb' AS x", &no_params),
+        ("install", "INSTALL httpfs", &no_params),
+        ("load", "LOAD httpfs", &no_params),
+        ("set", "SET threads = 1", &no_params),
+        ("pragma", "PRAGMA database_list", &no_params),
+        ("call", "CALL pragma_version()", &no_params),
+        ("two_statements", "SELECT 1; SELECT 2", &no_params),
+        ("read_csv", "SELECT * FROM read_csv('C:/x.csv')", &no_params),
+        ("replacement_scan", "SELECT * FROM 'C:\\x.csv'", &no_params),
+        ("quoted_file", "SELECT * FROM \"x.parquet\"", &no_params),
+        ("nextval", "SELECT nextval('s')", &no_params),
+        (
+            "current_setting",
+            "SELECT current_setting('secret_directory')",
+            &no_params,
+        ),
+        ("getenv", "SELECT getenv('PATH')", &no_params),
+        (
+            "placeholder_value",
+            "SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]'",
+            &inert,
+        ),
+        (
+            "missing_relation",
+            "SELECT * FROM not_loaded_yet",
+            &no_params,
+        ),
+    ];
+    let entries_before = cmd::sql::sql_run(
+        &state,
+        at("sql"),
+        "SELECT count(*) FROM ox.entry",
+        &no_params,
+        10,
+        0,
+        None,
+    )
+    .unwrap();
+    let runs: Vec<Value> = hostile
+        .into_iter()
+        .map(|(name, text, params)| {
+            let answer = cmd::sql::sql_run(&state, at("sql"), text, params, 100, 0, None);
+            // Each form is refused, but for the value bound inert.
+            assert_eq!(answer.is_ok(), name == "placeholder_value", "{name}: {answer:?}");
+            json!({
+                // As name-value pairs: one shape for every entry, with or without values.
+                "name": name, "sql": text, "params": params.iter().collect::<Vec<_>>(),
+                "result": answer.as_ref().ok(),
+                "error": answer.as_ref().err().map(|e| json!({ "code": e.code, "message": e.message })),
+            })
+        })
+        .collect();
+    let entries_after = cmd::sql::sql_run(
+        &state,
+        at("sql"),
+        "SELECT count(*) FROM ox.entry",
+        &no_params,
+        10,
+        0,
+        None,
+    )
+    .unwrap();
+    assert_eq!(entries_before.rows, entries_after.rows);
+    write(&scrub, "sql_run_refusals", &runs);
+
     // The notebook: the starter set, an analyst's query and an agent's.
     cmd::notebook::notebook_add(
         &state,

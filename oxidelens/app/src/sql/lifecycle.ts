@@ -15,7 +15,8 @@
 //             shown. Nothing runs meanwhile.
 //   stopped   ended by Cancel, or stopped under it without words. Final: only a new run leaves it.
 //   done      every page the run wanted is drawn. A change of the case asks it again.
-//   refused   the engine refused or failed it, in its words. Final.
+//   refused   the engine refused or failed it, in its words. Only a new run, or a change of the case (which may have
+//             brought what it lacked: a relation loaded), leaves it.
 //
 // The rules the machine keeps, each in one place:
 //
@@ -27,6 +28,8 @@
 // - While a run asked again loads, the run drawn before it is `held` and stays on screen until the fresh one settles
 //   with its whole answer, or with a refusal in words. Stopping the fresh run is not that: Cancel never changes which
 //   run is drawn.
+// - A refused run is asked again by a change of the case, as a done one is: the relation it named may have been loaded
+//   since. Its refusal stays drawn until the fresh run settles.
 // - Cancel is final. It stops what is in flight, and nothing asks a stopped run again, whatever arrives afterwards.
 import type { SqlResult } from "../contract/generated/SqlResult";
 import { MAX_LIMIT } from "../contract/generated/limits";
@@ -122,11 +125,11 @@ function begin(id: string, request: Request, held: Run | null): Step {
 
 /**
  * The same request asked again as run `id`, in place of `life`'s run. What is drawn stays until the fresh run settles:
- * the run already held, else `life`'s own when it has a page to show.
+ * the run already held, else `life`'s own when it has a page or a refusal to show.
  */
 function again(life: Extract<Life, { run: Run }>, id: string): Step {
   const { run } = life;
-  const held = heldOf(life) ?? (run.pages > 0 ? run : null);
+  const held = heldOf(life) ?? (run.pages > 0 || run.error !== null ? run : null);
   const fresh = begin(id, run.request, held);
   return { life: fresh.life, commands: [...stops(life), ...fresh.commands] };
 }
@@ -170,9 +173,10 @@ export function step(life: Life, event: LifeEvent): Step {
         case "running":
           return event.shown ? again(life, event.id) : { life: { phase: "outdated", run: life.run, held: life.held }, commands: stops(life) };
         case "done":
+        case "refused":
           return event.shown ? again(life, event.id) : same({ phase: "outdated", run: life.run, held: null });
         default:
-          // Outdated already; or final (stopped, refused); or nothing drawn.
+          // Outdated already; or stopped (Cancel is final); or nothing drawn.
           return same(life);
       }
 

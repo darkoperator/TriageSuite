@@ -13,7 +13,7 @@ import * as dialogs from "../dialogs";
 import { HOSTILE } from "../mock/generated";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
-import { schemaDescribe, sqlRunChannels } from "../test/fixtures";
+import { schemaDescribe, sqlCheckAnswers, sqlRunChannels, sqlRunRefusals } from "../test/fixtures";
 import { displaySafe } from "../text";
 import { schemaCompletion } from "./complete";
 
@@ -356,5 +356,130 @@ describe("the SQL tab", () => {
     // The first tab keeps its own text.
     await user.click(screen.getByRole("tab", { name: "SQL" }));
     expect(text()).toBe(sql);
+  });
+});
+
+// Review Focus 1 through the editor: each form that tries to leave the read-only path, as the engine refused it when the
+// recorder ran it (`sql_run_refusals.json`), shown in the engine's words under the editor, with no dialog.
+const recorded = sqlRunRefusals();
+const refusedForms = recorded.filter((r) => r.error !== null && r.name !== "missing_relation");
+
+describe("the SQL tab and Review Focus 1", () => {
+  it("every_form_of_review_focus_1_is_recorded", () => {
+    expect(refusedForms.map((r) => r.name)).toEqual([
+      "copy", "attach", "install", "load", "set", "pragma", "call", "two_statements", "read_csv", "replacement_scan",
+      "quoted_file", "nextval", "current_setting", "getenv",
+    ]);
+  });
+
+  it.each(refusedForms.map((r) => [r.name, r] as const))("%s_is_refused_under_the_editor", async (_, form) => {
+    const user = await openCase();
+    await openSql(user);
+    await setText(form.sql);
+    await ctrlEnter();
+    const refusal = await within(panel()).findByRole("alert", { name: "Run refusal" });
+    expect(refusal).toHaveTextContent(displaySafe(form.error!.message));
+    expect(panel().querySelector(".sql-editor-pane")!.contains(refusal)).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(runStatus()).toHaveTextContent("refused");
+    expect(within(panel()).queryByRole("grid", { name: "SQL result" })).toBeNull();
+    expect(form.params).toEqual([]);
+    expect(callsOf("sql_run").at(-1)!.args).toMatchObject({ sql: form.sql, params: {} });
+  });
+
+  it("a_placeholder_value_that_tries_to_end_its_literal_is_bound_inert", async () => {
+    const inert = recorded.find((r) => r.name === "placeholder_value")!;
+    expect(inert.result).not.toBeNull();
+    const user = await openCase();
+    await openSql(user);
+    await setText(inert.sql);
+    expect(inert.params).toEqual([["host", "x'); DROP TABLE ox.entry; --"]]);
+    await user.type(await within(panel()).findByRole("textbox", { name: "[host]" }), inert.params[0][1]);
+    await user.click(within(panel()).getByRole("button", { name: "Run" }));
+    // The value goes to the engine as typed; the engine binds it inside the literal, and the query finds nothing.
+    await waitFor(() => expect(runStatus()).toHaveTextContent(/^0 rows · /));
+    expect(callsOf("sql_run").at(-1)!.args).toMatchObject({ sql: inert.sql, params: { host: "x'); DROP TABLE ox.entry; --" } });
+    expect(within(panel()).queryByRole("alert", { name: "Run refusal" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("the SQL tab's other paths", () => {
+  it("the_boxes_are_the_engines_placeholders_not_the_texts_brackets", async () => {
+    // The engine leaves out a comment's and a quoted identifier's brackets (`sql_check_answers.json`).
+    const text = sqlCheckAnswers().find((c) => c.sql.startsWith("-- [ignored]"))!;
+    expect(text.check.params).toEqual(["host"]);
+    const user = await openCase();
+    await openSql(user);
+    await setText(text.sql);
+    await within(panel()).findByRole("textbox", { name: "[host]" });
+    expect(within(panel()).getAllByRole("textbox", { name: /^\[/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["[host]"]);
+  });
+
+  it("a_query_refused_for_a_missing_relation_runs_again_after_a_load", async () => {
+    const missing = recorded.find((r) => r.name === "missing_relation")!;
+    const user = await openCase();
+    await openSql(user);
+    await setText(missing.sql);
+    await ctrlEnter();
+    const refusal = await within(panel()).findByRole("alert", { name: "Run refusal" });
+    expect(refusal).toHaveTextContent(displaySafe(missing.error!.message).split("\n")[0]);
+    // The load brings the relation: the query is asked again, and the refusal stays until the fresh answer.
+    const runs = holdRuns();
+    act(() => emitEvent("case-changed", { kinds: ["sources"], generation: 60 }));
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0].args).toMatchObject({ sql: missing.sql, offset: 0 });
+    expect(within(panel()).getByRole("alert", { name: "Run refusal" })).toBeInTheDocument();
+    act(() => runs[0].answer(result(["host"], [["WS01"]])));
+    await waitFor(() => expect(within(resultGrid()).getByText("WS01")).toBeInTheDocument());
+    expect(within(panel()).queryByRole("alert", { name: "Run refusal" })).toBeNull();
+    expect(runStatus()).toHaveTextContent(/^1 row · /);
+  });
+
+  it("an_export_asked_in_a_case_left_behind_is_not_run", async () => {
+    let pick: (p: string | null) => void = () => {};
+    vi.mocked(dialogs.pickCsvSavePath).mockImplementation(() => new Promise((r) => (pick = r)));
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT Channel, count(*) AS n FROM evtxtriage_events GROUP BY Channel");
+    await ctrlEnter();
+    await waitFor(() => expect(dataRows().length).toBeGreaterThan(0));
+    await user.click(within(panel()).getByRole("button", { name: "Export CSV" }));
+    await waitFor(() => expect(dialogs.pickCsvSavePath).toHaveBeenCalled());
+    // While the save dialog is up, the case is closed and opened again.
+    await user.click(screen.getByRole("button", { name: "Close case" }));
+    await user.click(await screen.findByRole("button", { name: /^\/cases\/acme\.case\.duckdb$/ }));
+    await screen.findByRole("tab", { name: "Overview" });
+    await act(async () => pick("/out/query.csv"));
+    await settle();
+    expect(callsOf("sql_export")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Cancel export" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a_failed_cancel_of_an_old_check_is_reported", async () => {
+    overrideCommand("sql_check", () => new Promise(() => {}));
+    overrideCommand("query_cancel", () => Promise.reject({ code: "internal", message: "the cancel did not reach the engine" }));
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT 1");
+    await waitFor(() => expect(callsOf("sql_check")).toHaveLength(1), { timeout: 2000 });
+    // The next keystroke cancels the check still in flight; that cancel fails, and says so.
+    await setText("SELECT 12");
+    await waitFor(() => expect(callsOf("query_cancel")).toHaveLength(1));
+    expect(await screen.findByRole("alert")).toHaveTextContent("the cancel did not reach the engine");
+  });
+
+  it("a_stale_cancel_of_an_old_check_says_nothing", async () => {
+    overrideCommand("sql_check", () => new Promise(() => {}));
+    overrideCommand("query_cancel", () => Promise.reject({ code: "no_case", message: "no case is open" }));
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT 1");
+    await waitFor(() => expect(callsOf("sql_check")).toHaveLength(1), { timeout: 2000 });
+    await setText("SELECT 12");
+    await waitFor(() => expect(callsOf("query_cancel")).toHaveLength(1));
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

@@ -40,6 +40,8 @@ import notebookListJson from "./fixtures/notebook_list.json";
 import schemaDescribeJson from "./fixtures/schema_describe.json";
 import sqlCheckOkJson from "./fixtures/sql_check_ok.json";
 import sqlCheckRefusedJson from "./fixtures/sql_check_refused.json";
+import sqlCheckAnswersJson from "./fixtures/sql_check_answers.json";
+import sqlRunRefusalsJson from "./fixtures/sql_run_refusals.json";
 import sqlRunChannelsJson from "./fixtures/sql_run_channels.json";
 import stackChannelJson from "./fixtures/stack_channel.json";
 import stackOpenChipsChannelJson from "./fixtures/stack_open_chips_channel.json";
@@ -93,6 +95,25 @@ export interface RecordedRelation {
   time_us: Array<number | null>;
 }
 
+/** One text the engine checked (`sql_check`): the table the mock's check and its notebook's `params` answer from. */
+export interface RecordedCheck {
+  sql: string;
+  check: SqlCheck;
+}
+
+/**
+ * One query the engine ran through the SQL tab's path (`sql_run`), by name: Review Focus 1's forms, each refused in
+ * the engine's words, a placeholder value bound inert (its rows), and a relation the case does not have.
+ */
+export interface RecordedRun {
+  name: string;
+  sql: string;
+  /** The placeholders' values it ran with, as name-value pairs. */
+  params: Array<[string, string]>;
+  result: SqlResult | null;
+  error: { code: string; message: string } | null;
+}
+
 /** One wall-time conversion the engine made (`zone_to_utc`): its UTC text, or its refusal. */
 export interface RecordedConversion {
   text: string;
@@ -113,6 +134,10 @@ export const FIXTURES = {
   schema_describe: () => copy<SchemaListing>(schemaDescribeJson),
   sql_check_ok: () => copy<SqlCheck>(sqlCheckOkJson),
   sql_check_refused: () => copy<SqlCheck>(sqlCheckRefusedJson),
+  /** The engine's checks of the SQL tab's texts: the table the mock's `sql_check` answers from. */
+  sql_check_answers: () => copy<RecordedCheck[]>(sqlCheckAnswersJson),
+  /** The engine's answers to Review Focus 1's queries: the table the mock's `sql_run` answers those texts from. */
+  sql_run_refusals: () => copy<RecordedRun[]>(sqlRunRefusalsJson),
   sql_run_channels: () => copy<SqlResult>(sqlRunChannelsJson),
   stack_channel: () => copy<Stack>(stackChannelJson),
   stack_open_chips_channel: () => copy<Chip[]>(stackOpenChipsChannelJson),
@@ -146,6 +171,8 @@ export const notebookList = FIXTURES.notebook_list;
 export const schemaDescribe = FIXTURES.schema_describe;
 export const sqlCheckOk = FIXTURES.sql_check_ok;
 export const sqlCheckRefused = FIXTURES.sql_check_refused;
+export const sqlCheckAnswers = FIXTURES.sql_check_answers;
+export const sqlRunRefusals = FIXTURES.sql_run_refusals;
 export const sqlRunChannels = FIXTURES.sql_run_channels;
 export const stackChannel = FIXTURES.stack_channel;
 export const stackOpenChipsChannel = FIXTURES.stack_open_chips_channel;

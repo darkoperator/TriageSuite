@@ -1,0 +1,209 @@
+[
+  {
+    "name": "copy",
+    "sql": "COPY ox.entry TO 'C:/x.csv'",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query is one SELECT statement: Only SELECT statements can be serialized to json!"
+    }
+  },
+  {
+    "name": "attach",
+    "sql": "ATTACH 'C:/x.duckdb' AS x",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query is one SELECT statement: Only SELECT statements can be serialized to json!"
+    }
+  },
+  {
+    "name": "install",
+    "sql": "INSTALL httpfs",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query is one SELECT statement: Only SELECT statements can be serialized to json!"
+    }
+  },
+  {
+    "name": "load",
+    "sql": "LOAD httpfs",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query is one SELECT statement: Only SELECT statements can be serialized to json!"
+    }
+  },
+  {
+    "name": "set",
+    "sql": "SET threads = 1",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query is one SELECT statement: Only SELECT statements can be serialized to json!"
+    }
+  },
+  {
+    "name": "pragma",
+    "sql": "PRAGMA database_list",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query is one SELECT statement: Only SELECT statements can be serialized to json!"
+    }
+  },
+  {
+    "name": "call",
+    "sql": "CALL pragma_version()",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query is one SELECT statement: Only SELECT statements can be serialized to json!"
+    }
+  },
+  {
+    "name": "two_statements",
+    "sql": "SELECT 1; SELECT 2",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query is exactly one SELECT statement, not 2"
+    }
+  },
+  {
+    "name": "read_csv",
+    "sql": "SELECT * FROM read_csv('C:/x.csv')",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query may not read from the table function read_csv; only range, generate_series, unnest are allowed"
+    }
+  },
+  {
+    "name": "replacement_scan",
+    "sql": "SELECT * FROM 'C:\\x.csv'",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query may not name the table \"C:\\\\x.csv\": a name with a path character reads a file"
+    }
+  },
+  {
+    "name": "quoted_file",
+    "sql": "SELECT * FROM \"x.parquet\"",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query may not name the table \"x.parquet\": a name with a path character reads a file"
+    }
+  },
+  {
+    "name": "nextval",
+    "sql": "SELECT nextval('s')",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query may not call nextval: it reaches outside the case"
+    }
+  },
+  {
+    "name": "current_setting",
+    "sql": "SELECT current_setting('secret_directory')",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query may not call current_setting: it reaches outside the case"
+    }
+  },
+  {
+    "name": "getenv",
+    "sql": "SELECT getenv('PATH')",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: a query may not call getenv: it reaches outside the case"
+    }
+  },
+  {
+    "name": "placeholder_value",
+    "sql": "SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]'",
+    "params": [
+      [
+        "host",
+        "x'); DROP TABLE ox.entry; --"
+      ]
+    ],
+    "result": {
+      "columns": [
+        "_triage_run_id",
+        "_triage_host",
+        "_triage_identity",
+        "_triage_output_file",
+        "TimeCreated",
+        "EventId",
+        "Channel",
+        "Computer",
+        "UserName",
+        "RemoteHost",
+        "MapDescription",
+        "PayloadData1",
+        "SourceFile",
+        "EventId__text",
+        "TimeCreated__text",
+        "_ox_row",
+        "_ox_hash",
+        "_ox_occ"
+      ],
+      "types": [
+        "VARCHAR",
+        "VARCHAR",
+        "INTEGER",
+        "VARCHAR",
+        "TIMESTAMP",
+        "BIGINT",
+        "VARCHAR",
+        "VARCHAR",
+        "VARCHAR",
+        "VARCHAR",
+        "VARCHAR",
+        "VARCHAR",
+        "VARCHAR",
+        "VARCHAR",
+        "VARCHAR",
+        "BIGINT",
+        "VARCHAR",
+        "BIGINT"
+      ],
+      "rows": [],
+      "truncated": false,
+      "cells_clipped": false,
+      "row_id_column": 15
+    },
+    "error": null
+  },
+  {
+    "name": "missing_relation",
+    "sql": "SELECT * FROM not_loaded_yet",
+    "params": [],
+    "result": null,
+    "error": {
+      "code": "invalid",
+      "message": "invalid: the query failed: Catalog Error: Table with name not_loaded_yet does not exist!\nDid you mean \"ox.note\"?"
+    }
+  }
+]

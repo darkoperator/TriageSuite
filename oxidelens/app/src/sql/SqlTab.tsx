@@ -76,7 +76,7 @@ function carried(picked: Picked, drawn: Run | null): Picked {
 }
 
 export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): ReactNode {
-  const { change, settings, reportError, openSql, setRightPane, exportJob, exportRunning, beginExport, endExport } = useShell();
+  const { change, settings, reportError, openSql, setRightPane, exportJob, exportRunning, beginExport, endExport, caseEpoch } = useShell();
   const slot = `tab:${tab.id}:sql`;
   const opening = tab.sql ?? { text: "", params: {}, run: false };
 
@@ -109,7 +109,11 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
     return () => {
       live = false;
       clearTimeout(timer);
-      if (asked !== null && !settled) void queryCancel([asked]).catch(() => {});
+      if (asked !== null && !settled) {
+        void queryCancel([asked]).catch((e: unknown) => {
+          if (!isStale(e)) reportError(e);
+        });
+      }
     };
   }, [text, active, slot, reportError]);
   /** The check of the text shown now; null while it is being asked. */
@@ -223,6 +227,14 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
   }, [active, entryNode, setRightPane]);
   const onResultKey = (e: KeyboardEvent): boolean => (MARK_KEYS.has(e.key.toLowerCase()) ? actions.onKey(e) : false);
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   // ---- the run bar's other actions -----------------------------------------------------------------------------------
   /** A line beside the run bar: an export's or a save's outcome. Neutral, or the engine's refusal. */
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
@@ -234,21 +246,27 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
     if (d === null) return;
     const refuse = () => setNote({ text: "An export is running.", error: true });
     if (exportRunning?.()) return refuse();
+    // The export belongs to the case and the tab it was asked in: once either is gone (the case closed or another
+    // entered while the save dialog was up, the tab closed), the query is not run against what replaced it, and its
+    // ending is not drawn.
+    const epoch = caseEpoch?.() ?? 0;
+    const holds = () => mounted.current && (caseEpoch?.() ?? 0) === epoch;
     let path: string | null;
     try {
       path = await pickCsvSavePath();
     } catch (e) {
-      reportError(e);
+      if (holds()) reportError(e);
       return;
     }
-    if (path === null) return;
+    if (path === null || !holds()) return;
     const queryId = newQueryId();
     if (beginExport && !beginExport({ queryId, zoneTimes: false })) return refuse();
     setNote(null);
     try {
       const report = await sqlExport(d.request.sql, d.request.params, path, `${slot}:export`, queryId);
-      setNote({ text: `Exported ${plural(report.rows, "row", "rows")} to ${report.path}.`, error: false });
+      if (holds()) setNote({ text: `Exported ${plural(report.rows, "row", "rows")} to ${report.path}.`, error: false });
     } catch (e) {
+      if (!holds()) return;
       if (isCmdError(e) && e.code === "interrupted") setNote({ text: "Export cancelled.", error: false });
       else if (!isStale(e)) setNote({ text: messageOf(e), error: true });
     } finally {

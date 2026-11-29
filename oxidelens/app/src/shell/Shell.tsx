@@ -303,6 +303,8 @@ export default function Shell() {
   // after a write, its export's ending) carries the epoch it was asked under and is drawn only while that still holds,
   // on success and on failure: a late `no_case` must not close the next case, nor a late cancel note follow into it.
   const caseEpoch = useRef(0);
+  /** The epoch now, for a screen's own export or other answer that must not land in the next case (`useShell().caseEpoch`). */
+  const caseEpochNow = useCallback(() => caseEpoch.current, []);
 
   const enterCase = useCallback(
     (s: CaseSummary) => {
@@ -521,10 +523,10 @@ export default function Shell() {
         ? {
             summary, settings, change, openDataset: openTab, openScoped: openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setGridStatus, setRightPane, setGrouped, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram,
             activeTab: tabs.tabs.find((t) => t.id === tabs.active) ?? null, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport,
-            highlight, addHighlight, openFind, openSql, renameTab,
+            highlight, addHighlight, openFind, openSql, renameTab, caseEpoch: caseEpochNow,
           }
         : null,
-    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, openSql, renameTab],
+    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, openSql, renameTab, caseEpochNow],
   );
 
   const dismissNote = damaged && (

@@ -1,0 +1,69 @@
+[
+  {
+    "sql": "SELECT Channel, count(*) AS n FROM evtxtriage_events WHERE _triage_host = '[host]' GROUP BY Channel ORDER BY Channel",
+    "check": {
+      "ok": true,
+      "message": null,
+      "position": null,
+      "params": [
+        "host"
+      ]
+    }
+  },
+  {
+    "sql": "SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]' AND EventId = [event_id] OR _triage_host = '[host]'",
+    "check": {
+      "ok": true,
+      "message": null,
+      "position": null,
+      "params": [
+        "host",
+        "event_id"
+      ]
+    }
+  },
+  {
+    "sql": "SELECT count(*) FROM evtxtriage_events WHERE _triage_host = '[host]'",
+    "check": {
+      "ok": true,
+      "message": null,
+      "position": null,
+      "params": [
+        "host"
+      ]
+    }
+  },
+  {
+    "sql": "SELECT * FROM evtxtriage_events WHERE _triage_host = '[host]'",
+    "check": {
+      "ok": true,
+      "message": null,
+      "position": null,
+      "params": [
+        "host"
+      ]
+    }
+  },
+  {
+    "sql": "SELECT '[port]', [port]",
+    "check": {
+      "ok": true,
+      "message": null,
+      "position": null,
+      "params": [
+        "port"
+      ]
+    }
+  },
+  {
+    "sql": "-- [ignored]\nSELECT \"[nope]\" FROM evtxtriage_events WHERE _triage_host = '[host]'",
+    "check": {
+      "ok": true,
+      "message": null,
+      "position": null,
+      "params": [
+        "host"
+      ]
+    }
+  }
+]

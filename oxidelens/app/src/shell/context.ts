@@ -106,6 +106,11 @@ export interface ShellContext {
    * the top bar's *SQL*, *Open result as tab*, and the Stack's "open as SQL".
    */
   openSql?(opening?: Partial<SqlOpening>): void;
+  /**
+   * The shell's case epoch now: it rises each time a case is entered or closed. A screen's export takes it before its
+   * save dialog and goes on only while it still holds, as the top bar's export does.
+   */
+  caseEpoch?(): number;
   /** Gives an open tab a new title (a Find tab, when it searches another value). */
   renameTab?(tabId: string, title: string): void;
 }
