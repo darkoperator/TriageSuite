@@ -473,7 +473,9 @@ export default function Shell() {
   const sqlCount = useRef(0);
   const openSql = useCallback((opening: Partial<SqlOpening> = {}) => {
     const n = ++sqlCount.current;
-    const sql: SqlOpening = { text: opening.text ?? "", params: opening.params ?? {}, run: opening.run ?? false };
+    const sql: SqlOpening = {
+      text: opening.text ?? "", params: opening.params ?? {}, run: opening.run ?? false, fromNotebook: opening.fromNotebook ?? false,
+    };
     setTabs((t) => openScoped(t, { id: `sql:${n}`, kind: "sql", relation: null, title: sqlTitle(n), sql }));
   }, []);
   // Stack: a new tab each time K is pressed on a grid cell, numbered for this window, over the grid's state as it was.

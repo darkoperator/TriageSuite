@@ -209,6 +209,58 @@ describe("the notebook pane", () => {
     expect(within(pane()).getByText("Triage starter · shipped with the app")).toHaveFocus();
   });
 
+  it("going_back_focuses_the_notebook_once_not_on_every_mount", async () => {
+    overrideCommand("sql_run", () =>
+      Promise.resolve({ columns: ["Channel", "_ox_row"], types: ["VARCHAR", "BIGINT"], rows: [["Security", "5"]], truncated: false, cells_clipped: false, row_id_column: 1 }),
+    );
+    const user = await openCase();
+    await openSql(user);
+    await setText("SELECT Channel, _ox_row FROM evtxtriage_events");
+    await ctrlEnter();
+    await waitFor(() => expect(resultGrid()).not.toBeNull());
+    const row = within(resultGrid()!).getAllByRole("row").find((r) => r.getAttribute("data-row-index") !== null)!;
+    await user.click(within(row).getAllByRole("gridcell")[1]);
+    await user.keyboard("m");
+    await user.click(await screen.findByRole("button", { name: "Back to the notebook" }));
+    await waitFor(() => expect(within(pane()).getByText("Triage starter · shipped with the app")).toHaveFocus());
+    // The tab shown again mounts the notebook again: it does not take focus this time.
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
+    await user.click(screen.getByRole("tab", { name: "SQL" }));
+    await waitFor(() => expect(caseItems().length).toBeGreaterThan(0));
+    await settle();
+    expect(within(pane()).getByText("Triage starter · shipped with the app")).not.toHaveFocus();
+  });
+
+  it("a_result_opened_as_a_tab_is_unsaved_even_when_it_is_a_notebook_querys_text", async () => {
+    const user = await openCase();
+    await openSql(user);
+    // The result's SQL is a listed query's text, but this tab did not load it from the notebook (ruling R-16b).
+    await setText(agents.sql);
+    await ctrlEnter();
+    await waitFor(() => expect(resultGrid()).not.toBeNull());
+    await user.click(within(panel()).getByRole("button", { name: "Open result as tab" }));
+    await screen.findByRole("tab", { name: "SQL 2", selected: true });
+    await waitFor(() => expect(caseItems().length).toBeGreaterThan(0));
+    await user.click(opener(itemTitled(caseItems(), logons.title)));
+    await screen.findByRole("tab", { name: "SQL 3", selected: true });
+    await waitFor(() => expect(text()).toBe(logons.sql));
+    await user.click(screen.getByRole("tab", { name: "SQL 2" }));
+    await waitFor(() => expect(text()).toBe(agents.sql));
+  });
+
+  it("loading_the_same_query_again_keeps_its_boxes", async () => {
+    const user = await openCase();
+    await openSql(user);
+    await user.click(opener(itemTitled(caseItems(), logons.title)));
+    const box = `[${logons.params[0]}]`;
+    expect(await within(panel()).findByRole("textbox", { name: box }, { timeout: 2000 })).toBeInTheDocument();
+    // The same text loaded again is checked again: the box comes back, empty.
+    await user.click(opener(itemTitled(caseItems(), logons.title)));
+    expect(text()).toBe(logons.sql);
+    expect(screen.getAllByRole("tab", { name: /^SQL/ })).toHaveLength(1);
+    expect(await within(panel()).findByRole("textbox", { name: box }, { timeout: 2000 })).toHaveValue("");
+  });
+
   it("copy_to_this_case_makes_an_editable_copy", async () => {
     const user = await openCase();
     await openSql(user);

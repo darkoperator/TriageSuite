@@ -66,6 +66,8 @@ export interface SqlOpening {
   text: string;
   params: Record<string, string>;
   run: boolean;
+  /** The text is a notebook query's, loaded from the notebook into this new tab: the tab holds it as saved. */
+  fromNotebook?: boolean;
 }
 
 export interface TabsState {

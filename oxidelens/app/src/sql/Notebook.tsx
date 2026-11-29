@@ -38,6 +38,8 @@ export interface NotebookHost {
   load(sql: string): void;
   /** The editor's text `sql` was just saved to the notebook. */
   saved(sql: string): void;
+  /** Whether the analyst just asked to come back to the notebook, so it should take focus; asking clears the request. */
+  takeFocus(): boolean;
 }
 
 /** A rise for each `case-changed` that names `notebook` (`change.kinds` holds every kind since the last render). */
@@ -57,12 +59,7 @@ type Asking = { kind: "edit"; query: NotebookQuery; sql: string } | { kind: "rem
 /** Where focus goes once the list is drawn again: the query with `key`, after the list `after` is replaced (null: now). */
 type FocusWanted = { key: string; after: NotebookQuery[] | null };
 
-export default function Notebook({ host, slot, focusSeq = 0 }: {
-  host: NotebookHost;
-  slot: string;
-  /** Rises when the analyst comes back to the notebook (from the entry editor): its heading takes focus. */
-  focusSeq?: number;
-}): ReactNode {
+export default function Notebook({ host, slot }: { host: NotebookHost; slot: string }): ReactNode {
   const { summary, change, reportError, openSql, caseEpoch } = useShell();
   const epoch = useNotebookEpoch(change);
   const read = useCaseRead<NotebookQuery[]>(`notebook:${summary.case_id}`, epoch, (next) => notebookList(slot, next()), reportError);
@@ -98,9 +95,11 @@ export default function Notebook({ host, slot, focusSeq = 0 }: {
   // ---- focus ------------------------------------------------------------------------------------------------------------
   const pane = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // The analyst came back to the notebook (from the entry editor): the heading takes focus, once. A later mount (the tab
+  // shown again) finds no request and leaves focus where it is.
   useEffect(() => {
-    if (focusSeq > 0) heading.current?.focus();
-  }, [focusSeq]);
+    if (host.takeFocus()) heading.current?.focus();
+  }, [host]);
   const openers = useRef(new Map<string, HTMLButtonElement>());
   const newButton = useRef<HTMLButtonElement>(null);
   const [wanted, setWanted] = useState<FocusWanted | null>(null);
@@ -133,10 +132,8 @@ export default function Notebook({ host, slot, focusSeq = 0 }: {
   };
 
   // ---- opening and copying --------------------------------------------------------------------------------------------
-  // Text the notebook holds as one of its queries is saved, whichever tab it is in.
   const open = (q: NotebookQuery) => {
-    const text = host.text();
-    if (host.unsaved() && !(list ?? []).some((x) => x.sql === text)) openSql?.({ text: q.sql, params: {}, run: false });
+    if (host.unsaved()) openSql?.({ text: q.sql, params: {}, run: false, fromNotebook: true });
     else host.load(q.sql);
   };
   const copy = async (q: NotebookQuery) => {

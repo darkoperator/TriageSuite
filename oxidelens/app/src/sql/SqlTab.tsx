@@ -88,6 +88,8 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
   const [values, setValues] = useState<Record<string, string>>(opening.params);
   const [limit, setLimit] = useState<number>(DEFAULT_LIMIT);
   const [check, setCheck] = useState<{ text: string; result: SqlCheck } | null>(null);
+  /** Rises with each notebook load, so the same text loaded again is checked again (its boxes come back). */
+  const [checkSeq, setCheckSeq] = useState(0);
   // The check of the text 400 ms after the last change: one at a time, the one in flight cancelled by the next keystroke,
   // and an answer kept only for the text it was asked about. An empty text has nothing to check.
   useEffect(() => {
@@ -117,7 +119,7 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
         });
       }
     };
-  }, [text, active, slot, reportError]);
+  }, [text, active, slot, reportError, checkSeq]);
   /** The check of the text shown now; null while it is being asked. */
   const shownCheck = check !== null && check.text === text ? check.result : null;
   /** The boxes: the names the last check gave, kept while the next is asked so they do not blink as the analyst types. */
@@ -139,10 +141,12 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
   useEffect(() => {
     latest.current = { text, values, limit };
   });
-  // The notebook's seam: the text last loaded from or saved to the notebook is saved; anything else in the editor (typed,
-  // or the text the tab opened with from a stack or a result) is the analyst's, which a query opened from the notebook
-  // never replaces. The notebook also counts a text equal to one of its queries' as saved.
-  const savedText = useRef("");
+  // The notebook's seam (ruling R-16b): only the text this tab last loaded from the notebook (or opened with from it) or
+  // saved to it is saved; anything else in the editor (typed, or the text the tab opened with from a stack or a result)
+  // is the analyst's, which a query opened from the notebook never replaces.
+  const savedText = useRef(opening.fromNotebook === true ? opening.text : "");
+  /** Set by *Back to the notebook*; the notebook's next mount takes it, once. */
+  const notebookFocus = useRef(false);
   const [host] = useState<NotebookHost>(() => ({
     text: () => latest.current.text,
     unsaved: () => latest.current.text !== "" && latest.current.text !== savedText.current,
@@ -152,11 +156,17 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
       latest.current = { ...latest.current, text: sql, values: {} };
       setValues({});
       setCheck(null);
+      setCheckSeq((n) => n + 1);
       runner.send({ type: "clear" });
       editor.current?.replace(sql);
     },
     saved: (sql) => {
       savedText.current = sql;
+    },
+    takeFocus: () => {
+      const asked = notebookFocus.current;
+      notebookFocus.current = false;
+      return asked;
     },
   }));
   const run = useCallback(() => {
@@ -237,8 +247,6 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
     noteRow: () => null,
   };
   const [entry, setEntry] = useState<number | null>(null);
-  /** Rises each time the analyst goes back from the entry editor to the notebook, which then takes focus. */
-  const [backToNotebook, setBackToNotebook] = useState(0);
   const actions = useRowActions(rowSource, { report: reportError, onEntry: setEntry, enabled: active });
   const entryNode = useMemo(
     () =>
@@ -250,17 +258,14 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
           candidates
           backLabel="Back to the notebook"
           onBack={() => {
+            notebookFocus.current = true;
             setEntry(null);
-            setBackToNotebook((n) => n + 1);
           }}
         />
       ),
     [entry, tab.id],
   );
-  const notebookNode = useMemo(
-    () => <Notebook host={host} slot={`tab:${tab.id}:notebook`} focusSeq={backToNotebook} />,
-    [host, tab.id, backToNotebook],
-  );
+  const notebookNode = useMemo(() => <Notebook host={host} slot={`tab:${tab.id}:notebook`} />, [host, tab.id]);
   // The right pane: the entry M made, while there is one, else the notebook.
   const paneNode = entryNode ?? notebookNode;
   useEffect(() => {
