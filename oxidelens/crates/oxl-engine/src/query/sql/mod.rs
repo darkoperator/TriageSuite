@@ -936,18 +936,37 @@ mod tests {
         assert_eq!(code(timed(Stopped::Cancelled, &limit, Ok(()))), "ok");
     }
 
+    /// How long a test waits for a watchdog to show what it did: far past
+    /// any poll, so only a watchdog that never does it fails, however loaded
+    /// the machine (final review Minor: these tests slept a fixed time and
+    /// then asserted, which a loaded run could outlast).
+    const SHOWN_WITHIN: Duration = Duration::from_secs(30);
+
+    /// Waits until `stopped` says `want`, for at most `SHOWN_WITHIN`;
+    /// whether it did.
+    fn shows(stopped: &AtomicU8, want: Stopped) -> bool {
+        let until = Instant::now() + SHOWN_WITHIN;
+        while Instant::now() < until {
+            if Stopped::from_u8(stopped.load(Ordering::SeqCst)) == want {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        false
+    }
+
     /// Reviewed: the time counts from when the call fixed its deadline, not
-    /// from whenever the watchdog's thread first runs.
+    /// from whenever the watchdog's thread first runs. A deadline a minute
+    /// gone fires as soon as the thread looks, well inside `SHOWN_WITHIN`; a
+    /// watchdog that counted the limit again from its own start would not.
     #[test]
     fn a_watchdog_counts_from_its_deadline() {
         let conn = Connection::open_in_memory().unwrap();
         std::thread::scope(|s| {
-            let watchdog = Watchdog::start(s, &conn, Instant::now() - Duration::from_secs(1), None);
-            let stopped = Arc::clone(&watchdog.stopped);
-            std::thread::sleep(Duration::from_millis(200));
-            assert_eq!(
-                Stopped::from_u8(stopped.load(Ordering::SeqCst)),
-                Stopped::TimeUp,
+            let watchdog =
+                Watchdog::start(s, &conn, Instant::now() - Duration::from_secs(60), None);
+            assert!(
+                shows(&watchdog.stopped, Stopped::TimeUp),
                 "a passed deadline did not fire"
             );
             assert_eq!(watchdog.stop(), Stopped::TimeUp);
@@ -973,7 +992,10 @@ mod tests {
                 Stopped::No
             );
             cancel.store(true, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(200));
+            assert!(
+                shows(&watchdog.stopped, Stopped::Cancelled),
+                "the cancel did not fire it"
+            );
             assert_eq!(watchdog.stop(), Stopped::Cancelled);
         });
     }
@@ -1030,13 +1052,9 @@ mod tests {
         std::thread::scope(|s| {
             let watchdog =
                 Watchdog::start(s, &conn, Instant::now() + Duration::from_millis(1), None);
-            let stopped = Arc::clone(&watchdog.stopped);
             let finished = Arc::clone(&watchdog.finished);
-            std::thread::sleep(Duration::from_millis(100));
-            assert_eq!(
-                Stopped::from_u8(stopped.load(Ordering::SeqCst)),
-                Stopped::TimeUp
-            );
+            // Fired, and so interrupting the connection over and over.
+            assert!(shows(&watchdog.stopped, Stopped::TimeUp));
             drop(watchdog);
             assert!(
                 finished.load(Ordering::SeqCst),
