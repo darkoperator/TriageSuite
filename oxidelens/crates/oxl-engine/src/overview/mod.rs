@@ -70,7 +70,7 @@ use crate::error::{EngineError, Result};
 use crate::load::conversion_counts;
 use crate::notebook::manifest_tools;
 use crate::query::{
-    as_count, check_zone, in_order, interruptible, is_interrupt, read_mark, scope_of, subjects,
+    as_count, check_zone, in_order, interruptible, is_interrupt, read_mark, scope_of,
     subjects_first, typed_primary_time, GridQuery, MarkState, Scope, Subject, ISO_FORMAT,
     MAX_LIMIT, ROW_ALIAS,
 };
@@ -280,7 +280,7 @@ fn cards_within(case: &Case, zone: &str, limit: usize) -> Result<HostCards> {
     check_zone(zone)?;
     let facts = Facts::read(case, limit)?;
     let (total, truncated) = (facts.hosts_total, facts.hosts_truncated);
-    let marks = host_marks(case, truncated.then_some(facts.hosts.as_slice()))?;
+    let marks = host_marks(case, &facts.hosts)?;
     let roles = roles(case, &facts.hosts)?;
     let zones = host_zones(case)?;
     let mut cards = Vec::new();
@@ -1084,82 +1084,85 @@ fn tool_rows(facts: &Facts, names: Vec<String>) -> Vec<ToolRow> {
         .collect()
 }
 
-/// Each host's marked rows in the views of the relations with a host
-/// column, one statement per relation, several at a time. Only the marked
-/// rows are joined: the marks relation is the small side.
+/// Each of the `kept` hosts' marked rows in the views of the relations with
+/// a host column, keyed by the host as the rows spell it, in one aggregate
+/// statement (final review I7).
 ///
-/// With `kept`, only those hosts' rows are read (a cut card list).
-fn host_marks(case: &Case, kept: Option<&[String]>) -> Result<BTreeMap<String, HostMarks>> {
-    let subjects = subjects(case)?;
-    let marks = marks_relation(case);
-    let mut reads = Vec::new();
-    for subject in &subjects {
-        let Some(host) = &subject.relation.host_column else {
-            continue;
-        };
-        if subject.present.is_empty() {
-            continue;
-        }
-        let q = GridQuery {
-            relation: subject.relation.name.clone(),
-            hosts: kept.map(<[String]>::to_vec).unwrap_or_default(),
-            ..GridQuery::default()
-        };
-        let scope = scope_of(case, subject, &q)?;
-        let sql = format!(
-            "SELECT CAST({ROW_ALIAS}.{host} AS VARCHAR), ox_mk.mark, count(*) \
-             FROM {from} \
-             JOIN (SELECT row_id, max(mark) AS mark FROM {marks} GROUP BY row_id) AS ox_mk \
-               ON ox_mk.row_id = {ROW_ALIAS}._ox_row \
-             WHERE ({where_sql}) AND {ROW_ALIAS}.{host} IS NOT NULL GROUP BY 1, 2",
-            host = quote_ident(host),
-            from = scope.from_sql,
-            where_sql = scope.where_sql,
-        );
-        reads.push(Read {
-            subject,
-            sql,
-            params: scope.params,
-        });
-    }
+/// Bounded by the marks, not by the case: the marks relation is the small
+/// side, and the relations read are only those holding a marked row, found
+/// from the marked row ids through the row-id range each source table took
+/// (`ox.source_table`), so a relation without a mark is never described or
+/// scanned. Each of those views is read once, only its marked rows joined
+/// and only the kept hosts' counted; what comes back is at most one row per
+/// kept host and mark.
+fn host_marks(case: &Case, kept: &[String]) -> Result<BTreeMap<String, HostMarks>> {
     let mut out: BTreeMap<String, HostMarks> = BTreeMap::new();
-    let mut fault = None;
-    in_order(
-        case.conn(),
-        &reads,
-        |conn, read| -> Result<Vec<(String, Option<String>, i64)>> {
-            let mut stmt = conn.prepare(&read.sql)?;
-            let rows = stmt.query_map(params_from_iter(&read.params), |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })?;
-            Ok(rows.collect::<std::result::Result<_, _>>()?)
-        },
-        |_, rows| {
-            for (host, mark, n) in rows {
-                match read_mark(mark) {
-                    Ok(Some(mark)) => {
-                        let counts = out.entry(host).or_default();
-                        let slot = match mark {
-                            MarkState::Suspicious => &mut counts.suspicious,
-                            MarkState::Malicious => &mut counts.malicious,
-                            MarkState::AgentMalicious => &mut counts.agent_malicious,
-                        };
-                        *slot += as_count(n);
-                    }
-                    Ok(None) => {}
-                    Err(e) => {
-                        fault = Some(e);
-                        return false;
-                    }
-                }
-            }
-            true
-        },
-    )?;
-    match fault {
-        Some(e) => Err(e),
-        None => Ok(out),
+    if kept.is_empty() {
+        return Ok(out);
     }
+    let conn = case.conn();
+    let marks = marks_relation(case);
+    // The relations a marked row is in, that have a host column and a view
+    // (a relation whose every source was removed or superseded away has
+    // none). A removed source's range no longer holds rows.
+    let relations: Vec<(String, String)> = conn
+        .prepare(&format!(
+            "SELECT DISTINCT r.name, r.host_column \
+             FROM (SELECT DISTINCT row_id FROM {marks}) AS ox_m \
+             JOIN ox.source_table st ON ox_m.row_id BETWEEN st.first_row AND st.last_row \
+             JOIN ox.source s ON s.id = st.source_id AND NOT s.removed \
+             JOIN ox.relation r ON r.name = st.relation \
+             WHERE r.host_column IS NOT NULL \
+               AND EXISTS (SELECT 1 FROM duckdb_views() AS dv \
+                           WHERE dv.schema_name = 'main' AND dv.view_name = r.name) \
+             ORDER BY r.name"
+        ))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    if relations.is_empty() {
+        return Ok(out);
+    }
+    let arms: Vec<String> = relations
+        .iter()
+        .map(|(relation, host)| {
+            let host = format!("ox_v.{}", quote_ident(host));
+            format!(
+                "SELECT CAST({host} AS VARCHAR) AS ox_h, ox_mk.mark AS ox_mark \
+                 FROM main.{} AS ox_v JOIN ox_mk ON ox_mk.row_id = ox_v._ox_row \
+                 WHERE {host} IS NOT NULL AND CAST({host} AS VARCHAR) IN (SELECT h FROM ox_kept)",
+                quote_ident(relation)
+            )
+        })
+        .collect();
+    let sql = format!(
+        "WITH ox_kept(h) AS (VALUES {}), \
+              ox_mk AS (SELECT row_id, max(mark) AS mark FROM {marks} GROUP BY row_id) \
+         SELECT ox_h, ox_mark, count(*) FROM ({}) GROUP BY 1, 2",
+        vec!["(?)"; kept.len()].join(", "),
+        arms.join(" UNION ALL ")
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(kept), |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (host, mark, n) = row?;
+        let Some(mark) = read_mark(mark)? else {
+            continue;
+        };
+        let counts = out.entry(host).or_default();
+        let slot = match mark {
+            MarkState::Suspicious => &mut counts.suspicious,
+            MarkState::Malicious => &mut counts.malicious,
+            MarkState::AgentMalicious => &mut counts.agent_malicious,
+        };
+        *slot += as_count(n);
+    }
+    Ok(out)
 }
 
 /// Each live host record's role, by its lowercased name (the lowest id's,

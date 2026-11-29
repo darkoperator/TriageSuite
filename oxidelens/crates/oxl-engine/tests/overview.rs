@@ -439,6 +439,48 @@ fn coverage_counts_match_count_view() {
     assert_eq!((evtx.typed, evtx.conversion_failures), (3, 0));
 }
 
+/// Final review I7: a card's mark counts are read from the marked rows, not
+/// from every relation: a cut card list counts only its own hosts' marks,
+/// across every relation a marked row is in, and a marked row a later run
+/// superseded is no longer counted. Turns red if a kept host's mark in a
+/// second relation is missed, if another host's marks leak into a card, or
+/// if a superseded row still counts.
+#[test]
+fn card_marks_count_the_kept_hosts_active_marked_rows() {
+    let (d, mut case) = attention_case();
+    let row_of = |case: &Case, relation: &str, host: &str| {
+        n(
+            case,
+            &format!("SELECT min(_ox_row) FROM {relation} WHERE _triage_host = '{host}'"),
+        )
+    };
+    let srv_event = row_of(&case, "evtxtriage_events", "SRV01");
+    let ws_event = row_of(&case, "evtxtriage_events", "WS01");
+    let ws_mft = row_of(&case, "mftriage_mft", "WS01");
+    mark_suspicious(&mut case, &[srv_event, ws_event, ws_mft], &analyst()).unwrap();
+    let marks = |cards: &[HostCard], host: &str| {
+        let m = card(cards, host).marks;
+        (m.suspicious, m.malicious, m.agent_malicious)
+    };
+    let cards = cards_of(&case, "UTC");
+    assert_eq!(marks(&cards, "WS01"), (2, 0, 0));
+    assert_eq!(marks(&cards, "SRV01"), (1, 0, 0));
+    // Cut to SRV01: its own mark only.
+    let cut = host_cards_within(&case, "UTC", 1).unwrap();
+    assert_eq!(cut.cards.len(), 1);
+    assert_eq!(marks(&cut.cards, "SRV01"), (1, 0, 0));
+    // WS01's later run supersedes both its marked rows.
+    load_run(
+        &mut case,
+        &oxl_fixtures::attention_rerun(d.path(), "WS01"),
+        &analyst(),
+    )
+    .unwrap();
+    let cards = cards_of(&case, "UTC");
+    assert_eq!(marks(&cards, "WS01"), (0, 0, 0));
+    assert_eq!(marks(&cards, "SRV01"), (1, 0, 0));
+}
+
 #[test]
 fn superseded_rows_are_left_out() {
     let (d, mut case) = attention_case();
