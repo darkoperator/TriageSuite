@@ -1109,6 +1109,66 @@ fn the_attention_checks_follow_supersession() {
     assert!(check_rows(&case, "conversion_failures", &[0]).is_empty());
 }
 
+/// The WS01 rerun with its manifest's host and tool names rewritten by
+/// `respell`, loaded after `attention_run` (source 2).
+fn respelled_rerun(respell: impl Fn(&mut serde_json::Value)) -> (tempfile::TempDir, Case) {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(
+        &mut case,
+        &oxl_fixtures::attention_run(d.path()),
+        &analyst(),
+    )
+    .unwrap();
+    let rerun = oxl_fixtures::attention_rerun(d.path(), "WS01");
+    let path = rerun.join("run_manifest.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for host in manifest["hosts"].as_array_mut().unwrap() {
+        respell(host);
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+    load_run(&mut case, &rerun, &analyst()).unwrap();
+    (d, case)
+}
+
+/// Final review I4: R-5e's later-run match folds host and tool names as the
+/// rest of the engine folds a host (ASCII case only, `host_fold_sql`), so a
+/// later run that spells WS01 `ws01`, or PETriage `PETRIAGE`, still replaces
+/// source 1's entry. Turns red if either comparison is exact again: source
+/// 1's obsolete "exit 5" reports beside the rerun's own.
+#[test]
+fn a_later_run_spelling_the_host_or_tool_in_another_case_replaces_the_entry() {
+    let tool_cells = [0, 2, 3, 4];
+    let (_d, case) = respelled_rerun(|host| {
+        if host["host"] == "WS01" {
+            host["host"] = "ws01".into();
+        }
+    });
+    assert_eq!(
+        check_rows(&case, "tool_failed", &tool_cells),
+        ["2|SRV01|SrumETriage|∅", "2|ws01|PETriage|exit 7"]
+    );
+    // Source 1's empty SrumETriage on WS01 is not listed by the rerun in any
+    // spelling, so it still stands.
+    assert_eq!(
+        check_rows(&case, "tool_empty", &tool_cells),
+        ["1|WS01|SrumETriage|∅", "2|SRV01|SrumETriage|∅"]
+    );
+
+    let (_d, case) = respelled_rerun(|host| {
+        for tool in host["tools"].as_array_mut().unwrap() {
+            if tool["tool"] == "PETriage" {
+                tool["tool"] = "PETRIAGE".into();
+            }
+        }
+    });
+    assert_eq!(
+        check_rows(&case, "tool_failed", &tool_cells),
+        ["2|SRV01|SrumETriage|∅", "2|WS01|PETRIAGE|exit 7"]
+    );
+}
+
 /// The lines from `-- begin shared: <name>` to `-- end shared: <name>`, both
 /// included.
 fn shared_block<'a>(sql: &'a str, name: &str) -> &'a str {

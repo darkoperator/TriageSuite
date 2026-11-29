@@ -35,12 +35,16 @@ tools AS (
   -- A run's entry for a tool on a host reports until a later run (a higher
   -- source id, the load order supersession follows; not removed) lists the
   -- same tool for the same host in its own manifest, which replaces it
-  -- whatever its outcome. A later run without that tool for the host, or
-  -- with no manifest, leaves it reporting.
+  -- whatever its outcome. Host and tool names are the same when they differ
+  -- only in ASCII case (WS01 and ws01), as the engine compares host names.
+  -- A later run without that tool for the host, or with no manifest, leaves
+  -- it reporting.
   WHERE NOT EXISTS (SELECT 1 FROM t later
                      WHERE later.source_id > t.source_id
-                       AND later.host = t.host
-                       AND (later.tool_doc ->> 'tool') = (t.tool_doc ->> 'tool'))
+                       AND translate(later.host, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')
+                         = translate(t.host, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')
+                       AND translate(later.tool_doc ->> 'tool', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')
+                         = translate(t.tool_doc ->> 'tool', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))
 )
 -- end shared: manifest tools
 SELECT source_id, run_id, host, tool, error, records, parsed, failed, reason_samples
