@@ -23,7 +23,7 @@
 
 use super::group::{as_count, first_last_sql, primary_time_semantics, MAX_BY};
 use super::page::clip_text;
-use super::sql::{sql_export, SQL_TEXT_MAX};
+use super::sql::{interruptible, sql_export, SQL_TEXT_MAX};
 use super::{
     check_offset, find_column, mark_sql, scope, GridQuery, Scope, MARK_AGENT_MALICIOUS,
     MARK_MALICIOUS, MARK_SUSPICIOUS, ROW_ALIAS,
@@ -34,11 +34,11 @@ use crate::error::{EngineError, Result};
 use crate::filter::{FilterNode, Leaf, Op};
 use crate::listing::check_limit;
 use crate::view::{chip_label, random_hex, with_commas, Chip, ChipOrigin, GridState, MAX_CHIPS};
-use duckdb::params_from_iter;
 use duckdb::types::Value as SqlValue;
+use duckdb::{params_from_iter, Connection};
 use serde_json::Value;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use triage_core::output::duckdb::sql::quote_ident;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -49,20 +49,24 @@ pub enum StackOrder {
     Commonest,
 }
 
-/// What a NULL cell is shown as in `StackRow::values_shown`.
+/// What a chip names a NULL value by, the word the window draws for a
+/// `ValueKind::Null` value (ruling R-8b).
 pub const SHOWN_NULL: &str = "(null)";
-/// What an empty cell is shown as in `StackRow::values_shown`.
+/// What a chip names an empty value by, the word the window draws for a
+/// `ValueKind::Empty` value.
 pub const SHOWN_EMPTY: &str = "(empty)";
 
-/// What one value of a stack row is, apart from its text, so the window can
-/// draw NULL and the empty string differently from any text.
+/// What one value of a stack row is, apart from its text: the window draws
+/// a `Null` or `Empty` value as a placeholder ("(null)", "(empty)") and a
+/// `Text` value exactly as `values` gives it, so no text can pass for
+/// either (ruling R-8b).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ValueKind {
-    /// The cell is NULL; shown `SHOWN_NULL`.
+    /// The cell is NULL.
     Null,
-    /// The cell is the empty string; shown `SHOWN_EMPTY`.
+    /// The cell is the empty string.
     Empty,
     /// The cell holds text, shown as written.
     Text,
@@ -77,13 +81,10 @@ pub struct StackRow {
     /// One entry per `by` column, cut to `CELL_CAP` characters; `None` for
     /// a NULL cell, `Some("")` for an empty one.
     pub values: Vec<Option<String>>,
-    /// What each of `values` is. A `text` value is shown as written, even
-    /// one that reads "(null)"; the window draws the other two apart.
+    /// What each of `values` is, which is what the window draws the label
+    /// from: a `text` value is shown as written, even one that reads
+    /// "(null)".
     pub kinds: Vec<ValueKind>,
-    /// `values` as the stack shows them: `SHOWN_NULL` for NULL,
-    /// `SHOWN_EMPTY` for the empty string, the text otherwise. `kinds`, not
-    /// this text, says which a value is.
-    pub values_shown: Vec<String>,
     /// Which combination this is, whole values and all: what
     /// `stack_open_chips` takes to open its rows. SHA-256, in hex, of the
     /// whole values as a JSON list (`null` for NULL).
@@ -199,7 +200,6 @@ pub fn stack(
         };
         out.push(StackRow {
             kinds: values.iter().map(value_kind).collect(),
-            values_shown: values.iter().map(value_shown).collect(),
             key: row.get(n + 7)?,
             values,
             count: as_count(row.get(n)?),
@@ -296,11 +296,16 @@ pub fn stack_export<G>(
 /// lowercase hex digits, or chips that would take the state past
 /// `MAX_CHIPS`; `NotFound` for a column the relation lacks, or a key no
 /// combination of the stack has (the rows changed since it was read).
+///
+/// The read-back runs under `interruptible`: setting `cancel` stops it in
+/// the middle of its run, and the call answers `Invalid` "cancelled"; a
+/// flag already set stops it before it starts.
 pub fn stack_open_chips(
     case: &Case,
     state: &GridState,
     by: &[String],
     key: &str,
+    cancel: &AtomicBool,
 ) -> Result<Vec<Chip>> {
     let (scope, by_cols) = stack_scope(case, &state.query()?, by)?;
     if key.len() != KEY_LEN || !key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
@@ -315,7 +320,11 @@ pub fn stack_open_chips(
             by.len()
         )));
     }
-    let values = whole_values(case, &scope, &by_cols, key)?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err(EngineError::Invalid("cancelled".to_string()));
+    }
+    let conn = case.conn();
+    let values = interruptible(conn, cancel, || whole_values(conn, &scope, &by_cols, key))?;
     let base = random_hex()?;
     let leaf = |column: &str, op: Op, value: Value| {
         FilterNode::Leaf(Leaf {
@@ -362,7 +371,7 @@ pub fn stack_open_chips(
 /// The whole values of the combination of `by_cols` over `scope` whose
 /// key (`key_sql`) is `key`. `NotFound` when none has it.
 fn whole_values(
-    case: &Case,
+    conn: &Connection,
     scope: &Scope,
     by_cols: &[ColumnInfo],
     key: &str,
@@ -379,8 +388,7 @@ fn whole_values(
     let mut params = scope.params.clone();
     params.push(SqlValue::Text(key.to_string()));
     let n = by_cols.len();
-    let found: Vec<Vec<Option<String>>> = case
-        .conn()
+    let found: Vec<Vec<Option<String>>> = conn
         .prepare(&sql)?
         .query_map(params_from_iter(params), |r| {
             (0..n).map(|i| r.get(i)).collect()
@@ -437,15 +445,6 @@ fn value_kind(value: &Option<String>) -> ValueKind {
         None => ValueKind::Null,
         Some("") => ValueKind::Empty,
         Some(_) => ValueKind::Text,
-    }
-}
-
-/// A stack value as `StackRow::values_shown` shows it.
-fn value_shown(value: &Option<String>) -> String {
-    match value.as_deref() {
-        None => SHOWN_NULL.to_string(),
-        Some("") => SHOWN_EMPTY.to_string(),
-        Some(text) => text.to_string(),
     }
 }
 

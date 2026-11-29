@@ -461,6 +461,11 @@ fn csv_case(
     (d, oxl_engine::Case::open(&path).unwrap())
 }
 
+/// A cancel flag nothing sets.
+fn go() -> AtomicBool {
+    AtomicBool::new(false)
+}
+
 /// `case` reopened with the `column` cell of each `(id, value)` row set to
 /// `value`, bound, written into the loaded table with the case closed (the
 /// case's own table, never a source file), for values a CSV cannot carry.
@@ -497,7 +502,7 @@ fn set_cells(case: oxl_engine::Case, column: &str, cells: &[(String, &str)]) -> 
 fn stack_keeps_null_and_empty_apart() {
     let (_d, case) = csv_case(
         "gaps",
-        "id,a\n1,x\n2,x\n3,x\n4,\n5,\n6,(null)\n7,\n",
+        "id,a\n1,x\n2,x\n3,x\n4,\n5,\n6,(null)\n7,\n8,(empty)\n",
         "a",
         &["1", "2"],
     );
@@ -510,36 +515,32 @@ fn stack_keeps_null_and_empty_apart() {
         0,
     )
     .unwrap();
-    let got: Vec<(Option<&str>, ValueKind, &str, u64)> = st
+    let got: Vec<(Option<&str>, ValueKind, u64)> = st
         .rows
         .iter()
-        .map(|r| {
-            (
-                r.values[0].as_deref(),
-                r.kinds[0],
-                r.values_shown[0].as_str(),
-                r.count,
-            )
-        })
+        .map(|r| (r.values[0].as_deref(), r.kinds[0], r.count))
         .collect();
     // Count descending, ties by the value ascending with NULL last. The
-    // text "(null)" is text, shown as written: its kind, not its text, is
-    // what sets it apart from NULL.
+    // texts "(empty)" and "(null)" are text: their kind, not their text, is
+    // what sets them apart from the empty string and NULL.
     assert_eq!(
         got,
         [
-            (None, ValueKind::Null, "(null)", 3),
-            (Some(""), ValueKind::Empty, "(empty)", 2),
-            (Some("(null)"), ValueKind::Text, "(null)", 1),
-            (Some("x"), ValueKind::Text, "x", 1),
+            (None, ValueKind::Null, 3),
+            (Some(""), ValueKind::Empty, 2),
+            (Some("(empty)"), ValueKind::Text, 1),
+            (Some("(null)"), ValueKind::Text, 1),
+            (Some("x"), ValueKind::Text, 1),
         ]
     );
-    assert_ne!(st.rows[0].kinds, st.rows[2].kinds);
+    // Nothing else is sent to draw a label from (ruling R-8b).
+    let json = serde_json::to_value(&st.rows[2]).unwrap();
+    assert!(json.get("values_shown").is_none(), "{json}");
     let json = serde_json::to_value(&st.rows[0]).unwrap();
     assert_eq!(json["kinds"], serde_json::json!(["null"]));
     let json = serde_json::to_value(&st.rows[1]).unwrap();
     assert_eq!(json["kinds"], serde_json::json!(["empty"]));
-    assert_eq!((st.distinct, st.rows_counted), (4, 7));
+    assert_eq!((st.distinct, st.rows_counted), (5, 8));
 }
 
 /// Each value's rows by the mark `ox.row_state` gives them, one count per
@@ -811,7 +812,7 @@ fn stack_open_chips_open_exactly_the_value() {
         assert!(st.rows.iter().any(|r| r.values[0].is_none()));
         assert!(st.rows.iter().any(|r| r.values[0].as_deref() == Some("")));
         for row in &st.rows {
-            let chips = stack_open_chips(&case, &state, &by, &row.key).unwrap();
+            let chips = stack_open_chips(&case, &state, &by, &row.key, &go()).unwrap();
             assert_eq!(chips.len(), by.len());
             let mut opened = state.clone();
             opened.chips.extend(chips.iter().cloned());
@@ -844,14 +845,14 @@ fn stack_open_chips_open_exactly_the_value() {
         .key
         .clone();
     for bad in ["", "zz", &"A".repeat(64), &"0".repeat(63)] {
-        let e = stack_open_chips(&case, &state, &by, bad).unwrap_err();
+        let e = stack_open_chips(&case, &state, &by, bad, &go()).unwrap_err();
         assert!(matches!(e, EngineError::Invalid(_)), "{bad:?}: {e}");
     }
-    let e = stack_open_chips(&case, &state, &by, &"0".repeat(64)).unwrap_err();
+    let e = stack_open_chips(&case, &state, &by, &"0".repeat(64), &go()).unwrap_err();
     assert!(matches!(e, EngineError::NotFound(_)), "{e}");
-    let e = stack_open_chips(&case, &state, &s(&["user", "act"]), &user_key).unwrap_err();
+    let e = stack_open_chips(&case, &state, &s(&["user", "act"]), &user_key, &go()).unwrap_err();
     assert!(matches!(e, EngineError::NotFound(_)), "{e}");
-    let e = stack_open_chips(&case, &state, &s(&["nope"]), &user_key).unwrap_err();
+    let e = stack_open_chips(&case, &state, &s(&["nope"]), &user_key, &go()).unwrap_err();
     assert!(matches!(e, EngineError::NotFound(_)), "{e}");
 }
 
@@ -900,7 +901,7 @@ fn stack_open_chips_open_a_value_past_the_cell_cap() {
     let keys: std::collections::BTreeSet<&str> = st.rows.iter().map(|r| r.key.as_str()).collect();
     assert_eq!(keys.len(), 3);
     for (row, whole) in st.rows.iter().zip([&a, &b, &prefix]) {
-        let chips = stack_open_chips(&case, &state, &by, &row.key).unwrap();
+        let chips = stack_open_chips(&case, &state, &by, &row.key, &go()).unwrap();
         let mut opened = state.clone();
         opened.chips.extend(chips.iter().cloned());
         assert_eq!(count_view(&case, &opened).unwrap().rows, row.count);
@@ -1004,4 +1005,31 @@ fn stack_export_writes_every_combination() {
     .unwrap_err();
     assert!(e.to_string().contains("cancelled"), "{e}");
     assert!(!late.exists());
+}
+
+/// The read-back behind a stack value's chips can be cancelled: a set flag
+/// answers `cancelled` and no chips.
+#[test]
+fn stack_open_chips_can_be_cancelled() {
+    let (_d, case) = csv_case("who", "id,user\n1,x\n2,y\n", "user", &[]);
+    let state = grid("who_csv");
+    let by = s(&["user"]);
+    let st = stack(
+        &case,
+        &state.query().unwrap(),
+        &by,
+        StackOrder::Rarest,
+        50,
+        0,
+    )
+    .unwrap();
+    let key = &st.rows[0].key;
+    assert_eq!(
+        stack_open_chips(&case, &state, &by, key, &go())
+            .unwrap()
+            .len(),
+        1
+    );
+    let e = stack_open_chips(&case, &state, &by, key, &AtomicBool::new(true)).unwrap_err();
+    assert_eq!(e.to_string(), "invalid: cancelled");
 }
