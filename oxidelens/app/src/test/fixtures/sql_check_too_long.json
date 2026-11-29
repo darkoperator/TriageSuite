@@ -1,0 +1,10 @@
+{
+  "max": 100000,
+  "chars": 100001,
+  "check": {
+    "ok": false,
+    "message": "a query is at most 100000 characters, not 100001",
+    "position": null,
+    "params": []
+  }
+}

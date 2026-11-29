@@ -690,8 +690,18 @@ async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
   };
 }
 
-/** The engine's check of `sql` when the recorder checked that text (`sql_check_answers.json`); undefined otherwise. */
-const recordedCheck = (sql: string) => fx.sqlCheckAnswers().find((c) => c.sql === sql)?.check;
+/**
+ * Whether `sql` is over the engine's cap (`SQL_TEXT_MAX`, as recorded beside its refusal in `sql_check_too_long.json`),
+ * in characters as the engine counts them. Such a text is refused unscanned: it names no placeholder.
+ */
+const tooLong = (sql: string): boolean => sql.length > fx.sqlCheckTooLong().max && [...sql].length > fx.sqlCheckTooLong().max;
+
+/**
+ * The engine's check of `sql`: its recorded refusal of an over-long text (the length checked first, before any scan),
+ * else its check of that very text when the recorder checked it (`sql_check_answers.json`); undefined otherwise.
+ */
+const recordedCheck = (sql: string) =>
+  tooLong(sql) ? fx.sqlCheckTooLong().check : fx.sqlCheckAnswers().find((c) => c.sql === sql)?.check;
 
 /**
  * MOCK ONLY, APPROXIMATE, NOT THE ENGINE'S RULE (ruling R-15b): every `[name]` with `name` matching

@@ -860,6 +860,24 @@ describe("the step 4 commands", () => {
     expect(added.params).toEqual(["from_x", "to_x"]);
   });
 
+  it("sql_check refuses a text over the cap unscanned, as the engine did, naming no placeholder", async () => {
+    await open();
+    const recorded = FIXTURES.sql_check_too_long();
+    const check = (sql: string) => mockCall<SqlCheck>("sql_check", { ...q("sql:check"), sql });
+    // One character over, with placeholders the approximation would name: the engine's refusal, and none.
+    const over = `SELECT [host], [n] ${" ".repeat(recorded.max)}`;
+    expect(await check(over)).toEqual(recorded.check);
+    expect(recorded.check.params).toEqual([]);
+    // Counted in characters: astral ones count once, so a text at the cap in characters (over it in UTF-16) is scanned.
+    const atCap = `SELECT [host] ${"\u{1D4B3}".repeat(recorded.max - "SELECT [host] ".length)}`;
+    expect([...atCap].length).toBe(recorded.max);
+    expect((await check(atCap)).params).toEqual(["host"]);
+    // The notebook takes the same: a query over the cap names no placeholder.
+    const id = await mockCall<number>("notebook_add", { title: "Long", sql: over, description: "" });
+    const added = (await mockCall<NotebookQuery[]>("notebook_list", q("notebook"))).find((x) => x.id === id)!;
+    expect(added.params).toEqual([]);
+  });
+
   it("notebook writes emit case-changed with notebook, and the agent's query is labelled", async () => {
     await open();
     const changed: string[][] = [];

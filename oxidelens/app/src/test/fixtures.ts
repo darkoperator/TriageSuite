@@ -42,6 +42,7 @@ import sqlCheckOkJson from "./fixtures/sql_check_ok.json";
 import sqlCheckRefusedJson from "./fixtures/sql_check_refused.json";
 import sqlCheckAnswersJson from "./fixtures/sql_check_answers.json";
 import sqlRunRefusalsJson from "./fixtures/sql_run_refusals.json";
+import sqlCheckTooLongJson from "./fixtures/sql_check_too_long.json";
 import sqlRunChannelsJson from "./fixtures/sql_run_channels.json";
 import stackChannelJson from "./fixtures/stack_channel.json";
 import stackOpenChipsChannelJson from "./fixtures/stack_open_chips_channel.json";
@@ -101,6 +102,13 @@ export interface RecordedCheck {
   check: SqlCheck;
 }
 
+/** The engine's check of a text over its cap (`SQL_TEXT_MAX`, as `max`), `chars` characters long: refused unscanned. */
+export interface RecordedTooLong {
+  max: number;
+  chars: number;
+  check: SqlCheck;
+}
+
 /**
  * One query the engine ran through the SQL tab's path (`sql_run`), by name: Review Focus 1's forms, each refused in
  * the engine's words, a placeholder value bound inert (its rows), and a relation the case does not have.
@@ -138,6 +146,8 @@ export const FIXTURES = {
   sql_check_answers: () => copy<RecordedCheck[]>(sqlCheckAnswersJson),
   /** The engine's answers to Review Focus 1's queries: the table the mock's `sql_run` answers those texts from. */
   sql_run_refusals: () => copy<RecordedRun[]>(sqlRunRefusalsJson),
+  /** The engine's check of a text over `SQL_TEXT_MAX`: the mock's answer to any over-long text. */
+  sql_check_too_long: () => copy<RecordedTooLong>(sqlCheckTooLongJson),
   sql_run_channels: () => copy<SqlResult>(sqlRunChannelsJson),
   stack_channel: () => copy<Stack>(stackChannelJson),
   stack_open_chips_channel: () => copy<Chip[]>(stackOpenChipsChannelJson),
@@ -173,6 +183,7 @@ export const sqlCheckOk = FIXTURES.sql_check_ok;
 export const sqlCheckRefused = FIXTURES.sql_check_refused;
 export const sqlCheckAnswers = FIXTURES.sql_check_answers;
 export const sqlRunRefusals = FIXTURES.sql_run_refusals;
+export const sqlCheckTooLong = FIXTURES.sql_check_too_long;
 export const sqlRunChannels = FIXTURES.sql_run_channels;
 export const stackChannel = FIXTURES.stack_channel;
 export const stackOpenChipsChannel = FIXTURES.stack_open_chips_channel;

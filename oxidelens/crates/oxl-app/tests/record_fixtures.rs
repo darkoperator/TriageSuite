@@ -377,6 +377,20 @@ fn record_fixtures() {
         })
         .collect();
     write(&scrub, "sql_check_answers", &checks);
+    // A text one character over the cap, with a placeholder in it: the
+    // engine refuses it unscanned and names no placeholder. Recorded with
+    // the cap and the length it was checked at (the text itself is not
+    // kept), so the mock answers any over-long text as the engine did.
+    let max = oxl_engine::SQL_TEXT_MAX;
+    let head = "SELECT [host] ";
+    let long = format!("{head}{}", " ".repeat(max + 1 - head.len()));
+    let too_long = cmd::sql::sql_check(&state, at("sql:check"), &long).unwrap();
+    assert!(!too_long.ok && too_long.params.is_empty(), "{too_long:?}");
+    write(
+        &scrub,
+        "sql_check_too_long",
+        &json!({ "max": max, "chars": long.chars().count(), "check": too_long }),
+    );
 
     // Review Focus 1 through `sql_run`, as the SQL tab runs it: every form
     // that tries to leave the read-only path is refused in the engine's

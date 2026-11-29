@@ -13,7 +13,7 @@ import * as dialogs from "../dialogs";
 import { HOSTILE } from "../mock/generated";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
-import { schemaDescribe, sqlCheckAnswers, sqlRunChannels, sqlRunRefusals } from "../test/fixtures";
+import { schemaDescribe, sqlCheckAnswers, sqlCheckTooLong, sqlRunChannels, sqlRunRefusals } from "../test/fixtures";
 import { displaySafe } from "../text";
 import { schemaCompletion } from "./complete";
 
@@ -414,6 +414,15 @@ describe("the SQL tab's other paths", () => {
     await setText(text.sql);
     await within(panel()).findByRole("textbox", { name: "[host]" });
     expect(within(panel()).getAllByRole("textbox", { name: /^\[/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["[host]"]);
+  });
+
+  it("a_text_over_the_cap_gets_no_boxes_and_says_why", async () => {
+    const recorded = sqlCheckTooLong();
+    const user = await openCase();
+    await openSql(user);
+    await setText(`SELECT [host] FROM evtxtriage_events ${"-".repeat(recorded.max)}`);
+    await waitFor(() => expect(within(panel()).getByRole("status", { name: "Check" })).toHaveTextContent(recorded.check.message!), { timeout: 2000 });
+    expect(within(panel()).queryAllByRole("textbox", { name: /^\[/ })).toHaveLength(0);
   });
 
   it("an_unrecorded_text_gets_boxes_in_the_mock", async () => {
