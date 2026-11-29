@@ -145,7 +145,7 @@ fn failed_flag_filter_and_detail_agree() {
         "t,k\n2026-01-05 02:14:00,set\n,null\n\"\",empty\nnot-a-time,bad\n",
     )
     .unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     oxl_engine::declare_type(
         &mut case,
         "times_csv",
@@ -526,7 +526,7 @@ fn long_cells_are_clipped_and_flagged() {
     let mut case = new_case(d.path());
     let p = d.path().join("long.csv");
     std::fs::write(&p, format!("a,b\n{},short\n", "é".repeat(5_000))).unwrap();
-    let r = load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    let r = load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     let q = GridQuery {
         relation: r.relations[0].name.clone(),
         ..Default::default()
@@ -594,6 +594,7 @@ fn errors_are_typed() {
         &mut case,
         &loose_fw_csv(d.path()),
         FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();
@@ -689,7 +690,7 @@ fn descending_typed_sort_puts_nulls_last() {
     let mut case = new_case(d.path());
     let p = d.path().join("nums.csv");
     std::fs::write(&p, "n,label\n3,c\n,e\n10,a\n1,b\n,f\n").unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     // The column is typed, so it sorts as numbers (10 after 3 as text would
     // be wrong) and the empty cells are NULL.
     let typed = oxl_engine::columns(&case, "nums_csv").unwrap();
@@ -736,7 +737,7 @@ fn exact_page_boundary_is_not_truncated() {
         let p = d.path().join(name);
         let body: String = (0..rows).map(|i| format!("{i}\n")).collect();
         std::fs::write(&p, format!("v\n{body}")).unwrap();
-        load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+        load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     }
     let big = |relation: &str| {
         let q = GridQuery {
@@ -781,7 +782,7 @@ fn hostile_header_relation_sorts_and_scopes_by_host() {
         host: Some("WS01".into()),
         ..Default::default()
     };
-    let report = load_file(&mut case, &p, opts, &analyst()).unwrap();
+    let report = load_file(&mut case, &p, opts, None, &analyst()).unwrap();
     let relation = report.relations[0].name.clone();
     let names: Vec<String> = oxl_engine::columns(&case, &relation)
         .unwrap()

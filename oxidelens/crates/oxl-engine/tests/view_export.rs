@@ -77,7 +77,7 @@ fn the_run_root(case: &Case) -> PathBuf {
 fn loose(case: &mut Case, dir: &Path, name: &str, text: &str) -> (PathBuf, String) {
     let path = dir.join(name);
     std::fs::write(&path, text).unwrap();
-    let rel = load_file(case, &path, FileOptions::default(), &analyst())
+    let rel = load_file(case, &path, FileOptions::default(), None, &analyst())
         .unwrap()
         .relations[0]
         .name

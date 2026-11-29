@@ -327,7 +327,7 @@ fn undeclared_zone_on_a_loose_file() {
     let (d, mut case) = attention_case();
     assert!(findings(&run_all(&case, "UTC"), "undeclared_zone").is_empty());
     let notes = oxl_fixtures::untimed_file(d.path());
-    load_file(&mut case, &notes, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &notes, FileOptions::default(), None, &analyst()).unwrap();
     let runs = run_all(&case, "UTC");
     let found = findings(&runs, "undeclared_zone");
     assert_eq!(found.len(), 1, "{found:?}");
@@ -420,6 +420,7 @@ fn every_check_says_why_it_did_not_run() {
         &mut loose,
         &oxl_fixtures::untimed_file(d.path()),
         FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();
@@ -427,6 +428,7 @@ fn every_check_says_why_it_did_not_run() {
         &mut loose,
         &oxl_fixtures::loose_fw_csv(d.path()),
         FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();

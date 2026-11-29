@@ -171,6 +171,7 @@ fn matching_ignores_case_beyond_ascii() {
         &mut case,
         &csv,
         oxl_engine::FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();

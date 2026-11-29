@@ -317,7 +317,7 @@ pub enum LoadCmd {
         #[arg(long)]
         per_channel: bool,
     },
-    /// Load a loose CSV or TSV file.
+    /// Load a loose CSV, TSV or XLSX file.
     File {
         path: PathBuf,
         /// The relation's name; derived from the file name when absent.
@@ -326,6 +326,10 @@ pub enum LoadCmd {
         /// The host the file's rows describe.
         #[arg(long)]
         host: Option<String>,
+        /// The worksheet of an XLSX workbook to load; its first worksheet
+        /// when absent.
+        #[arg(long)]
+        sheet: Option<String>,
     },
 }
 

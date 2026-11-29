@@ -86,9 +86,12 @@ pub fn execute(cli: &Cli) -> Result<Reply> {
             out_root,
             per_channel,
         }) => load::run(&ctx, out_root, *per_channel),
-        Command::Load(LoadCmd::File { path, name, host }) => {
-            load::file(&ctx, path, name.clone(), host.clone())
-        }
+        Command::Load(LoadCmd::File {
+            path,
+            name,
+            host,
+            sheet,
+        }) => load::file(&ctx, path, name.clone(), host.clone(), sheet.clone()),
         Command::Sources => load::sources(&ctx),
         Command::Source(SourceCmd::Remove {
             id,

@@ -1,4 +1,4 @@
-//! Loading one loose CSV or TSV file.
+//! Loading one loose CSV, TSV or XLSX file.
 //!
 //! A file lands in the case the way a run's dataset does: a table in
 //! `src_<id>` with the engine's row columns, rows in `ox.source_table` and
@@ -10,10 +10,14 @@
 //! The dialect is stated, never sniffed (a one-row file gives a sniffer
 //! nothing to go on): `,` or tab by extension, `"` quoting with `""` as the
 //! escape, and a header row.
+//!
+//! A workbook's sheet is first written as such a CSV, beside the case
+//! (`xlsx.rs`), and loaded as that CSV would be; the workbook is the source.
 
 use super::conversion::{count_tables, keeps_counts};
 use super::run::{canonical_path, discard, read_path};
 use super::stage::{materialize, rebuild_relations, source_schema, HashColumn};
+use super::xlsx;
 use super::{fold_name, LoadReport, LoadThreads, LoadedRelation};
 use crate::actor::Actor;
 use crate::case::Case;
@@ -72,33 +76,46 @@ fn sanitise(text: &str) -> String {
         .collect()
 }
 
-/// Load the CSV or TSV file at `path` into `case`.
+/// Load the CSV, TSV or XLSX file at `path` into `case`.
+///
+/// `sheet` names the worksheet of a workbook to load; without it, its first
+/// worksheet loads. A sheet asked of a CSV or TSV is `Invalid`.
 ///
 /// Refused when the file's canonical path is already a live source;
-/// `Invalid` for any extension but `.csv` and `.tsv`, or a file DuckDB's
-/// reader refuses (`unreadable`). Any failure leaves the case exactly as it
-/// was.
+/// `Invalid` for any extension but `.csv`, `.tsv` and `.xlsx`, a file
+/// DuckDB's reader refuses (`unreadable`), or a workbook `xlsx::convert`
+/// refuses. Any failure leaves the case exactly as it was.
 pub fn load_file(
     case: &mut Case,
     path: &Path,
     opts: FileOptions,
+    sheet: Option<String>,
     actor: &Actor,
 ) -> Result<LoadReport> {
-    let delim = match extension(path).as_deref() {
-        Some("csv") => ',',
-        Some("tsv") => '\t',
+    let supported = "only .csv, .tsv and .xlsx are supported";
+    let (delim, workbook) = match extension(path).as_deref() {
+        Some("csv") => (',', false),
+        Some("tsv") => ('\t', false),
+        // The CSV a sheet is written as.
+        Some("xlsx") => (',', true),
         Some(other) => {
             return Err(EngineError::Invalid(format!(
-                "cannot load a .{other} file: only .csv and .tsv are supported"
+                "cannot load a .{other} file: {supported}"
             )))
         }
         None => {
             return Err(EngineError::Invalid(format!(
-                "{} has no extension: only .csv and .tsv are supported",
+                "{} has no extension: {supported}",
                 path.display()
             )))
         }
     };
+    if !workbook && sheet.is_some() {
+        return Err(EngineError::Invalid(format!(
+            "{} is not a workbook: only an .xlsx file has sheets",
+            path.display()
+        )));
+    }
     if !path.is_file() {
         return Err(EngineError::NotFound(format!(
             "no file at {}",
@@ -106,6 +123,27 @@ pub fn load_file(
         )));
     }
     let canonical = canonical_path(path)?;
+    // Held until the load ends, whichever way: dropping it removes the CSV.
+    let converted = if workbook {
+        let dir = match case.path().parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => dir,
+            _ => Path::new("."),
+        };
+        Some(xlsx::convert(
+            &canonical,
+            sheet.as_deref(),
+            &canonical_path(dir)?,
+        )?)
+    } else {
+        None
+    };
+    let read = Read {
+        from: converted
+            .as_ref()
+            .map_or(canonical.as_path(), |c| c.csv.path()),
+        delim,
+        sheet: converted.as_ref().map(|c| c.sheet.as_str()),
+    };
 
     let counts = keeps_counts(case);
     let conn = case.conn_mut();
@@ -113,7 +151,7 @@ pub fn load_file(
     let tx = conn.transaction()?;
     // Within the transaction, so a failure to bound rolls back nothing.
     let threads = LoadThreads::bound(&tx)?;
-    let loaded = load_in(&tx, &canonical, delim, &opts, actor, &mut source_id).and_then(|report| {
+    let loaded = load_in(&tx, &canonical, &read, &opts, actor, &mut source_id).and_then(|report| {
         // A file feeds a relation of its own: its table is the one to count.
         if counts {
             let tables = report
@@ -139,6 +177,15 @@ pub fn load_file(
             Err(e)
         }
     }
+}
+
+/// Where a load reads its rows: the file itself, or the CSV a workbook's
+/// sheet was written as.
+struct Read<'a> {
+    from: &'a Path,
+    delim: char,
+    /// The worksheet `from` holds, for a workbook.
+    sheet: Option<&'a str>,
 }
 
 fn extension(path: &Path) -> Option<String> {
@@ -225,7 +272,7 @@ fn sniffed_type(detected: &str) -> Option<SqlType> {
 fn load_in(
     conn: &Connection,
     canonical: &Path,
-    delim: char,
+    read_from: &Read<'_>,
     opts: &FileOptions,
     actor: &Actor,
     source_id: &mut Option<i64>,
@@ -249,7 +296,8 @@ fn load_in(
 
     // Names as DuckDB reports them (it already makes empty and repeated ones
     // distinct), then as the case will hold them.
-    let read = read_path(&path);
+    let delim = read_from.delim;
+    let read = read_path(&read_from.from.display().to_string());
     let reported =
         describe(conn, &read, delim, ", all_varchar = true").map_err(|e| unreadable(&path, e))?;
     let detected = describe(conn, &read, delim, "").map_err(|e| unreadable(&path, e))?;
@@ -384,7 +432,7 @@ fn load_in(
     // is its own, which `load_file` counts.
     catalog_file(conn, &relation, &columns)?;
 
-    let after = serde_json::json!({
+    let mut after = serde_json::json!({
         "kind": "file",
         "path": path,
         "relations": [{
@@ -393,6 +441,9 @@ fn load_in(
             "rows": rows,
         }],
     });
+    if let Some(sheet) = read_from.sheet {
+        after["sheet"] = sheet.into();
+    }
     conn.execute(
         "INSERT INTO ox.history \
          (id, \"at\", \"by\", target_kind, target_id, action, before_json, after_json) \

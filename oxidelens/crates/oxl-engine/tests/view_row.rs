@@ -284,6 +284,7 @@ fn a_loose_file_has_no_run_and_no_manifest_answer() {
             host: Some("WS01".into()),
             ..FileOptions::default()
         },
+        None,
         &analyst(),
     )
     .unwrap();
@@ -374,7 +375,7 @@ fn cell_value_is_unclipped() {
     let path = d.path().join("big.csv");
     std::fs::write(&path, format!("Name,Details\nfirst,{long}\n")).unwrap();
     let mut case = new_case(d.path());
-    load_file(&mut case, &path, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &path, FileOptions::default(), None, &analyst()).unwrap();
     let row = n(&case, "select min(_ox_row) from big_csv");
 
     let cell = cell_value(&case, row, "Details").unwrap();
@@ -490,6 +491,7 @@ fn merged_view_renders_time() {
             host: Some("WS01".into()),
             ..FileOptions::default()
         },
+        None,
         &analyst(),
     )
     .unwrap();

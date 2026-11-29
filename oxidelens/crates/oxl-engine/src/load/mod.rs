@@ -9,6 +9,7 @@ mod run;
 mod sessions;
 pub(crate) mod stage;
 mod supersede;
+mod xlsx;
 
 pub use conversion::{conversion_counts, ConversionCount};
 pub(crate) use conversion::{count_every_source, count_tables, keeps_counts};
@@ -17,6 +18,7 @@ pub(crate) use run::canonical_path;
 pub use run::{load_run, load_run_with};
 pub(crate) use sessions::backfill_sessions;
 pub use sessions::{sessions, Session, SessionRelation};
+pub use xlsx::{xlsx_cell_text, MAX_XLSX_BYTES};
 
 use crate::actor::Actor;
 use crate::case::Case;

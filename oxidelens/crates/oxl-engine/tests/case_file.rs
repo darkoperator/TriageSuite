@@ -44,6 +44,7 @@ fn a_case_reports_its_free_space_and_compacts_into_a_copy() {
         &mut case,
         &oxl_fixtures::loose_fw_csv(d.path()),
         FileOptions::default(),
+        None,
         &analyst,
     )
     .unwrap();
@@ -257,7 +258,7 @@ fn a_case_opened_for_reading_takes_no_write() {
     let fw = oxl_fixtures::loose_fw_csv(d.path());
 
     let mut case = Case::open_read_only(&p).unwrap();
-    assert!(load_file(&mut case, &fw, FileOptions::default(), &actor).is_err());
+    assert!(load_file(&mut case, &fw, FileOptions::default(), None, &actor).is_err());
     drop(case);
     assert!(sources(&Case::open(&p).unwrap()).unwrap().is_empty());
 }
@@ -325,7 +326,7 @@ fn internal_faults_have_their_own_code() {
     let p = d.path().join("c.case.duckdb");
     let mut case = Case::create(&p, "IR-1", &analyst).unwrap();
     let fw = oxl_fixtures::loose_fw_csv(d.path());
-    load_file(&mut case, &fw, FileOptions::default(), &analyst).unwrap();
+    load_file(&mut case, &fw, FileOptions::default(), None, &analyst).unwrap();
     let row = case.scalar_i64("SELECT min(_ox_row) FROM fw_csv").unwrap();
     drop(case);
     let corrupt = |sql: &str| {

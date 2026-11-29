@@ -77,6 +77,7 @@ fn a_pivot_reads_the_catalog_once_however_many_relations_there_are() {
             host: Some("WS01".into()),
             ..FileOptions::default()
         },
+        None,
         &analyst(),
     )
     .unwrap();
@@ -352,6 +353,7 @@ fn every_pivot_says_how_its_times_are_zoned() {
             host: Some("WS01".into()),
             ..FileOptions::default()
         },
+        None,
         &analyst(),
     )
     .unwrap();
@@ -512,6 +514,7 @@ fn contains_find_reaches_packed_fields_and_loose_files() {
         &mut case,
         &loose_fw_csv(d.path()),
         FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();
@@ -628,6 +631,7 @@ fn a_host_scope_skips_relations_without_a_host_column() {
         &mut case,
         &loose_fw_csv(d.path()),
         FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();
@@ -762,6 +766,7 @@ fn around_skips_relations_without_a_host_or_a_time() {
         &mut case,
         &loose_fw_csv(d.path()),
         FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();
@@ -816,6 +821,7 @@ fn anchor_of_a_row_with_no_host_is_invalid() {
         &mut case,
         &loose_fw_csv(d.path()),
         FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();
@@ -944,7 +950,7 @@ fn hosts_not_seen_covers_searched_relations_only() {
         name: None,
         host: Some("SRV09".into()),
     };
-    load_file(&mut case, &p, options, &analyst()).unwrap();
+    load_file(&mut case, &p, options, None, &analyst()).unwrap();
 
     let mut q = req("svc_backup", FindMode::Exact);
     q.from = Some("2026-01-05T00:00:00Z".into());
@@ -983,7 +989,7 @@ fn csv_case(name: &str, csv: &str) -> (tempfile::TempDir, oxl_engine::Case) {
     let mut case = new_case(d.path());
     let p = d.path().join(format!("{name}.csv"));
     std::fs::write(&p, csv).unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     (d, case)
 }
 
@@ -1184,7 +1190,7 @@ fn mark_all_counts_every_relation_before_refusing() {
     let (d, mut case) = csv_case("ks", "id,a\n1,k\n2,k\n");
     let p = d.path().join("more.csv");
     std::fs::write(&p, "id,a\n1,k\n2,k\n3,k\n").unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     let k = req("k", FindMode::Exact);
     assert_eq!(find_ids(&case, &k, 5).unwrap().len(), 5);
     let e = find_ids(&case, &k, 1).unwrap_err();

@@ -249,7 +249,7 @@ fn host_metadata_column_is_searched() {
         host: Some("WS01".into()),
         ..Default::default()
     };
-    load_file(&mut case, &path, opts, &analyst()).unwrap();
+    load_file(&mut case, &path, opts, None, &analyst()).unwrap();
     assert_eq!(
         common::n(
             &case,
@@ -285,7 +285,7 @@ fn a_column_with_whitespace_or_a_colon_cannot_be_scoped() {
     let mut case = new_case(d.path());
     let p = d.path().join("scopes.csv");
     std::fs::write(&p, "Remote Host,a:b,plain\nsrv,vvv,p1\nother,www,p2\n").unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     let cols = columns(&case, "scopes_csv").unwrap();
     let parsed = |q: &str| match parse_search(q, SearchOptions::default(), &cols)
         .unwrap()

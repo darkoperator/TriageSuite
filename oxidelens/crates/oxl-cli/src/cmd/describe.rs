@@ -34,7 +34,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "load file",
-        "Load a loose CSV or TSV file: load file <path> [--name <relation>] [--host <host>]",
+        "Load a loose CSV, TSV or XLSX file: load file <path> [--name <relation>] [--host <host>] [--sheet <worksheet>]; a workbook loads its first worksheet unless --sheet names another",
     ),
     (
         "sources",

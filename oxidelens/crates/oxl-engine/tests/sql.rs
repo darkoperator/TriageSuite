@@ -392,7 +392,7 @@ fn the_case_is_still_writable_and_loadable_afterwards() {
     describe(&path, None).unwrap();
     let mut case = Case::open(&path).unwrap();
     let fw = loose_fw_csv(d.path());
-    let report = load_file(&mut case, &fw, FileOptions::default(), &analyst()).unwrap();
+    let report = load_file(&mut case, &fw, FileOptions::default(), None, &analyst()).unwrap();
     let rel = report.relations[0].name.clone();
     drop(case);
     // And the new relation is what the next query sees.

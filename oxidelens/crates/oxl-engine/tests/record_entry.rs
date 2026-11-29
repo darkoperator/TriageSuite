@@ -300,7 +300,7 @@ fn m_on_an_untimed_row_makes_an_undated_entry() {
     let blank = promote_at(&mut case, BLANK_TIME_SRV01, &analyst());
     // A ?tz column: a time with no zone, never converted.
     let notes = oxl_fixtures::untimed_file(d.path());
-    load_file(&mut case, &notes, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &notes, FileOptions::default(), None, &analyst()).unwrap();
     let wiped = n(
         &case,
         "select _ox_row from notes_csv where What = 'disk wiped'",
@@ -309,7 +309,7 @@ fn m_on_an_untimed_row_makes_an_undated_entry() {
     // A dataset with no primary time.
     let plain = d.path().join("plain.csv");
     std::fs::write(&plain, "What,Where\nstaged archive,C:\\stage\n").unwrap();
-    load_file(&mut case, &plain, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &plain, FileOptions::default(), None, &analyst()).unwrap();
     set_primary_time(&mut case, "plain_csv", None, &analyst()).unwrap();
     let no_time = promote_at(&mut case, "select _ox_row from plain_csv", &analyst());
     // And one timed entry, made last, which still sorts first.

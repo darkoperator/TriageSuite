@@ -332,7 +332,7 @@ fn no_event_log_dataset_says_so() {
     let d = tempfile::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let fw = oxl_fixtures::loose_fw_csv(d.path());
-    load_file(&mut case, &fw, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &fw, FileOptions::default(), None, &analyst()).unwrap();
     let jdoe = account(&mut case, "jdoe", Some("ACME"));
     let s = logon_summary(&case, jdoe).unwrap();
     assert_eq!(s.source, None);

@@ -947,6 +947,7 @@ fn loose_files_never_supersede_and_can_be_removed() {
             name: Some("fw_ws01".into()),
             host: Some("WS01".into()),
         },
+        None,
         &analyst(),
     )
     .unwrap();
@@ -956,6 +957,7 @@ fn loose_files_never_supersede_and_can_be_removed() {
         &mut case,
         &oxl_fixtures::loose_fw_csv(&other),
         FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();
@@ -1468,7 +1470,7 @@ fn relation_kind_refusal_comes_first() {
         name: Some("petriage_timeline".into()),
         host: None,
     };
-    load_file(&mut case, &p, options, &analyst()).unwrap();
+    load_file(&mut case, &p, options, None, &analyst()).unwrap();
     let run = oxl_fixtures::two_hosts(&d.path().join("a"));
     let (c, message) = code(load_run(&mut case, &run, &analyst()));
     assert_eq!(c, "refused", "{message}");

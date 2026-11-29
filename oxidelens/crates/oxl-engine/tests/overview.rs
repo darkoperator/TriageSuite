@@ -333,6 +333,7 @@ fn loose_files_have_their_own_column_and_tz_flag() {
         &mut case,
         &oxl_fixtures::loose_fw_csv(d.path()),
         FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();
@@ -370,6 +371,7 @@ fn loose_files_have_their_own_column_and_tz_flag() {
             host: Some("WS02".into()),
             ..Default::default()
         },
+        None,
         &analyst(),
     )
     .unwrap();
@@ -598,6 +600,7 @@ fn cancel_stops_a_running_scan() {
         &mut case,
         &oxl_fixtures::loose_fw_csv(d.path()),
         FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();
@@ -677,6 +680,7 @@ fn hosts_differing_beyond_ascii_case_stay_two() {
                 host: Some(host.into()),
                 ..Default::default()
             },
+            None,
             &analyst(),
         )
         .unwrap();

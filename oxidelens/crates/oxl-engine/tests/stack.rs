@@ -32,7 +32,7 @@ fn long_keys_are_clipped_in_groups_and_stacks() {
     let long = "k".repeat(5_000);
     let p = d.path().join("long.csv");
     std::fs::write(&p, format!("a,b\n{long},1\n{long},2\nshort,3\n")).unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     let by = s(&["a"]);
 
     let g = oxl_engine::groups(&case, &q("long_csv"), &by, &[], 50, 0).unwrap();
@@ -214,7 +214,7 @@ fn no_host_column_and_empty_inputs() {
     let d = tempfile::tempdir().unwrap();
     let mut case = new_case(d.path());
     let fw = loose_fw_csv(d.path());
-    let report = load_file(&mut case, &fw, FileOptions::default(), &analyst()).unwrap();
+    let report = load_file(&mut case, &fw, FileOptions::default(), None, &analyst()).unwrap();
     let rel = report.relations[0].name.clone();
     let st = stack(
         &case,
@@ -364,7 +364,7 @@ fn multi_column_stack_keeps_empty_cells_apart() {
     let mut case = new_case(d.path());
     let p = d.path().join("gaps.csv");
     std::fs::write(&p, "a,b\nx,\nx,\n,x\n,\n,\nx,x\ny,\n").unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     let st = stack(
         &case,
         &q("gaps_csv"),
@@ -430,7 +430,7 @@ fn csv_case(
     let mut case = new_case(d.path());
     let p = d.path().join(format!("{name}.csv"));
     std::fs::write(&p, csv).unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     if blank.is_empty() {
         return (d, case);
     }
@@ -925,7 +925,7 @@ fn stack_over_four_columns_truncates_and_says_so() {
         text.push_str(&format!("{i},{},{},same\n", i % 2, i % 3));
     }
     std::fs::write(&p, text).unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     let by = s(&["a", "b", "c", "d"]);
     let first = stack(&case, &q("wide_csv"), &by, StackOrder::Rarest, 1000, 0).unwrap();
     assert_eq!(first.rows.len(), 1000);
@@ -959,7 +959,7 @@ fn stack_export_writes_every_combination() {
         text.push_str(&format!("{i},o'{}\n", i % 2));
     }
     std::fs::write(&p, text).unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     let state = grid("wide_csv");
     let by = s(&["b", "a"]);
     let out = d.path().join("stack.csv");

@@ -221,7 +221,7 @@ fn groups_follow_the_query_scope() {
     let d = tempfile::tempdir().unwrap();
     let mut other = new_case(d.path());
     let fw = loose_fw_csv(d.path());
-    let report = load_file(&mut other, &fw, FileOptions::default(), &analyst()).unwrap();
+    let report = load_file(&mut other, &fw, FileOptions::default(), None, &analyst()).unwrap();
     let rel = report.relations[0].name.clone();
     let g = groups(&other, &q(&rel), &s(&["action"]), &[], 50, 0)
         .unwrap()
@@ -411,9 +411,15 @@ beta,SRV01
 ",
     )
     .unwrap();
-    let rel = load_file(&mut other, &text_only, FileOptions::default(), &analyst())
-        .unwrap()
-        .relations[0]
+    let rel = load_file(
+        &mut other,
+        &text_only,
+        FileOptions::default(),
+        None,
+        &analyst(),
+    )
+    .unwrap()
+    .relations[0]
         .name
         .clone();
     let err = histogram(&other, &q(&rel), None, 60, "UTC").unwrap_err();

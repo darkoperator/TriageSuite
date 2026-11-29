@@ -68,6 +68,13 @@ csv = "1"
 # number, a formula or a URL. Pinned exactly: a new release that wrote cells
 # differently would change what the analyst hands on.
 rust_xlsxwriter = { version = "=0.99.1", default-features = false }
+# XLSX loose files (Q14): the first worksheet, or a named one, read as text.
+# No optional feature: a date cell's text comes from calamine's own
+# `ExcelDateTime::to_ymd_hms_milli`, which needs no chrono, and the cached
+# value of a formula is read by default. Pinned exactly, as rust_xlsxwriter
+# is: a release that read cells differently would change the text a workbook
+# loads as.
+calamine = { version = "=0.38.0", default-features = false }
 # Tests only (ruling R-P5): reads an exported workbook back to look for a
 # formula in its XML. Deflate only, the one method rust_xlsxwriter writes;
 # the version rust_xlsxwriter itself resolves, so the build carries one zip.

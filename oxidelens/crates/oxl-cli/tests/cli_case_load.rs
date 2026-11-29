@@ -190,6 +190,45 @@ fn load_file_and_sources() {
     assert_eq!(kinds, ["run", "file"]);
 }
 
+/// `load file` takes a workbook's first sheet, or the one `--sheet` names.
+#[test]
+fn load_file_takes_a_sheet_of_a_workbook() {
+    let (d, p, _run) = setup();
+    let p = p.as_str();
+    ox(&["case", "new", p, "--name", "IR-1"]);
+    let book = oxl_fixtures::xlsx_file(d.path());
+    let book = book.to_string_lossy();
+    let (code, v) = ox(&["--case", p, "load", "file", &book, "--sheet", "other"]);
+    assert_eq!(code, 0, "{v}");
+    let loaded = inner(&v["data"]["untrusted"]);
+    assert_eq!(
+        (
+            &loaded["relations"][0]["name"],
+            &loaded["relations"][0]["rows"]
+        ),
+        (&json!("fw_export_xlsx"), &json!(1))
+    );
+    // A sheet the workbook does not have: not found, in the envelope.
+    let (d2, p2, _run) = setup();
+    let p2 = p2.as_str();
+    ox(&["case", "new", p2, "--name", "IR-2"]);
+    let book2 = oxl_fixtures::xlsx_file(d2.path());
+    let (code, v) = ox(&[
+        "--case",
+        p2,
+        "load",
+        "file",
+        &book2.to_string_lossy(),
+        "--sheet",
+        "missing",
+    ]);
+    assert_ne!(code, 0);
+    assert_eq!(v["error"]["code"], "not_found", "{v}");
+    let (code, v) = ox(&["--case", p2, "load", "file", &book2.to_string_lossy()]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(inner(&v["data"]["untrusted"])["relations"][0]["rows"], 3);
+}
+
 #[test]
 fn errors_use_the_envelope_and_exit_codes() {
     let (_d, p, run) = setup();

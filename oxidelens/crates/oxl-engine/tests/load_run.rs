@@ -44,7 +44,8 @@ fn a_load_runs_on_at_most_eight_threads_and_leaves_the_setting_as_it_was() {
         .unwrap();
     let (_, ran_file) = case
         .statements_during_mut(|c| {
-            oxl_engine::load_file(c, &fw, oxl_engine::FileOptions::default(), &analyst()).unwrap()
+            oxl_engine::load_file(c, &fw, oxl_engine::FileOptions::default(), None, &analyst())
+                .unwrap()
         })
         .unwrap();
     assert_eq!(threads(&case), before);
@@ -526,6 +527,7 @@ fn load_fw_as(case: &mut Case, dir: &Path, name: &str) -> oxl_engine::Result<()>
             name: Some(name.into()),
             ..Default::default()
         },
+        None,
         &analyst(),
     )
     .map(|_| ())

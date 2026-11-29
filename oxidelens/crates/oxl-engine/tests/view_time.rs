@@ -57,7 +57,7 @@ fn loose(dir: &std::path::Path, name: &str, body: &str) -> (Case, String) {
     let mut case = oxl_fixtures::new_case(dir);
     let path = dir.join(name);
     std::fs::write(&path, body).unwrap();
-    let rel = load_file(&mut case, &path, FileOptions::default(), &analyst())
+    let rel = load_file(&mut case, &path, FileOptions::default(), None, &analyst())
         .unwrap()
         .relations[0]
         .name
@@ -377,7 +377,7 @@ fn unknown_columns_bucket_as_written() {
     let d = tempfile::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let fw = oxl_fixtures::loose_fw_csv(d.path());
-    let rel = load_file(&mut case, &fw, FileOptions::default(), &analyst())
+    let rel = load_file(&mut case, &fw, FileOptions::default(), None, &analyst())
         .unwrap()
         .relations[0]
         .name
@@ -589,7 +589,7 @@ fn date_ranges_on_unknown_columns_compare_as_written() {
     let d = tempfile::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let fw = oxl_fixtures::loose_fw_csv(d.path());
-    let rel = load_file(&mut case, &fw, FileOptions::default(), &analyst())
+    let rel = load_file(&mut case, &fw, FileOptions::default(), None, &analyst())
         .unwrap()
         .relations[0]
         .name
@@ -678,7 +678,7 @@ fn group_spans_render_in_zone() {
     let d = tempfile::tempdir().unwrap();
     let mut fw_case = oxl_fixtures::new_case(d.path());
     let fw = oxl_fixtures::loose_fw_csv(d.path());
-    let rel = load_file(&mut fw_case, &fw, FileOptions::default(), &analyst())
+    let rel = load_file(&mut fw_case, &fw, FileOptions::default(), None, &analyst())
         .unwrap()
         .relations[0]
         .name

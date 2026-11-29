@@ -23,6 +23,8 @@ getrandom.workspace = true
 csv.workspace = true
 # The case record's workbook export.
 rust_xlsxwriter.workspace = true
+# XLSX loose files (load/xlsx.rs).
+calamine.workspace = true
 # TypeScript bindings of the app's contract types, only with feature `ts`.
 ts-rs = { workspace = true, optional = true }
 

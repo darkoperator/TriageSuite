@@ -129,6 +129,7 @@ fn declaring_a_timestamp_gives_a_relation_without_one_its_primary_time() {
         &mut case,
         &csv,
         oxl_engine::FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap()
@@ -570,7 +571,7 @@ fn retyping_the_primary_time_as_a_non_timestamp_is_invalid() {
     let d = tempfile::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let fw = oxl_fixtures::loose_fw_csv(d.path());
-    load_file(&mut case, &fw, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &fw, FileOptions::default(), None, &analyst()).unwrap();
     let err = declare_type(
         &mut case,
         "fw_csv",
@@ -716,6 +717,7 @@ fn columns_carry_their_role() {
             host: Some("WS01".into()),
             ..Default::default()
         },
+        None,
         &analyst(),
     )
     .unwrap();
@@ -868,7 +870,7 @@ fn first_timestamp_is_the_default_primary_time() {
          second,2026-01-05 03:00:00,2026-01-04 02:00:00\n",
     )
     .unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     let cols = columns(&case, "two_times_csv").unwrap();
     let timestamps: Vec<&str> = cols
         .iter()

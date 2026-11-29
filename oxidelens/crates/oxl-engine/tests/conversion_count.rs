@@ -200,6 +200,7 @@ fn a_loose_file_is_counted_without_a_host() {
         &mut case,
         &oxl_fixtures::loose_fw_csv(d.path()),
         FileOptions::default(),
+        None,
         &analyst(),
     )
     .unwrap();

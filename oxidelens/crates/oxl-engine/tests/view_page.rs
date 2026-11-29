@@ -128,7 +128,7 @@ fn unknown_zone_columns_are_not_converted() {
     let d = tempfile::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let fw = loose_fw_csv(d.path());
-    let rel = load_file(&mut case, &fw, FileOptions::default(), &analyst())
+    let rel = load_file(&mut case, &fw, FileOptions::default(), None, &analyst())
         .unwrap()
         .relations[0]
         .name
@@ -360,7 +360,7 @@ fn hayabusa_gets_default_rules() {
          2026-01-05T02:14:01Z,informational,D\n",
     )
     .unwrap();
-    let rel = load_file(&mut other, &path, FileOptions::default(), &analyst())
+    let rel = load_file(&mut other, &path, FileOptions::default(), None, &analyst())
         .unwrap()
         .relations[0]
         .name
@@ -721,7 +721,7 @@ fn highlight_reads_past_the_cell_cap_and_folds_ascii_only() {
         format!("id,a\n1,{long}\n2,short\n3,svc_bac\u{212A}up\n4,SVC_BACKUP\n"),
     )
     .unwrap();
-    load_file(&mut case, &p, FileOptions::default(), &analyst()).unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
     let o = opts("UTC", Vec::new());
     let p = whole(
         &case,

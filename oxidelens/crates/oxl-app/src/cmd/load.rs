@@ -25,7 +25,8 @@ pub fn load_run(state: &AppState, path: &Path) -> Result<LoadReport, CmdError> {
     })
 }
 
-/// Load one CSV or TSV file.
+/// Load one CSV, TSV or XLSX file; a workbook loads its first worksheet
+/// (choosing another in the app is a later step).
 pub fn load_file(
     state: &AppState,
     path: &Path,
@@ -33,7 +34,7 @@ pub fn load_file(
 ) -> Result<LoadReport, CmdError> {
     let actor = state.actor();
     state.job("load_file", &label(path), KINDS, |case| {
-        oxl_engine::load_file(case, path, options, &actor)
+        oxl_engine::load_file(case, path, options, None, &actor)
     })
 }
 

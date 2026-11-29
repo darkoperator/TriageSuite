@@ -48,6 +48,7 @@ fn a_relation_without_a_summary_entry_takes_its_first_plain_values() {
             host: Some("WS01".into()),
             ..FileOptions::default()
         },
+        None,
         &analyst(),
     )
     .unwrap();

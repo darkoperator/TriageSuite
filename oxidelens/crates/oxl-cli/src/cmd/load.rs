@@ -15,11 +15,17 @@ pub fn run(ctx: &Ctx, out_root: &Path, per_channel: bool) -> Result<Reply> {
     )?))
 }
 
-pub fn file(ctx: &Ctx, path: &Path, name: Option<String>, host: Option<String>) -> Result<Reply> {
+pub fn file(
+    ctx: &Ctx,
+    path: &Path,
+    name: Option<String>,
+    host: Option<String>,
+    sheet: Option<String>,
+) -> Result<Reply> {
     let mut case = ctx.open_case()?;
     let opts = FileOptions { name, host };
     Ok(report_reply(oxl_engine::load_file(
-        &mut case, path, opts, &ctx.actor,
+        &mut case, path, opts, sheet, &ctx.actor,
     )?))
 }
 
