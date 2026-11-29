@@ -1042,6 +1042,37 @@ fn describe_case_counts_from_the_catalog_and_lists_the_real_columns() {
     );
 }
 
+/// Ruling R-11e: the count is the stored one, never a scan of the view. A
+/// stored count moved away from the rows (a test write, the rows untouched)
+/// is what `describe_case` answers, while `count_view` still counts the
+/// rows; a `count(*)` of the view would answer the rows.
+#[test]
+fn describe_case_answers_the_stored_count_not_a_count_of_the_view() {
+    let (_d, case) = loaded();
+    let grid: oxl_engine::GridState =
+        serde_json::from_value(serde_json::json!({ "relation": "evtxtriage_events" })).unwrap();
+    let real = oxl_engine::count_view(&case, &grid).unwrap().rows;
+    // Every active dataset of the relation, 1,000 rows more than it holds.
+    n(
+        &case,
+        "UPDATE ox.source_dataset SET rows = rows + 1000 \
+         WHERE relation = 'evtxtriage_events' RETURNING rows",
+    );
+    let stored = n(
+        &case,
+        "SELECT sum(sd.rows) FROM ox.source_dataset sd JOIN ox.source s ON s.id = sd.source_id \
+         WHERE sd.relation = 'evtxtriage_events' AND sd.active AND NOT s.removed",
+    );
+    let stored = u64::try_from(stored).unwrap();
+    assert!(stored >= real + 1000, "{stored} {real}");
+    let described = oxl_engine::describe_case(&case).unwrap();
+    for name in ["evtxtriage_events", "raw_evtxtriage_events"] {
+        let d = described.items.iter().find(|d| d.name == name).unwrap();
+        assert_eq!(d.rows, Some(stored), "{name}");
+    }
+    assert_eq!(oxl_engine::count_view(&case, &grid).unwrap().rows, real);
+}
+
 /// Ruling R-11e: bounded as the Overview is, by relation name, saying how
 /// many there are and that some were left out; the case tables are always
 /// listed.

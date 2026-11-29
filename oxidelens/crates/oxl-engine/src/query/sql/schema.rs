@@ -6,14 +6,15 @@
 //! `describe` and `describe_on` count every view with `count(*)`, which on a
 //! large case scans every relation. Here a relation's views carry the
 //! stored count of its active datasets (`ox.source_dataset.rows`, summed
-//! as the left pane's Datasets list sums them, `catalog::relations`), and
-//! only the case's own tables are counted. Each view's columns are the
+//! as the left pane's Datasets list sums them, `catalog::relations`, read
+//! here without the hosts that list also gathers), and only the case's own
+//! tables are counted. Each view's columns are the
 //! ones DuckDB says it has, its companions and the engine's columns
 //! included.
 
 use super::{Described, DescribedColumn};
 use crate::case::Case;
-use crate::catalog::{self, RelationInfo};
+use crate::catalog::{self, Names, RelationInfo};
 use crate::error::Result;
 use crate::query::MAX_LIMIT;
 use duckdb::{params, Connection};
@@ -133,10 +134,13 @@ fn first_relations(case: &Case, limit: usize) -> Result<Vec<RelationInfo>> {
         .query_map(params![offset], |r| r.get(0))?
         .next()
         .transpose()?;
-    match last {
-        None => catalog::relations(case),
-        Some(last) => catalog::relations_upto(case.conn(), &last),
-    }
+    // Only the names and stored counts are used: no relation's hosts are
+    // read, however many it has.
+    let which = match &last {
+        None => Names::All,
+        Some(last) => Names::UpTo(last),
+    };
+    catalog::relations_without_hosts(case.conn(), which)
 }
 
 fn columns_of(conn: &Connection, schema: &str, name: &str) -> Result<Vec<DescribedColumn>> {

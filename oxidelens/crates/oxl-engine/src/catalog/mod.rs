@@ -173,7 +173,7 @@ pub struct RelationInfo {
 
 /// Every relation in the case, sorted by name.
 pub fn relations(case: &Case) -> Result<Vec<RelationInfo>> {
-    read_relations(case.conn(), Names::All)
+    read_relations(case.conn(), Names::All, Hosts::Read)
 }
 
 /// The relations `relations_upto` and the readers beside it read: all of
@@ -197,9 +197,27 @@ impl<'a> Names<'a> {
     }
 }
 
+/// Whether a relation read gathers each relation's hosts (`RelationInfo::hosts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hosts {
+    Read,
+    /// Leave `hosts` empty: for a reader that shows none, so a relation
+    /// with many hosts costs it nothing (the SQL tab's schema).
+    Skip,
+}
+
+/// The relations `which` names with their stored active row counts, and
+/// with no hosts read: `hosts` is empty on every one.
+pub(crate) fn relations_without_hosts(
+    conn: &Connection,
+    which: Names<'_>,
+) -> Result<Vec<RelationInfo>> {
+    read_relations(conn, which, Hosts::Skip)
+}
+
 /// The relations whose name sorts at or before `last`, sorted by name.
 pub(crate) fn relations_upto(conn: &Connection, last: &str) -> Result<Vec<RelationInfo>> {
-    read_relations(conn, Names::UpTo(last))
+    read_relations(conn, Names::UpTo(last), Hosts::Read)
 }
 
 /// The relation `name`; `NotFound` when the case has none.
@@ -587,7 +605,7 @@ fn require_relation(conn: &Connection, relation: &str) -> Result<()> {
 }
 
 pub(crate) fn read_relation(conn: &Connection, name: &str) -> Result<RelationInfo> {
-    read_relations(conn, Names::One(name))?
+    read_relations(conn, Names::One(name), Hosts::Read)?
         .pop()
         .ok_or_else(|| EngineError::NotFound(format!("no relation {name}")))
 }
@@ -595,16 +613,17 @@ pub(crate) fn read_relation(conn: &Connection, name: &str) -> Result<RelationInf
 /// The case's relations `which` names, sorted by name. Two statements
 /// however many relations there are: every pivot reads them all, and a
 /// statement costs about a millisecond whatever it returns.
-fn read_relations(conn: &Connection, which: Names<'_>) -> Result<Vec<RelationInfo>> {
+fn read_relations(conn: &Connection, which: Names<'_>, with: Hosts) -> Result<Vec<RelationInfo>> {
     // The datasets that count: active ones of sources not removed.
     const ACTIVE: &str = "ox.source_dataset sd JOIN ox.source s ON s.id = sd.source_id \
                           WHERE sd.active AND NOT s.removed";
-    let (relation_filter, only) = which.filter("r.name");
-    let (dataset_filter, _) = which.filter("sd.relation");
-    let one_relation = format!("WHERE {relation_filter}");
+    let (dataset_filter, only) = which.filter("sd.relation");
     let one_dataset = format!("AND {dataset_filter}");
 
     let mut hosts: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    if with == Hosts::Skip {
+        return relation_rows(conn, which, &mut hosts);
+    }
     let mut stmt = conn.prepare(&format!(
         "SELECT DISTINCT sd.relation, sd.host FROM {ACTIVE} AND sd.host IS NOT NULL \
          {one_dataset} ORDER BY sd.relation, sd.host"
@@ -616,6 +635,20 @@ fn read_relations(conn: &Connection, which: Names<'_>) -> Result<Vec<RelationInf
         let (relation, host) = pair?;
         hosts.entry(relation).or_default().push(host);
     }
+    drop(stmt);
+    relation_rows(conn, which, &mut hosts)
+}
+
+/// The relation rows `which` names, each with its hosts taken from `hosts`
+/// (none when it has no entry), sorted by name.
+fn relation_rows(
+    conn: &Connection,
+    which: Names<'_>,
+    hosts: &mut BTreeMap<String, Vec<String>>,
+) -> Result<Vec<RelationInfo>> {
+    const ACTIVE: &str = "ox.source_dataset sd JOIN ox.source s ON s.id = sd.source_id                           WHERE sd.active AND NOT s.removed";
+    let (relation_filter, only) = which.filter("r.name");
+    let one_relation = format!("WHERE {relation_filter}");
 
     type Row = (
         String,
