@@ -35,7 +35,8 @@ CREATE TABLE ox.source (
     loaded_at VARCHAR NOT NULL,
     loaded_by VARCHAR NOT NULL,
     manifest_json VARCHAR,
-    removed BOOLEAN NOT NULL DEFAULT false
+    removed BOOLEAN NOT NULL DEFAULT false,
+    sheet VARCHAR
 );
 COMMENT ON TABLE ox.source IS 'One row per load: a TriageSuite run or a loose file. Its data lives in schema src_<id>.';
 COMMENT ON COLUMN ox.source.id IS 'Source id, from ox.source_seq; names the schema src_<id>.';
@@ -47,6 +48,7 @@ COMMENT ON COLUMN ox.source.loaded_at IS 'When it was loaded (UTC text).';
 COMMENT ON COLUMN ox.source.loaded_by IS 'Who loaded it (actor label).';
 COMMENT ON COLUMN ox.source.manifest_json IS 'The text of the run''s run_manifest.json, when it had one.';
 COMMENT ON COLUMN ox.source.removed IS 'True once removed: its schema is dropped, its annotations are kept.';
+COMMENT ON COLUMN ox.source.sheet IS 'The worksheet an XLSX workbook''s rows came from: a workbook is one source per sheet. NULL for a run and for a CSV or TSV file.';
 
 CREATE TABLE ox.source_table (
     source_id BIGINT NOT NULL,

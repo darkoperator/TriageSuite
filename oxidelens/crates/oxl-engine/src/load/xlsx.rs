@@ -38,11 +38,9 @@
 
 use crate::error::{EngineError, Result};
 use calamine::{Data, DataRef, ExcelDateTime, ExcelDateTimeType, Reader, SheetType, Xlsx};
-use regex::Regex;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::Path;
-use std::sync::OnceLock;
 use tempfile::NamedTempFile;
 
 /// The largest workbook that loads: 200 MiB, checked on the file's size
@@ -62,10 +60,6 @@ pub const MAX_XLSX_CELLS: u64 = 20_000_000;
 /// `<si/>`, five. A `uniqueCount` above the shared-strings part's bytes over
 /// this, or a `count` above the workbook's, cannot be true.
 const MIN_SHARED_STRING_BYTES: u64 = 5;
-
-/// How far into the shared-strings part its `<sst>` element must start: it
-/// is the root, after at most an XML declaration.
-const SST_HEAD_BYTES: u64 = 64 * 1024;
 
 /// The last whole-day serial each date system reaches, 9999-12-31: past it
 /// calamine clamps to that day, which the cell never held. Its constants
@@ -197,17 +191,20 @@ fn preflight(file: &mut File) -> Reads<()> {
         // One byte past what is left shows the cap is passed.
         let mut limited = (&mut entry).take(left + 1);
         let shared = name.to_ascii_lowercase().ends_with("sharedstrings.xml");
-        let mut head = Vec::new();
-        let mut read = if shared {
-            (&mut limited)
-                .take(SST_HEAD_BYTES)
-                .read_to_end(&mut head)
-                .map_err(|e| Reading::Unreadable(e.to_string()))? as u64
-        } else {
-            0
+        let mut counting = Counting {
+            inner: &mut limited,
+            read: 0,
         };
-        read += std::io::copy(&mut limited, &mut std::io::sink())
+        // The counts are read first; whatever the XML reader buffered past
+        // the root is counted already, and the rest is counted after it.
+        let found = if shared {
+            Some(sst_counts(&mut counting)?)
+        } else {
+            None
+        };
+        std::io::copy(&mut counting, &mut std::io::sink())
             .map_err(|e| Reading::Unreadable(e.to_string()))?;
+        let read = counting.read;
         if read > left {
             return Err(Reading::Bound(format!(
                 "it expands past 1 GiB ({cap} bytes), at the entry {name}, whatever its \
@@ -215,8 +212,8 @@ fn preflight(file: &mut File) -> Reads<()> {
             )));
         }
         inflated += read;
-        if shared {
-            counts.push((name, read, sst_counts(&head)?));
+        if let Some(found) = found {
+            counts.push((name, read, found));
         }
     }
     for (name, bytes, (unique, count)) in counts {
@@ -238,44 +235,76 @@ fn preflight(file: &mut File) -> Reads<()> {
     Ok(())
 }
 
-/// The `uniqueCount` and `count` of the `<sst>` element that opens `head`,
-/// the first bytes of a shared-strings part. A value that is not a plain
-/// number is `None`: calamine's own parse fails on it and reserves nothing.
-/// A number too long for `u128` reads as `u128::MAX`, past any bound.
-fn sst_counts(head: &[u8]) -> Reads<(Option<u128>, Option<u128>)> {
-    static SST: OnceLock<Regex> = OnceLock::new();
-    static ATTR: OnceLock<Regex> = OnceLock::new();
-    // The start tag of `sst`, in any namespace prefix.
-    let sst = SST.get_or_init(|| {
-        Regex::new(r"<(?:[A-Za-z_][\w.-]*:)?sst(?:\s[^>]*)?/?>").expect("a valid pattern")
-    });
-    let attr = ATTR.get_or_init(|| {
-        Regex::new(r#"\s(uniqueCount|count)\s*=\s*(?:"([^"]*)"|'([^']*)')"#)
-            .expect("a valid pattern")
-    });
-    let text = String::from_utf8_lossy(head);
-    let tag = sst.find(&text).ok_or_else(|| {
-        Reading::Bound(format!(
-            "its shared strings do not open with an <sst> element within their first \
-             {SST_HEAD_BYTES} bytes"
-        ))
-    })?;
-    let (mut unique, mut count) = (None, None);
-    for found in attr.captures_iter(tag.as_str()) {
-        let value = found
-            .get(2)
-            .or_else(|| found.get(3))
-            .map_or("", |m| m.as_str());
-        let digits = value.strip_prefix('+').unwrap_or(value);
-        let number = (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| digits.parse::<u128>().unwrap_or(u128::MAX));
-        if &found[1] == "uniqueCount" {
-            unique = number;
-        } else {
-            count = number;
+/// Counts the bytes read through it.
+struct Counting<R> {
+    inner: R,
+    read: u64,
+}
+
+impl<R: Read> Read for Counting<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.read += n as u64;
+        Ok(n)
+    }
+}
+
+/// The `uniqueCount` and `count` of the shared-strings part read from
+/// `part`, found as calamine 0.38.0 finds them (`Xlsx::read_shared_strings`,
+/// `xml_reader`, `src/xlsx/mod.rs`): its XML reader, configured as calamine
+/// configures it, and the first start tag whose local name is `sst`, so
+/// what the reader skips (the declaration, comments, processing
+/// instructions, CDATA, a doctype) is skipped here too, and a decoy there
+/// is never read. Every attribute of that name counts, the largest
+/// standing, so a duplicate cannot hide the one calamine reads.
+///
+/// A value that is not a plain number is `None`: calamine's own parse
+/// fails on it and reserves nothing. A number too long for `u128` reads as
+/// `u128::MAX`, past any bound. A part with no `sst` gives `None` for both,
+/// and calamine refuses it itself.
+fn sst_counts(part: impl Read) -> Reads<(Option<u128>, Option<u128>)> {
+    use xlsx_xml::events::Event;
+    let mut xml = xlsx_xml::Reader::from_reader(BufReader::new(part));
+    let config = xml.config_mut();
+    config.check_end_names = false;
+    config.trim_text(false);
+    config.check_comments = false;
+    config.expand_empty_elements = true;
+    let malformed = |e: String| Reading::Unreadable(format!("its shared strings: {e}"));
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match xml.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "sst" => {
+                let (mut unique, mut count) = (None, None);
+                for attr in e.attributes().with_checks(false) {
+                    let attr = attr.map_err(|e| malformed(e.to_string()))?;
+                    let slot = match attr.key.as_ref() {
+                        "uniqueCount" => &mut unique,
+                        "count" => &mut count,
+                        _ => continue,
+                    };
+                    *slot = (*slot).max(plain_number(attr.value.as_bytes()));
+                }
+                return Ok((unique, count));
+            }
+            Ok(Event::Eof) => return Ok((None, None)),
+            Err(e) => return Err(malformed(e.to_string())),
+            _ => (),
         }
     }
-    Ok((unique, count))
+}
+
+/// `raw` as a plain decimal number (an optional `+`, then digits), or
+/// `None`.
+fn plain_number(raw: &[u8]) -> Option<u128> {
+    let digits = raw.strip_prefix(b"+").unwrap_or(raw);
+    (!digits.is_empty() && digits.iter().all(u8::is_ascii_digit)).then(|| {
+        std::str::from_utf8(digits)
+            .ok()
+            .and_then(|d| d.parse::<u128>().ok())
+            .unwrap_or(u128::MAX)
+    })
 }
 
 /// A sheet's cells that hold something, and the rows and columns they span.
@@ -308,9 +337,19 @@ fn read_sheet(file: File, sheet: Option<&str>) -> Reads<(String, Sheet)> {
         None => worksheets.first().cloned().ok_or(Reading::NoWorksheet)?,
     };
     let mut reader = book.worksheet_cells_reader(&name).map_err(unreadable)?;
-    let mut cells = Vec::new();
+    let mut cells: Vec<((u32, u32), Data)> = Vec::new();
     let (mut rows, mut columns) = ((u32::MAX, 0), (u32::MAX, 0));
+    let mut read: u64 = 0;
     while let Some(cell) = reader.next_cell().map_err(unreadable)? {
+        // Every `<c>` read counts, empty or not and wherever it is: one cell
+        // written over and over spans one cell but is read every time.
+        read += 1;
+        if read > MAX_XLSX_CELLS {
+            return Err(Reading::Bound(format!(
+                "the sheet {name:?} writes more than {MAX_XLSX_CELLS} cells, the most a sheet \
+                 may be read in, counting each cell written again"
+            )));
+        }
         if matches!(cell.get_value(), DataRef::Empty) {
             continue;
         }
@@ -324,7 +363,14 @@ fn read_sheet(file: File, sheet: Option<&str>) -> Reads<(String, Sheet)> {
                  a sheet may span from its first used cell to its last"
             )));
         }
-        cells.push(((row, column), Data::from(cell.get_value().clone())));
+        let value = Data::from(cell.get_value().clone());
+        // A cell written again straight after itself replaces it; one
+        // written again later is resolved when the CSV is written, the
+        // later standing either way.
+        match cells.last_mut() {
+            Some((at, last)) if *at == (row, column) => *last = value,
+            _ => cells.push(((row, column), value)),
+        }
     }
     Ok((
         name,

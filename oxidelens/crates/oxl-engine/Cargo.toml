@@ -27,6 +27,8 @@ rust_xlsxwriter.workspace = true
 calamine.workspace = true
 # Its zip, for the pre-flight that bounds what a workbook expands to.
 xlsx-zip.workspace = true
+# Its XML reader, for the same pre-flight.
+xlsx-xml.workspace = true
 # TypeScript bindings of the app's contract types, only with feature `ts`.
 ts-rs = { workspace = true, optional = true }
 

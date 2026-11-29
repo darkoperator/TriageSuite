@@ -638,6 +638,152 @@ fn two_sheets_of_one_workbook_both_load() {
         assert!(m.contains("already in this case"), "{m}");
     }
     assert_eq!(n(&case, "select count(*) from ox.source"), 2);
+    // The identity is ox.source's own column, NULL for a CSV.
+    load_file(
+        &mut case,
+        &loose_fw_csv(d.path()),
+        FileOptions::default(),
+        None,
+        &analyst(),
+    )
+    .unwrap();
+    assert_eq!(
+        case.scalar_text(
+            "select string_agg(coalesce(sheet, '<null>'), ',' order by id) from ox.source"
+        )
+        .unwrap()
+        .as_deref(),
+        Some("log,other,<null>")
+    );
+}
+
+/// A decoy `<sst>` with harmless counts where calamine's XML reader skips
+/// it, before the real root whose `uniqueCount` is 2^31: in a comment, a
+/// processing instruction and a CDATA section (which XML allows only
+/// inside an element, but which the reader skips wherever it is). The
+/// pre-flight reads the root as calamine does, so each is refused on the
+/// real count.
+#[test]
+fn a_decoy_shared_string_root_is_not_what_is_checked() {
+    let (d, mut case) = fresh();
+    let fixture = xlsx_file(d.path());
+    let decoy = r#"<sst uniqueCount="0" count="0">"#;
+    for (place, wrapped) in [
+        ("comment", format!("<!-- {decoy} -->")),
+        ("pi", format!("<?decoy {decoy} ?>")),
+        ("cdata", format!("<![CDATA[{decoy}]]>")),
+    ] {
+        let file = format!("decoy_{place}.xlsx");
+        let book = d.path().join(&file);
+        rewritten(&fixture, &book, "xl/sharedStrings.xml", |xml| {
+            with_sst_attr(xml, "uniqueCount", "2147483648").replacen(
+                "<sst",
+                &format!("{wrapped}<sst"),
+                1,
+            )
+        });
+        let (c, m) = code(load_file(
+            &mut case,
+            &book,
+            FileOptions::default(),
+            None,
+            &analyst(),
+        ));
+        assert_eq!(c, "invalid", "{place}: {m}");
+        assert!(
+            m.contains(&file) && m.contains("uniqueCount 2147483648"),
+            "{place}: {m}"
+        );
+        nothing_loaded(&case);
+    }
+}
+
+/// One cell written over and over (`A1`, `MAX_XLSX_CELLS` + 1 times) spans
+/// a single cell, so the span cap never fires; the count of cells read
+/// does. Below the cap a repeat replaces the cell before it: of five
+/// `A1`s, the last (`7`) is the sheet's one cell.
+#[test]
+fn a_sheet_repeating_one_cell_past_the_cap_is_refused() {
+    let (d, mut case) = fresh();
+    let fixture = xlsx_file(d.path());
+    let sheet_xml = |out: &mut dyn std::io::Write, repeats: u64, last: &str| {
+        out.write_all(
+            br#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">"#,
+        )
+        .unwrap();
+        let chunk = br#"<c r="A1"><v>1</v></c>"#.repeat(1000);
+        let mut left = repeats - 1;
+        while left >= 1000 {
+            out.write_all(&chunk).unwrap();
+            left -= 1000;
+        }
+        for _ in 0..left {
+            out.write_all(br#"<c r="A1"><v>1</v></c>"#).unwrap();
+        }
+        out.write_all(format!(r#"<c r="A1"><v>{last}</v></c>"#).as_bytes())
+            .unwrap();
+        out.write_all(b"</row></sheetData></worksheet>").unwrap();
+    };
+
+    let small = d.path().join("repeats.xlsx");
+    rewritten_streaming(&fixture, &small, "xl/worksheets/sheet1.xml", |out| {
+        sheet_xml(out, 5, "7")
+    });
+    let r = load_file(&mut case, &small, FileOptions::default(), None, &analyst()).unwrap();
+    assert_eq!(r.relations[0].rows, 0, "a lone cell is the header");
+    let names: Vec<String> = columns(&case, &r.relations[0].name)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    assert_eq!(names, ["7"], "the last of the repeats stands");
+
+    let big = d.path().join("repeat_bomb.xlsx");
+    rewritten_streaming(&fixture, &big, "xl/worksheets/sheet1.xml", |out| {
+        sheet_xml(out, MAX_XLSX_CELLS + 1, "1")
+    });
+    let (c, m) = code(load_file(
+        &mut case,
+        &big,
+        FileOptions::default(),
+        None,
+        &analyst(),
+    ));
+    assert_eq!(c, "invalid", "{m}");
+    assert!(
+        m.contains("repeat_bomb.xlsx") && m.contains("more than 20000000 cells"),
+        "{m}"
+    );
+    assert_eq!(n(&case, "select count(*) from ox.source"), 1);
+}
+
+/// `rewritten`, with the one entry written by `write` as a stream.
+fn rewritten_streaming(
+    from: &Path,
+    to: &Path,
+    name: &str,
+    write: impl Fn(&mut dyn std::io::Write),
+) {
+    let mut src = zip::ZipArchive::new(std::fs::File::open(from).unwrap()).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    let mut seen = false;
+    for i in 0..src.len() {
+        let mut entry = src.by_index(i).unwrap();
+        let entry_name = entry.name().to_string();
+        out.start_file(
+            entry_name.as_str(),
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        if entry_name == name {
+            seen = true;
+            write(&mut out);
+        } else {
+            std::io::copy(&mut entry, &mut out).unwrap();
+        }
+    }
+    out.finish().unwrap();
+    assert!(seen, "no {name} in the fixture");
 }
 
 /// A workbook rewritten with every entry of the fixture but one: `name`

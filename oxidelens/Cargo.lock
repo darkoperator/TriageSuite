@@ -3125,6 +3125,7 @@ dependencies = [
  "libc",
  "oxl-engine",
  "oxl-fixtures",
+ "quick-xml 0.42.0",
  "regex",
  "rust_xlsxwriter",
  "serde",

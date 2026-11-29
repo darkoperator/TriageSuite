@@ -80,6 +80,10 @@ calamine = { version = "=0.38.0", default-features = false }
 # workbook's central directory and inflates its entries under a byte cap
 # before calamine opens it. Same version and features, so no crate is added.
 xlsx-zip = { package = "zip", version = "=9.9.0", default-features = false, features = ["deflate"] }
+# The XML reader calamine 0.38.0 itself resolves (0.42, `encoding`), so the
+# pre-flight reads the shared-strings root exactly as calamine does: comments,
+# processing instructions and CDATA skipped. Same version and features.
+xlsx-xml = { package = "quick-xml", version = "=0.42.0", features = ["encoding"] }
 # Tests only (ruling R-P5): reads an exported workbook back to look for a
 # formula in its XML. Deflate only, the one method rust_xlsxwriter writes;
 # the version rust_xlsxwriter itself resolves, so the build carries one zip.

@@ -7,6 +7,11 @@
 -- It must make exactly what schema.sql makes for a new case beyond format 3;
 -- tests/case_upgrade.rs compares the two catalogs, comments included.
 
+-- A workbook is one source per sheet (XLSX loose files); appended, as
+-- schema.sql declares it last.
+ALTER TABLE ox.source ADD COLUMN sheet VARCHAR;
+COMMENT ON COLUMN ox.source.sheet IS 'The worksheet an XLSX workbook''s rows came from: a workbook is one source per sheet. NULL for a run and for a CSV or TSV file.';
+
 CREATE SEQUENCE ox.notebook_seq START 1;
 
 CREATE TABLE ox.notebook_query (

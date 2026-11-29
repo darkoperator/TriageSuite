@@ -282,16 +282,11 @@ fn load_in(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    // A file is one source; a workbook is one per sheet. The sheet a source
-    // holds is in its `source_load` history row, written in the same
-    // transaction as the source (ox.source has no column for it, and a
-    // CSV's row has none, which reads as '').
+    // A file is one source; a workbook is one per sheet (ox.source.sheet,
+    // NULL for a CSV or TSV, which reads as '').
     let live: i64 = conn.query_row(
-        "SELECT count(*) FROM ox.source s WHERE s.kind = 'file' AND s.path = ? \
-         AND NOT s.removed AND coalesce(( \
-             SELECT max(h.after_json->>'sheet') FROM ox.history h \
-             WHERE h.target_kind = 'source' AND h.action = 'source_load' \
-               AND h.target_id = CAST(s.id AS VARCHAR)), '') = ?",
+        "SELECT count(*) FROM ox.source WHERE kind = 'file' AND path = ? \
+         AND NOT removed AND coalesce(sheet, '') = ?",
         params![path, read_from.sheet.unwrap_or("")],
         |r| r.get(0),
     )?;
@@ -367,9 +362,10 @@ fn load_in(
     let loaded_by = actor.label();
     conn.execute(
         "INSERT INTO ox.source \
-         (id, kind, path, run_id, generation, loaded_at, loaded_by, manifest_json, removed) \
-         VALUES (?, 'file', ?, NULL, NULL, ?, ?, NULL, false)",
-        params![id, path, loaded_at, loaded_by],
+         (id, kind, path, run_id, generation, loaded_at, loaded_by, manifest_json, removed, \
+          sheet) \
+         VALUES (?, 'file', ?, NULL, NULL, ?, ?, NULL, false, ?)",
+        params![id, path, loaded_at, loaded_by, read_from.sheet],
     )?;
 
     // Every column, by name; the host column is one of them.

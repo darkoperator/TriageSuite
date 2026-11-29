@@ -97,6 +97,27 @@ fn dumps(path: &Path) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// `dumps` of a case from before format 4, as format 4 holds the same rows:
+/// each `ox.source` row gains its `sheet`, NULL.
+fn with_null_sheet(dumps: Vec<(String, Vec<String>)>) -> Vec<(String, Vec<String>)> {
+    dumps
+        .into_iter()
+        .map(|(table, rows)| {
+            let rows = if table == "source" {
+                rows.into_iter()
+                    .map(|row| {
+                        let open = row.strip_suffix('}').expect("a struct's text");
+                        format!("{open}, 'sheet': NULL}}")
+                    })
+                    .collect()
+            } else {
+                rows
+            };
+            (table, rows)
+        })
+        .collect()
+}
+
 /// A scalar of the file at `path`, read with DuckDB alone.
 fn raw_text(path: &Path, sql: &str) -> Option<String> {
     let conn = duckdb::Connection::open(path).unwrap();
@@ -196,7 +217,9 @@ fn a_step1_case_upgrades_in_place() {
     );
     drop(case);
 
-    assert_eq!(dumps(&path), before);
+    // Every row as it was; format 4 adds ox.source.sheet, NULL for every
+    // source an older case holds (none is a workbook's sheet).
+    assert_eq!(dumps(&path), with_null_sheet(before));
     let history_after = raw_text(&path, "SELECT CAST(count(*) AS VARCHAR) FROM ox.history");
     assert_eq!(
         history_after.unwrap().parse::<i64>().unwrap(),
