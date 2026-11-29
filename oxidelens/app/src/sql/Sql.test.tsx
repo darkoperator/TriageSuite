@@ -437,7 +437,8 @@ describe("the SQL tab", () => {
 // Review Focus 1 through the editor: each form that tries to leave the read-only path, as the engine refused it when the
 // recorder ran it (`sql_run_refusals.json`), shown in the engine's words under the editor, with no dialog.
 const recorded = sqlRunRefusals();
-const refusedForms = recorded.filter((r) => r.error !== null && r.name !== "missing_relation");
+// Review Focus 1's forms only: a relation the case lacks, by name or by a starter's `-- needs:`, is no hostile form.
+const refusedForms = recorded.filter((r) => r.error !== null && r.name !== "missing_relation" && r.name !== "missing_needs");
 
 describe("the SQL tab and Review Focus 1", () => {
   it("every_form_of_review_focus_1_is_recorded", () => {
