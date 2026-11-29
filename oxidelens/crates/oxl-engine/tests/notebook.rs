@@ -1179,7 +1179,10 @@ fn the_inventory_notes_check_describes_the_per_host_and_tool_rule() {
     let sql = check_query("inventory_notes");
     assert!(!sql.contains("latest-run-per-host"), "{sql}");
     let words = sql.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(words.contains("same tool on the -- same host replaces"), "{sql}");
+    assert!(
+        words.contains("same tool on the -- same host replaces"),
+        "{sql}"
+    );
 }
 
 /// The lines from `-- begin shared: <name>` to `-- end shared: <name>`, both

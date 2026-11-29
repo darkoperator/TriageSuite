@@ -562,13 +562,24 @@ fn a_starter_query_over_a_missing_relation_names_what_the_case_lacks() {
         "invalid: the case has no mftriage_usn, which this query needs (its `-- needs:` line)"
     );
     // No `-- needs:` line: DuckDB's own reason.
-    let plain = on(&case, "SELECT * FROM mftriage_usn").unwrap_err().to_string();
-    assert!(plain.contains("Table with name mftriage_usn does not exist"), "{plain}");
-    // Needs the case has: whatever else is missing is DuckDB's to say.
-    let other = on(&case, "-- needs: evtxtriage_events\nSELECT * FROM not_loaded_yet")
+    let plain = on(&case, "SELECT * FROM mftriage_usn")
         .unwrap_err()
         .to_string();
-    assert!(other.contains("Table with name not_loaded_yet does not exist"), "{other}");
+    assert!(
+        plain.contains("Table with name mftriage_usn does not exist"),
+        "{plain}"
+    );
+    // Needs the case has: whatever else is missing is DuckDB's to say.
+    let other = on(
+        &case,
+        "-- needs: evtxtriage_events\nSELECT * FROM not_loaded_yet",
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        other.contains("Table with name not_loaded_yet does not exist"),
+        "{other}"
+    );
 }
 
 #[test]
