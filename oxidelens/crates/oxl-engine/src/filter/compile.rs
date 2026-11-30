@@ -207,6 +207,18 @@ pub(crate) enum LiteralMatch {
 /// These are DuckDB's substring functions rather than `LIKE` with the needle
 /// escaped: the two select the same rows, but `LIKE … ESCAPE` runs the
 /// general pattern matcher over every row and costs about twice as much.
+///
+/// A needle of ASCII with no letter in it is compared as written, because
+/// lowering cannot change whether it matches: it leaves such a needle
+/// as it is, and lowering the text maps each character on its own, never
+/// to an ASCII character that is not a letter unless it already was one.
+/// Lowering every cell was most of the cost of a find over 20 M rows.
+///
+/// Any other needle without `%`, `_` or `\` is matched with `ILIKE` and no
+/// `ESCAPE`, which selects the same rows as lowering both sides without
+/// building a lowered copy of each cell: over 20 M rows it took a find for
+/// a word from about 10 s to under 5 s. A needle with one of those three
+/// would need `ESCAPE`, and so keeps the lowered substring test.
 pub(crate) fn literal_sql(
     haystack: &str,
     needle: &str,
@@ -214,6 +226,17 @@ pub(crate) fn literal_sql(
     case_sensitive: bool,
     params: &mut Vec<SqlValue>,
 ) -> String {
+    let case_sensitive =
+        case_sensitive || (needle.is_ascii() && !needle.bytes().any(|b| b.is_ascii_alphabetic()));
+    if !case_sensitive && !needle.contains(['%', '_', '\\']) {
+        let pattern = match shape {
+            LiteralMatch::Contains => format!("%{needle}%"),
+            LiteralMatch::StartsWith => format!("{needle}%"),
+            LiteralMatch::EndsWith => format!("%{needle}"),
+        };
+        params.push(SqlValue::Text(pattern));
+        return format!("{haystack} ILIKE ?");
+    }
     params.push(SqlValue::Text(needle.to_string()));
     let function = match shape {
         LiteralMatch::Contains => "contains",
@@ -501,5 +524,156 @@ mod tests {
             compiled(LiteralMatch::EndsWith, true),
             "ends_with(\"c\", ?)"
         );
+    }
+
+    /// Measured on a case scaled to 20 M rows: lowering every cell was most
+    /// of a find's cost, and a needle with no letter in it (an address, a
+    /// number, a /24 prefix) cannot be changed by lowering either side.
+    #[test]
+    fn a_needle_with_no_letters_is_not_lowered() {
+        let compiled = |needle: &str, shape| {
+            let mut params = Vec::new();
+            let sql = literal_sql("\"c\"", needle, shape, false, &mut params);
+            assert_eq!(params, [SqlValue::Text(needle.into())]);
+            sql
+        };
+        for needle in ["10.0.0.5", "10.0.0.", "4624", "-1", "", "%_\\ :/"] {
+            assert_eq!(
+                compiled(needle, LiteralMatch::Contains),
+                "contains(\"c\", ?)"
+            );
+            assert_eq!(
+                compiled(needle, LiteralMatch::StartsWith),
+                "starts_with(\"c\", ?)"
+            );
+            assert_eq!(
+                compiled(needle, LiteralMatch::EndsWith),
+                "ends_with(\"c\", ?)"
+            );
+        }
+    }
+
+    /// Measured on the same case: `ILIKE` with the needle as a bound pattern
+    /// took a find for `svchost` from 9.7–10.9 s to 4.4–4.8 s, with the same
+    /// hits. A needle holding `%`, `_` or `\` would need `ESCAPE`, which runs
+    /// the general pattern matcher, so it keeps the lowered substring test.
+    #[test]
+    fn a_needle_with_letters_is_an_ilike_pattern() {
+        let compiled = |needle: &str, shape, case_sensitive| {
+            let mut params = Vec::new();
+            let sql = literal_sql("\"c\"", needle, shape, case_sensitive, &mut params);
+            (sql, params)
+        };
+        let text = |s: &str| vec![SqlValue::Text(s.into())];
+        // One letter, ASCII or not, or any non-ASCII character needs folding.
+        for needle in ["ws01", "10.0.0.5a", "Z", "é1", "1\u{212A}", "²"] {
+            assert_eq!(
+                compiled(needle, LiteralMatch::Contains, false),
+                ("\"c\" ILIKE ?".to_string(), text(&format!("%{needle}%"))),
+                "{needle:?}"
+            );
+            assert_eq!(
+                compiled(needle, LiteralMatch::StartsWith, false),
+                ("\"c\" ILIKE ?".to_string(), text(&format!("{needle}%"))),
+                "{needle:?}"
+            );
+            assert_eq!(
+                compiled(needle, LiteralMatch::EndsWith, false),
+                ("\"c\" ILIKE ?".to_string(), text(&format!("%{needle}"))),
+                "{needle:?}"
+            );
+        }
+        for needle in ["50%a", "a_b", "C:\\Windows"] {
+            assert_eq!(
+                compiled(needle, LiteralMatch::Contains, false),
+                ("contains(lower(\"c\"), lower(?))".to_string(), text(needle)),
+                "{needle:?}"
+            );
+        }
+        assert_eq!(
+            compiled("ws01", LiteralMatch::Contains, true),
+            ("contains(\"c\", ?)".to_string(), text("ws01"))
+        );
+    }
+
+    /// Each rewrite selects the same rows as lowering both sides, in DuckDB
+    /// itself, including over text whose lowering turns a non-ASCII
+    /// character into an ASCII one (the Kelvin sign into `k`, dotted capital
+    /// I into `i`), changes its length in bytes, or depends on position
+    /// (final sigma).
+    #[test]
+    fn every_rewrite_selects_the_rows_of_the_lowered_test() {
+        let conn = duckdb::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE t (c VARCHAR);
+             INSERT INTO t VALUES
+               ('10.0.0.5'), ('X10.0.0.5Y'), ('\u{130}10.0.0.5'), ('10.0.0.5\u{212A}'),
+               ('\u{212A}-1'), ('-1\u{130}'), ('\u{1E9E}4624\u{1E9E}'), ('ÄÖÜ 4624'),
+               ('%_\\ :/'), ('a%_\\ :/b'), (''), (NULL),
+               ('SVCHOST.EXE'), ('C:\\svc\u{212A}ost'), ('\u{17F}vchost'), ('İd'), ('id'),
+               ('Straße'), ('STRA\u{1E9E}E'), ('ΟΔΟΣ'), ('οδος'), ('οδοσ'),
+               ('\u{1C5}'), ('\u{1C6}'), ('äöü'), ('50%A'), ('A_B'), ('c:\\windows');",
+        )
+        .unwrap();
+        let rows = |sql: &str, param: &SqlValue| -> Vec<Option<String>> {
+            let SqlValue::Text(param) = param else {
+                panic!("{param:?}")
+            };
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT c FROM t WHERE {sql} ORDER BY c NULLS LAST"
+                ))
+                .unwrap();
+            stmt.query_map([param], |r| r.get(0))
+                .unwrap()
+                .map(|row| row.unwrap())
+                .collect()
+        };
+        let needles = [
+            "10.0.0.5",
+            "0.5",
+            "-1",
+            "4624",
+            " 4624",
+            "%_\\ :/",
+            "",
+            "svchost",
+            "SVCHOST",
+            "k",
+            "s",
+            "i",
+            "id",
+            "ß",
+            "\u{1E9E}",
+            "straße",
+            "σ",
+            "ς",
+            "Σ",
+            "οδος",
+            "\u{1C6}",
+            "ÄÖÜ",
+            "50%a",
+            "a_b",
+            "C:\\Windows",
+        ];
+        for needle in needles {
+            for (shape, function) in [
+                (LiteralMatch::Contains, "contains"),
+                (LiteralMatch::StartsWith, "starts_with"),
+                (LiteralMatch::EndsWith, "ends_with"),
+            ] {
+                let mut params = Vec::new();
+                let sql = literal_sql("c", needle, shape, false, &mut params);
+                let [param] = &params[..] else {
+                    panic!("{params:?}")
+                };
+                let folded = format!("{function}(lower(c), lower(?))");
+                assert_eq!(
+                    rows(&sql, param),
+                    rows(&folded, &SqlValue::Text(needle.into())),
+                    "{needle:?} {sql}"
+                );
+            }
+        }
     }
 }
