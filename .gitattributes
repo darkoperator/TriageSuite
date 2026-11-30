@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# The starter notebook queries are compiled in with include_str!, so their
+# bytes must not depend on the checkout's line-ending settings.
+oxidelens/crates/oxl-engine/src/notebook/starter/*.sql text eol=lf
