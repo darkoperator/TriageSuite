@@ -96,7 +96,7 @@ pub use record::{
     export_report_before_rename, export_report_on_evidence, export_report_paused,
     export_timeline_csv_before_rename, export_timeline_csv_on_evidence, export_timeline_csv_paused,
     export_workbook_before_rename, export_workbook_on_evidence, export_workbook_paused,
-    ioc_sightings_paused, take_largest_evidence_read,
+    ioc_sightings_paused, take_evidence_statements, take_largest_evidence_read,
 };
 pub use search::{compile_search, parse_search, Search, SearchExpr, SearchOptions, Term};
 pub use time::{now_iso, parse_utc_text};

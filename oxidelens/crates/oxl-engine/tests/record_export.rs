@@ -652,6 +652,102 @@ fn an_export_is_cancelled_inside_the_evidence_loop() {
     }
 }
 
+/// Found in step 4's walkthrough: reading each entry's evidence with its own
+/// statement made the record exports of 1,002 entries take ~1.7 s, against
+/// ~0.4 s when step 3 read a page of entries' evidence at once. A page of
+/// entries now has its evidence read in statements of `MAX_LIMIT` rows,
+/// whichever entries they belong to: here 1,008 rows for the first page
+/// (one entry's run of 9 crossing the first statement's end) and 2 for the
+/// second, so 3 statements, and the file as written entry by entry.
+#[test]
+fn a_page_of_entries_has_its_evidence_read_together() {
+    let d = tempfile::tempdir().unwrap();
+    let names: Vec<String> = (0..1_010).map(|i| format!(r"ACME\user{i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let run = oxl_fixtures::ws01_user_names_run(&d.path().join("run"), &names);
+    let mut case = oxl_fixtures::new_case(d.path());
+    oxl_engine::load_run(&mut case, &run, &analyst()).unwrap();
+    let first = n(&case, "select min(_ox_row) from evtxtriage_events");
+    let promoted: Vec<i64> = (first..first + 1_002).collect();
+    let extra: Vec<i64> = (first + 1_002..first + 1_010).collect();
+    let outcomes = promote_rows(&mut case, &promoted, &analyst()).unwrap();
+    let mut evidence_of = std::collections::HashMap::new();
+    for o in &outcomes {
+        assert!(o.created, "{o:?}");
+        evidence_of.insert(o.entry_id.unwrap(), vec![o.row_id]);
+    }
+    let list = |case: &Case| -> Vec<oxl_engine::Entry> {
+        let q = oxl_engine::EntryQuery::default();
+        let mut all = oxl_engine::entries(case, &q, oxl_engine::MAX_LIMIT, 0)
+            .unwrap()
+            .items;
+        let more = oxl_engine::entries(case, &q, oxl_engine::MAX_LIMIT, 1_000).unwrap();
+        assert!(!more.truncated);
+        all.extend(more.items);
+        all
+    };
+    let target = list(&case)[995].id;
+    oxl_engine::attach_rows(&mut case, target, &extra, &analyst()).unwrap();
+    evidence_of.get_mut(&target).unwrap().extend(&extra);
+    entry(&mut case, "bare", "", None);
+
+    let listed = list(&case);
+    assert_eq!(listed.len(), 1_003);
+    assert_eq!(listed[995].id, target, "the long run crosses row 1,000");
+    let mut expected = csv::Writer::from_writer(Vec::new());
+    expected.write_record(TIMELINE_HEADER).unwrap();
+    for e in &listed {
+        let evidence: Vec<String> = evidence_of
+            .get(&e.id)
+            .map(|rows| {
+                rows.iter()
+                    .map(|r| format!("evtxtriage_events#{r}"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        expected
+            .write_record(timeline_record(e, &evidence))
+            .unwrap();
+    }
+    let expected = expected.into_inner().unwrap();
+
+    let out = d.path().join("timeline.csv");
+    oxl_engine::take_evidence_statements();
+    let mut read = 0;
+    let report =
+        oxl_engine::export_timeline_csv_on_evidence(&case, &out, &go(), &mut || read += 1).unwrap();
+    let statements = oxl_engine::take_evidence_statements();
+    assert_eq!(report.rows, 1_003);
+    assert_eq!(read, 1_010, "every evidence row is read once");
+    assert_eq!(statements, 3, "evidence statements for 1,003 entries");
+    assert!(
+        std::fs::read(&out).unwrap() == expected,
+        "the export differs from the entries written one by one"
+    );
+}
+
+/// The Timeline CSV's header, as `export_timeline_csv` writes it.
+const TIMELINE_HEADER: [&str; 18] = [
+    "id",
+    "time",
+    "time_source",
+    "needs_time",
+    "title",
+    "description",
+    "tactic",
+    "technique_ids",
+    "status",
+    "hosts",
+    "evidence_rows",
+    "evidence",
+    "created_by",
+    "created_at",
+    "modified_by",
+    "modified_at",
+    "reviewed_by",
+    "agent_added",
+];
+
 /// The CSV record `export_timeline_csv` writes for entry `e` with
 /// `evidence`, written out here field by field, so that a change to how an
 /// export reads evidence cannot also change what it writes.
@@ -679,13 +775,13 @@ fn timeline_record(e: &oxl_engine::Entry, evidence: &[String]) -> Vec<String> {
     ]
 }
 
-/// Evidence is read a page of `MAX_LIMIT` at a time inside each entry: an
-/// entry holding 2,500 rows never has them read in one statement, and the
-/// file is the one the whole-page read wrote, byte for byte. Reading a
-/// page of entries' evidence in one statement (as step 3 did) reads 2,502
-/// rows at once and turns this red.
+/// Evidence is read a page of `MAX_LIMIT` rows at a time: an entry holding
+/// 2,500 rows never has them read in one statement, and the file is the one
+/// the whole-page read wrote, byte for byte. Reading a page of entries'
+/// evidence in one unbounded statement (as step 3 did) reads 2,502 rows at
+/// once and turns this red.
 #[test]
-fn a_timeline_export_reads_evidence_one_entry_at_a_time() {
+fn a_timeline_export_reads_evidence_a_page_at_a_time() {
     let d = tempfile::tempdir().unwrap();
     let names: Vec<String> = (0..2_500).map(|i| format!(r"ACME\user{i}")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();

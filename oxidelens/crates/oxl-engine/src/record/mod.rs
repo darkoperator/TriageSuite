@@ -38,7 +38,7 @@ pub use export::{
     export_report_before_rename, export_report_on_evidence, export_report_paused,
     export_timeline_csv_before_rename, export_timeline_csv_on_evidence, export_timeline_csv_paused,
     export_workbook_before_rename, export_workbook_on_evidence, export_workbook_paused,
-    take_largest_evidence_read,
+    take_evidence_statements, take_largest_evidence_read,
 };
 #[cfg(feature = "test-support")]
 pub use iocs::ioc_sightings_paused;

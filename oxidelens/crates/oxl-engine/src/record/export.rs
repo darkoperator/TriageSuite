@@ -26,17 +26,19 @@
 //! `<path>.partial`, created new, renamed over `path` once complete, as the
 //! grid's CSV export is. The record is read a page of `MAX_LIMIT` at a time
 //! inside one read transaction, and each row is written as its page is
-//! read; an entry's evidence is read with its row, itself a page of
-//! `MAX_LIMIT` at a time, so the CSV and the report hold one page of
-//! entries and one entry's evidence at a time; the workbook's sheets are
-//! held by the workbook writer until it is saved. The cancel flag is read
-//! before each page, each row, each page of evidence and each evidence
-//! row, and before the rename.
+//! read; a page of entries has its evidence read in the page's order, a
+//! page of `MAX_LIMIT` rows at a time across its entries (`PageEvidence`),
+//! so the CSV and the report hold one page of entries, one page of
+//! evidence rows and one entry's evidence at a time; the workbook's sheets
+//! are held by the workbook writer until it is saved. The cancel flag is
+//! read before each page, each row, each page of evidence and each
+//! evidence row, and before the rename.
 
 use super::{
     accounts, entries, has_records, hosts, iocs, AccountRecord, Entry, EntryQuery, HostRecord,
     IocQuery, IocRecord,
 };
+use crate::annot::bind_ids;
 use crate::case::Case;
 use crate::error::{EngineError, Result};
 use crate::listing::Listing;
@@ -877,10 +879,11 @@ fn stream_timeline(
             if std::mem::take(&mut first) {
                 after_entries();
             }
+            let mut evidence = PageEvidence::new(case, listed);
             for e in listed {
                 check_cancel(cancel)?;
-                let evidence = evidence_refs(case, e, cancel, on_evidence)?;
-                sink.row(&entry_row(e, &evidence))?;
+                let refs = evidence.of(e, cancel, on_evidence)?;
+                sink.row(&entry_row(e, &refs))?;
             }
             Ok(())
         },
@@ -889,31 +892,83 @@ fn stream_timeline(
     Ok(rows)
 }
 
-/// Entry `entry`'s evidence rows as `<relation>#<row id>`, in the order
-/// they were attached (then by row id, as `evidence` lists them), read a
-/// page of `MAX_LIMIT` at a time, so no statement returns more than a page
-/// however many rows the entry holds. The cancel flag is read before each
-/// page and each row; `on_evidence` is called as each row is read. None
-/// for an entry that counts none (its count is read in the same snapshot)
-/// and in a case without the record tables.
-fn evidence_refs(
-    case: &Case,
-    entry: &Entry,
-    cancel: &AtomicBool,
-    on_evidence: &mut dyn FnMut(),
-) -> Result<Vec<String>> {
-    let mut out = Vec::new();
-    if entry.evidence_rows == 0 || !has_records(case) {
-        return Ok(out);
+/// The evidence of one page of entries, read in the page's order: each
+/// entry's rows in the order they were attached (then by row id, as
+/// `evidence` lists them). The rows are read a page of `MAX_LIMIT` at a
+/// time across the page's entries, so no statement returns more than a
+/// page however many rows an entry holds, and a page of entries costs a
+/// statement per `MAX_LIMIT` evidence rows rather than one per entry (one
+/// per entry made the exports of 1,002 entries five to six times slower).
+struct PageEvidence<'a> {
+    case: &'a Case,
+    /// The page's entries that count evidence, as the JSON text `bind_ids`
+    /// binds; `None` once every row is read, or when there is none.
+    ids: Option<String>,
+    /// Rows read and not yet handed out, as (entry id, reference).
+    pending: std::collections::VecDeque<(i64, String)>,
+    offset: u64,
+}
+
+impl<'a> PageEvidence<'a> {
+    /// None to read for a case without the record tables.
+    fn new(case: &'a Case, entries: &[Entry]) -> Self {
+        let counted: Vec<i64> = entries
+            .iter()
+            .filter(|e| e.evidence_rows > 0)
+            .map(|e| e.id)
+            .collect();
+        let ids = (has_records(case) && !counted.is_empty()).then(|| bind_ids(&counted).1);
+        PageEvidence {
+            case,
+            ids,
+            pending: std::collections::VecDeque::new(),
+            offset: 0,
+        }
     }
-    let mut stmt = case.conn().prepare(
-        "SELECT relation, row_id FROM ox.evidence WHERE entry_id = ? \
-         ORDER BY attached_at, row_id LIMIT ? OFFSET ?",
-    )?;
-    let mut offset: u64 = 0;
-    loop {
+
+    /// Entry `entry`'s evidence rows as `<relation>#<row id>`. Entries must
+    /// be asked for in the page's order. The cancel flag is read before
+    /// each statement and each row; `on_evidence` is called as each row is
+    /// read. None for an entry that counts none (its count is read in the
+    /// same snapshot).
+    fn of(
+        &mut self,
+        entry: &Entry,
+        cancel: &AtomicBool,
+        on_evidence: &mut dyn FnMut(),
+    ) -> Result<Vec<String>> {
+        let mut out = Vec::new();
+        if entry.evidence_rows == 0 {
+            return Ok(out);
+        }
+        loop {
+            while self.pending.front().is_some_and(|(id, _)| *id == entry.id) {
+                if let Some((_, reference)) = self.pending.pop_front() {
+                    out.push(reference);
+                }
+            }
+            // A row of a later entry is waiting: this entry's rows are all out.
+            if !self.pending.is_empty() || !self.read_more(cancel, on_evidence)? {
+                return Ok(out);
+            }
+        }
+    }
+
+    /// The next `MAX_LIMIT` rows into `pending`; false once there are none.
+    fn read_more(&mut self, cancel: &AtomicBool, on_evidence: &mut dyn FnMut()) -> Result<bool> {
+        let Some(ids) = &self.ids else {
+            return Ok(false);
+        };
         check_cancel(cancel)?;
-        let mut rows = stmt.query(params![entry.id, MAX_LIMIT, offset])?;
+        // The ids zipped with their place in the page, which orders the rows.
+        let mut stmt = self.case.conn().prepare_cached(
+            "SELECT e.entry_id, e.relation, e.row_id FROM ox.evidence AS e \
+             JOIN (SELECT UNNEST(l) AS entry_id, UNNEST(range(len(l))) AS place \
+                   FROM (SELECT CAST(? AS BIGINT[]) AS l)) AS p \
+               ON e.entry_id = p.entry_id \
+             ORDER BY p.place, e.attached_at, e.row_id LIMIT ? OFFSET ?",
+        )?;
+        let mut rows = stmt.query(params![ids, MAX_LIMIT, self.offset])?;
         let mut read: u64 = 0;
         loop {
             check_cancel(cancel)?;
@@ -921,16 +976,19 @@ fn evidence_refs(
                 break;
             };
             on_evidence();
-            let relation: String = row.get(0)?;
-            let row_id: i64 = row.get(1)?;
-            out.push(format!("{relation}#{row_id}"));
+            let entry_id: i64 = row.get(0)?;
+            let relation: String = row.get(1)?;
+            let row_id: i64 = row.get(2)?;
+            self.pending
+                .push_back((entry_id, format!("{relation}#{row_id}")));
             read += 1;
         }
         note_evidence_read(read);
-        offset += read;
+        self.offset += read;
         if read < u64::from(MAX_LIMIT) {
-            return Ok(out);
+            self.ids = None;
         }
+        Ok(read > 0)
     }
 }
 
@@ -939,15 +997,27 @@ fn evidence_refs(
 #[cfg(feature = "test-support")]
 thread_local! {
     static LARGEST_EVIDENCE_READ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static EVIDENCE_STATEMENTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Note that one statement of an evidence read returned `rows` rows, for
-/// `take_largest_evidence_read`; nothing without `test-support`.
+/// `take_largest_evidence_read` and `take_evidence_statements`; nothing
+/// without `test-support`.
 fn note_evidence_read(rows: u64) {
     #[cfg(feature = "test-support")]
-    LARGEST_EVIDENCE_READ.with(|l| l.set(l.get().max(rows)));
+    {
+        LARGEST_EVIDENCE_READ.with(|l| l.set(l.get().max(rows)));
+        EVIDENCE_STATEMENTS.with(|s| s.set(s.get() + 1));
+    }
     #[cfg(not(feature = "test-support"))]
     let _ = rows;
+}
+
+/// How many evidence statements exports ran on this thread since the last
+/// call, which resets it to 0. Built only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn take_evidence_statements() -> u64 {
+    EVIDENCE_STATEMENTS.with(|s| s.replace(0))
 }
 
 /// The most rows one statement of an export's evidence read returned on
