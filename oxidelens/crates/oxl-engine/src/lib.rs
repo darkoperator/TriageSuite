@@ -88,8 +88,8 @@ pub use record::{
     EntryOrder, EntryQuery, EntryStatus, Evidence, EvidenceStanding, HostRecord, HostSpec,
     IocQuery, IocRecord, IocSpec, IocType, IocTypeCount, LogonCount, LogonOutcome, LogonSummary,
     Privilege, PromoteOutcome, RecordKind, RecordOrder, RecordOrderBy, RecordStatus, Sightings,
-    MAX_CANDIDATE_OFFSET, MAX_DESCRIPTION, MAX_IOC_VALUE, MAX_RECORD_LABEL, MAX_RECORD_NAME,
-    MAX_RECORD_NOTE, MAX_TECHNIQUES, MAX_TITLE, TACTICS,
+    MAX_DESCRIPTION, MAX_IOC_VALUE, MAX_RECORD_LABEL, MAX_RECORD_NAME, MAX_RECORD_NOTE,
+    MAX_TECHNIQUES, MAX_TITLE, TACTICS,
 };
 #[cfg(feature = "test-support")]
 pub use record::{
@@ -97,7 +97,7 @@ pub use record::{
     export_report_paused, export_timeline_csv_before_rename, export_timeline_csv_on_evidence,
     export_timeline_csv_paused, export_workbook_before_rename, export_workbook_on_evidence,
     export_workbook_paused, ioc_sightings_paused, take_evidence_statements,
-    take_largest_evidence_read, CandidatesHeld,
+    take_largest_evidence_read,
 };
 pub use search::{compile_search, parse_search, Search, SearchExpr, SearchOptions, Term};
 pub use time::{now_iso, parse_utc_text};

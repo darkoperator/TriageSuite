@@ -33,7 +33,7 @@ pub use evidence::{
 };
 
 #[cfg(feature = "test-support")]
-pub use candidates::{entry_candidates_held, CandidatesHeld};
+pub use candidates::entry_candidates_held;
 pub use export::{export_report, export_timeline_csv, export_workbook};
 #[cfg(feature = "test-support")]
 pub use export::{
@@ -49,7 +49,7 @@ pub use accounts::{
     account_record, accounts, accounts_matching, accounts_ordered, upsert_account, AccountRecord,
     AccountSpec,
 };
-pub use candidates::{candidates, entry_candidates, Candidate, MAX_CANDIDATE_OFFSET};
+pub use candidates::{candidates, entry_candidates, Candidate};
 pub(crate) use hosts::{host_fold_sql, host_key};
 pub use hosts::{
     host_record, hosts, hosts_matching, hosts_ordered, upsert_host, HostRecord, HostSpec,

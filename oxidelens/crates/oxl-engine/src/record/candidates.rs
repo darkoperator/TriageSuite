@@ -21,10 +21,8 @@ use crate::case::Case;
 use crate::catalog;
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
-use crate::query::MAX_LIMIT;
-use crate::view::{with_commas, MAX_ACTION_ROWS};
+use crate::query::{check_offset, MAX_LIMIT};
 use duckdb::{params, Connection};
-use std::collections::HashSet;
 
 /// A record the row names, for the analyst to link: an account or an IOC.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -221,47 +219,30 @@ fn name_existing(case: &Case, found: &mut [Candidate]) -> Result<()> {
     Ok(())
 }
 
-/// What makes two candidates the same record, as `offer` compares them:
-/// kind and type, and value and domain with ASCII case folded.
-type RecordKey = (RecordKind, Option<IocType>, String, Option<String>);
-
-fn record_key(c: &Candidate) -> RecordKey {
-    (
-        c.kind,
-        c.ioc_type,
-        c.value.to_ascii_lowercase(),
-        c.domain.as_deref().map(str::to_ascii_lowercase),
-    )
-}
-
-/// The furthest an entry's candidates page: `entry_candidates` refuses an
-/// `offset` past this (`MAX_ACTION_ROWS`, ruling S10's bound on one
-/// action). It bounds what one call keeps, which is a key for each record
-/// before the page and the page itself, whatever the size of the entry.
-pub const MAX_CANDIDATE_OFFSET: u64 = MAX_ACTION_ROWS as u64;
-
 /// The candidates every evidence row of entry `entry_id` offers (deleted
 /// or not, as `evidence` lists them), each record once: the rows in the
 /// order they were attached (then by row id), each row's candidates in
 /// `candidates`'s order, and a record a later row offers again (the same
-/// kind and type, value and domain, ASCII case ignored, as `offer`
+/// kind and type, value and domain, ASCII case ignored, as `same_record`
 /// compares them) left out, so the closest row to the start names it. The
-/// page is the `limit` candidates after the first `offset` of that order.
+/// page is the `limit` candidates after the first `offset` of that order,
+/// with one more read to set `truncated`.
 ///
-/// The row ids are read a page of `MAX_LIMIT` at a time, and reading stops
-/// once `offset` and `limit` candidates and one more are found, which sets
-/// `truncated`. The rows before the page are read too, since a record is
-/// offered at its first row only (candidates are parsed and validated
-/// here, not in SQL, so SQL cannot pick them out). Of their candidates only
-/// the record's key (`record_key`) is kept, to leave out a later offer of
-/// it. Each key kept is a record skipped or one on the page, so a call
-/// keeps at most `offset` keys and `limit` and one candidates, and
-/// `offset` is at most `MAX_CANDIDATE_OFFSET`: the bound is the request's,
-/// never the entry's. Only the page's candidates are looked up for their
-/// `existing_id`. A row the case does not know offers nothing. A case
-/// without the record tables has none. Read only. `NotFound` for an
-/// unknown entry; `Invalid` for a `limit` of 0 or over `MAX_LIMIT`, or an
-/// `offset` over `MAX_CANDIDATE_OFFSET`.
+/// What one call holds is bounded by its page, never by its `offset` or
+/// the entry: candidates are parsed and validated here, not in SQL, so
+/// whether one is a record's first offer is decided by reading again the
+/// rows before it, not by remembering what they offered. The offers are
+/// read in chunks of at most `limit + 1` minus the page already found;
+/// the rows before a chunk are read again, streaming, and each record they
+/// offer is struck from it; what is left are first offers, counted toward
+/// `offset` and then kept for the page. The time grows with the offset
+/// (each chunk reads the rows before it again); what is held does not:
+/// the page and one chunk together are at most `limit + 1` candidates,
+/// and the rows are read `MAX_LIMIT` ids at a time. Only the page's
+/// candidates are looked up for their `existing_id`. A row the case does
+/// not know offers nothing. A case without the record tables has none.
+/// Read only. `NotFound` for an unknown entry; `Invalid` for a `limit` of 0
+/// or over `MAX_LIMIT`, or an `offset` over `i64::MAX`.
 pub fn entry_candidates(
     case: &Case,
     entry_id: i64,
@@ -271,98 +252,134 @@ pub fn entry_candidates(
     #[cfg(feature = "test-support")]
     CANDIDATES_HELD.with(|n| n.set(None));
     check_limit(limit)?;
-    if offset > MAX_CANDIDATE_OFFSET {
-        return Err(EngineError::Invalid(format!(
-            "an entry's candidates page from at most offset {}, not {offset}",
-            with_commas(u128::from(MAX_CANDIDATE_OFFSET))
-        )));
-    }
+    check_offset(offset)?;
     if !has_records(case) {
         #[cfg(feature = "test-support")]
-        CANDIDATES_HELD.with(|n| n.set(Some(CandidatesHeld::default())));
+        CANDIDATES_HELD.with(|n| n.set(Some(0)));
         return Ok(Listing {
             items: Vec::new(),
             truncated: false,
         });
     }
-    let conn = case.conn();
-    read_stored(conn, entry_id)?;
-    let wanted = usize::try_from(fetch_limit(limit)).unwrap_or(usize::MAX);
-    let mut stmt = conn.prepare(
+    read_stored(case.conn(), entry_id)?;
+    let cap = usize::try_from(fetch_limit(limit)).unwrap_or(usize::MAX);
+    let mut page: Vec<Candidate> = Vec::new();
+    // First offers seen before the page, counted toward `offset`.
+    let mut before: u64 = 0;
+    // Where the next chunk starts: a row's place in the evidence order,
+    // and a candidate's place among that row's offers.
+    let mut at: (u64, usize) = (0, 0);
+    #[cfg(feature = "test-support")]
+    let mut most: usize = 0;
+    loop {
+        let room = cap - page.len();
+        let start = at;
+        let mut chunk: Vec<Candidate> = Vec::new();
+        let mut more = false;
+        for_each_row(case, entry_id, start.0, u64::MAX, |place, offers| {
+            let skip = if place == start.0 { start.1 } else { 0 };
+            for (i, c) in offers.into_iter().enumerate().skip(skip) {
+                if chunk.len() == room {
+                    at = (place, i);
+                    more = true;
+                    return false;
+                }
+                if !chunk.iter().any(|k| same_record(k, &c)) {
+                    chunk.push(c);
+                }
+            }
+            true
+        })?;
+        if chunk.is_empty() {
+            break;
+        }
+        #[cfg(feature = "test-support")]
+        {
+            most = most.max(page.len() + chunk.len());
+        }
+        // Strike every record a row before the chunk offered.
+        let through = start.0 + u64::from(start.1 > 0);
+        for_each_row(case, entry_id, 0, through, |place, offers| {
+            let earlier = if place == start.0 {
+                start.1
+            } else {
+                offers.len()
+            };
+            for c in offers.iter().take(earlier) {
+                chunk.retain(|k| !same_record(k, c));
+            }
+            !chunk.is_empty()
+        })?;
+        for c in chunk {
+            if before < offset {
+                before += 1;
+            } else {
+                page.push(c);
+            }
+        }
+        if page.len() >= cap || !more {
+            break;
+        }
+    }
+    #[cfg(feature = "test-support")]
+    CANDIDATES_HELD.with(|n| n.set(Some(most)));
+    name_existing(case, &mut page)?;
+    Ok(Listing::from_fetched(page, limit))
+}
+
+/// Call `f` with each evidence row of entry `entry_id` whose place in the
+/// evidence order (attached, then row id; from 0) is in `from..to`, with
+/// what the row offers (`row_offers`), until `f` answers false. A row the
+/// case does not know is passed over; its place still counts. The row ids
+/// are read `MAX_LIMIT` at a time.
+fn for_each_row<F>(case: &Case, entry_id: i64, from: u64, to: u64, mut f: F) -> Result<()>
+where
+    F: FnMut(u64, Vec<Candidate>) -> bool,
+{
+    let mut stmt = case.conn().prepare(
         "SELECT row_id FROM ox.evidence WHERE entry_id = ? \
          ORDER BY attached_at, row_id LIMIT ? OFFSET ?",
     )?;
-    // Every record offered so far, by key: at most `offset` skipped and
-    // the page's. The candidates themselves only from `offset` on.
-    let mut seen: HashSet<RecordKey> = HashSet::new();
-    let mut skipped: u64 = 0;
-    let mut out: Vec<Candidate> = Vec::new();
-    let mut read: u64 = 0;
-    'rows: loop {
+    let mut place = from;
+    while place < to {
+        let want = (to - place).min(u64::from(MAX_LIMIT));
         let rows: Vec<i64> = stmt
-            .query_map(params![entry_id, MAX_LIMIT, read], |r| r.get(0))?
+            .query_map(params![entry_id, want, place], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;
         for &row in &rows {
-            let offered = match row_offers(case, row) {
-                Ok(offered) => offered,
-                Err(EngineError::NotFound(_)) => continue,
+            match row_offers(case, row) {
+                Ok(offers) => {
+                    if !f(place, offers) {
+                        return Ok(());
+                    }
+                }
+                Err(EngineError::NotFound(_)) => {}
                 Err(e) => return Err(e),
-            };
-            for c in offered {
-                if !seen.insert(record_key(&c)) {
-                    continue;
-                }
-                if skipped < offset {
-                    skipped += 1;
-                    continue;
-                }
-                out.push(c);
-                if out.len() >= wanted {
-                    break 'rows;
-                }
             }
+            place += 1;
         }
-        if rows.len() < MAX_LIMIT as usize {
+        if (rows.len() as u64) < want {
             break;
         }
-        read += u64::try_from(rows.len()).unwrap_or(u64::MAX);
     }
-    #[cfg(feature = "test-support")]
-    CANDIDATES_HELD.with(|n| {
-        n.set(Some(CandidatesHeld {
-            keys: seen.len(),
-            candidates: out.len(),
-        }))
-    });
-    drop(seen);
-    name_existing(case, &mut out)?;
-    Ok(Listing::from_fetched(out, limit))
-}
-
-/// What one `entry_candidates` call kept at its largest (test-support).
-#[cfg(feature = "test-support")]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct CandidatesHeld {
-    /// Record keys, for leaving out later offers of a record.
-    pub keys: usize,
-    /// Whole candidates: the page's.
-    pub candidates: usize,
+    Ok(())
 }
 
 #[cfg(feature = "test-support")]
 thread_local! {
-    /// What the last `entry_candidates` on this thread kept. Per thread,
-    /// so tests running at once do not see each other's.
-    static CANDIDATES_HELD: std::cell::Cell<Option<CandidatesHeld>> =
+    /// The most candidates the last `entry_candidates` on this thread held
+    /// at once. Per thread, so tests running at once do not see each
+    /// other's.
+    static CANDIDATES_HELD: std::cell::Cell<Option<usize>> =
         const { std::cell::Cell::new(None) };
 }
 
-/// What the last `entry_candidates` on this thread kept when it had read
-/// what it needed: at most `offset` and `limit` and one keys, and `limit`
-/// and one candidates. `None` before the first call and after one that was
-/// refused. Built only with `test-support`.
+/// The most candidates (each its record's key) the last `entry_candidates`
+/// on this thread held at once, its page and its chunk together: at most
+/// its `limit` and one, whatever its `offset`. `None` before the first
+/// call and after one that was refused. Built only with `test-support`.
 #[cfg(feature = "test-support")]
-pub fn entry_candidates_held() -> Option<CandidatesHeld> {
+pub fn entry_candidates_held() -> Option<usize> {
     CANDIDATES_HELD.with(std::cell::Cell::get)
 }
 
@@ -446,27 +463,30 @@ fn ioc_candidate(t: IocType, raw: &str, column: &str) -> Option<Candidate> {
     })
 }
 
-/// Add `found` to `out` unless `out` already offers the same record: the
-/// same kind and type, and the same value and domain with ASCII case
-/// ignored, as the case's own uniqueness rules compare them.
+/// Add `found` to `out` unless `out` already offers the same record
+/// (`same_record`).
 fn offer(out: &mut Vec<Candidate>, found: Option<Candidate>) {
     let Some(found) = found else {
         return;
     };
+    if !out.iter().any(|c| same_record(c, &found)) {
+        out.push(found);
+    }
+}
+
+/// `a` and `b` name the same record: the same kind and type, and the same
+/// value and domain with ASCII case ignored, as the case's own uniqueness
+/// rules compare them.
+fn same_record(a: &Candidate, b: &Candidate) -> bool {
     let same = |a: &Option<String>, b: &Option<String>| match (a, b) {
         (None, None) => true,
         (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
         _ => false,
     };
-    let offered = out.iter().any(|c| {
-        c.kind == found.kind
-            && c.ioc_type == found.ioc_type
-            && c.value.eq_ignore_ascii_case(&found.value)
-            && same(&c.domain, &found.domain)
-    });
-    if !offered {
-        out.push(found);
-    }
+    a.kind == b.kind
+        && a.ioc_type == b.ioc_type
+        && a.value.eq_ignore_ascii_case(&b.value)
+        && same(&a.domain, &b.domain)
 }
 
 #[cfg(test)]
