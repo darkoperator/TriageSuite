@@ -435,21 +435,32 @@ export function historyList(r: MockRecords, kind: string | null, id: string | nu
   return page(all, limit, offset);
 }
 
-/** An account named in the `UserName` column, and an address in `SourceIp`, of row `rowId`. */
+/**
+ * The candidates row `rowId` offers, in column order: the account named in `UserName` (`DOMAIN\name` split at the last
+ * backslash, as the engine splits it), the address in `SourceIp`, and `RemoteHost` as an IOC of the type its value
+ * reads as (none when it reads as none).
+ */
 function rowCandidates(r: MockRecords, rows: Rows, rowId: number): Candidate[] {
   const facts = rows.facts(rowId) ?? fail("not_found", `no row ${rowId}`);
   const cell = (name: string) => facts.cells.find(([n]) => n === name)?.[1] ?? null;
   const out: Candidate[] = [];
   const user = cell("UserName");
   if (user) {
-    const existing = r.accounts.find((a) => !a.deleted && a.name.toLowerCase() === user.toLowerCase());
-    out.push({ kind: "account", ioc_type: null, value: user, domain: null, sid: null, column: "UserName", existing_id: existing?.id ?? null });
+    const at = user.lastIndexOf("\\");
+    const [domain, name] = at < 0 ? [null, user] : [user.slice(0, at) || null, user.slice(at + 1)];
+    const existing = r.accounts.find(
+      (a) => !a.deleted && asciiFold(a.name) === asciiFold(name) && (a.domain === null ? null : asciiFold(a.domain)) === (domain === null ? null : asciiFold(domain)),
+    );
+    out.push({ kind: "account", ioc_type: null, value: name, domain, sid: null, column: "UserName", existing_id: existing?.id ?? null });
   }
-  const ip = cell("SourceIp");
-  if (ip) {
-    const existing = r.iocs.find((i) => !i.deleted && i.ioc_type === "ip" && i.value === ip);
-    out.push({ kind: "ioc", ioc_type: "ip", value: ip, domain: null, sid: null, column: "SourceIp", existing_id: existing?.id ?? null });
-  }
+  const ioc = (column: string, ioc_type: IocType | null, value: string | null) => {
+    if (!value || ioc_type === null) return;
+    const existing = r.iocs.find((i) => !i.deleted && i.ioc_type === ioc_type && asciiFold(i.value) === asciiFold(value));
+    out.push({ kind: "ioc", ioc_type, value, domain: null, sid: null, column, existing_id: existing?.id ?? null });
+  };
+  ioc("SourceIp", "ip", cell("SourceIp"));
+  const remote = cell("RemoteHost");
+  ioc("RemoteHost", remote === null ? null : guessIocType(remote), remote);
   return out;
 }
 
@@ -489,15 +500,23 @@ export function entryCandidates(
   r: MockRecords, rows: Rows, entryId: number, limit: number, after: CandidateKey | null,
 ): Listing<Candidate> {
   entryGet(r, entryId);
-  const out: Candidate[] = [];
+  // The `limit + 1` smallest keys past `after` seen so far, in key order, each as the first row to offer it wrote it: a
+  // read holds its page and one more, however many the entry's rows name. A key once let go is never taken back, since
+  // every key kept is smaller.
+  const kept: Candidate[] = [];
   for (const ev of r.evidence.get(entryId) ?? []) {
     if (rows.facts(ev.row_id) === null) continue;
     for (const c of rowCandidates(r, rows, ev.row_id)) {
-      if (!out.some((o) => compareKeys(o, c) === 0)) out.push(c);
+      if (after !== null && compareKeys(c, after) <= 0) continue;
+      let at = kept.length;
+      while (at > 0 && compareKeys(kept[at - 1], c) > 0) at--;
+      if (at > 0 && compareKeys(kept[at - 1], c) === 0) continue;
+      if (at > limit) continue;
+      kept.splice(at, 0, c);
+      if (kept.length > limit + 1) kept.pop();
     }
   }
-  const past = out.sort(compareKeys).filter((c) => after === null || compareKeys(c, after) > 0);
-  return page(past, limit, 0);
+  return { items: kept.slice(0, limit), truncated: kept.length > limit };
 }
 
 /** Every IOC type in S4's order (the engine's `IocType::ALL`). */

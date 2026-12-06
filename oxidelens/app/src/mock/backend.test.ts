@@ -30,7 +30,7 @@ import { MAX_HIGHLIGHTS } from "../contract/generated/limits";
 import {
   HOSTILE, HOSTILE_RECORD, HAYABUSA_COLUMNS, HAYABUSA_FIRST_ID, EVENT_COLUMNS, EVENT_ROWS, eventRows, hayabusaRows,
 } from "./generated";
-import { hostsSeenOrder } from "./records";
+import { attachRows, entryCandidates, hostsSeenOrder, seedRecords, type RowFacts, type Rows } from "./records";
 import { FIXTURES } from "../test/fixtures";
 
 const apiCommands = [...apiSource.matchAll(/\bcall(?:<[^(]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
@@ -713,31 +713,53 @@ describe("the case record", () => {
     expect(await rejection(mockCall("entry_status", { id: 4, status: "reviewed" }))).toMatchObject({ code: "refused" });
   });
 
-  it("pages_an_entrys_candidates_by_key_as_the_engine_does", async () => {
-    await open();
-    const [made] = await mockCall<PromoteOutcome[]>("rows_promote", { rows: [3] });
-    const entryId = made.entry_id!;
-    await mockCall("rows_attach", { entryId, rows: Array.from({ length: 40 }, (_, i) => 10 + i) });
-    const read = (limit: number, after: CandidateKey | null) =>
-      mockCall<Listing<Candidate>>("entry_candidates", { ...q("cand"), entryId, limit, after });
-    const all = await read(1000, null);
+  it("pages_an_entrys_candidates_by_key_as_the_engine_does", () => {
+    // Rows of three kinds of value, spelled in mixed case, attached to E-3 in this order. Keys: accounts before IOCs,
+    // IOC types in S4's order (ip, domain, …, url), each by its ASCII-folded bytes (`bob` before `Zed`, and
+    // `198.51.100.10` before `198.51.100.2`), each record once as the first row to name it spells it.
+    const cells: Record<number, Record<string, string>> = {
+      100: { UserName: "ACME\\Zed", SourceIp: "203.0.113.9", RemoteHost: "Mail.Acme.local" },
+      101: { UserName: "bob", SourceIp: "198.51.100.2", RemoteHost: "http://x.acme.local/a" },
+      102: { UserName: "acme\\zed", SourceIp: "198.51.100.10", RemoteHost: "mail.acme.local" },
+      103: { UserName: "Alice", RemoteHost: "WS01.acme.local" },
+    };
+    const facts = (id: number): RowFacts | null =>
+      id in cells || id === 7 || id === 12
+        ? { relation: "mock_events", host: null, time: null, summary: `row ${id}`, cells: Object.entries(cells[id] ?? {}) }
+        : null;
+    const rows: Rows = { facts, all: () => [] };
+    const r = seedRecords(rows, "analyst01", []);
+    attachRows(r, rows, 3, [100, 101, 102, 103], "analyst01");
+    const key = (c: Candidate) => [c.kind, c.ioc_type, c.value, c.domain];
+    const expected = [
+      ["account", null, "Alice", null],
+      ["account", null, "bob", null],
+      ["account", null, "Zed", "ACME"],
+      ["ioc", "ip", "198.51.100.10", null],
+      ["ioc", "ip", "198.51.100.2", null],
+      ["ioc", "ip", "203.0.113.9", null],
+      ["ioc", "domain", "Mail.Acme.local", null],
+      ["ioc", "domain", "WS01.acme.local", null],
+      ["ioc", "url", "http://x.acme.local/a", null],
+    ];
+    const all = entryCandidates(r, rows, 3, 100, null);
+    expect(all.items.map(key)).toEqual(expected);
     expect(all.truncated).toBe(false);
-    expect(all.items.length).toBeGreaterThan(3);
-    // Accounts before IOCs, each kind by its value, ASCII case ignored.
-    const kinds = all.items.map((c) => c.kind);
-    expect(kinds).toEqual([...kinds].sort((a, b) => (a === b ? 0 : a === "account" ? -1 : 1)));
-    // A page at a time, each after the last key of the page before it, gives the same list, each once.
-    const paged: Candidate[] = [];
-    let after: CandidateKey | null = null;
-    for (;;) {
-      const got = await read(2, after);
-      paged.push(...got.items);
-      if (!got.truncated) break;
-      const last = got.items[got.items.length - 1];
-      // Sent back spelled otherwise: the key is folded where it is read.
-      after = { kind: last.kind, ioc_type: last.ioc_type, value: last.value.toUpperCase(), domain: last.domain };
+    // A page at a time, each after the last key of the page before it sent back spelled otherwise (folded where it is
+    // read): the same sequence, each once, `truncated` on every page but the last.
+    for (const size of [1, 2, 4]) {
+      const paged: unknown[][] = [];
+      let after: CandidateKey | null = null;
+      for (;;) {
+        const got = entryCandidates(r, rows, 3, size, after);
+        paged.push(...got.items.map(key));
+        expect(got.truncated, `size ${size}`).toBe(paged.length < expected.length);
+        if (!got.truncated) break;
+        const last = got.items[got.items.length - 1];
+        after = { kind: last.kind, ioc_type: last.ioc_type, value: last.value.toUpperCase(), domain: last.domain?.toLowerCase() ?? null };
+      }
+      expect(paged, `size ${size}`).toEqual(expected);
     }
-    expect(paged).toEqual(all.items);
   });
 
   it("an export is a job, and ioc_sightings is a cancellable read", async () => {
