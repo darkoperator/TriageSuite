@@ -21,7 +21,8 @@ use crate::case::Case;
 use crate::catalog;
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
-use crate::query::{check_offset, MAX_LIMIT};
+use crate::query::MAX_LIMIT;
+use crate::view::{with_commas, MAX_ACTION_ROWS};
 use duckdb::{params, Connection};
 use std::collections::HashSet;
 
@@ -233,6 +234,12 @@ fn record_key(c: &Candidate) -> RecordKey {
     )
 }
 
+/// The furthest an entry's candidates page: `entry_candidates` refuses an
+/// `offset` past this (`MAX_ACTION_ROWS`, ruling S10's bound on one
+/// action). It bounds what one call keeps, which is a key for each record
+/// before the page and the page itself, whatever the size of the entry.
+pub const MAX_CANDIDATE_OFFSET: u64 = MAX_ACTION_ROWS as u64;
+
 /// The candidates every evidence row of entry `entry_id` offers (deleted
 /// or not, as `evidence` lists them), each record once: the rows in the
 /// order they were attached (then by row id), each row's candidates in
@@ -240,25 +247,39 @@ fn record_key(c: &Candidate) -> RecordKey {
 /// kind and type, value and domain, ASCII case ignored, as `offer`
 /// compares them) left out, so the closest row to the start names it. The
 /// page is the `limit` candidates after the first `offset` of that order.
+///
 /// The row ids are read a page of `MAX_LIMIT` at a time, and reading stops
 /// once `offset` and `limit` candidates and one more are found, which sets
 /// `truncated`. The rows before the page are read too, since a record is
-/// offered at its first row only, but of their candidates only the
-/// record's key (`record_key`) is kept, to leave out a later offer of it:
-/// the candidates held are the page's `limit` and one, and only those are
-/// looked up for their `existing_id`. A row the case does not know offers
-/// nothing. A case without the record tables has none. Read only.
-/// `NotFound` for an unknown entry; `Invalid` for a `limit` of 0 or over
-/// `MAX_LIMIT`, or an `offset` over `i64::MAX`.
+/// offered at its first row only (candidates are parsed and validated
+/// here, not in SQL, so SQL cannot pick them out). Of their candidates only
+/// the record's key (`record_key`) is kept, to leave out a later offer of
+/// it. Each key kept is a record skipped or one on the page, so a call
+/// keeps at most `offset` keys and `limit` and one candidates, and
+/// `offset` is at most `MAX_CANDIDATE_OFFSET`: the bound is the request's,
+/// never the entry's. Only the page's candidates are looked up for their
+/// `existing_id`. A row the case does not know offers nothing. A case
+/// without the record tables has none. Read only. `NotFound` for an
+/// unknown entry; `Invalid` for a `limit` of 0 or over `MAX_LIMIT`, or an
+/// `offset` over `MAX_CANDIDATE_OFFSET`.
 pub fn entry_candidates(
     case: &Case,
     entry_id: i64,
     limit: u32,
     offset: u64,
 ) -> Result<Listing<Candidate>> {
+    #[cfg(feature = "test-support")]
+    CANDIDATES_HELD.with(|n| n.set(None));
     check_limit(limit)?;
-    check_offset(offset)?;
+    if offset > MAX_CANDIDATE_OFFSET {
+        return Err(EngineError::Invalid(format!(
+            "an entry's candidates page from at most offset {}, not {offset}",
+            with_commas(u128::from(MAX_CANDIDATE_OFFSET))
+        )));
+    }
     if !has_records(case) {
+        #[cfg(feature = "test-support")]
+        CANDIDATES_HELD.with(|n| n.set(Some(CandidatesHeld::default())));
         return Ok(Listing {
             items: Vec::new(),
             truncated: false,
@@ -267,23 +288,17 @@ pub fn entry_candidates(
     let conn = case.conn();
     read_stored(conn, entry_id)?;
     let wanted = usize::try_from(fetch_limit(limit)).unwrap_or(usize::MAX);
-    let page = |mut fetched: Vec<Candidate>| -> Result<Listing<Candidate>> {
-        #[cfg(feature = "test-support")]
-        CANDIDATES_HELD.with(|n| n.set(Some(fetched.len())));
-        name_existing(case, &mut fetched)?;
-        Ok(Listing::from_fetched(fetched, limit))
-    };
     let mut stmt = conn.prepare(
         "SELECT row_id FROM ox.evidence WHERE entry_id = ? \
          ORDER BY attached_at, row_id LIMIT ? OFFSET ?",
     )?;
-    // Every record offered so far, by key; the candidates themselves only
-    // from `offset` on.
+    // Every record offered so far, by key: at most `offset` skipped and
+    // the page's. The candidates themselves only from `offset` on.
     let mut seen: HashSet<RecordKey> = HashSet::new();
     let mut skipped: u64 = 0;
     let mut out: Vec<Candidate> = Vec::new();
     let mut read: u64 = 0;
-    loop {
+    'rows: loop {
         let rows: Vec<i64> = stmt
             .query_map(params![entry_id, MAX_LIMIT, read], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;
@@ -303,31 +318,51 @@ pub fn entry_candidates(
                 }
                 out.push(c);
                 if out.len() >= wanted {
-                    return page(out);
+                    break 'rows;
                 }
             }
         }
         if rows.len() < MAX_LIMIT as usize {
-            return page(out);
+            break;
         }
         read += u64::try_from(rows.len()).unwrap_or(u64::MAX);
     }
+    #[cfg(feature = "test-support")]
+    CANDIDATES_HELD.with(|n| {
+        n.set(Some(CandidatesHeld {
+            keys: seen.len(),
+            candidates: out.len(),
+        }))
+    });
+    drop(seen);
+    name_existing(case, &mut out)?;
+    Ok(Listing::from_fetched(out, limit))
+}
+
+/// What one `entry_candidates` call kept at its largest (test-support).
+#[cfg(feature = "test-support")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CandidatesHeld {
+    /// Record keys, for leaving out later offers of a record.
+    pub keys: usize,
+    /// Whole candidates: the page's.
+    pub candidates: usize,
 }
 
 #[cfg(feature = "test-support")]
 thread_local! {
-    /// How many candidates the last `entry_candidates` on this thread
-    /// held when it returned. Per thread, so tests running at once do not
-    /// see each other's.
-    static CANDIDATES_HELD: std::cell::Cell<Option<usize>> =
+    /// What the last `entry_candidates` on this thread kept. Per thread,
+    /// so tests running at once do not see each other's.
+    static CANDIDATES_HELD: std::cell::Cell<Option<CandidatesHeld>> =
         const { std::cell::Cell::new(None) };
 }
 
-/// How many candidates the last `entry_candidates` on this thread held
-/// when it returned its page: at most its `limit` and one, whatever its
-/// `offset`. `None` before the first. Built only with `test-support`.
+/// What the last `entry_candidates` on this thread kept when it had read
+/// what it needed: at most `offset` and `limit` and one keys, and `limit`
+/// and one candidates. `None` before the first call and after one that was
+/// refused. Built only with `test-support`.
 #[cfg(feature = "test-support")]
-pub fn entry_candidates_held() -> Option<usize> {
+pub fn entry_candidates_held() -> Option<CandidatesHeld> {
     CANDIDATES_HELD.with(std::cell::Cell::get)
 }
 

@@ -599,13 +599,17 @@ fn entry_candidates_pages() {
     assert!(oxl_engine::entry_candidates(&case, entry, 100, u64::MAX).is_err());
 }
 
-/// A small page at a large offset holds only that page: the candidates
-/// before it are read (a record is offered at its first row only) but only
-/// their keys are kept, so the later repeats of `user000` to `user029`
-/// still stay out. A page past the end holds nothing at all. The page's
-/// records, and only those, are named by the record the case has.
+/// What one call keeps is bounded by its request, never by the entry: the
+/// candidates before the page are read (a record is offered at its first
+/// row only) but only their keys are kept, each a record skipped or one on
+/// the page, so the later repeats of `user000` to `user029` still stay out
+/// and the keys are at most `offset + limit + 1`; whole candidates are the
+/// page's alone. An offset past `MAX_CANDIDATE_OFFSET` is refused, which
+/// caps the keys whatever the entry holds. The page's records, and only
+/// those, are named by the record the case has.
 #[test]
-fn entry_candidates_hold_one_page_at_any_offset() {
+fn entry_candidates_keep_the_page_and_a_key_per_record_before_it() {
+    use oxl_engine::{entry_candidates, entry_candidates_held, CandidatesHeld};
     let d = tempfile::tempdir().unwrap();
     let distinct: Vec<String> = (0..120).map(|i| format!(r"ACME\user{i:03}")).collect();
     let again: Vec<String> = (0..30).map(|i| format!(r"acme\USER{i:03}")).collect();
@@ -637,25 +641,43 @@ fn entry_candidates_hold_one_page_at_any_offset() {
     )
     .unwrap()
     .id;
+    let held = |keys, candidates| Some(CandidatesHeld { keys, candidates });
 
-    // Offset 115, limit 3: user115 to user117, and one more for `truncated`.
-    let page = oxl_engine::entry_candidates(&case, entry, 3, 115).unwrap();
-    assert_eq!(oxl_engine::entry_candidates_held(), Some(4));
+    // Offset 115, limit 3: user115 to user117, and one more for
+    // `truncated`; 115 keys skipped and the 4 held.
+    let page = entry_candidates(&case, entry, 3, 115).unwrap();
+    assert_eq!(entry_candidates_held(), held(119, 4));
     let values: Vec<&str> = page.items.iter().map(|c| c.value.as_str()).collect();
     assert_eq!(values, ["user115", "user116", "user117"]);
     assert!(page.truncated);
     let named: Vec<Option<i64>> = page.items.iter().map(|c| c.existing_id).collect();
     assert_eq!(named, [None, None, Some(known)]);
 
-    // The last page: two left, the repeats never offered again.
-    let last = oxl_engine::entry_candidates(&case, entry, 3, 118).unwrap();
-    assert_eq!(oxl_engine::entry_candidates_held(), Some(2));
+    // The last page: two left, the 30 repeats never offered again.
+    let last = entry_candidates(&case, entry, 3, 118).unwrap();
+    assert_eq!(entry_candidates_held(), held(120, 2));
     assert_eq!(last.items.len(), 2);
     assert!(!last.truncated);
 
-    // A large offset, far past the 120: nothing held, nothing returned.
-    let past = oxl_engine::entry_candidates(&case, entry, 3, 1_000_000_000).unwrap();
-    assert_eq!(oxl_engine::entry_candidates_held(), Some(0));
+    // The largest offset allowed, far past the 120: every record's key
+    // (fewer than the offset), no candidate, nothing returned.
+    let max = oxl_engine::MAX_CANDIDATE_OFFSET;
+    let past = entry_candidates(&case, entry, 3, max).unwrap();
+    assert_eq!(entry_candidates_held(), held(120, 0));
     assert!(past.items.is_empty());
     assert!(!past.truncated);
+
+    // One past it is refused, and the counter says nothing was read.
+    let e = entry_candidates(&case, entry, 3, max + 1).unwrap_err();
+    assert_eq!(e.code(), "invalid", "{e}");
+    assert_eq!(entry_candidates_held(), None);
+
+    // A case without the record tables answers none and says so; the
+    // counter is not the earlier call's.
+    entry_candidates(&case, entry, 3, 0).unwrap();
+    assert_eq!(entry_candidates_held(), held(4, 4));
+    let old = d.path().join("old.case.duckdb");
+    let old = Case::create_at_format_2(&old, "Old", &analyst()).unwrap();
+    assert!(entry_candidates(&old, 1, 3, 0).unwrap().items.is_empty());
+    assert_eq!(entry_candidates_held(), held(0, 0));
 }
