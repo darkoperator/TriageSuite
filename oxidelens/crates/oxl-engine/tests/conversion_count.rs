@@ -241,3 +241,16 @@ fn a_negative_stored_count_is_internal() {
     assert!(e.to_string().contains("evtxtriage_events"), "{e}");
     drop((case, d));
 }
+
+/// A damaged count (a sum below zero) is reported as one sentence: the
+/// message's two halves are joined by one space, not by the indentation of
+/// the source line it was continued on.
+#[test]
+fn the_conversion_error_reads_as_one_sentence() {
+    let (_d, case) = loaded();
+    // Executed for its effect; the count it answers is not read.
+    let _ = case.scalar_text("UPDATE ox.conversion_count SET failures = -failures");
+    let e = conversion_counts(&case).unwrap_err().to_string();
+    assert!(e.contains("sums to -1"), "{e}");
+    assert!(!e.contains("  "), "{e:?}");
+}

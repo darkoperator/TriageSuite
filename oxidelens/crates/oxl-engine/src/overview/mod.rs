@@ -1084,6 +1084,23 @@ fn tool_rows(facts: &Facts, names: Vec<String>) -> Vec<ToolRow> {
         .collect()
 }
 
+#[cfg(feature = "test-support")]
+thread_local! {
+    /// How many relations' views the last `host_marks` on this thread
+    /// read. Per thread, so tests running at once do not see each other's.
+    static MARKED_RELATIONS_READ: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// How many relations' views the last host card read on this thread
+/// (`host_cards`, `host_cards_within`) read for its mark counts: the
+/// relations holding a marked row, never every relation. `None` before
+/// the first. Built only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn host_marks_relations_read() -> Option<usize> {
+    MARKED_RELATIONS_READ.with(std::cell::Cell::get)
+}
+
 /// Each of the `kept` hosts' marked rows in the views of the relations with
 /// a host column, keyed by the host as the rows spell it, in one aggregate
 /// statement (final review I7).
@@ -1097,6 +1114,8 @@ fn tool_rows(facts: &Facts, names: Vec<String>) -> Vec<ToolRow> {
 /// kept host and mark.
 fn host_marks(case: &Case, kept: &[String]) -> Result<BTreeMap<String, HostMarks>> {
     let mut out: BTreeMap<String, HostMarks> = BTreeMap::new();
+    #[cfg(feature = "test-support")]
+    MARKED_RELATIONS_READ.with(|n| n.set(Some(0)));
     if kept.is_empty() {
         return Ok(out);
     }
@@ -1119,6 +1138,8 @@ fn host_marks(case: &Case, kept: &[String]) -> Result<BTreeMap<String, HostMarks
         ))?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<std::result::Result<_, _>>()?;
+    #[cfg(feature = "test-support")]
+    MARKED_RELATIONS_READ.with(|n| n.set(Some(relations.len())));
     if relations.is_empty() {
         return Ok(out);
     }

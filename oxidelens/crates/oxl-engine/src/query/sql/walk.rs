@@ -28,12 +28,12 @@ const ALLOWED_SCHEMAS: [&str; 4] = ["main", "ox", "information_schema", "pg_cata
 const REFUSED_PREFIXES: [&str; 3] = ["read_", "parquet_", "arrow_scan"];
 
 /// Functions no call may name, in any position, besides `REFUSED_PREFIXES`:
-/// they read files, the environment or the instance's settings, run a
-/// statement hidden in a value, touch a sequence, or change the instance's
-/// state. A table function is already refused by the allowlist; these are
-/// refused by name as well so that a scalar of the same name, now or after
-/// an upgrade, is refused too.
-const REFUSED_FUNCTIONS: [&str; 17] = [
+/// they read files, the environment or the instance's settings, secrets or
+/// extensions, run a statement hidden in a value, touch a sequence, or
+/// change the instance's state. A table function is already refused by the
+/// allowlist; these are refused by name as well so that a scalar of the
+/// same name, now or after an upgrade, is refused too.
+const REFUSED_FUNCTIONS: [&str; 20] = [
     "nextval",
     "currval",
     "getenv",
@@ -51,7 +51,16 @@ const REFUSED_FUNCTIONS: [&str; 17] = [
     "disable_profiling",
     "checkpoint",
     "force_checkpoint",
+    "duckdb_settings",
+    "duckdb_secrets",
+    "duckdb_extensions",
 ];
+
+/// Relations no query may name, under any qualifier or none: DuckDB's own
+/// views over what `REFUSED_FUNCTIONS` refuses. `pg_settings` is
+/// `pg_catalog`'s view of `duckdb_settings()`: every setting of the
+/// instance, paths under the OS user's profile among them.
+const REFUSED_RELATIONS: [&str; 1] = ["pg_settings"];
 
 /// DuckDB's `query_location` of a node it has no position for.
 const NO_LOCATION: u64 = u64::MAX;
@@ -191,6 +200,13 @@ fn reaches_outside(node: &Value) -> Option<(String, Option<u64>)> {
                     }
                 }
                 Some("BASE_TABLE") => {
+                    let table = fields.get("table_name").and_then(Value::as_str);
+                    if let Some(table) = table.filter(|t| is_refused_relation(t)) {
+                        return refuse(format!(
+                            "a query may not read {}: it reaches outside the case",
+                            table.to_ascii_lowercase()
+                        ));
+                    }
                     if let Some(why) = foreign_table(fields, "table_name") {
                         return refuse(why);
                     }
@@ -371,6 +387,13 @@ fn is_refused_call(name: &str) -> bool {
         || REFUSED_FUNCTIONS.contains(&name.as_str())
 }
 
+/// `name` (any case) is on `REFUSED_RELATIONS`.
+fn is_refused_relation(name: &str) -> bool {
+    REFUSED_RELATIONS
+        .iter()
+        .any(|r| r.eq_ignore_ascii_case(name))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -541,6 +564,23 @@ mod tests {
         }
     }
 
+    /// Every refused relation is a view the pinned DuckDB has, so the list
+    /// is not refusing names that mean nothing.
+    #[test]
+    fn refused_relations_are_views() {
+        let conn = Connection::open_in_memory().unwrap();
+        for name in REFUSED_RELATIONS {
+            let n: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM duckdb_views() WHERE view_name = ?",
+                    [name],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert!(n > 0, "{name}");
+        }
+    }
+
     fn refused(sql: &str) -> bool {
         the_select(sql).map_err(|e| e.code()).err() == Some("invalid")
     }
@@ -570,6 +610,38 @@ mod tests {
         assert!(refused("select getenv('PATH')"));
         assert!(refused("select main.current_setting('secret_directory')"));
         assert!(refused("select write_log('x')"));
+    }
+
+    /// The instance's settings, secrets and extensions are refused by the
+    /// walk, naming what was refused, however the query reaches them: the
+    /// app's instance, which the agent's SQL reaches, has no lockdown.
+    #[test]
+    fn settings_functions_are_refused() {
+        for (bad, name) in [
+            ("SELECT * FROM duckdb_settings()", "duckdb_settings"),
+            ("SELECT * FROM pg_catalog.pg_settings", "pg_settings"),
+            ("SELECT * FROM duckdb_secrets()", "duckdb_secrets"),
+            ("SELECT * FROM duckdb_extensions()", "duckdb_extensions"),
+            // The same, reached by other spellings.
+            ("SELECT * FROM pg_settings", "pg_settings"),
+            ("SELECT * FROM system.pg_catalog.PG_SETTINGS", "pg_settings"),
+            (
+                "SELECT 1 WHERE EXISTS (SELECT 1 FROM \"pg_settings\")",
+                "pg_settings",
+            ),
+            ("SELECT duckdb_settings()", "duckdb_settings"),
+            ("SELECT main.Duckdb_Secrets()", "duckdb_secrets"),
+        ] {
+            let refusal = admit(bad).unwrap().unwrap_err();
+            assert!(refusal.message.contains(name), "{bad}: {refusal:?}");
+        }
+        // A column or alias of the name is no read of the relation.
+        for fine in [
+            "SELECT 1 AS pg_settings",
+            "SELECT pg_settings FROM (SELECT 1 AS pg_settings) AS t",
+        ] {
+            the_select(fine).unwrap_or_else(|e| panic!("{fine}: {e}"));
+        }
     }
 
     #[test]
@@ -690,7 +762,7 @@ mod tests {
             "select * from ox.source",
             "select * from OX.Source",
             "select * from information_schema.tables",
-            "select * from pg_catalog.pg_settings",
+            "select * from pg_catalog.pg_tables",
             "select * from system.main.duckdb_tables",
             "select * from system.duckdb_databases",
         ] {

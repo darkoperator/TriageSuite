@@ -7,10 +7,10 @@ mod common;
 use common::{analyst, n};
 use duckdb::types::Value;
 use oxl_engine::{
-    count_view, coverage, coverage_tested, host_cards, host_cards_within, load_file, load_run,
-    mark_suspicious, relation, set_primary_time, upsert_host, Case, Coverage, CoverageRow,
-    FileOptions, GridState, HostCard, HostCell, HostSpec, RelationKind, RunState, ScanEvent,
-    TimeSemantics,
+    count_view, coverage, coverage_tested, host_cards, host_cards_within,
+    host_marks_relations_read, load_file, load_run, mark_suspicious, relation, set_primary_time,
+    upsert_host, Case, Coverage, CoverageRow, FileOptions, GridState, HostCard, HostCell, HostSpec,
+    RelationKind, RunState, ScanEvent, TimeSemantics,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
@@ -479,6 +479,37 @@ fn card_marks_count_the_kept_hosts_active_marked_rows() {
     let cards = cards_of(&case, "UTC");
     assert_eq!(marks(&cards, "WS01"), (0, 0, 0));
     assert_eq!(marks(&cards, "SRV01"), (1, 0, 0));
+}
+
+/// Final review I7, the part a count cannot show: the card marks read only
+/// the relations holding a marked row (here `evtxtriage_events` and
+/// `mftriage_mft`), never every relation with a host column (a second run
+/// adds several), so the cost follows the marks and not the size of the
+/// case.
+#[test]
+fn host_marks_reads_only_marked_relations() {
+    let (d, mut case) = attention_case();
+    // More relations with a host column, none of them marked.
+    load_run(
+        &mut case,
+        &oxl_fixtures::candidate_sources_run(&d.path().join("more")),
+        &analyst(),
+    )
+    .unwrap();
+    let with_host = n(
+        &case,
+        "SELECT count(*) FROM ox.relation WHERE host_column IS NOT NULL",
+    );
+    assert!(with_host > 2, "the fixture has {with_host} relations");
+    let first = |relation: &str| n(&case, &format!("SELECT min(_ox_row) FROM {relation}"));
+    let marked = [
+        first("evtxtriage_events"),
+        first("evtxtriage_events") + 1,
+        first("mftriage_mft"),
+    ];
+    mark_suspicious(&mut case, &marked, &analyst()).unwrap();
+    cards_of(&case, "UTC");
+    assert_eq!(host_marks_relations_read(), Some(2));
 }
 
 #[test]

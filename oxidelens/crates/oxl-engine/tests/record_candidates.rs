@@ -515,7 +515,7 @@ fn candidates_cover_evidence_past_the_first_hundred() {
     let late = account("late", Some("ACME"), None, "UserName");
     assert!(!early.contains(&late), "{early:?}");
 
-    let all = oxl_engine::entry_candidates(&case, entry, oxl_engine::MAX_LIMIT).unwrap();
+    let all = oxl_engine::entry_candidates(&case, entry, oxl_engine::MAX_LIMIT, 0).unwrap();
     assert_eq!(
         all.items,
         vec![
@@ -524,7 +524,7 @@ fn candidates_cover_evidence_past_the_first_hundred() {
         ]
     );
     assert!(!all.truncated);
-    let one = oxl_engine::entry_candidates(&case, entry, 1).unwrap();
+    let one = oxl_engine::entry_candidates(&case, entry, 1, 0).unwrap();
     assert_eq!(
         one.items,
         vec![account("early", Some("ACME"), None, "UserName")]
@@ -532,17 +532,69 @@ fn candidates_cover_evidence_past_the_first_hundred() {
     assert!(one.truncated);
     // Exactly as many as there are: not truncated.
     assert!(
-        !oxl_engine::entry_candidates(&case, entry, 2)
+        !oxl_engine::entry_candidates(&case, entry, 2, 0)
             .unwrap()
             .truncated
     );
     // The page rule every listing shares, and an entry the case lacks.
-    assert!(oxl_engine::entry_candidates(&case, entry, 0).is_err());
-    assert!(oxl_engine::entry_candidates(&case, entry, oxl_engine::MAX_LIMIT + 1).is_err());
+    assert!(oxl_engine::entry_candidates(&case, entry, 0, 0).is_err());
+    assert!(oxl_engine::entry_candidates(&case, entry, oxl_engine::MAX_LIMIT + 1, 0).is_err());
     assert_eq!(
-        oxl_engine::entry_candidates(&case, entry + 1_000, 10)
+        oxl_engine::entry_candidates(&case, entry + 1_000, 10, 0)
             .unwrap_err()
             .code(),
         "not_found"
     );
+}
+
+/// An entry's candidates page by `offset` as every listing does: of 150
+/// evidence rows naming 120 distinct accounts (rows 121 to 150 repeat the
+/// first 30, in another case), the pages at 0, 100 and 200 hold 100, 20 and
+/// 0, in the order the rows were attached, and only the first is
+/// `truncated`. A record a later row offers again is left out of every
+/// page, not only the page its first row is on.
+#[test]
+fn entry_candidates_pages() {
+    let d = tempfile::tempdir().unwrap();
+    let distinct: Vec<String> = (0..120).map(|i| format!(r"ACME\user{i:03}")).collect();
+    let again: Vec<String> = (0..30).map(|i| format!(r"acme\USER{i:03}")).collect();
+    let names: Vec<&str> = distinct.iter().chain(&again).map(String::as_str).collect();
+    assert_eq!(names.len(), 150);
+    let run = oxl_fixtures::ws01_user_names_run(&d.path().join("run"), &names);
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(&mut case, &run, &analyst()).unwrap();
+    let first = n(&case, "select min(_ox_row) from evtxtriage_events");
+    let rows: Vec<i64> = (first..first + 150).collect();
+    let entry = oxl_engine::new_entry(
+        &mut case,
+        &oxl_engine::EntryEdit {
+            title: Some("logons".into()),
+            ..Default::default()
+        },
+        &analyst(),
+    )
+    .unwrap()
+    .id;
+    oxl_engine::attach_rows(&mut case, entry, &rows, &analyst()).unwrap();
+
+    let page = |offset: u64| oxl_engine::entry_candidates(&case, entry, 100, offset).unwrap();
+    let values =
+        |items: &[Candidate]| -> Vec<String> { items.iter().map(|c| c.value.clone()).collect() };
+    let expected = |range: std::ops::Range<usize>| -> Vec<String> {
+        range.map(|i| format!("user{i:03}")).collect()
+    };
+    let (p0, p1, p2) = (page(0), page(100), page(200));
+    assert_eq!(
+        (p0.items.len(), p1.items.len(), p2.items.len()),
+        (100, 20, 0)
+    );
+    assert_eq!(
+        (p0.truncated, p1.truncated, p2.truncated),
+        (true, false, false)
+    );
+    assert_eq!(values(&p0.items), expected(0..100));
+    assert_eq!(values(&p1.items), expected(100..120));
+    // An offset past what any listing can hold is refused as every
+    // listing's is.
+    assert!(oxl_engine::entry_candidates(&case, entry, 100, u64::MAX).is_err());
 }

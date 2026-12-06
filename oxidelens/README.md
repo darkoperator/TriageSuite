@@ -534,12 +534,12 @@ no zone, as the same text without the `Z` (its `time_semantics` is
 it.
 
 What stays reachable beyond the case's own tables and views is DuckDB's own
-system views and settings: views such as `duckdb_databases` (by bare
-name), `information_schema` and `pg_catalog` (its
-`pg_settings` lists every setting). They return the instance's
-configuration, which includes the case file's full path and paths under the
-operating system user's profile. Like every query result, they come back
-only inside the untrusted wrapper.
+system views: views such as `duckdb_databases` (by bare name),
+`information_schema` and `pg_catalog`. They describe the instance, which
+includes the case file's full path. Its settings, secrets and extensions are
+refused by name (`current_setting`, `duckdb_settings`, `pg_settings`,
+`duckdb_secrets`, `duckdb_extensions`). Like every query result, what the
+system views return comes back only inside the untrusted wrapper.
 
 ## Still to come
 

@@ -467,7 +467,9 @@ pub fn entry_candidates(
     entry_id: i64,
     limit: u32,
 ) -> Result<Listing<Candidate>, CmdError> {
-    at.read(state, |c| oxl_engine::entry_candidates(c, entry_id, limit))
+    at.read(state, |c| {
+        oxl_engine::entry_candidates(c, entry_id, limit, 0)
+    })
 }
 
 /// Every IOC type with how many live IOCs it holds, in one read

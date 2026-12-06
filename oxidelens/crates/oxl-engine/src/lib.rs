@@ -64,7 +64,7 @@ pub use overview::{
     RunState, ToolRow,
 };
 #[cfg(feature = "test-support")]
-pub use overview::{coverage_tested, host_cards_within, ScanEvent};
+pub use overview::{coverage_tested, host_cards_within, host_marks_relations_read, ScanEvent};
 pub use query::{
     anchor_of, around, count, describe, describe_case, describe_on, find, find_row_ids,
     group_filter, groups, histogram, merged_rows, page, query_sql, query_sql_on, query_sql_within,

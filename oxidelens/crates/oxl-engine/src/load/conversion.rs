@@ -70,7 +70,8 @@ pub fn conversion_counts(case: &Case) -> Result<Vec<ConversionCount>> {
             // is a damaged case, reported rather than read as none.
             let failures = u64::try_from(failures).map_err(|_| {
                 EngineError::Internal(format!(
-                    "ox.conversion_count sums to {failures} for {relation}.{column};                      a count is never below zero"
+                    "ox.conversion_count sums to {failures} for {relation}.{column}; \
+                     a count is never below zero"
                 ))
             })?;
             Ok(ConversionCount {

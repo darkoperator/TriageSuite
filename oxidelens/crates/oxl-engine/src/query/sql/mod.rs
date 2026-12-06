@@ -37,13 +37,17 @@
 //!      `sniff_csv`, `query`, `query_table`, `json_execute_serialized_sql`,
 //!      `enable_logging`, `disable_logging`, `truncate_duckdb_logs`,
 //!      `write_log`, `enable_profiling`, `disable_profiling`, `checkpoint`,
-//!      `force_checkpoint`, `nextval`, `currval`. They read files, the
-//!      environment or a setting, hide a statement in a value, advance or
-//!      read a sequence (the case's id allocation, not its data), or change
-//!      the instance's state. A scalar of one of these names is refused like
-//!      the table function. The name is the parser's: quotes removed and any
-//!      schema or catalog qualifier apart, so `"NEXTVAL"(…)` and
-//!      `main.nextval(…)` are refused as `nextval(…)` is.
+//!      `force_checkpoint`, `nextval`, `currval`, `duckdb_settings`,
+//!      `duckdb_secrets`, `duckdb_extensions`. They read files, the
+//!      environment, a setting, the instance's secrets or its extensions,
+//!      hide a statement in a value, advance or read a sequence (the case's
+//!      id allocation, not its data), or change the instance's state. A
+//!      scalar of one of these names is refused like the table function.
+//!      The name is the parser's: quotes removed and any schema or catalog
+//!      qualifier apart, so `"NEXTVAL"(…)` and `main.nextval(…)` are
+//!      refused as `nextval(…)` is.
+//!    - It names the relation `pg_settings` (`pg_catalog`'s view of every
+//!      setting), under any qualifier or none, in any case.
 //!    - It names a table that is not the case's own. DuckDB answers a name
 //!      it cannot find with a replacement scan of the file that the whole
 //!      qualified name spells (`one.duckdb`, `main.csv`,
@@ -64,7 +68,8 @@
 //!          over it, superseded rows included, and is read the same way;
 //!        - `information_schema` and `pg_catalog`: DuckDB's read-only
 //!          catalog views. They describe the case's schema, and also the
-//!          instance: `pg_catalog.pg_settings` lists every setting.
+//!          instance (`pg_catalog.pg_settings`, which lists every setting,
+//!          is refused by name above).
 //!
 //!      Any other qualifier is refused rather than looked up. The catalog
 //!      and schema a `SHOW` or `DESCRIBE` lists are held to the same rule.
@@ -138,20 +143,21 @@
 //! What a query reaches, then: the case's tables and views by name (in
 //! `main`, `ox` and `src_<n>`), scalar functions, the allowed table
 //! functions, and DuckDB's own system views. That last group is wider than
-//! the case: the system views reached by bare name (`duckdb_databases`,
-//! `duckdb_settings` and the like are views, and the allowlist covers table
-//! functions only) and the `information_schema` and `pg_catalog` views
-//! (`pg_settings` lists every setting) return the instance's configuration,
-//! which includes the case file's full path and paths under the OS user's
-//! profile (the `secret_directory` setting, for one). `current_setting` is
-//! refused by name; the views are not. Whatever they return comes back
-//! inside the CLI's untrusted wrapper like every other result. Refusing the
-//! views by name is left for the step that adds the agent bridge.
+//! the case: the system views reached by bare name (`duckdb_databases` and
+//! the like are views, and the allowlist covers table functions only) and
+//! the `information_schema` and `pg_catalog` views describe the instance,
+//! which includes the case file's full path (`duckdb_databases`). Whatever
+//! they return comes back inside the CLI's untrusted wrapper like every
+//! other result.
 //!
 //! What a query does not reach: the catalog table functions
 //! (`duckdb_tables()` and the like; `describe` is how a caller learns the
-//! schema), any file's contents through a reader or a replacement scan (the
-//! case file's own bytes included), the network and the environment.
+//! schema), the instance's settings (`current_setting`, `duckdb_settings`,
+//! `pg_settings`, which hold paths under the OS user's profile, the
+//! `secret_directory` setting for one), its secrets and extensions (refused
+//! by name, since the app's instance, which the agent's SQL reaches, has no
+//! lockdown), any file's contents through a reader or a replacement scan
+//! (the case file's own bytes included), the network and the environment.
 //!
 //! On the locked path the case is attached as the default database, so the
 //! relations' views are in `main`, the case tables in `ox` and loaded data

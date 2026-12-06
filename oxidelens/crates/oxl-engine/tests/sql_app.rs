@@ -187,6 +187,33 @@ fn the_hostile_suite_is_refused_in_the_app() {
     );
 }
 
+/// The instance's settings (paths under the OS user's profile among them),
+/// secrets and extensions are refused by the walk on both paths, the error
+/// naming what was refused. The app's instance, which the agent's SQL
+/// reaches, holds no lockdown, so the walk is all that refuses them there.
+#[test]
+fn settings_functions_are_refused() {
+    let cases = [
+        ("SELECT * FROM duckdb_settings()", "duckdb_settings"),
+        ("SELECT * FROM pg_catalog.pg_settings", "pg_settings"),
+        ("SELECT * FROM duckdb_secrets()", "duckdb_secrets"),
+        ("SELECT * FROM duckdb_extensions()", "duckdb_extensions"),
+    ];
+    let (_d, case) = loaded();
+    for (sql, name) in cases {
+        let e = on(&case, sql).unwrap_err();
+        assert_eq!(e.code(), "invalid", "app: {sql}: {e}");
+        assert!(e.to_string().contains(name), "app: {sql}: {e}");
+    }
+    let path = case.path().to_path_buf();
+    drop(case);
+    for (sql, name) in cases {
+        let e = query_sql(&path, sql, 100, 0).unwrap_err();
+        assert_eq!(e.code(), "invalid", "locked: {sql}: {e}");
+        assert!(e.to_string().contains(name), "locked: {sql}: {e}");
+    }
+}
+
 /// DuckDB answers a name it cannot find with a scan of the file the whole
 /// qualified name spells; the app's instance has external access on, so
 /// every such name is refused before it runs.

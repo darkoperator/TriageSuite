@@ -21,7 +21,7 @@ use crate::case::Case;
 use crate::catalog;
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
-use crate::query::MAX_LIMIT;
+use crate::query::{check_offset, MAX_LIMIT};
 use duckdb::{params, Connection};
 
 /// A record the row names, for the analyst to link: an account or an IOC.
@@ -211,13 +211,22 @@ pub fn candidates(case: &Case, row_id: i64) -> Result<Vec<Candidate>> {
 /// `candidates`'s order, and a record a later row offers again (the same
 /// kind and type, value and domain, ASCII case ignored, as `offer`
 /// compares them) left out, so the closest row to the start names it. The
-/// row ids are read a page of `MAX_LIMIT` at a time, and reading stops
-/// once `limit` candidates and one more are found, which sets `truncated`.
-/// A row the case does not know offers nothing. A case without the record
-/// tables has none. Read only. `NotFound` for an unknown entry; `Invalid`
-/// for a `limit` of 0 or over `MAX_LIMIT`.
-pub fn entry_candidates(case: &Case, entry_id: i64, limit: u32) -> Result<Listing<Candidate>> {
+/// page is the `limit` candidates after the first `offset` of that order.
+/// The row ids are read a page of `MAX_LIMIT` at a time, and reading stops
+/// once `offset` and `limit` candidates and one more are found, which sets
+/// `truncated`; the candidates before the page are read too, since a record
+/// is offered at its first row only. A row the case does not know offers
+/// nothing. A case without the record tables has none. Read only.
+/// `NotFound` for an unknown entry; `Invalid` for a `limit` of 0 or over
+/// `MAX_LIMIT`, or an `offset` over `i64::MAX`.
+pub fn entry_candidates(
+    case: &Case,
+    entry_id: i64,
+    limit: u32,
+    offset: u64,
+) -> Result<Listing<Candidate>> {
     check_limit(limit)?;
+    check_offset(offset)?;
     if !has_records(case) {
         return Ok(Listing {
             items: Vec::new(),
@@ -226,16 +235,23 @@ pub fn entry_candidates(case: &Case, entry_id: i64, limit: u32) -> Result<Listin
     }
     let conn = case.conn();
     read_stored(conn, entry_id)?;
-    let wanted = usize::try_from(fetch_limit(limit)).unwrap_or(usize::MAX);
+    let skip = usize::try_from(offset).unwrap_or(usize::MAX);
+    let wanted = usize::try_from(fetch_limit(limit))
+        .unwrap_or(usize::MAX)
+        .saturating_add(skip);
+    let page = |mut out: Vec<Candidate>| {
+        let fetched = out.split_off(skip.min(out.len()));
+        Listing::from_fetched(fetched, limit)
+    };
     let mut stmt = conn.prepare(
         "SELECT row_id FROM ox.evidence WHERE entry_id = ? \
          ORDER BY attached_at, row_id LIMIT ? OFFSET ?",
     )?;
     let mut out: Vec<Candidate> = Vec::new();
-    let mut offset: u64 = 0;
+    let mut read: u64 = 0;
     loop {
         let rows: Vec<i64> = stmt
-            .query_map(params![entry_id, MAX_LIMIT, offset], |r| r.get(0))?
+            .query_map(params![entry_id, MAX_LIMIT, read], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;
         for &row in &rows {
             let offered = match candidates(case, row) {
@@ -246,14 +262,14 @@ pub fn entry_candidates(case: &Case, entry_id: i64, limit: u32) -> Result<Listin
             for c in offered {
                 offer(&mut out, Some(c));
                 if out.len() >= wanted {
-                    return Ok(Listing::from_fetched(out, limit));
+                    return Ok(page(out));
                 }
             }
         }
         if rows.len() < MAX_LIMIT as usize {
-            return Ok(Listing::from_fetched(out, limit));
+            return Ok(page(out));
         }
-        offset += u64::try_from(rows.len()).unwrap_or(u64::MAX);
+        read += u64::try_from(rows.len()).unwrap_or(u64::MAX);
     }
 }
 
