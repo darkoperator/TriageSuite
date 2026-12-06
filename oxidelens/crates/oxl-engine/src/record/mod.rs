@@ -32,6 +32,8 @@ pub use evidence::{
     attach_rows, detach_row, evidence, promote_rows, Evidence, EvidenceStanding, PromoteOutcome,
 };
 
+#[cfg(feature = "test-support")]
+pub use candidates::entry_candidates_held;
 pub use export::{export_report, export_timeline_csv, export_workbook};
 #[cfg(feature = "test-support")]
 pub use export::{

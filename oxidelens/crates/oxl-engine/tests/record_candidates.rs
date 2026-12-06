@@ -598,3 +598,64 @@ fn entry_candidates_pages() {
     // listing's is.
     assert!(oxl_engine::entry_candidates(&case, entry, 100, u64::MAX).is_err());
 }
+
+/// A small page at a large offset holds only that page: the candidates
+/// before it are read (a record is offered at its first row only) but only
+/// their keys are kept, so the later repeats of `user000` to `user029`
+/// still stay out. A page past the end holds nothing at all. The page's
+/// records, and only those, are named by the record the case has.
+#[test]
+fn entry_candidates_hold_one_page_at_any_offset() {
+    let d = tempfile::tempdir().unwrap();
+    let distinct: Vec<String> = (0..120).map(|i| format!(r"ACME\user{i:03}")).collect();
+    let again: Vec<String> = (0..30).map(|i| format!(r"acme\USER{i:03}")).collect();
+    let names: Vec<&str> = distinct.iter().chain(&again).map(String::as_str).collect();
+    let run = oxl_fixtures::ws01_user_names_run(&d.path().join("run"), &names);
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(&mut case, &run, &analyst()).unwrap();
+    let first = n(&case, "select min(_ox_row) from evtxtriage_events");
+    let rows: Vec<i64> = (first..first + 150).collect();
+    let entry = oxl_engine::new_entry(
+        &mut case,
+        &oxl_engine::EntryEdit {
+            title: Some("logons".into()),
+            ..Default::default()
+        },
+        &analyst(),
+    )
+    .unwrap()
+    .id;
+    oxl_engine::attach_rows(&mut case, entry, &rows, &analyst()).unwrap();
+    let known = upsert_account(
+        &mut case,
+        &AccountSpec {
+            name: "user117".into(),
+            domain: Some("ACME".into()),
+            ..Default::default()
+        },
+        &analyst(),
+    )
+    .unwrap()
+    .id;
+
+    // Offset 115, limit 3: user115 to user117, and one more for `truncated`.
+    let page = oxl_engine::entry_candidates(&case, entry, 3, 115).unwrap();
+    assert_eq!(oxl_engine::entry_candidates_held(), Some(4));
+    let values: Vec<&str> = page.items.iter().map(|c| c.value.as_str()).collect();
+    assert_eq!(values, ["user115", "user116", "user117"]);
+    assert!(page.truncated);
+    let named: Vec<Option<i64>> = page.items.iter().map(|c| c.existing_id).collect();
+    assert_eq!(named, [None, None, Some(known)]);
+
+    // The last page: two left, the repeats never offered again.
+    let last = oxl_engine::entry_candidates(&case, entry, 3, 118).unwrap();
+    assert_eq!(oxl_engine::entry_candidates_held(), Some(2));
+    assert_eq!(last.items.len(), 2);
+    assert!(!last.truncated);
+
+    // A large offset, far past the 120: nothing held, nothing returned.
+    let past = oxl_engine::entry_candidates(&case, entry, 3, 1_000_000_000).unwrap();
+    assert_eq!(oxl_engine::entry_candidates_held(), Some(0));
+    assert!(past.items.is_empty());
+    assert!(!past.truncated);
+}

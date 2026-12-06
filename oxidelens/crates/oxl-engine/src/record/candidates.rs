@@ -23,6 +23,7 @@ use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
 use crate::query::{check_offset, MAX_LIMIT};
 use duckdb::{params, Connection};
+use std::collections::HashSet;
 
 /// A record the row names, for the analyst to link: an account or an IOC.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -159,6 +160,14 @@ pub(super) const TARGET: &str = "Target: ";
 /// Read only: nothing is added, linked or changed. `NotFound` for a row
 /// the case does not know.
 pub fn candidates(case: &Case, row_id: i64) -> Result<Vec<Candidate>> {
+    let mut out = row_offers(case, row_id)?;
+    name_existing(case, &mut out)?;
+    Ok(out)
+}
+
+/// `candidates` without `existing_id`: what row `row_id` offers, each
+/// once, every `existing_id` `None`.
+fn row_offers(case: &Case, row_id: i64) -> Result<Vec<Candidate>> {
     let row = row_detail(case, row_id)?;
     let text = |column: &str| -> Option<&str> {
         row.fields
@@ -193,16 +202,35 @@ pub fn candidates(case: &Case, row_id: i64) -> Result<Vec<Candidate>> {
             offer(&mut out, ioc_candidate(IocType::FilePath, path, &column));
         }
     }
+    Ok(out)
+}
+
+/// Set each of `found`'s `existing_id`: the live record of the case it
+/// names, if any. None below case format 3, which has no records.
+fn name_existing(case: &Case, found: &mut [Candidate]) -> Result<()> {
     if has_records(case) {
         let conn = case.conn();
-        for c in &mut out {
+        for c in found {
             c.existing_id = match c.ioc_type {
                 None => existing_account(conn, &c.value, c.domain.as_deref())?,
                 Some(t) => find_ioc(conn, t, &c.value)?,
             };
         }
     }
-    Ok(out)
+    Ok(())
+}
+
+/// What makes two candidates the same record, as `offer` compares them:
+/// kind and type, and value and domain with ASCII case folded.
+type RecordKey = (RecordKind, Option<IocType>, String, Option<String>);
+
+fn record_key(c: &Candidate) -> RecordKey {
+    (
+        c.kind,
+        c.ioc_type,
+        c.value.to_ascii_lowercase(),
+        c.domain.as_deref().map(str::to_ascii_lowercase),
+    )
 }
 
 /// The candidates every evidence row of entry `entry_id` offers (deleted
@@ -214,8 +242,11 @@ pub fn candidates(case: &Case, row_id: i64) -> Result<Vec<Candidate>> {
 /// page is the `limit` candidates after the first `offset` of that order.
 /// The row ids are read a page of `MAX_LIMIT` at a time, and reading stops
 /// once `offset` and `limit` candidates and one more are found, which sets
-/// `truncated`; the candidates before the page are read too, since a record
-/// is offered at its first row only. A row the case does not know offers
+/// `truncated`. The rows before the page are read too, since a record is
+/// offered at its first row only, but of their candidates only the
+/// record's key (`record_key`) is kept, to leave out a later offer of it:
+/// the candidates held are the page's `limit` and one, and only those are
+/// looked up for their `existing_id`. A row the case does not know offers
 /// nothing. A case without the record tables has none. Read only.
 /// `NotFound` for an unknown entry; `Invalid` for a `limit` of 0 or over
 /// `MAX_LIMIT`, or an `offset` over `i64::MAX`.
@@ -235,18 +266,21 @@ pub fn entry_candidates(
     }
     let conn = case.conn();
     read_stored(conn, entry_id)?;
-    let skip = usize::try_from(offset).unwrap_or(usize::MAX);
-    let wanted = usize::try_from(fetch_limit(limit))
-        .unwrap_or(usize::MAX)
-        .saturating_add(skip);
-    let page = |mut out: Vec<Candidate>| {
-        let fetched = out.split_off(skip.min(out.len()));
-        Listing::from_fetched(fetched, limit)
+    let wanted = usize::try_from(fetch_limit(limit)).unwrap_or(usize::MAX);
+    let page = |mut fetched: Vec<Candidate>| -> Result<Listing<Candidate>> {
+        #[cfg(feature = "test-support")]
+        CANDIDATES_HELD.with(|n| n.set(Some(fetched.len())));
+        name_existing(case, &mut fetched)?;
+        Ok(Listing::from_fetched(fetched, limit))
     };
     let mut stmt = conn.prepare(
         "SELECT row_id FROM ox.evidence WHERE entry_id = ? \
          ORDER BY attached_at, row_id LIMIT ? OFFSET ?",
     )?;
+    // Every record offered so far, by key; the candidates themselves only
+    // from `offset` on.
+    let mut seen: HashSet<RecordKey> = HashSet::new();
+    let mut skipped: u64 = 0;
     let mut out: Vec<Candidate> = Vec::new();
     let mut read: u64 = 0;
     loop {
@@ -254,23 +288,47 @@ pub fn entry_candidates(
             .query_map(params![entry_id, MAX_LIMIT, read], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;
         for &row in &rows {
-            let offered = match candidates(case, row) {
+            let offered = match row_offers(case, row) {
                 Ok(offered) => offered,
                 Err(EngineError::NotFound(_)) => continue,
                 Err(e) => return Err(e),
             };
             for c in offered {
-                offer(&mut out, Some(c));
+                if !seen.insert(record_key(&c)) {
+                    continue;
+                }
+                if skipped < offset {
+                    skipped += 1;
+                    continue;
+                }
+                out.push(c);
                 if out.len() >= wanted {
-                    return Ok(page(out));
+                    return page(out);
                 }
             }
         }
         if rows.len() < MAX_LIMIT as usize {
-            return Ok(page(out));
+            return page(out);
         }
         read += u64::try_from(rows.len()).unwrap_or(u64::MAX);
     }
+}
+
+#[cfg(feature = "test-support")]
+thread_local! {
+    /// How many candidates the last `entry_candidates` on this thread
+    /// held when it returned. Per thread, so tests running at once do not
+    /// see each other's.
+    static CANDIDATES_HELD: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// How many candidates the last `entry_candidates` on this thread held
+/// when it returned its page: at most its `limit` and one, whatever its
+/// `offset`. `None` before the first. Built only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn entry_candidates_held() -> Option<usize> {
+    CANDIDATES_HELD.with(std::cell::Cell::get)
 }
 
 /// The live account an account candidate names, as S6 matches accounts:

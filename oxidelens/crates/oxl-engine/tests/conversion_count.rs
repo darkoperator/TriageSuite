@@ -247,10 +247,23 @@ fn a_negative_stored_count_is_internal() {
 /// the source line it was continued on.
 #[test]
 fn the_conversion_error_reads_as_one_sentence() {
-    let (_d, case) = loaded();
-    // Executed for its effect; the count it answers is not read.
-    let _ = case.scalar_text("UPDATE ox.conversion_count SET failures = -failures");
+    let (d, case) = loaded();
+    let path = case.path().to_path_buf();
+    drop(case);
+    {
+        let conn = duckdb::Connection::open(&path).unwrap();
+        let changed = conn
+            .execute(
+                "UPDATE ox.conversion_count SET failures = -1 \
+                 WHERE relation = 'evtxtriage_events'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(changed, 1, "the setup damages exactly one count");
+    }
+    let case = Case::open(&path).unwrap();
     let e = conversion_counts(&case).unwrap_err().to_string();
     assert!(e.contains("sums to -1"), "{e}");
     assert!(!e.contains("  "), "{e:?}");
+    drop((case, d));
 }
