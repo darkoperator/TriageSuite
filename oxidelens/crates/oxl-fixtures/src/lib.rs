@@ -11,7 +11,7 @@
 //! returning it, because a fixture that cannot be written is a broken test
 //! environment, not a case a test should handle.
 
-use oxl_engine::{Actor, Case};
+use oxl_engine::{load_run, Actor, Case};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use triage_core::output::duckdb::inventory::{
@@ -2239,6 +2239,31 @@ pub fn new_case(dir: &Path) -> Case {
         &Actor::Analyst("tester".into()),
     )
     .expect("create the fixture case")
+}
+
+/// A case with the agent's review items in it, at `<dir>/t.case.duckdb`
+/// (`new_case`), the two-host run (`two_hosts`, under `<dir>/run`) loaded
+/// by `analyst:tester`. Then, as `agent:claude`:
+///
+/// - one entry promoted from a WS01 row, with the reason
+///   `4624 type 10 from 203.0.113.7`;
+/// - one IOC `203.0.113.7` (ip);
+/// - one mark batch of 3 rows.
+///
+/// And, as `analyst:tester`, one reviewed entry `E-1`, against which the
+/// agent then makes an `entry_edit` proposal (its title) and a `link_add`
+/// proposal (the IOC).
+///
+/// Every count the review tests pin comes from this list; changing it
+/// changes them.
+///
+/// Only the run is loaded for now: the agent's items need proposals and
+/// mark batches, which come later in step 5 and complete this fixture.
+pub fn agent_case(dir: &Path) -> Case {
+    let root = two_hosts(&dir.join("run"));
+    let mut case = new_case(dir);
+    load_run(&mut case, &root, &Actor::Analyst("tester".into())).expect("load the two-host run");
+    case
 }
 
 /// Write every dataset's CSVs under `root` and the inventory describing

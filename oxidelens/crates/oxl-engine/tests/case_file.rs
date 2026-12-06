@@ -168,7 +168,7 @@ fn create_then_open_round_trips_info() {
     let info = Case::open(&p).unwrap().info().unwrap();
     assert_eq!(
         (info.name.as_str(), info.format, info.created_by.as_str()),
-        ("IR-1", 4, "analyst:tester")
+        ("IR-1", 5, "analyst:tester")
     );
     assert_eq!(info.path, p);
     assert!(
@@ -296,7 +296,7 @@ fn a_newer_format_needs_upgrade() {
     drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
     {
         let conn = duckdb::Connection::open(&p).unwrap();
-        conn.execute("UPDATE ox.meta SET value = '5' WHERE key = 'format'", [])
+        conn.execute("UPDATE ox.meta SET value = '6' WHERE key = 'format'", [])
             .unwrap();
     }
     match Case::open(&p) {
@@ -305,12 +305,12 @@ fn a_newer_format_needs_upgrade() {
             assert!(matches!(
                 e,
                 oxl_engine::EngineError::NeedsUpgrade {
-                    found: 5,
-                    expected: 4
+                    found: 6,
+                    expected: 5
                 }
             ));
         }
-        Ok(_) => panic!("a format-5 case opened under format 4"),
+        Ok(_) => panic!("a format-6 case opened under format 5"),
     }
 }
 
@@ -360,8 +360,8 @@ fn internal_faults_have_their_own_code() {
     // through as it is, so every reader that decodes it says the case is
     // damaged rather than showing the row unmarked.
     corrupt(&format!(
-        "INSERT INTO ox.row_mark VALUES ({row}, 'bogus', 'analyst:tester', \
-         '2026-01-01T00:00:00.000000Z')"
+        "INSERT INTO ox.row_mark (row_id, mark, marked_by, marked_at) \
+         VALUES ({row}, 'bogus', 'analyst:tester', '2026-01-01T00:00:00.000000Z')"
     ));
     let case = Case::open(&p).unwrap();
     assert_eq!(code(page(&case, &all, 50, 0)), "internal");
@@ -392,7 +392,7 @@ fn every_ox_table_and_column_has_a_comment() {
     let tables = case
         .scalar_i64("SELECT count(*) FROM duckdb_tables() WHERE schema_name = 'ox'")
         .unwrap();
-    assert_eq!(tables, 27, "schema ox should hold the 27 format-4 tables");
+    assert_eq!(tables, 29, "schema ox should hold the 29 format-5 tables");
     let views = case
         .scalar_i64("SELECT count(*) FROM duckdb_views() WHERE schema_name = 'ox'")
         .unwrap();
@@ -400,7 +400,7 @@ fn every_ox_table_and_column_has_a_comment() {
     let sequences = case
         .scalar_i64("SELECT count(*) FROM duckdb_sequences() WHERE schema_name = 'ox'")
         .unwrap();
-    assert_eq!(sequences, 10);
+    assert_eq!(sequences, 12);
 
     let bare_tables = case
         .scalar_i64(

@@ -39,8 +39,9 @@ thread_local! {
 
 /// Load the run whose output root is `out_root` into `case`.
 ///
-/// Refused when the run's output, by its generation, is already in the case
-/// (a removed run may be loaded again; another generation of the same run
+/// Refused for an agent, before anything is read: loading a source is the
+/// analyst's. Refused when the run's output, by its generation, is already
+/// in the case (a removed run may be loaded again; another generation of the same run
 /// id loads, and supersedes as a later run does) or a dataset's view or its
 /// `raw_` view would take a name another relation uses (see
 /// `check_relation_names`, which comes before every other check of a
@@ -71,6 +72,7 @@ pub fn load_run_with(
     options: RunOptions,
     actor: &Actor,
 ) -> Result<LoadReport> {
+    refuse_agent(actor)?;
     let root = canonical_path(out_root)?;
     let mut inventory = read_inventory(&root)?;
     check_inventory(&inventory)?;
@@ -129,6 +131,18 @@ pub(super) fn discard(conn: &Connection, source_id: Option<i64>) {
             quote_ident(&source_schema(id))
         ));
     }
+}
+
+/// Refuse a load by an agent: only an analyst loads a source (spec rule:
+/// an agent may never load or remove a source). Every loader calls it
+/// first, before it reads the source or touches the case.
+pub(super) fn refuse_agent(actor: &Actor) -> Result<()> {
+    if actor.is_agent() {
+        return Err(EngineError::Refused(
+            "an agent may not load a source; an analyst must".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// `out_root` made absolute with every link resolved. On Windows the

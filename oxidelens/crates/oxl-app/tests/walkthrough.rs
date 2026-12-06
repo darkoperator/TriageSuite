@@ -37,7 +37,7 @@
 //! its result exported → a notebook file exported from another case
 //! imported. `the_overview_find_stack_and_sql_walkthrough` runs it on
 //! `attention_run` and `hayabusa_stacks_run` in one case, states every
-//! number, and opens the same runs in a format 3 case, upgraded to 4.
+//! number, and opens the same runs in a format 3 case, upgraded to 5.
 //!
 //! `walk`, `record_walk` and `focus_walk` run on a copy of a real case, which also times
 //! the case record there, and the grid's costs are measured there, in two
@@ -506,7 +506,7 @@ fn walk(state: &Arc<AppState>, case_path: &Path, export: &Path, plan: &Plan<'_>)
         reopened.display_zone, plan.zone,
         "the zone is kept with the case"
     );
-    assert_eq!(reopened.format, 4);
+    assert_eq!(reopened.format, 5);
     seen.reopened_zone = reopened.display_zone.clone();
     let offered = views::views_matching(state, at("views"), 50, 0).unwrap();
     let entry = offered
@@ -1179,7 +1179,7 @@ fn the_walkthrough_on_two_hosts() {
     let case_path = scratch.path().join("walk.case.duckdb");
 
     let summary = case::case_new(&state, &case_path, "WS01 triage").unwrap();
-    assert_eq!((summary.format, summary.display_zone.as_str()), (4, "UTC"));
+    assert_eq!((summary.format, summary.display_zone.as_str()), (5, "UTC"));
     let report = load::load_run(&state, &run).unwrap();
     assert_eq!(report.relations.len(), 3);
     events.clear();
@@ -2294,7 +2294,7 @@ fn the_overview_find_stack_and_sql_walkthrough() {
     );
 
     // The same two runs in a step 3 case, opened through the app: upgraded
-    // 3 → 4 in place, with the conversion counts format 3 did not keep.
+    // 3 → 4 → 5 in place, with the conversion counts format 3 did not keep.
     let v3_dir = scratch.path().join("v3");
     std::fs::create_dir_all(&v3_dir).unwrap();
     let v3_runs = [
@@ -2304,8 +2304,8 @@ fn the_overview_find_stack_and_sql_walkthrough() {
     let v3 = step3_case(&v3_dir, &v3_runs);
     let start = Instant::now();
     let upgraded = case::case_open(&state, &v3).unwrap();
-    println!("\nformat 3 → 4 on open: {} ms", ms(start.elapsed()));
-    assert_eq!(upgraded.format, 4);
+    println!("\nformat 3 → 5 on open: {} ms", ms(start.elapsed()));
+    assert_eq!(upgraded.format, 5);
     assert_eq!(upgraded.relations.len(), 3);
     assert_eq!(upgraded.sources.len(), 2);
     let checks = cmd::overview::attention(&state, at("overview:attention"), "UTC").unwrap();

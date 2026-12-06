@@ -1,8 +1,8 @@
--- OxideLens case file, format 4: the case tables in schema ox. An older
+-- OxideLens case file, format 5: the case tables in schema ox. An older
 -- case is brought to this in one transaction: format 1 (step 1) by
--- upgrade_1_2.sql, format 2 (step 2) by upgrade_2_3.sql, then format 3
--- (step 3) by upgrade_3_4.sql, which must make the same tables;
--- tests/case_upgrade.rs compares the catalogs.
+-- upgrade_1_2.sql, format 2 (step 2) by upgrade_2_3.sql, format 3 (step 3)
+-- by upgrade_3_4.sql, then format 4 (step 4) by upgrade_4_5.sql, which
+-- must make the same tables; tests/case_upgrade.rs compares the catalogs.
 --
 -- Every table, view and column carries a COMMENT, because an analyst or an
 -- agent reading the case with plain SQL has nothing else to go on. Every
@@ -187,13 +187,15 @@ CREATE TABLE ox.row_mark (
     row_id BIGINT NOT NULL,
     mark VARCHAR NOT NULL,
     marked_by VARCHAR NOT NULL,
-    marked_at VARCHAR NOT NULL
+    marked_at VARCHAR NOT NULL,
+    batch_id BIGINT
 );
 COMMENT ON TABLE ox.row_mark IS 'At most one mark per row (_ox_row). The engine enforces it, not a constraint: supersession repoints row_id, so a mark is only inserted where none exists.';
 COMMENT ON COLUMN ox.row_mark.row_id IS 'The marked row''s _ox_row.';
 COMMENT ON COLUMN ox.row_mark.mark IS 'The mark, for example suspicious.';
 COMMENT ON COLUMN ox.row_mark.marked_by IS 'Who set the mark (actor label).';
 COMMENT ON COLUMN ox.row_mark.marked_at IS 'When the mark was set (UTC text).';
+COMMENT ON COLUMN ox.row_mark.batch_id IS 'The ox.agent_batch the mark was set in: every agent mark call is one batch. NULL for an analyst''s mark, which has no batch, and for every mark set before format 5.';
 
 CREATE TABLE ox.tag (
     name VARCHAR PRIMARY KEY,
@@ -323,7 +325,8 @@ CREATE TABLE ox.entry (
     modified_at VARCHAR NOT NULL,
     reviewed_by VARCHAR,
     reviewed_at VARCHAR,
-    deleted BOOLEAN NOT NULL DEFAULT false
+    deleted BOOLEAN NOT NULL DEFAULT false,
+    agent_reason VARCHAR
 );
 COMMENT ON TABLE ox.entry IS 'Timeline entries, shown as E-<id>. A deleted entry is kept and flagged, never removed; deleting it removes its links to records and keeps its evidence, which then marks no row.';
 COMMENT ON COLUMN ox.entry.id IS 'Entry id, from ox.entry_seq.';
@@ -341,6 +344,7 @@ COMMENT ON COLUMN ox.entry.modified_at IS 'When it was changed last (UTC text).'
 COMMENT ON COLUMN ox.entry.reviewed_by IS 'The analyst who reviewed it (actor label); NULL until reviewed.';
 COMMENT ON COLUMN ox.entry.reviewed_at IS 'When it was reviewed (UTC text); NULL until reviewed.';
 COMMENT ON COLUMN ox.entry.deleted IS 'True once deleted.';
+COMMENT ON COLUMN ox.entry.agent_reason IS 'The reason given with --reason when the entry was created (entry add, entry promote): an agent''s is its own words, shown labelled as the agent''s; NULL when none was given.';
 
 CREATE TABLE ox.evidence (
     entry_id BIGINT NOT NULL,
@@ -372,7 +376,8 @@ CREATE TABLE ox.host (
     created_at VARCHAR NOT NULL,
     modified_by VARCHAR NOT NULL,
     modified_at VARCHAR NOT NULL,
-    deleted BOOLEAN NOT NULL DEFAULT false
+    deleted BOOLEAN NOT NULL DEFAULT false,
+    agent_reason VARCHAR
 );
 COMMENT ON TABLE ox.host IS 'Host records, shown as H-<id>. A deleted record is kept and flagged, never removed; deleting it removes its links.';
 COMMENT ON COLUMN ox.host.id IS 'Host id, from ox.host_seq.';
@@ -385,6 +390,7 @@ COMMENT ON COLUMN ox.host.created_at IS 'When it was created (UTC text).';
 COMMENT ON COLUMN ox.host.modified_by IS 'Who changed it last (actor label).';
 COMMENT ON COLUMN ox.host.modified_at IS 'When it was changed last (UTC text).';
 COMMENT ON COLUMN ox.host.deleted IS 'True once deleted.';
+COMMENT ON COLUMN ox.host.agent_reason IS 'The reason given with --reason when the record was created (host add): an agent''s is its own words, shown labelled as the agent''s; NULL when none was given.';
 
 CREATE TABLE ox.account (
     id BIGINT PRIMARY KEY,
@@ -399,7 +405,8 @@ CREATE TABLE ox.account (
     created_at VARCHAR NOT NULL,
     modified_by VARCHAR NOT NULL,
     modified_at VARCHAR NOT NULL,
-    deleted BOOLEAN NOT NULL DEFAULT false
+    deleted BOOLEAN NOT NULL DEFAULT false,
+    agent_reason VARCHAR
 );
 COMMENT ON TABLE ox.account IS 'Account records, shown as A-<id>. A deleted record is kept and flagged, never removed; deleting it removes its links.';
 COMMENT ON COLUMN ox.account.id IS 'Account id, from ox.account_seq.';
@@ -415,6 +422,7 @@ COMMENT ON COLUMN ox.account.created_at IS 'When it was created (UTC text).';
 COMMENT ON COLUMN ox.account.modified_by IS 'Who changed it last (actor label).';
 COMMENT ON COLUMN ox.account.modified_at IS 'When it was changed last (UTC text).';
 COMMENT ON COLUMN ox.account.deleted IS 'True once deleted.';
+COMMENT ON COLUMN ox.account.agent_reason IS 'The reason given with --reason when the record was created (account add): an agent''s is its own words, shown labelled as the agent''s; NULL when none was given.';
 
 CREATE TABLE ox.ioc (
     id BIGINT PRIMARY KEY,
@@ -428,7 +436,8 @@ CREATE TABLE ox.ioc (
     created_at VARCHAR NOT NULL,
     modified_by VARCHAR NOT NULL,
     modified_at VARCHAR NOT NULL,
-    deleted BOOLEAN NOT NULL DEFAULT false
+    deleted BOOLEAN NOT NULL DEFAULT false,
+    agent_reason VARCHAR
 );
 COMMENT ON TABLE ox.ioc IS 'Indicator of compromise records, shown as I-<id>; type and value are unique among live ones. A deleted record is kept and flagged, never removed; deleting it removes its links.';
 COMMENT ON COLUMN ox.ioc.id IS 'IOC id, from ox.ioc_seq.';
@@ -443,6 +452,7 @@ COMMENT ON COLUMN ox.ioc.created_at IS 'When it was created (UTC text).';
 COMMENT ON COLUMN ox.ioc.modified_by IS 'Who changed it last (actor label).';
 COMMENT ON COLUMN ox.ioc.modified_at IS 'When it was changed last (UTC text).';
 COMMENT ON COLUMN ox.ioc.deleted IS 'True once deleted.';
+COMMENT ON COLUMN ox.ioc.agent_reason IS 'The reason given with --reason when the record was created (ioc add): an agent''s is its own words, shown labelled as the agent''s; NULL when none was given.';
 
 CREATE TABLE ox.entry_host (
     entry_id BIGINT NOT NULL,
@@ -558,3 +568,59 @@ COMMENT ON COLUMN ox.conversion_count.relation IS 'The relation the table feeds.
 COMMENT ON COLUMN ox.conversion_count.host IS 'The host the rows describe; NULL for a loose file loaded without one.';
 COMMENT ON COLUMN ox.conversion_count."column" IS 'The column, as ox.column_catalog names it.';
 COMMENT ON COLUMN ox.conversion_count.failures IS 'How many of the host''s rows in the table failed to convert; always more than 0.';
+
+-- Format 5: the storage of the agent's review items (job 11): its mark
+-- batches and its proposals.
+
+CREATE SEQUENCE ox.proposal_seq START 1;
+CREATE SEQUENCE ox.batch_seq START 1;
+
+CREATE TABLE ox.proposal (
+    id BIGINT PRIMARY KEY,
+    kind VARCHAR NOT NULL,
+    target_kind VARCHAR NOT NULL,
+    target_id VARCHAR NOT NULL,
+    before_json VARCHAR NOT NULL,
+    after_json VARCHAR NOT NULL,
+    reason VARCHAR,
+    created_by VARCHAR NOT NULL,
+    created_at VARCHAR NOT NULL,
+    state VARCHAR NOT NULL,
+    decided_by VARCHAR,
+    decided_at VARCHAR
+);
+COMMENT ON TABLE ox.proposal IS 'An agent''s change to an item it may not change (an analyst''s entry, a reviewed record), stored instead of applied, for an analyst to accept or reject. Proposals never merge: each is decided on its own. A row is never deleted.';
+COMMENT ON COLUMN ox.proposal.id IS 'Proposal id, from ox.proposal_seq.';
+COMMENT ON COLUMN ox.proposal.kind IS 'entry_edit, entry_delete, evidence_attach, evidence_detach, link_add, link_remove, record_edit, record_delete or record_merge.';
+COMMENT ON COLUMN ox.proposal.target_kind IS 'What the change is to: entry, host, account or ioc.';
+COMMENT ON COLUMN ox.proposal.target_id IS 'The target''s id, as text.';
+COMMENT ON COLUMN ox.proposal.before_json IS 'The changed fields as they were when proposed, as a JSON object; an accept finding them changed makes the proposal stale.';
+COMMENT ON COLUMN ox.proposal.after_json IS 'The requested values, or the operation''s arguments, as a JSON object: the agent''s words.';
+COMMENT ON COLUMN ox.proposal.reason IS 'The reason the agent gave (--reason), its own words; NULL when none was given.';
+COMMENT ON COLUMN ox.proposal.created_by IS 'The agent that proposed it (actor label).';
+COMMENT ON COLUMN ox.proposal.created_at IS 'When it was proposed (UTC text).';
+COMMENT ON COLUMN ox.proposal.state IS 'open (to decide), accepted (applied as the deciding analyst), rejected (nothing applied), withdrawn (by the agent that proposed it) or stale (the target changed or is gone; it can only be rejected).';
+COMMENT ON COLUMN ox.proposal.decided_by IS 'Who decided it (actor label): the analyst who accepted or rejected it, or the agent that withdrew it; NULL until then.';
+COMMENT ON COLUMN ox.proposal.decided_at IS 'When it was decided (UTC text); NULL until then.';
+
+CREATE TABLE ox.agent_batch (
+    id BIGINT PRIMARY KEY,
+    kind VARCHAR NOT NULL,
+    created_by VARCHAR NOT NULL,
+    created_at VARCHAR NOT NULL,
+    reason VARCHAR,
+    rows BIGINT NOT NULL,
+    state VARCHAR NOT NULL,
+    decided_by VARCHAR,
+    decided_at VARCHAR
+);
+COMMENT ON TABLE ox.agent_batch IS 'One agent mark call: its marks in ox.row_mark carry the batch''s id. An analyst accepts it, keeping the marks (still the agent''s), or rejects it, clearing every mark of it the agent still holds. A row is never deleted.';
+COMMENT ON COLUMN ox.agent_batch.id IS 'Batch id, from ox.batch_seq.';
+COMMENT ON COLUMN ox.agent_batch.kind IS 'What the call set: mark.';
+COMMENT ON COLUMN ox.agent_batch.created_by IS 'The agent that made the call (actor label).';
+COMMENT ON COLUMN ox.agent_batch.created_at IS 'When the call was made (UTC text).';
+COMMENT ON COLUMN ox.agent_batch.reason IS 'The reason the agent gave (--reason), its own words; NULL when none was given.';
+COMMENT ON COLUMN ox.agent_batch.rows IS 'How many rows the call marked. The marks still live are those in ox.row_mark with this batch_id.';
+COMMENT ON COLUMN ox.agent_batch.state IS 'open (to decide), accepted or rejected.';
+COMMENT ON COLUMN ox.agent_batch.decided_by IS 'The analyst who accepted or rejected it (actor label); NULL while open.';
+COMMENT ON COLUMN ox.agent_batch.decided_at IS 'When it was decided (UTC text); NULL while open.';

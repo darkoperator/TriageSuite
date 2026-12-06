@@ -1,9 +1,11 @@
-//! Case format 4: a step 1 case (format 1), a step 2 case (format 2) and a
-//! step 3 case (format 3) are upgraded in place, `1 → 2 → 3 → 4` in one
-//! transaction, when opened to change them, and a format-1 case still
+//! Case format 5: a step 1 case (format 1), a step 2 case (format 2), a
+//! step 3 case (format 3) and a step 4 case (format 4) are upgraded in
+//! place, `1 → 2 → 3 → 4 → 5` in one transaction, when opened to change
+//! them, and a format-1 case still
 //! answers every step 1 read when it is opened read-only; the
 //! `ox.row_state` view; the notebook table and the conversion counts the
 //! `3 → 4` step writes; reader clones of an open case; the display zone.
+//! What the `4 → 5` step adds is tested in `case_format.rs`.
 //!
 //! A format-1 case is built from the format-1 DDL exactly as step 1 shipped
 //! it (`fixtures/schema_v1.sql`, `2f6aa9b`), a format-2 case from that and
@@ -97,21 +99,25 @@ fn dumps(path: &Path) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-/// `dumps` of a case from before format 4, as format 4 holds the same rows:
-/// each `ox.source` row gains its `sheet`, NULL.
-fn with_null_sheet(dumps: Vec<(String, Vec<String>)>) -> Vec<(String, Vec<String>)> {
+/// `dumps` of a case from before format 4, as format 5 holds the same rows:
+/// each `ox.source` row gains its `sheet` (format 4) and each `ox.row_mark`
+/// row its `batch_id` (format 5), both NULL.
+fn with_later_nulls(dumps: Vec<(String, Vec<String>)>) -> Vec<(String, Vec<String>)> {
+    let appended = |column: &str, rows: Vec<String>| -> Vec<String> {
+        rows.into_iter()
+            .map(|row| {
+                let open = row.strip_suffix('}').expect("a struct's text");
+                format!("{open}, '{column}': NULL}}")
+            })
+            .collect()
+    };
     dumps
         .into_iter()
         .map(|(table, rows)| {
-            let rows = if table == "source" {
-                rows.into_iter()
-                    .map(|row| {
-                        let open = row.strip_suffix('}').expect("a struct's text");
-                        format!("{open}, 'sheet': NULL}}")
-                    })
-                    .collect()
-            } else {
-                rows
+            let rows = match table.as_str() {
+                "source" => appended("sheet", rows),
+                "row_mark" => appended("batch_id", rows),
+                _ => rows,
             };
             (table, rows)
         })
@@ -146,12 +152,12 @@ fn is_case_id(id: &str) -> bool {
 }
 
 #[test]
-fn the_build_writes_format_4() {
-    assert_eq!(CASE_FORMAT, 4);
+fn the_build_writes_format_5() {
+    assert_eq!(CASE_FORMAT, 5);
     let d = tempfile::tempdir().unwrap();
     let case = oxl_fixtures::new_case(d.path());
-    assert_eq!(case.format(), 4);
-    assert_eq!(case.info().unwrap().format, 4);
+    assert_eq!(case.format(), 5);
+    assert_eq!(case.info().unwrap().format, 5);
     assert!(is_case_id(&case.case_id().unwrap()));
 }
 
@@ -168,8 +174,8 @@ fn a_step1_case_upgrades_in_place() {
     );
 
     let case = Case::open(&path).unwrap();
-    assert_eq!(case.format(), 4);
-    assert_eq!(case.info().unwrap().format, 4);
+    assert_eq!(case.format(), 5);
+    assert_eq!(case.info().unwrap().format, 5);
     let id = case.case_id().unwrap();
     assert!(is_case_id(&id), "{id:?}");
     // The run's sessions were read from where the run is, in each host's
@@ -210,6 +216,7 @@ fn a_step1_case_upgrades_in_place() {
     assert_eq!(
         steps,
         [
+            ("case_upgrade", id.as_str(), format(4), format(5)),
             ("case_upgrade", id.as_str(), format(3), format(4)),
             ("case_upgrade", id.as_str(), format(2), format(3)),
             ("case_upgrade", id.as_str(), format(1), format(2)),
@@ -218,14 +225,15 @@ fn a_step1_case_upgrades_in_place() {
     drop(case);
 
     // Every row as it was; format 4 adds ox.source.sheet, NULL for every
-    // source an older case holds (none is a workbook's sheet).
-    assert_eq!(dumps(&path), with_null_sheet(before));
+    // source an older case holds (none is a workbook's sheet), and format 5
+    // ox.row_mark.batch_id, NULL for every mark (none was set in a batch).
+    assert_eq!(dumps(&path), with_later_nulls(before));
     let history_after = raw_text(&path, "SELECT CAST(count(*) AS VARCHAR) FROM ox.history");
     assert_eq!(
         history_after.unwrap().parse::<i64>().unwrap(),
-        history_before.unwrap().parse::<i64>().unwrap() + 3
+        history_before.unwrap().parse::<i64>().unwrap() + 4
     );
-    // Opened again: already format 4, nothing more is done, and the id stays.
+    // Opened again: already format 5, nothing more is done, and the id stays.
     let case = Case::open(&path).unwrap();
     assert_eq!(case.case_id().unwrap(), id);
     assert_eq!(
@@ -233,7 +241,7 @@ fn a_step1_case_upgrades_in_place() {
             .unwrap()
             .items
             .len(),
-        3
+        4
     );
 }
 
@@ -379,9 +387,9 @@ fn catalog(path: &Path) -> Vec<String> {
 
 /// The upgrades and a new case's DDL are written apart; they must make the
 /// same tables, views and sequences, so a case upgraded from any older
-/// format is a format-4 case like any other.
+/// format is a format-5 case like any other.
 #[test]
-fn format_4_new_and_upgraded_catalogs_match() {
+fn format_5_new_and_upgraded_catalogs_match() {
     let d = tempfile::tempdir().unwrap();
     let fresh = d.path().join("new.case.duckdb");
     drop(Case::create(&fresh, "IR-1", &analyst()).unwrap());
@@ -395,6 +403,10 @@ fn format_4_new_and_upgraded_catalogs_match() {
     let v3 = Case::create_at_format_3(&from_3, "IR-1", &analyst()).unwrap();
     assert_eq!(v3.format(), 3);
     drop(v3);
+    let from_4 = d.path().join("v4.case.duckdb");
+    let v4 = Case::create_at_format_4(&from_4, "IR-1", &analyst()).unwrap();
+    assert_eq!(v4.format(), 4);
+    drop(v4);
     // Before the upgrade, the format-2 file has none of format 3, and the
     // format-3 file all of format 3 and none of format 4.
     assert!(!catalog(&from_2)
@@ -406,8 +418,17 @@ fn format_4_new_and_upgraded_catalogs_match() {
     assert!(!catalog(&from_3)
         .iter()
         .any(|l| l.contains("notebook") || l.contains("conversion_count")));
-    for path in [&from_1, &from_2, &from_3] {
-        assert_eq!(Case::open(path).unwrap().format(), 4);
+    // The format-4 file has all of format 4 and none of format 5.
+    let v4_catalog = catalog(&from_4);
+    assert!(v4_catalog
+        .iter()
+        .any(|l| l.starts_with("table notebook_query")));
+    assert!(!v4_catalog.iter().any(|l| l.contains("proposal")
+        || l.contains("agent_batch")
+        || l.contains("batch_id")
+        || l.contains("agent_reason")));
+    for path in [&from_1, &from_2, &from_3, &from_4] {
+        assert_eq!(Case::open(path).unwrap().format(), 5);
     }
     let expected = catalog(&fresh);
     for object in [
@@ -428,6 +449,15 @@ fn format_4_new_and_upgraded_catalogs_match() {
         "table notebook_query: ",
         "table conversion_count: ",
         "sequence notebook_seq ",
+        "table proposal: ",
+        "table agent_batch: ",
+        "column row_mark.batch_id ",
+        "column entry.agent_reason ",
+        "column host.agent_reason ",
+        "column account.agent_reason ",
+        "column ioc.agent_reason ",
+        "sequence proposal_seq ",
+        "sequence batch_seq ",
     ] {
         assert!(
             expected.iter().any(|l| l.starts_with(object)),
@@ -442,6 +472,7 @@ fn format_4_new_and_upgraded_catalogs_match() {
     assert_eq!(catalog(&from_1), expected, "upgraded from format 1");
     assert_eq!(catalog(&from_2), expected, "upgraded from format 2");
     assert_eq!(catalog(&from_3), expected, "upgraded from format 3");
+    assert_eq!(catalog(&from_4), expected, "upgraded from format 4");
     // And every one of them has a comment.
     for line in &expected {
         if line.starts_with("table ") || line.starts_with("view ") || line.starts_with("column ") {
@@ -454,23 +485,23 @@ fn format_4_new_and_upgraded_catalogs_match() {
 /// with a message that says so (the CLI's exit code is pinned in
 /// `oxl-cli/tests/cli_case_load.rs`).
 #[test]
-fn a_format_4_case_refuses_older_binaries_politely() {
+fn a_format_5_case_refuses_older_binaries_politely() {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("future.case.duckdb");
     drop(Case::create(&path, "IR-1", &analyst()).unwrap());
     {
         let conn = duckdb::Connection::open(&path).unwrap();
-        conn.execute("UPDATE ox.meta SET value = '5' WHERE key = 'format'", [])
+        conn.execute("UPDATE ox.meta SET value = '6' WHERE key = 'format'", [])
             .unwrap();
     }
     for opened in [Case::open(&path), Case::open_read_only(&path)] {
-        let e = opened.err().expect("a format-5 case opened");
+        let e = opened.err().expect("a format-6 case opened");
         assert!(
             matches!(
                 e,
                 oxl_engine::EngineError::NeedsUpgrade {
-                    found: 5,
-                    expected: 4
+                    found: 6,
+                    expected: 5
                 }
             ),
             "{e:?}"
@@ -481,7 +512,7 @@ fn a_format_4_case_refuses_older_binaries_politely() {
     // Refusing it changed nothing.
     assert_eq!(
         raw_text(&path, "SELECT value FROM ox.meta WHERE key = 'format'").as_deref(),
-        Some("5")
+        Some("6")
     );
 }
 
@@ -541,7 +572,7 @@ fn upgrade_from_2_restores_lost_sessions() {
     assert!(of_source(&session_rows(&path), first).is_empty());
 
     let case = Case::open(&path).unwrap();
-    assert_eq!(case.format(), 4);
+    assert_eq!(case.format(), 5);
     let names: Vec<(i64, String)> = sessions(&case)
         .unwrap()
         .into_iter()
@@ -668,15 +699,16 @@ fn failures(case: &Case) -> Vec<(String, String, u64)> {
 }
 
 /// The `3 → 4` step counts every source already in the case: a format-3
-/// case loaded with `attention_run` opens as format 4 with its 3
-/// `Created0x10` failures, and one `case_upgrade` history row says so.
+/// case loaded with `attention_run` opens (as format 5) with its 3
+/// `Created0x10` failures, and a `case_upgrade` history row says so, before
+/// the `4 → 5` step's.
 #[test]
 fn format_3_upgrades_to_4_with_counts() {
     let d = tempfile::tempdir().unwrap();
     let path = step3_attention_case(d.path());
     let history_before = raw_text(&path, "SELECT CAST(count(*) AS VARCHAR) FROM ox.history");
     let case = Case::open(&path).unwrap();
-    assert_eq!(case.format(), 4);
+    assert_eq!(case.format(), 5);
     assert_eq!(
         failures(&case),
         [("mftriage_mft".to_string(), "Created0x10".to_string(), 3)]
@@ -687,11 +719,18 @@ fn format_3_upgrades_to_4_with_counts() {
             .iter()
             .map(|u| (u.action.as_str(), u.before.clone(), u.after.clone()))
             .collect::<Vec<_>>(),
-        [(
-            "case_upgrade",
-            Some(serde_json::json!({ "format": 3 })),
-            Some(serde_json::json!({ "format": 4 }))
-        )]
+        [
+            (
+                "case_upgrade",
+                Some(serde_json::json!({ "format": 4 })),
+                Some(serde_json::json!({ "format": 5 }))
+            ),
+            (
+                "case_upgrade",
+                Some(serde_json::json!({ "format": 3 })),
+                Some(serde_json::json!({ "format": 4 }))
+            )
+        ]
     );
     drop(case);
     assert_eq!(
@@ -699,7 +738,7 @@ fn format_3_upgrades_to_4_with_counts() {
             .unwrap()
             .parse::<i64>()
             .unwrap(),
-        history_before.unwrap().parse::<i64>().unwrap() + 1
+        history_before.unwrap().parse::<i64>().unwrap() + 2
     );
 }
 
@@ -752,12 +791,12 @@ fn format_1_upgrades_through_to_4_in_one_transaction() {
         history_before
     );
 
-    // Without the fault the same case opens at format 4, counted: the
+    // Without the fault the same case opens (at format 5) counted: the
     // two-host run's WS01 event and Hayabusa failures.
     let d2 = tempfile::tempdir().unwrap();
     let v1 = step1_case(d2.path());
     let case = Case::open(&v1).unwrap();
-    assert_eq!(case.format(), 4);
+    assert_eq!(case.format(), 5);
     assert_eq!(
         failures(&case),
         [
@@ -867,7 +906,8 @@ fn insert_evidence(conn: &duckdb::Connection, entry: i64, row: i64) {
 /// Mark row `row` suspicious, set by `by`.
 fn insert_mark(conn: &duckdb::Connection, row: i64, by: &str) {
     conn.execute(
-        "INSERT INTO ox.row_mark VALUES (?, 'suspicious', ?, '2026-01-01T00:00:00.000000Z')",
+        "INSERT INTO ox.row_mark (row_id, mark, marked_by, marked_at) \
+         VALUES (?, 'suspicious', ?, '2026-01-01T00:00:00.000000Z')",
         duckdb::params![row, by],
     )
     .unwrap();

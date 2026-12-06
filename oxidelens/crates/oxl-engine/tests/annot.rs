@@ -1017,8 +1017,8 @@ fn marks_listing_survives_an_unlocatable_mark() {
     {
         let conn = duckdb::Connection::open(&path).unwrap();
         conn.execute_batch(
-            "INSERT INTO ox.row_mark VALUES (999999, 'suspicious', 'analyst:tester', \
-             '2026-01-01T00:00:00.000000Z')",
+            "INSERT INTO ox.row_mark (row_id, mark, marked_by, marked_at) \
+             VALUES (999999, 'suspicious', 'analyst:tester', '2026-01-01T00:00:00.000000Z')",
         )
         .unwrap();
     }

@@ -15,7 +15,7 @@
 //! (`xlsx.rs`), and loaded as that CSV would be; the workbook is the source.
 
 use super::conversion::{count_tables, keeps_counts};
-use super::run::{canonical_path, discard, read_path};
+use super::run::{canonical_path, discard, read_path, refuse_agent};
 use super::stage::{materialize, rebuild_relations, source_schema, HashColumn};
 use super::xlsx;
 use super::{fold_name, LoadReport, LoadThreads, LoadedRelation};
@@ -81,10 +81,11 @@ fn sanitise(text: &str) -> String {
 /// `sheet` names the worksheet of a workbook to load; without it, its first
 /// worksheet loads. A sheet asked of a CSV or TSV is `Invalid`.
 ///
-/// Refused when the file's canonical path is already a live source;
-/// `Invalid` for any extension but `.csv`, `.tsv` and `.xlsx`, a file
-/// DuckDB's reader refuses (`unreadable`), or a workbook `xlsx::convert`
-/// refuses. Any failure leaves the case exactly as it was.
+/// Refused for an agent, before anything is read: loading a source is the
+/// analyst's. Refused when the file's canonical path is already a live
+/// source; `Invalid` for any extension but `.csv`, `.tsv` and `.xlsx`, a
+/// file DuckDB's reader refuses (`unreadable`), or a workbook
+/// `xlsx::convert` refuses. Any failure leaves the case exactly as it was.
 pub fn load_file(
     case: &mut Case,
     path: &Path,
@@ -92,6 +93,7 @@ pub fn load_file(
     sheet: Option<String>,
     actor: &Actor,
 ) -> Result<LoadReport> {
+    refuse_agent(actor)?;
     let supported = "only .csv, .tsv and .xlsx are supported";
     let (delim, workbook) = match extension(path).as_deref() {
         Some("csv") => (',', false),

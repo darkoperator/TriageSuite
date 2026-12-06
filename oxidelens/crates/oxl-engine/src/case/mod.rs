@@ -5,12 +5,12 @@
 //! newer build is refused rather than read, because reading a format this
 //! build does not know is how annotations get silently misread.
 //!
-//! Format 1 is step 1's, format 2 step 2's, format 3 step 3's. Opened to
-//! change it, an older case is upgraded in place to format 4,
-//! `1 → 2 → 3 → 4` in one transaction (`upgrade_to_current`); opened
-//! read-only, it is read as it is, and every reader of a table a later
-//! format added answers that table's default (`Case::format` tells them
-//! apart).
+//! Format 1 is step 1's, format 2 step 2's, format 3 step 3's, format 4
+//! step 4's. Opened to change it, an older case is upgraded in place to
+//! format 5, `1 → 2 → 3 → 4 → 5` in one transaction
+//! (`upgrade_to_current`); opened read-only, it is read as it is, and every
+//! reader of a table a later format added answers that table's default
+//! (`Case::format` tells them apart).
 
 mod settings;
 
@@ -26,8 +26,8 @@ use std::sync::Arc;
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
 
 /// The case file format this build writes. It reads this one and every
-/// earlier one (formats 1, 2 and 3).
-pub const CASE_FORMAT: u32 = 4;
+/// earlier one (formats 1, 2, 3 and 4).
+pub const CASE_FORMAT: u32 = 5;
 
 /// The oldest case file format this build reads.
 const OLDEST_FORMAT: u32 = 1;
@@ -46,7 +46,14 @@ pub(crate) const FORMAT_3: u32 = 3;
 /// their default on an older case opened read-only.
 pub(crate) const FORMAT_4: u32 = 4;
 
-/// The DDL for a new case, format 4.
+/// The format that added the storage of the agent's review items: proposals
+/// (`ox.proposal`), mark batches (`ox.agent_batch`, a mark's `batch_id`)
+/// and the agent's reasons (`agent_reason` on entries and records). A
+/// reader of those answers their default on an older case opened
+/// read-only.
+pub(crate) const FORMAT_5: u32 = 5;
+
+/// The DDL for a new case, format 5.
 const SCHEMA: &str = include_str!("schema.sql");
 
 /// The DDL that brings a format-1 case to format 2.
@@ -57,6 +64,9 @@ const UPGRADE_2_3: &str = include_str!("upgrade_2_3.sql");
 
 /// The DDL that brings a format-3 case to format 4.
 const UPGRADE_3_4: &str = include_str!("upgrade_3_4.sql");
+
+/// The DDL that brings a format-4 case to format 5.
+const UPGRADE_4_5: &str = include_str!("upgrade_4_5.sql");
 
 /// The suffix a case file must carry, so that a case is recognisable as a
 /// DuckDB database and `create` cannot be pointed at an unrelated file.
@@ -213,6 +223,36 @@ impl Case {
         )
     }
 
+    /// A new case at `path` as step 4 made one, format 4, and left open at
+    /// format 4 to change: `create_at_format_3`'s case, then
+    /// `upgrade_3_4.sql` (which the upgrade tests prove makes what step 4's
+    /// `schema.sql` made), and nothing of format 5. Only the upgrade tests
+    /// make one, to have a step 4 case to load and then upgrade. Built only
+    /// with feature `test-support`, as `create_at_format_1` is.
+    #[cfg(feature = "test-support")]
+    pub fn create_at_format_4(path: &Path, name: &str, actor: &Actor) -> Result<Case> {
+        const SCHEMA_V1: &str = include_str!("../../tests/fixtures/schema_v1.sql");
+        check_new_path(path)?;
+        Case::create_with(
+            path,
+            |conn| {
+                let tx = conn.transaction()?;
+                tx.execute_batch(SCHEMA_V1)?;
+                tx.execute_batch(UPGRADE_1_2)?;
+                tx.execute_batch(UPGRADE_2_3)?;
+                tx.execute_batch(UPGRADE_3_4)?;
+                write_meta(&tx, name, FORMAT_4, actor)?;
+                tx.execute(
+                    "INSERT INTO ox.meta (key, value) VALUES ('case_id', ?)",
+                    params![new_case_id()?],
+                )?;
+                tx.commit()?;
+                Ok(())
+            },
+            FORMAT_4,
+        )
+    }
+
     fn create_with(
         path: &Path,
         make: impl FnOnce(&mut Connection) -> Result<()>,
@@ -241,7 +281,7 @@ impl Case {
     /// process alone: `CaseLocked` when any other process has it open, and
     /// for any other process until this one lets go.
     ///
-    /// An older case is upgraded to format 4 first, in place and in one
+    /// An older case is upgraded to format 5 first, in place and in one
     /// transaction (`upgrade_to_current`): each step's tables, a new
     /// `case_id` for a format-1 case, the sessions of each run still in the
     /// case that has none (read again from where the run is, best effort),
@@ -623,9 +663,9 @@ fn is_case_id(id: &str) -> bool {
 }
 
 /// Bring the case on `conn`, at format `from`, to `CASE_FORMAT` in one
-/// transaction, a step at a time: `upgrade_from_1`, `upgrade_from_2`, then
-/// `upgrade_from_3`. Any failure rolls all of it back, so the file is left
-/// at `from`.
+/// transaction, a step at a time: `upgrade_from_1`, `upgrade_from_2`,
+/// `upgrade_from_3`, then `upgrade_from_4`. Any failure rolls all of it
+/// back, so the file is left at `from`.
 ///
 /// Opening takes no actor, so the history rows name the analyst the
 /// operating system user stands for, as the CLI's default actor does.
@@ -645,6 +685,10 @@ fn upgrade_to_current(conn: &mut Connection, from: u32) -> Result<()> {
     if format == FORMAT_3 {
         upgrade_from_3(&tx, &by)?;
         format = FORMAT_4;
+    }
+    if format == FORMAT_4 {
+        upgrade_from_4(&tx, &by)?;
+        format = FORMAT_5;
     }
     if format != CASE_FORMAT {
         return Err(EngineError::Internal(format!(
@@ -688,6 +732,16 @@ fn upgrade_from_3(conn: &Connection, by: &str) -> Result<()> {
     conn.execute_batch(UPGRADE_3_4)?;
     crate::load::count_every_source(conn)?;
     finish_step(conn, FORMAT_3, FORMAT_4, by)
+}
+
+/// The `4 → 5` step, in the caller's transaction: the agent's review items'
+/// tables and columns (`upgrade_4_5.sql`), the format, and a `case_upgrade`
+/// history row. Every mark, entry and record already in the case was made
+/// before batches and reasons were kept: it gets no batch and no reason
+/// (the new columns are NULL), and no proposal or batch is made.
+fn upgrade_from_4(conn: &Connection, by: &str) -> Result<()> {
+    conn.execute_batch(UPGRADE_4_5)?;
+    finish_step(conn, FORMAT_4, FORMAT_5, by)
 }
 
 /// End an upgrade step: the format moves from `from` to `to`, and a
