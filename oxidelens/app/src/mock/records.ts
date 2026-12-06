@@ -435,39 +435,83 @@ export function historyList(r: MockRecords, kind: string | null, id: string | nu
   return page(all, limit, offset);
 }
 
-/** An IPv4 address as the mock reads one (the engine also takes IPv6). */
-const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+// The readers below mirror `record/validate.rs` and `record/candidates.rs` for the columns the mock reads. The mock
+// reads no IPv6 address (the engine does), so a candidate the mock offers is one the engine offers too.
+const CONTROL = /\p{Cc}/u;
+const codePoints = (text: string): number => [...text].length;
+/** `validate_ioc`'s checks for every type: at most 4,096 characters, not blank, no control character but tab. */
+const iocText = (text: string): boolean =>
+  codePoints(text) <= 4096 && text.trim() !== "" && !CONTROL.test(text.replace(/\t/g, ""));
+/** Rust's `Ipv4Addr` parse: four decimal octets of 0 to 255, none with a leading zero; written back as read. */
+function ipv4(text: string): string | null {
+  const octets = text.split(".");
+  return octets.length === 4 && octets.every((o) => /^(0|[1-9]\d{0,2})$/.test(o) && Number(o) <= 255) ? text : null;
+}
+/** `is_domain`: 1 to 253 characters of labels of 1 to 63 letters, digits or hyphens, joined by dots. */
+const isDomain = (text: string): boolean =>
+  text.length >= 1 && text.length <= 253 && text.split(".").every((l) => /^[A-Za-z0-9-]{1,63}$/.test(l));
+/** `decimal` then the port bound: 1 to 20 ASCII digits, at most 65,535. */
+const port = (text: string): boolean => /^\d{1,20}$/.test(text) && Number(text) <= 65535;
+/**
+ * `is_url`: no whitespace, scheme http, https or ftp (case ignored), and an authority whose host (after any `user@`,
+ * before any `:port`) is a domain or an IPv4 address; kept as written. A bracketed IPv6 host is not read here.
+ */
+function url(text: string): string | null {
+  if (/\s/.test(text)) return null;
+  const at = text.indexOf("://");
+  if (at < 0 || !["http", "https", "ftp"].includes(asciiFold(text.slice(0, at)))) return null;
+  const authority = text.slice(at + 3).split(/[/?#]/)[0];
+  const hostPort = authority.slice(authority.lastIndexOf("@") + 1);
+  const colon = hostPort.indexOf(":");
+  const host = colon < 0 ? hostPort : hostPort.slice(0, colon);
+  if (colon >= 0 && !port(hostPort.slice(colon + 1))) return null;
+  return ipv4(host) !== null || isDomain(host) ? text : null;
+}
 /** The text inside a trailing ` (…)`, as the engine's `parenthesised` reads `NAME (IP)`. */
 function parenthesised(text: string): string | null {
   if (!text.endsWith(")")) return null;
   const at = text.lastIndexOf(" (");
   return at < 0 ? null : text.slice(at + 2, -1);
 }
-/** `count` hexadecimal digits, lowercased as the engine writes a hash; null otherwise. */
+/** `hash`: exactly `count` hexadecimal digits, lowercased. */
 const hash = (text: string, count: number): string | null =>
   text.length === count && /^[0-9A-Fa-f]+$/.test(text) ? asciiFold(text) : null;
-/** A URL the engine's `is_url` takes: scheme http, https or ftp and a host; kept as written. */
-const url = (text: string): string | null => (/^(https?|ftp):\/\/[^/\s]+/i.test(text) ? text : null);
+/** `check_line`: at most 256 characters, no control character, and when `required`, not blank. */
+const line = (text: string, required: boolean): boolean =>
+  !(required && text.trim() === "") && codePoints(text) <= 256 && !CONTROL.test(text);
+/**
+ * `account`: `DOMAIN\name` split at the last backslash; no account when the name is `-`, blank or not a line; a blank or
+ * `-` domain is none, and any other domain must be a line.
+ */
+function account(text: string): { name: string; domain: string | null } | null {
+  const at = text.lastIndexOf("\\");
+  const name = at < 0 ? text : text.slice(at + 1);
+  const raw = at < 0 ? null : text.slice(0, at);
+  if (name.trim() === "-" || !line(name, true)) return null;
+  const domain = raw === null || raw.trim() === "" || raw.trim() === "-" ? null : raw;
+  if (domain !== null && !line(domain, false)) return null;
+  return { name, domain };
+}
 
 /**
  * The candidates row `rowId` offers, in column order, by the columns of the engine's `MAP` (`record/candidates.rs`),
  * read as it reads them, whatever the row's relation (the mock's relations are not the real runs' names):
  *
- * - `UserName`: an account, `DOMAIN\name` split at the last backslash;
- * - `RemoteHost`: an IP address, bare or as `NAME (IP)`, and nothing else;
- * - `SHA1` and `Hash (SHA-256)`: the hash, lowercased, when it has the digits;
- * - `URL`: the URL as written.
+ * - `UserName`: an account (`account`);
+ * - `RemoteHost`: an IPv4 address, bare or as `NAME (IP)`, and nothing else;
+ * - `SHA1` and `Hash (SHA-256)`: the hash, lowercased, when it is exactly the digits;
+ * - `URL`: the URL as written, when `is_url` takes it.
  *
- * And `SourceIp` as an address, which the engine does not map: the mock's data has always offered it.
+ * And `SourceIp` as an IPv4 address, which the engine does not map: the mock's data has always offered it.
  */
 function rowCandidates(r: MockRecords, rows: Rows, rowId: number): Candidate[] {
   const facts = rows.facts(rowId) ?? fail("not_found", `no row ${rowId}`);
   const cell = (name: string) => facts.cells.find(([n]) => n === name)?.[1] ?? null;
   const out: Candidate[] = [];
   const user = cell("UserName");
-  if (user) {
-    const at = user.lastIndexOf("\\");
-    const [domain, name] = at < 0 ? [null, user] : [user.slice(0, at) || null, user.slice(at + 1)];
+  const named = user === null ? null : account(user);
+  if (named !== null) {
+    const { name, domain } = named;
     const existing = r.accounts.find(
       (a) => !a.deleted && asciiFold(a.name) === asciiFold(name) && (a.domain === null ? null : asciiFold(a.domain)) === (domain === null ? null : asciiFold(domain)),
     );
@@ -480,13 +524,12 @@ function rowCandidates(r: MockRecords, rows: Rows, rowId: number): Candidate[] {
   };
   const read = (column: string, take: (text: string) => string | null) => {
     const text = cell(column);
-    return text === null ? null : take(text);
+    return text === null || !iocText(text) ? null : take(text);
   };
-  ioc("SourceIp", "ip", read("SourceIp", (t) => (IPV4.test(t) ? t : null)));
+  ioc("SourceIp", "ip", read("SourceIp", ipv4));
   ioc("RemoteHost", "ip", read("RemoteHost", (t) => {
-    if (IPV4.test(t)) return t;
     const inner = parenthesised(t);
-    return inner !== null && IPV4.test(inner) ? inner : null;
+    return ipv4(t) ?? (inner === null || !iocText(inner) ? null : ipv4(inner));
   }));
   ioc("SHA1", "sha1", read("SHA1", (t) => hash(t, 40)));
   ioc("Hash (SHA-256)", "sha256", read("Hash (SHA-256)", (t) => hash(t, 64)));

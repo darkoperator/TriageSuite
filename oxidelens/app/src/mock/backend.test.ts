@@ -725,6 +725,12 @@ describe("the case record", () => {
       101: { UserName: "bob", SourceIp: "198.51.100.2", URL: "http://x.acme.local/a", RemoteHost: "Mail.Acme.local" },
       102: { UserName: "acme\\zed", SourceIp: "198.51.100.10", SHA1: upper.toLowerCase(), "Hash (SHA-256)": "CD".repeat(32) },
       103: { UserName: "Alice", RemoteHost: "WS01.acme.local" },
+      // Values the engine's validation refuses, one or more per column read: each offers nothing.
+      104: {
+        UserName: "ACME\\-", SourceIp: "203.0.113.256", RemoteHost: "WS01 (999.999.999.999)", URL: "http://?x",
+        SHA1: "ab".repeat(19) + "a", "Hash (SHA-256)": "g".repeat(64),
+      },
+      105: { UserName: " ", SourceIp: "198.51.100.07", RemoteHost: "WS01 (198.51.100.1", URL: "ftp://acme.local:65536/x" },
     };
     const facts = (id: number): RowFacts | null =>
       id in cells || id === 7 || id === 12
@@ -732,7 +738,7 @@ describe("the case record", () => {
         : null;
     const rows: Rows = { facts, all: () => [] };
     const r = seedRecords(rows, "analyst01", []);
-    attachRows(r, rows, 3, [100, 101, 102, 103], "analyst01");
+    attachRows(r, rows, 3, [100, 101, 102, 103, 104, 105], "analyst01");
     const key = (c: Candidate) => [c.kind, c.ioc_type, c.value, c.domain];
     const expected = [
       ["account", null, "Alice", null],
