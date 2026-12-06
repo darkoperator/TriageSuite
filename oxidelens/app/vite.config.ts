@@ -11,7 +11,20 @@ export default defineConfig(({ command, mode }) => ({
   clearScreen: false,
   define: { __OXL_MOCK__: JSON.stringify(command === "serve" && mode === "mock") },
   server: { port: 5173, strictPort: true },
-  build: { outDir: "dist", emptyOutDir: true },
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    // The manifest maps each source to its chunk, for the test that holds every chunk under 500 kB and CodeMirror in
+    // the SQL tab's own (`src/build.test.ts`).
+    manifest: true,
+    rolldownOptions: {
+      output: {
+        // React is a chunk of its own beside the window's code, loaded with it: the window's chunk alone stays under
+        // Vite's 500 kB warning. The SQL tab is split off by its `import()` (`shell/slots.tsx`).
+        codeSplitting: { groups: [{ name: "react", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] },
+      },
+    },
+  },
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],

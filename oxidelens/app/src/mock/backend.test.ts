@@ -10,6 +10,8 @@ import type { GroupView } from "../contract/generated/GroupView";
 import type { ValueCount } from "../contract/generated/ValueCount";
 import type { MergedView } from "../contract/generated/MergedView";
 import type { Command, CommandArgs } from "../contract/generated/commands";
+import type { Candidate } from "../contract/generated/Candidate";
+import type { CandidateKey } from "../contract/generated/CandidateKey";
 import type { CaseRecord } from "../contract/generated/CaseRecord";
 import type { Entry } from "../contract/generated/Entry";
 import type { Evidence } from "../contract/generated/Evidence";
@@ -603,8 +605,7 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   record_link: { entryId: 3, kind: "ioc", recordId: 1 },
   record_unlink: { entryId: 1, kind: "account", recordId: 1 },
   record_entries: { ...q("re"), kind: "host", id: 1, limit: 10, offset: 0 },
-  candidates: { ...q("cand"), rowId: 3 },
-  entry_candidates: { ...q("cand"), entryId: 1, limit: 100 },
+  entry_candidates: { ...q("cand"), entryId: 1, limit: 100, after: null },
   ioc_sightings: { ...q("sightings"), id: 1 },
   ioc_type_counts: q("types"),
   logon_summary: { ...q("logons"), id: 1 },
@@ -710,6 +711,33 @@ describe("the case record", () => {
     expect(await rejection(mockCall("entry_get", { ...q("e"), id: 999 }))).toMatchObject({ code: "not_found" });
     // The undated entry cannot be reviewed until it has a time.
     expect(await rejection(mockCall("entry_status", { id: 4, status: "reviewed" }))).toMatchObject({ code: "refused" });
+  });
+
+  it("pages_an_entrys_candidates_by_key_as_the_engine_does", async () => {
+    await open();
+    const [made] = await mockCall<PromoteOutcome[]>("rows_promote", { rows: [3] });
+    const entryId = made.entry_id!;
+    await mockCall("rows_attach", { entryId, rows: Array.from({ length: 40 }, (_, i) => 10 + i) });
+    const read = (limit: number, after: CandidateKey | null) =>
+      mockCall<Listing<Candidate>>("entry_candidates", { ...q("cand"), entryId, limit, after });
+    const all = await read(1000, null);
+    expect(all.truncated).toBe(false);
+    expect(all.items.length).toBeGreaterThan(3);
+    // Accounts before IOCs, each kind by its value, ASCII case ignored.
+    const kinds = all.items.map((c) => c.kind);
+    expect(kinds).toEqual([...kinds].sort((a, b) => (a === b ? 0 : a === "account" ? -1 : 1)));
+    // A page at a time, each after the last key of the page before it, gives the same list, each once.
+    const paged: Candidate[] = [];
+    let after: CandidateKey | null = null;
+    for (;;) {
+      const got = await read(2, after);
+      paged.push(...got.items);
+      if (!got.truncated) break;
+      const last = got.items[got.items.length - 1];
+      // Sent back spelled otherwise: the key is folded where it is read.
+      after = { kind: last.kind, ioc_type: last.ioc_type, value: last.value.toUpperCase(), domain: last.domain };
+    }
+    expect(paged).toEqual(all.items);
   });
 
   it("an export is a job, and ioc_sightings is a cancellable read", async () => {

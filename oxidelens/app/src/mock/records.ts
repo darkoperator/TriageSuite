@@ -10,6 +10,7 @@
 import type { AccountRecord } from "../contract/generated/AccountRecord";
 import type { CaseRecord } from "../contract/generated/CaseRecord";
 import type { Candidate } from "../contract/generated/Candidate";
+import type { CandidateKey } from "../contract/generated/CandidateKey";
 import type { Entry } from "../contract/generated/Entry";
 import type { EntryChanges } from "../contract/generated/EntryChanges";
 import type { EntryLink } from "../contract/generated/EntryLink";
@@ -435,7 +436,7 @@ export function historyList(r: MockRecords, kind: string | null, id: string | nu
 }
 
 /** An account named in the `UserName` column, and an address in `SourceIp`, of row `rowId`. */
-export function candidates(r: MockRecords, rows: Rows, rowId: number): Candidate[] {
+function rowCandidates(r: MockRecords, rows: Rows, rowId: number): Candidate[] {
   const facts = rows.facts(rowId) ?? fail("not_found", `no row ${rowId}`);
   const cell = (name: string) => facts.cells.find(([n]) => n === name)?.[1] ?? null;
   const out: Candidate[] = [];
@@ -452,24 +453,51 @@ export function candidates(r: MockRecords, rows: Rows, rowId: number): Candidate
   return out;
 }
 
+/** ASCII case folded, as the engine's `to_ascii_lowercase`: other letters are left as they are. */
+const asciiFold = (text: string): string => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
+const utf8 = new TextEncoder();
+/** Two texts by their UTF-8 bytes, as Rust orders `String`s. */
+function byBytes(a: string, b: string): number {
+  const x = utf8.encode(a);
+  const y = utf8.encode(b);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return x.length - y.length;
+}
+/** The engine's `RecordKind` in declaration order, which its derived `Ord` follows. */
+const KIND_ORDER: RecordKind[] = ["host", "account", "ioc"];
+
 /**
- * The candidates of every evidence row of entry `entryId`, in attach order, each once by kind, IOC type, value and
- * domain (case ignored), as the engine's `entry_candidates` dedupes them; at most `limit`, `truncated` past it.
+ * Two candidate keys in the engine's `CandidateKey` order: kind (accounts before IOCs), IOC type (S4's order, none
+ * first), value, then domain (none first), the text ASCII case folded and compared by its bytes.
  */
-export function entryCandidates(r: MockRecords, rows: Rows, entryId: number, limit: number): Listing<Candidate> {
+function compareKeys(a: CandidateKey, b: CandidateKey): number {
+  const typeRank = (t: IocType | null) => (t === null ? -1 : IOC_TYPE_ORDER.indexOf(t));
+  return (
+    KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
+    typeRank(a.ioc_type) - typeRank(b.ioc_type) ||
+    byBytes(asciiFold(a.value), asciiFold(b.value)) ||
+    (a.domain === null ? (b.domain === null ? 0 : -1) : b.domain === null ? 1 : byBytes(asciiFold(a.domain), asciiFold(b.domain)))
+  );
+}
+
+/**
+ * The candidates of every evidence row of entry `entryId`, each once by kind, IOC type, value and domain (case
+ * ignored), as written by the row attached first naming it, as the engine's `entry_candidates` dedupes them; listed in
+ * the order of their keys, the first `limit` past `after` (or from the start), `truncated` when more follow.
+ */
+export function entryCandidates(
+  r: MockRecords, rows: Rows, entryId: number, limit: number, after: CandidateKey | null,
+): Listing<Candidate> {
   entryGet(r, entryId);
-  const key = (c: Candidate) => JSON.stringify([c.kind, c.ioc_type, c.value.toLowerCase(), c.domain?.toLowerCase() ?? null]);
-  const seen = new Set<string>();
   const out: Candidate[] = [];
   for (const ev of r.evidence.get(entryId) ?? []) {
     if (rows.facts(ev.row_id) === null) continue;
-    for (const c of candidates(r, rows, ev.row_id)) {
-      if (seen.has(key(c))) continue;
-      seen.add(key(c));
-      out.push(c);
+    for (const c of rowCandidates(r, rows, ev.row_id)) {
+      if (!out.some((o) => compareKeys(o, c) === 0)) out.push(c);
     }
   }
-  return page(out, limit, 0);
+  const past = out.sort(compareKeys).filter((c) => after === null || compareKeys(c, after) > 0);
+  return page(past, limit, 0);
 }
 
 /** Every IOC type in S4's order (the engine's `IocType::ALL`). */

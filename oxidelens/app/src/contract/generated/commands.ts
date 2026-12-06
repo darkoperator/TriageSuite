@@ -2,6 +2,7 @@
 // `OXL_WRITE_CONTRACT=1 cargo test -p oxl-app --test contract` rewrites it.
 import type { AppliedView } from "./AppliedView";
 import type { Candidate } from "./Candidate";
+import type { CandidateKey } from "./CandidateKey";
 import type { CaseChanged } from "./CaseChanged";
 import type { CaseRecord } from "./CaseRecord";
 import type { CaseSummary } from "./CaseSummary";
@@ -143,7 +144,6 @@ export const COMMANDS = [
   "record_link",
   "record_unlink",
   "record_entries",
-  "candidates",
   "entry_candidates",
   "ioc_sightings",
   "ioc_type_counts",
@@ -256,8 +256,7 @@ export type CommandArgs = {
   record_link: { entryId: number; kind: RecordKind; recordId: number };
   record_unlink: { entryId: number; kind: RecordKind; recordId: number };
   record_entries: { queryId: string; slot: string; kind: RecordKind; id: number; limit: number; offset: number };
-  candidates: { queryId: string; slot: string; rowId: number };
-  entry_candidates: { queryId: string; slot: string; entryId: number; limit: number };
+  entry_candidates: { queryId: string; slot: string; entryId: number; limit: number; after?: CandidateKey | null };
   ioc_sightings: { queryId: string; slot: string; id: number };
   ioc_type_counts: { queryId: string; slot: string };
   logon_summary: { queryId: string; slot: string; id: number };
@@ -366,7 +365,6 @@ export type CommandResult = {
   record_link: null;
   record_unlink: null;
   record_entries: Listing<Entry>;
-  candidates: Array<Candidate>;
   entry_candidates: Listing<Candidate>;
   ioc_sightings: Sightings;
   ioc_type_counts: Array<IocTypeCount>;

@@ -36,13 +36,14 @@ use crate::events::{
 };
 use crate::settings::{DamagedSettings, Settings, SettingsReply};
 use oxl_engine::{
-    AppliedView, Candidate, CellValue, CheckRun, Chip, ColourRule, ColumnMeta, Coverage, Entry,
-    EntryQuery, EntryStatus, Evidence, ExportReport, FileOptions, FindRequest, FindResult,
-    GridCounts, GridPage, GridState, GroupView, Histogram, HistoryRow, HostCards, HostZone,
-    ImportReport, IocType, IocTypeCount, Listing, LoadReport, LogonSummary, MatchPos, MatchingView,
-    MergedSource, MergedView, Note, NotebookQuery, PageOptions, PromoteOutcome, RecordKind,
-    RecordStatus, RowOutcome, RowView, SavedView, Session, Sightings, SqlCheck, SqlResult, Stack,
-    StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc, ViewKind, ViewListing, WindowTotal,
+    AppliedView, Candidate, CandidateKey, CellValue, CheckRun, Chip, ColourRule, ColumnMeta,
+    Coverage, Entry, EntryQuery, EntryStatus, Evidence, ExportReport, FileOptions, FindRequest,
+    FindResult, GridCounts, GridPage, GridState, GroupView, Histogram, HistoryRow, HostCards,
+    HostZone, ImportReport, IocType, IocTypeCount, Listing, LoadReport, LogonSummary, MatchPos,
+    MatchingView, MergedSource, MergedView, Note, NotebookQuery, PageOptions, PromoteOutcome,
+    RecordKind, RecordStatus, RowOutcome, RowView, SavedView, Session, Sightings, SqlCheck,
+    SqlResult, Stack, StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc, ViewKind, ViewListing,
+    WindowTotal,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -120,7 +121,6 @@ pub const COMMANDS: &[&str] = &[
     "record_link",
     "record_unlink",
     "record_entries",
-    "candidates",
     "entry_candidates",
     "ioc_sightings",
     "ioc_type_counts",
@@ -472,10 +472,13 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
             c,
             record_entries(kind: RecordKind, id: i64, limit: u32, offset: u64) -> Listing<Entry>
         ),
-        read!(c, candidates(rowId: i64) -> Vec<Candidate>),
         read!(
             c,
-            entry_candidates(entryId: i64, limit: u32) -> Listing<Candidate>
+            entry_candidates(
+                entryId: i64,
+                limit: u32,
+                after: Option<CandidateKey>,
+            ) -> Listing<Candidate>
         ),
         read!(c, ioc_sightings(id: i64) -> Sightings),
         read!(c, ioc_type_counts() -> Vec<IocTypeCount>),

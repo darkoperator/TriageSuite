@@ -670,6 +670,24 @@ describe("grid", () => {
     await waitFor(() => expect(selectedIndexes()).toEqual(["2", "3", "4"]));
   });
 
+  it("a_batched_case_change_rereads_the_grid_once", async () => {
+    // One write can change several kinds at once (M marks rows and links records): one `case-changed` naming both is one
+    // re-read of the rows, not one per kind.
+    const { ctx, rerender } = await mount();
+    const before = callsOf("grid_page").length;
+    const counted = callsOf("grid_counts").length;
+    rerender(
+      <ShellCtx.Provider value={{ ...ctx, change: { generation: 1, kinds: ["marks", "records"] } }}>
+        <Grid tab={events} active scrollOffset={0} onScroll={() => {}} />
+      </ShellCtx.Provider>,
+    );
+    // Waited for on what the re-read draws: the rows again, and the counts read beside them.
+    await waitFor(() => expect(callsOf("grid_counts").length).toBeGreaterThan(counted));
+    await waitFor(() => expect(dataRows().length).toBeGreaterThan(0));
+    await waitFor(() => expect(cellOf(rowOf(0), "Channel").textContent).not.toBe(""));
+    expect(callsOf("grid_page").length - before).toBe(1);
+  });
+
   it("a_views_only_case_change_keeps_the_selection", async () => {
     const { user, status, ctx, rerender } = await mount();
     await user.click(cellOf(rowOf(2), "Channel"));

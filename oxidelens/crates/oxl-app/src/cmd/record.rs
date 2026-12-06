@@ -28,9 +28,9 @@ use super::At;
 use crate::error::CmdError;
 use crate::state::{AppState, Point};
 use oxl_engine::{
-    AccountRecord, AccountSpec, Candidate, Case, Entry, EntryEdit, EntryQuery, EntryStatus,
-    Evidence, ExportReport, HistoryRow, HostRecord, HostSpec, IocQuery, IocRecord, IocSpec,
-    IocTypeCount, Listing, LogonSummary, Note, PromoteOutcome, RecordKind, RecordStatus,
+    AccountRecord, AccountSpec, Candidate, CandidateKey, Case, Entry, EntryEdit, EntryQuery,
+    EntryStatus, Evidence, ExportReport, HistoryRow, HostRecord, HostSpec, IocQuery, IocRecord,
+    IocSpec, IocTypeCount, Listing, LogonSummary, Note, PromoteOutcome, RecordKind, RecordStatus,
     RowOutcome, Sightings, TagInfo,
 };
 use serde::{Deserialize, Serialize};
@@ -449,28 +449,25 @@ pub fn record_entries(
 
 // ---- reads over a row, an IOC, an account, the history ----
 
-/// The accounts and IOCs row `row_id` names, for the analyst to link
-/// (`candidates`).
-pub fn candidates(state: &AppState, at: At<'_>, row_id: i64) -> Result<Vec<Candidate>, CmdError> {
-    at.read(state, |c| oxl_engine::candidates(c, row_id))
-}
-
-/// The first `limit`, in the order of their record keys, of the accounts
-/// and IOCs live entry `entry_id`'s evidence rows name, each once, the row
-/// attached first naming it (`entry_candidates`): one read over every
-/// evidence row, not one per row the window has loaded. The candidates
-/// past them are not asked for yet (the engine's `after`). It reads row
-/// after row, so it is stopped as any read is, through the case's
-/// interrupt when it is superseded or cancelled; `not_found` for an entry
-/// the case does not have.
+/// A page of the accounts and IOCs live entry `entry_id`'s evidence rows
+/// name, each once, the row attached first naming it, in the order of
+/// their record keys (`entry_candidates`): the first `limit`, or with
+/// `after` the first `limit` past that key. *Show more* passes the key of
+/// the last candidate shown (its `kind`, `ioc_type`, `value` and `domain`,
+/// as they came; the engine folds the case). One read over every evidence
+/// row, not one per row the window has loaded. It reads row after row, so
+/// it is stopped as any read is, through the case's interrupt when it is
+/// superseded or cancelled; `not_found` for an entry the case does not
+/// have.
 pub fn entry_candidates(
     state: &AppState,
     at: At<'_>,
     entry_id: i64,
     limit: u32,
+    after: Option<CandidateKey>,
 ) -> Result<Listing<Candidate>, CmdError> {
     at.read(state, |c| {
-        oxl_engine::entry_candidates(c, entry_id, limit, None)
+        oxl_engine::entry_candidates(c, entry_id, limit, after.as_ref())
     })
 }
 
@@ -645,9 +642,9 @@ pub mod commands {
     use crate::error::CmdError;
     use crate::state::AppState;
     use oxl_engine::{
-        Candidate, Entry, EntryQuery, EntryStatus, Evidence, ExportReport, HistoryRow,
-        IocTypeCount, Listing, LogonSummary, Note, PromoteOutcome, RecordKind, RecordStatus,
-        RowOutcome, Sightings, TagInfo,
+        Candidate, CandidateKey, Entry, EntryQuery, EntryStatus, Evidence, ExportReport,
+        HistoryRow, IocTypeCount, Listing, LogonSummary, Note, PromoteOutcome, RecordKind,
+        RecordStatus, RowOutcome, Sightings, TagInfo,
     };
     use std::path::PathBuf;
     use tauri::State;
@@ -899,24 +896,15 @@ pub mod commands {
     }
 
     #[tauri::command(async)]
-    pub fn candidates(
-        app: State<'_, AppState>,
-        query_id: String,
-        slot: String,
-        row_id: i64,
-    ) -> Result<Vec<Candidate>, CmdError> {
-        super::candidates(&app, At::new(&query_id, &slot), row_id)
-    }
-
-    #[tauri::command(async)]
     pub fn entry_candidates(
         app: State<'_, AppState>,
         query_id: String,
         slot: String,
         entry_id: i64,
         limit: u32,
+        after: Option<CandidateKey>,
     ) -> Result<Listing<Candidate>, CmdError> {
-        super::entry_candidates(&app, At::new(&query_id, &slot), entry_id, limit)
+        super::entry_candidates(&app, At::new(&query_id, &slot), entry_id, limit, after)
     }
 
     #[tauri::command(async)]

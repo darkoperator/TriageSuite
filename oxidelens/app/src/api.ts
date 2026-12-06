@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { AppEvent, Command, CommandArgs, CommandResult, EventPayload } from "./contract/generated/commands";
+import type { CandidateKey } from "./contract/generated/CandidateKey";
 import type { CaseChanged } from "./contract/generated/CaseChanged";
 import type { DamagedSettings } from "./contract/generated/DamagedSettings";
 import type { EntryChanges } from "./contract/generated/EntryChanges";
@@ -335,15 +336,14 @@ export const recordEntries = (kind: RecordKind, id: number, limit: number, offse
   call<CommandResult["record_entries"]>("record_entries", { queryId, slot, kind, id, limit, offset } satisfies Args<"record_entries">);
 
 // reads over a row, an IOC, an account, the history
-/** The accounts and IOCs a row names, each with the record the case already has for it (`existing_id`). */
-export const candidates = (rowId: number, slot: string, queryId = newQueryId()) =>
-  call<CommandResult["candidates"]>("candidates", { queryId, slot, rowId } satisfies Args<"candidates">);
 /**
- * Up to `limit` of the accounts and IOCs every evidence row of an entry names, each once, the row attached first naming
- * it; `truncated` when there are more. One read over all of the entry's evidence, not one per row.
+ * A page of the accounts and IOCs every evidence row of an entry names, each once, the row attached first naming it, in
+ * the order of their record keys: the first `limit`, or with `after` the first `limit` past that key (*Show more* sends
+ * the last candidate shown); `truncated` when more follow. One read over all of the entry's evidence,
+ * not one per row.
  */
-export const entryCandidates = (entryId: number, limit: number, slot: string, queryId = newQueryId()) =>
-  call<CommandResult["entry_candidates"]>("entry_candidates", { queryId, slot, entryId, limit } satisfies Args<"entry_candidates">);
+export const entryCandidates = (entryId: number, limit: number, after: CandidateKey | null, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["entry_candidates"]>("entry_candidates", { queryId, slot, entryId, limit, after } satisfies Args<"entry_candidates">);
 /** The slot a sightings sweep runs on, one IOC at a time, so a newer sweep supersedes the older (S5). */
 export const SIGHTINGS_SLOT = "sightings";
 /** Where an IOC's value occurs in the loaded data: computed each time, never stored. Cancellable by its query id. */

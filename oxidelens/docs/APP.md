@@ -432,8 +432,11 @@ are linked from a picker that filters through the engine and pages), its
 evidence rows, each re-checked on every read (unchanged, changed, from a
 superseded run, source removed) and opening its dataset at the row, its
 history, and after M the **candidates**: the accounts and IOCs its rows name,
-read in one `entry_candidates` call over every evidence row the entry has,
-each added and linked with one click.
+each added and linked with one click. Each `entry_candidates` call reads
+every evidence row the entry has and answers a page of 100 in the order of
+their record keys; *Show more* asks for the page after the last candidate
+shown, sending its `kind`, `ioc_type`, `value` and `domain` back as `after`
+(a `CandidateKey`).
 
 **Hosts, Accounts and IOCs** (`records/RecordSheet.tsx`): a grid of the
 records with the engine's computed columns (entries, first and last seen,
@@ -530,7 +533,11 @@ stacks are the starter notebook's Takajo queries, each opening in a SQL tab.
 Both are inactive while a text field has focus or with Ctrl, Alt or Meta
 held, as the row keys are.
 
-**SQL** (`sql/`): the schema on the left (`schema_describe`: relations with
+**SQL** (`sql/`), a chunk of its own: `shell/slots.tsx` loads `SqlTab`
+with `React.lazy`, so CodeMirror is read when a SQL tab first opens, and
+`src/build.test.ts` holds every emitted JS chunk under Vite's 500 kB
+warning (React is a chunk beside the window's, `vite.config.ts`). The
+schema on the left (`schema_describe`: relations with
 their stored row counts, columns with types, `utc` where the catalog says
 so, comments; then the case's own `ox` tables, read-only here; a click
 inserts the quoted name), the editor (CodeMirror, completing relations and

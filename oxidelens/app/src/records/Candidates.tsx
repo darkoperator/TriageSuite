@@ -1,24 +1,28 @@
 // The candidates panel the entry editor shows after M (or A): the accounts and IOCs the engine finds in the entry's
 // evidence rows (`entry_candidates`: one read over every evidence row the entry has, not only the page the editor
-// loaded), each offered for one click. A record the case already has
+// loaded), each offered for one click. They come 100 at a time in the order of their record keys; *Show more* reads
+// the next page, the one after the last candidate shown. A record the case already has
 // (`existing_id`) is linked; one it has not is created (`record_upsert`) and then linked. Nothing is added unless the
 // analyst clicks, and a refusal is shown here, in place, never in a dialog.
 import { useState, type ReactNode } from "react";
 import { entryCandidates, recordLink, recordUpsert } from "../api";
 import type { Candidate } from "../contract/generated/Candidate";
+import type { CandidateKey } from "../contract/generated/CandidateKey";
 import type { EntryLink } from "../contract/generated/EntryLink";
 import type { RecordSpec } from "../contract/generated/RecordSpec";
 import { useShell } from "../shell/context";
 import { displaySafe } from "../text";
 import { isStale, messageOf } from "./outcomes";
-import { useCaseRead } from "./useCaseRead";
+import { usePagedRead } from "./usePagedRead";
 
 /** The candidate as one line: an account's `domain\name`, an IOC's type and value. Text from evidence. */
 export const candidateText = (c: Candidate): string =>
   c.kind === "account" ? (c.domain !== null ? `${c.domain}\\${c.value}` : c.value) : `${c.ioc_type ?? "other"} ${c.value}`;
 const kindWord = (c: Candidate): string => (c.kind === "account" ? "account" : "IOC");
-/** The most candidates one read offers; the engine says when the evidence names more. */
+/** Candidates a page (*Show more* reads the next). */
 const CANDIDATES = 100;
+/** Where a candidate stands among the entry's: what `entry_candidates` takes to read the page after it. */
+const keyOf = (c: Candidate): CandidateKey => ({ kind: c.kind, ioc_type: c.ioc_type, value: c.value, domain: c.domain });
 
 /** What `record_upsert` makes for a candidate the case does not have yet: its values as the engine read them. */
 function specOf(c: Candidate): RecordSpec {
@@ -37,8 +41,14 @@ export default function Candidates({
   slot: string;
 }): ReactNode {
   const { change, reportError, caseEpoch } = useShell();
-  // One read per entry and write generation; a new key cancels the one in flight.
-  const read = useCaseRead(`candidates:${entryId}`, change.generation, (nextId) => entryCandidates(entryId, CANDIDATES, slot, nextId()), reportError);
+  // Read per entry and write generation, a page at a time; a new key cancels the read in flight.
+  const { read, showMore } = usePagedRead<Candidate>(
+    `candidates:${entryId}`,
+    change.generation,
+    CANDIDATES,
+    (limit, _offset, q, last) => entryCandidates(entryId, limit, last === undefined ? null : keyOf(last), slot, q),
+    reportError,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ entryId: number; text: string } | null>(null);
 
@@ -87,7 +97,11 @@ export default function Candidates({
           );
         })}
       </ul>
-      {read?.value?.truncated && <p className="form-hint">{`The first ${CANDIDATES} found; more are named in the evidence.`}</p>}
+      {read?.value?.truncated && (
+        <button type="button" className="link-button" onClick={showMore}>
+          Show more
+        </button>
+      )}
       {error !== null && error.entryId === entryId && <p className="form-error">{displaySafe(error.text)}</p>}
     </section>
   );

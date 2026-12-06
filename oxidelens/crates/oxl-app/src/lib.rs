@@ -107,7 +107,6 @@ handlers![
     [cmd::record::commands] record_link,
     [cmd::record::commands] record_unlink,
     [cmd::record::commands] record_entries,
-    [cmd::record::commands] candidates,
     [cmd::record::commands] entry_candidates,
     [cmd::record::commands] ioc_sightings,
     [cmd::record::commands] ioc_type_counts,

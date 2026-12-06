@@ -17,8 +17,8 @@ use oxl_app::contract::{self, COMMANDS};
 use oxl_app::events::{CASE_CHANGED, JOB_FINISHED, JOB_STARTED};
 use oxl_app::state::AppState;
 use oxl_engine::{
-    EntryQuery, EntryStatus, EvidenceStanding, GridState, HostSpec, IocQuery, IocSpec, IocType,
-    PageOptions, RecordKind, RecordStatus,
+    CandidateKey, EntryQuery, EntryStatus, EvidenceStanding, GridState, HostSpec, IocQuery,
+    IocSpec, IocType, PageOptions, RecordKind, RecordStatus,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -284,7 +284,6 @@ fn the_record_commands_are_in_the_contract() {
         "record_link",
         "record_unlink",
         "record_entries",
-        "candidates",
         "entry_candidates",
         "ioc_sightings",
         "ioc_type_counts",
@@ -591,14 +590,18 @@ fn row_annotations_and_history_read_back() {
     );
 }
 
-/// A row's candidates, an IOC's sightings and an account's logons, read as
-/// the window reads them.
+/// An entry's candidates, an IOC's sightings and an account's logons, read
+/// as the window reads them.
 #[test]
 fn candidates_sightings_and_logons() {
     let s = setup();
     let row = row_with(&s, "svch0st.exe:443");
-    let found = r::candidates(&s.state, at("candidates"), row).unwrap();
+    let entry = r::rows_promote(&s.state, &[row]).unwrap()[0]
+        .entry_id
+        .unwrap();
+    let found = r::entry_candidates(&s.state, at("candidates"), entry, 100, None).unwrap();
     let ip = found
+        .items
         .iter()
         .find(|c| c.value == "203.0.113.7")
         .expect("the address is a candidate");
@@ -655,7 +658,7 @@ fn entry_candidates_and_type_counts_read_as_the_window_reads_them() {
     let entry = r::rows_promote(&s.state, &[row]).unwrap()[0]
         .entry_id
         .unwrap();
-    let found = r::entry_candidates(&s.state, at("editor:candidates"), entry, 10).unwrap();
+    let found = r::entry_candidates(&s.state, at("editor:candidates"), entry, 10, None).unwrap();
     assert!(!found.truncated);
     assert!(
         found
@@ -665,13 +668,27 @@ fn entry_candidates_and_type_counts_read_as_the_window_reads_them() {
         "{found:?}"
     );
     assert_eq!(
-        r::entry_candidates(&s.state, at("editor:candidates"), 999, 10)
+        r::entry_candidates(&s.state, at("editor:candidates"), 999, 10, None)
             .unwrap_err()
             .code,
         "not_found"
     );
+    // *Show more*: the page after the last candidate shown, its key sent
+    // back as the window holds it, spelled as the evidence spells it.
+    let first = r::entry_candidates(&s.state, at("editor:candidates"), entry, 1, None).unwrap();
+    assert!(first.truncated && found.items.len() > 1, "{found:?}");
+    let shown = &first.items[0];
+    let after: CandidateKey = serde_json::from_value(json!({
+        "kind": shown.kind, "ioc_type": shown.ioc_type,
+        "value": shown.value.to_ascii_uppercase(), "domain": shown.domain,
+    }))
+    .unwrap();
+    let next =
+        r::entry_candidates(&s.state, at("editor:candidates"), entry, 10, Some(after)).unwrap();
+    assert_eq!(next.items, found.items[1..], "the next page is the rest");
+    assert!(!next.truncated);
     cmd::query_cancel(&s.state, &["cand-1".to_string()]).unwrap();
-    let err = r::entry_candidates(&s.state, At::new("cand-1", "c"), entry, 10).unwrap_err();
+    let err = r::entry_candidates(&s.state, At::new("cand-1", "c"), entry, 10, None).unwrap_err();
     assert_eq!(err.code, "interrupted");
 
     r::record_upsert(&s.state, &ioc_spec(IocType::Ip, "203.0.113.7")).unwrap();
@@ -875,10 +892,9 @@ fn the_record_commands_need_a_case() {
             "record_entries",
             Box::new(|s| ok(r::record_entries(s, at("re"), RecordKind::Host, 1, 10, 0))),
         ),
-        ("candidates", Box::new(|s| ok(r::candidates(s, at("c"), 1)))),
         (
             "entry_candidates",
-            Box::new(|s| ok(r::entry_candidates(s, at("ec"), 1, 10))),
+            Box::new(|s| ok(r::entry_candidates(s, at("ec"), 1, 10, None))),
         ),
         (
             "ioc_sightings",

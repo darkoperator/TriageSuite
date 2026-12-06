@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Candidate } from "../contract/generated/Candidate";
+import type { CandidateKey } from "../contract/generated/CandidateKey";
 import type { CaseRecord } from "../contract/generated/CaseRecord";
 import type { Entry } from "../contract/generated/Entry";
 import type { EntryQuery } from "../contract/generated/EntryQuery";
@@ -826,16 +827,37 @@ describe("the candidates after M", () => {
     const asked = callsOf("entry_candidates").map((c) => c.args as { entryId: number; slot: string });
     expect(asked.map((a) => a.entryId)).toEqual([5]);
     expect(asked[0].slot).toMatch(/:candidates$/);
-    expect(callsOf("candidates")).toHaveLength(0);
   });
 
-  it("candidates_past_the_limit_say_so", async () => {
-    const offer: Candidate = { kind: "ioc", ioc_type: "ip", value: "198.51.100.9", domain: null, sid: null, column: "SourceIp", existing_id: null };
-    overrideCommand("entry_candidates", async () => ({ items: [offer], truncated: true }));
-    const { editor } = await promoteRow3();
+  it("show_more_reads_the_next_page", async () => {
+    // 120 candidates in the order of their keys; the engine answers the page after the key it is sent.
+    const offers: Candidate[] = Array.from({ length: 120 }, (_, i) => ({
+      kind: "ioc", ioc_type: "domain", value: `h${String(i).padStart(3, "0")}.acme.local`, domain: null, sid: null,
+      column: "QueryName", existing_id: null,
+    }));
+    overrideCommand("entry_candidates", async (a) => {
+      const { limit, after } = a as { limit: number; after: CandidateKey | null };
+      const from = after === null ? 0 : offers.findIndex((c) => c.value.toLowerCase() > after.value.toLowerCase());
+      const past = from < 0 ? [] : offers.slice(from);
+      return { items: past.slice(0, limit), truncated: past.length > limit };
+    });
+    const { user, editor } = await promoteRow3();
     const panel = await within(editor).findByRole("region", { name: "Candidates" });
-    await within(panel).findByRole("button", { name: "Create and link IOC ip 198.51.100.9" });
-    expect(panel.textContent).toContain("more are named in the evidence");
+    await within(panel).findByRole("button", { name: "Create and link IOC domain h099.acme.local" });
+    expect(within(panel).getAllByRole("listitem")).toHaveLength(100);
+    expect(within(panel).queryByRole("button", { name: "Create and link IOC domain h100.acme.local" })).toBeNull();
+
+    await user.click(within(panel).getByRole("button", { name: "Show more" }));
+    await within(panel).findByRole("button", { name: "Create and link IOC domain h119.acme.local" });
+    expect(within(panel).getAllByRole("listitem")).toHaveLength(120);
+    expect(within(panel).queryByRole("button", { name: "Show more" })).toBeNull();
+    // The second page is asked for after the key of the last candidate shown, and only it is read.
+    const asked = callsOf("entry_candidates").map((c) => c.args as { limit: number; after: CandidateKey | null });
+    expect(asked.map((a) => a.after)).toEqual([
+      null,
+      { kind: "ioc", ioc_type: "domain", value: "h099.acme.local", domain: null },
+    ]);
+    expect(asked.every((a) => a.limit === 100)).toBe(true);
   });
 
   it("candidates_link_on_one_click", async () => {

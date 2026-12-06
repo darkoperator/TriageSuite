@@ -24,14 +24,16 @@ export interface PagedRead<T> {
 }
 
 /**
- * Reads `page(limit, offset, queryId)` for `base` (null reads nothing) at the case's write `generation`, `size` items a
- * page. A failed cancel goes to `report` unless it is stale.
+ * Reads `page(limit, offset, queryId, last)` for `base` (null reads nothing) at the case's write `generation`, `size`
+ * items a page: `offset` counts the items before the page, and `last` is the last of them (undefined for the first
+ * page), for a list that pages by a cursor over its keys rather than by offset. A failed cancel goes to `report` unless
+ * it is stale.
  */
 export function usePagedRead<T>(
   base: string | null,
   generation: number,
   size: number,
-  page: (limit: number, offset: number, queryId: string) => Promise<Listing<T>>,
+  page: (limit: number, offset: number, queryId: string, last: T | undefined) => Promise<Listing<T>>,
   report: (e: unknown) => void,
 ): PagedRead<T> {
   const [pages, setPages] = useState<{ base: string | null; n: number }>({ base, n: 1 });
@@ -44,7 +46,7 @@ export function usePagedRead<T>(
       const kept = had !== undefined && had.generation === generation && had.truncated && had.pages < shownPages ? had : null;
       const items = kept === null ? [] : [...kept.items];
       for (let at = kept === null ? 0 : kept.pages; at < shownPages; at++) {
-        const got = await page(size, at * size, next());
+        const got = await page(size, at * size, next(), items[items.length - 1]);
         items.push(...got.items);
         if (!got.truncated) return { items, truncated: false, pages: at + 1, generation };
       }

@@ -137,6 +137,49 @@ fn the_signatures_are_the_commands() {
     assert!(contract::EVENTS.contains(&"find-progress"));
 }
 
+/// The row-by-row `candidates` command is gone (step 5): the entry editor
+/// reads an entry's candidates in pages (`entry_candidates`), so the
+/// contract does not name it and no front-end file calls it.
+#[test]
+fn the_old_candidates_command_is_gone() {
+    assert!(!COMMANDS.contains(&"candidates"), "{COMMANDS:?}");
+    assert!(COMMANDS.contains(&"entry_candidates"));
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let path = e.unwrap().path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if matches!(
+                path.extension().and_then(|x| x.to_str()),
+                Some("ts" | "tsx")
+            ) {
+                out.push(path);
+            }
+        }
+    }
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src");
+    let mut sources = Vec::new();
+    walk(&src, &mut sources);
+    assert!(sources.len() > 50, "found {} sources", sources.len());
+    // A call names the command as a string (`call("candidates", …)`, an
+    // override or a call-log lookup in a test) or as a key (the mock's
+    // answer, the generated argument and result maps).
+    let calls: Vec<String> = sources
+        .iter()
+        .filter(|p| {
+            let text = std::fs::read_to_string(p).unwrap();
+            ["\"candidates\"", "'candidates'", "`candidates`"]
+                .iter()
+                .any(|q| text.contains(q))
+                || text
+                    .lines()
+                    .any(|l| l.trim_start().starts_with("candidates:"))
+        })
+        .map(|p| p.display().to_string())
+        .collect();
+    assert!(calls.is_empty(), "these still call `candidates`: {calls:?}");
+}
+
 /// A value each argument of command `cmd` takes, of the shape its type
 /// asks for: by the argument's name, and for a name two commands type
 /// differently, by the command.

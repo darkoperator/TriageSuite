@@ -843,7 +843,9 @@ fn record_walk(
     // The candidates the entry editor offers after M: the row's account,
     // then an IOC it names (an address first), each clicked.
     let found = seen.step("candidates", || {
-        r::candidates(state, at("candidates"), row).unwrap()
+        r::entry_candidates(state, at("editor:candidates"), entry_id, 100, None)
+            .unwrap()
+            .items
     });
     seen.saw(format!("{} candidates", found.len()));
     let account = found
@@ -3165,11 +3167,12 @@ fn record_costs(state: &Arc<AppState>, out: &Path) {
         &format!("{} rows, {unchanged} unchanged", evidence.len()),
     );
 
-    // 20 IOCs: the values the promoted rows offer, then documentation
-    // addresses to make up the number.
+    // 20 IOCs: the values the promoted rows offer (each row's entry's
+    // candidates), then documentation addresses to make up the number.
     let mut values: Vec<(IocType, String)> = Vec::new();
-    for &row_id in rows.iter().take(200) {
-        for c in r::candidates(state, at("candidates"), row_id).unwrap() {
+    for entry_id in promoted.iter().take(200).filter_map(|p| p.entry_id) {
+        let offered = r::entry_candidates(state, at("candidates"), entry_id, 100, None).unwrap();
+        for c in offered.items {
             let value = (c.ioc_type.unwrap_or(IocType::Other), c.value.clone());
             // Sightings search a value of at most Find's 1,000 characters.
             if c.kind == RecordKind::Ioc

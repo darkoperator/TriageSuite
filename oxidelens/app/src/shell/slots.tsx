@@ -9,9 +9,8 @@
 //
 // The status bar's areas are fed through the context: `setGridStatus(node)` for the grid-status area; the progress
 // area is the shell's own job line.
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import FindTab from "../find/FindTab";
-import SqlTab from "../sql/SqlTab";
 import StackTab from "../stack/StackTab";
 import Grid from "../grid/Grid";
 import { MergedTab } from "../grid/MergedTab";
@@ -23,6 +22,10 @@ import Overview from "../overview/Overview";
 import ViewList from "../views/ViewList";
 import { useShell } from "./context";
 import type { Tab } from "./tabs";
+
+// The SQL tab, and the CodeMirror editor only it uses, are their own chunk: read when a SQL tab first opens, not with
+// the window (the window's own chunk stays under Vite's 500 kB warning).
+const SqlTab = lazy(() => import("../sql/SqlTab"));
 
 export interface TabBodyProps {
   tab: Tab;
@@ -41,7 +44,13 @@ export function TabBody(props: TabBodyProps): ReactNode {
   if (props.tab.kind === "sheet" && props.tab.sheet === "iocs") return <IocsSheet {...props} />;
   if (props.tab.kind === "merged") return <MergedTab tab={props.tab} active={props.active} />;
   if (props.tab.kind === "find") return <FindTab tab={props.tab} active={props.active} />;
-  if (props.tab.kind === "sql") return <SqlTab tab={props.tab} active={props.active} />;
+  if (props.tab.kind === "sql") {
+    return (
+      <Suspense fallback={<p className="pane-empty">Loading the SQL editor…</p>}>
+        <SqlTab tab={props.tab} active={props.active} />
+      </Suspense>
+    );
+  }
   if (props.tab.kind === "stack") return <StackTab tab={props.tab} active={props.active} />;
   return <Grid {...props} />;
 }
