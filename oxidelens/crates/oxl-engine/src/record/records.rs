@@ -109,7 +109,13 @@ fn hosts_seen_order(kind: RecordKind, order: RecordOrder) -> Option<String> {
 }
 
 /// Which kind of record: the three sheets beside the Timeline.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+// Ordered as the variants are written, hosts first: a candidate's key
+// (`CandidateKey`) orders by it, so moving a variant moves a page's
+// boundary. Said here and not in the doc comment, which the window's
+// generated contract carries.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum RecordKind {

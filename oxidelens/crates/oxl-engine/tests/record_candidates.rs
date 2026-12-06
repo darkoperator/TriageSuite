@@ -8,8 +8,8 @@ mod common;
 use common::{analyst, n};
 use duckdb::types::Value as SqlValue;
 use oxl_engine::{
-    candidates, delete_record, load_run, upsert_account, upsert_ioc, AccountSpec, Candidate, Case,
-    IocSpec, IocType, RecordKind,
+    candidates, delete_record, entry_candidates, load_run, upsert_account, upsert_ioc, AccountSpec,
+    Candidate, CandidateKey, Case, IocSpec, IocType, Listing, RecordKind,
 };
 
 /// A new case with `two_hosts_logons` and `candidate_sources_run` loaded.
@@ -474,24 +474,15 @@ fn below_format_3_candidates_name_no_record() {
     assert!(rows.iter().all(|c| c.existing_id.is_none()), "{rows:?}");
 }
 
-/// An entry's candidates come from every evidence row, not the first page
-/// a panel loaded: of 150 rows, row 140 names `ACME\late`, and the entry
-/// offers it. Each record is offered once, by the row closest to the start
-/// (row 1's `ACME\early` first), and `limit` stops the listing with
-/// `truncated`. Reading only the first 100 rows' candidates (as the step 3
-/// panel did) loses `ACME\late`.
-#[test]
-fn candidates_cover_evidence_past_the_first_hundred() {
-    let d = tempfile::tempdir().unwrap();
-    let mut names = vec!["-"; 150];
-    names[0] = r"ACME\early";
-    names[139] = r"ACME\late";
-    names[144] = r"acme\LATE";
-    let run = oxl_fixtures::ws01_user_names_run(&d.path().join("run"), &names);
-    let mut case = oxl_fixtures::new_case(d.path());
+/// A new case under `dir` with `ws01_user_names_run` of `names` loaded and
+/// one entry every row of it is evidence for, attached in the rows' order;
+/// the case and the entry's id.
+fn entry_naming(dir: &std::path::Path, names: &[&str]) -> (Case, i64) {
+    let run = oxl_fixtures::ws01_user_names_run(&dir.join("run"), names);
+    let mut case = oxl_fixtures::new_case(dir);
     load_run(&mut case, &run, &analyst()).unwrap();
     let first = n(&case, "select min(_ox_row) from evtxtriage_events");
-    let rows: Vec<i64> = (first..first + 150).collect();
+    let rows: Vec<i64> = (first..).take(names.len()).collect();
     let entry = oxl_engine::new_entry(
         &mut case,
         &oxl_engine::EntryEdit {
@@ -503,6 +494,34 @@ fn candidates_cover_evidence_past_the_first_hundred() {
     .unwrap()
     .id;
     oxl_engine::attach_rows(&mut case, entry, &rows, &analyst()).unwrap();
+    (case, entry)
+}
+
+/// The key of the account `name` in `domain`, both written folded.
+fn account_key(name: &str, domain: Option<&str>) -> CandidateKey {
+    CandidateKey {
+        kind: RecordKind::Account,
+        ioc_type: None,
+        value: name.to_string(),
+        domain: domain.map(str::to_string),
+    }
+}
+
+/// An entry's candidates come from every evidence row, not the first page
+/// a panel loaded: of 150 rows, row 140 names `ACME\late`, and the entry
+/// offers it. Each record is offered once, as the row closest to the start
+/// writes it (row 140's `ACME\late`, not row 145's `acme\LATE`). Reading
+/// only the first 100 rows' candidates (as the step 3 panel did) loses
+/// `ACME\late`. (What `limit` and `truncated` do is held on the smaller
+/// entries below: every call reads every row of its entry.)
+#[test]
+fn candidates_cover_evidence_past_the_first_hundred() {
+    let d = tempfile::tempdir().unwrap();
+    let mut names = vec!["-"; 150];
+    names[0] = r"ACME\early";
+    names[139] = r"ACME\late";
+    names[144] = r"acme\LATE";
+    let (case, entry) = entry_naming(d.path(), &names);
 
     // The premise: row 140 is past the first hundred the entry lists.
     let first_page = oxl_engine::evidence(&case, entry, 100, 0).unwrap();
@@ -515,7 +534,7 @@ fn candidates_cover_evidence_past_the_first_hundred() {
     let late = account("late", Some("ACME"), None, "UserName");
     assert!(!early.contains(&late), "{early:?}");
 
-    let all = oxl_engine::entry_candidates(&case, entry, oxl_engine::MAX_LIMIT, 0).unwrap();
+    let all = entry_candidates(&case, entry, oxl_engine::MAX_LIMIT, None).unwrap();
     assert_eq!(
         all.items,
         vec![
@@ -524,66 +543,46 @@ fn candidates_cover_evidence_past_the_first_hundred() {
         ]
     );
     assert!(!all.truncated);
-    let one = oxl_engine::entry_candidates(&case, entry, 1, 0).unwrap();
-    assert_eq!(
-        one.items,
-        vec![account("early", Some("ACME"), None, "UserName")]
-    );
-    assert!(one.truncated);
-    // Exactly as many as there are: not truncated.
-    assert!(
-        !oxl_engine::entry_candidates(&case, entry, 2, 0)
-            .unwrap()
-            .truncated
-    );
     // The page rule every listing shares, and an entry the case lacks.
-    assert!(oxl_engine::entry_candidates(&case, entry, 0, 0).is_err());
-    assert!(oxl_engine::entry_candidates(&case, entry, oxl_engine::MAX_LIMIT + 1, 0).is_err());
+    assert!(entry_candidates(&case, entry, 0, None).is_err());
+    assert!(entry_candidates(&case, entry, oxl_engine::MAX_LIMIT + 1, None).is_err());
     assert_eq!(
-        oxl_engine::entry_candidates(&case, entry + 1_000, 10, 0)
+        entry_candidates(&case, entry + 1_000, 10, None)
             .unwrap_err()
             .code(),
         "not_found"
     );
 }
 
-/// An entry's candidates page by `offset` as every listing does: of 150
-/// evidence rows naming 120 distinct accounts (rows 121 to 150 repeat the
-/// first 30, in another case), the pages at 0, 100 and 200 hold 100, 20 and
-/// 0, in the order the rows were attached, and only the first is
-/// `truncated`. A record a later row offers again is left out of every
-/// page, not only the page its first row is on.
+/// An entry's candidates page by a cursor over their record keys: of 150
+/// evidence rows naming 120 distinct accounts (attached from `user119`
+/// down to `user000`, then rows 121 to 150 repeating the first 30 in
+/// another case), a page of 100, the page after its last key and the page
+/// after that one's hold 100, 20 and 0, and only the first is `truncated`.
+/// Together they are all 120, none twice, in the keys' order and not the
+/// rows'.
 #[test]
 fn entry_candidates_pages() {
     let d = tempfile::tempdir().unwrap();
-    let distinct: Vec<String> = (0..120).map(|i| format!(r"ACME\user{i:03}")).collect();
-    let again: Vec<String> = (0..30).map(|i| format!(r"acme\USER{i:03}")).collect();
+    let distinct: Vec<String> = (0..120)
+        .rev()
+        .map(|i| format!(r"ACME\user{i:03}"))
+        .collect();
+    let again: Vec<String> = (90..120)
+        .rev()
+        .map(|i| format!(r"acme\USER{i:03}"))
+        .collect();
     let names: Vec<&str> = distinct.iter().chain(&again).map(String::as_str).collect();
     assert_eq!(names.len(), 150);
-    let run = oxl_fixtures::ws01_user_names_run(&d.path().join("run"), &names);
-    let mut case = oxl_fixtures::new_case(d.path());
-    load_run(&mut case, &run, &analyst()).unwrap();
-    let first = n(&case, "select min(_ox_row) from evtxtriage_events");
-    let rows: Vec<i64> = (first..first + 150).collect();
-    let entry = oxl_engine::new_entry(
-        &mut case,
-        &oxl_engine::EntryEdit {
-            title: Some("logons".into()),
-            ..Default::default()
-        },
-        &analyst(),
-    )
-    .unwrap()
-    .id;
-    oxl_engine::attach_rows(&mut case, entry, &rows, &analyst()).unwrap();
+    let (case, entry) = entry_naming(d.path(), &names);
 
-    let page = |offset: u64| oxl_engine::entry_candidates(&case, entry, 100, offset).unwrap();
-    let values =
-        |items: &[Candidate]| -> Vec<String> { items.iter().map(|c| c.value.clone()).collect() };
-    let expected = |range: std::ops::Range<usize>| -> Vec<String> {
-        range.map(|i| format!("user{i:03}")).collect()
-    };
-    let (p0, p1, p2) = (page(0), page(100), page(200));
+    let page = |after: Option<&CandidateKey>| entry_candidates(&case, entry, 100, after).unwrap();
+    let last_key = |p: &Listing<Candidate>| p.items.last().map(Candidate::key);
+    let p0 = page(None);
+    let k0 = last_key(&p0).expect("the first page holds candidates");
+    let p1 = page(Some(&k0));
+    let k1 = last_key(&p1).expect("the second page holds candidates");
+    let p2 = page(Some(&k1));
     assert_eq!(
         (p0.items.len(), p1.items.len(), p2.items.len()),
         (100, 20, 0)
@@ -592,47 +591,37 @@ fn entry_candidates_pages() {
         (p0.truncated, p1.truncated, p2.truncated),
         (true, false, false)
     );
-    assert_eq!(values(&p0.items), expected(0..100));
-    assert_eq!(values(&p1.items), expected(100..120));
-    // An offset past what any listing can hold is refused as every
-    // listing's is.
-    assert!(oxl_engine::entry_candidates(&case, entry, 100, u64::MAX).is_err());
+    // The union: every record, as its first row wrote it, in key order.
+    let union: Vec<&Candidate> = p0.items.iter().chain(&p1.items).collect();
+    let values: Vec<&str> = union.iter().map(|c| c.value.as_str()).collect();
+    let expected: Vec<String> = (0..120).map(|i| format!("user{i:03}")).collect();
+    assert_eq!(values, expected);
+    assert!(
+        union.iter().all(|c| c.domain.as_deref() == Some("ACME")),
+        "{union:?}"
+    );
+    let keys: Vec<CandidateKey> = union.iter().map(|c| c.key()).collect();
+    assert!(keys.windows(2).all(|w| w[0] < w[1]), "{keys:?}");
+    assert_eq!(k0, account_key("user099", Some("acme")));
 }
 
-/// What one call holds is bounded by its page, never by its offset or the
-/// entry: whether a candidate is a record's first offer is decided by
-/// reading the rows before it again, so the most it holds at once is
-/// `limit + 1` candidates however far it pages, and every candidate stays
-/// reachable (no offset short of `i64::MAX` is refused). The later repeats
-/// of `user000` to `user009` still stay out, and the page's records, and
-/// only those, are named by the record the case has.
+/// A call holds its page and one more, whatever the entry holds and
+/// wherever the cursor stands: of 20 distinct accounts (and 5 repeats), a
+/// page of 3 never holds more than 4 candidates at once, at the start, in
+/// the middle and at the end. The page's records are named by the record
+/// the case has.
 #[test]
-fn entry_candidates_hold_at_most_a_page_at_any_offset() {
-    use oxl_engine::{entry_candidates, entry_candidates_held};
+fn entry_candidates_hold_a_page_and_one_more() {
+    use oxl_engine::entry_candidates_held;
     let d = tempfile::tempdir().unwrap();
-    let distinct: Vec<String> = (0..40).map(|i| format!(r"ACME\user{i:03}")).collect();
-    let again: Vec<String> = (0..10).map(|i| format!(r"acme\USER{i:03}")).collect();
+    let distinct: Vec<String> = (0..20).rev().map(|i| format!(r"ACME\user{i:03}")).collect();
+    let again: Vec<String> = (0..5).map(|i| format!(r"acme\USER{i:03}")).collect();
     let names: Vec<&str> = distinct.iter().chain(&again).map(String::as_str).collect();
-    let run = oxl_fixtures::ws01_user_names_run(&d.path().join("run"), &names);
-    let mut case = oxl_fixtures::new_case(d.path());
-    load_run(&mut case, &run, &analyst()).unwrap();
-    let first = n(&case, "select min(_ox_row) from evtxtriage_events");
-    let rows: Vec<i64> = (first..first + 50).collect();
-    let entry = oxl_engine::new_entry(
-        &mut case,
-        &oxl_engine::EntryEdit {
-            title: Some("logons".into()),
-            ..Default::default()
-        },
-        &analyst(),
-    )
-    .unwrap()
-    .id;
-    oxl_engine::attach_rows(&mut case, entry, &rows, &analyst()).unwrap();
+    let (mut case, entry) = entry_naming(d.path(), &names);
     let known = upsert_account(
         &mut case,
         &AccountSpec {
-            name: "user037".into(),
+            name: "user017".into(),
             domain: Some("ACME".into()),
             ..Default::default()
         },
@@ -641,44 +630,128 @@ fn entry_candidates_hold_at_most_a_page_at_any_offset() {
     .unwrap()
     .id;
     let held = || entry_candidates_held().expect("the call recorded what it held");
+    let values = |p: &Listing<Candidate>| -> Vec<String> {
+        p.items.iter().map(|c| c.value.clone()).collect()
+    };
+    let users = |range: std::ops::Range<usize>| -> Vec<String> {
+        range.map(|i| format!("user{i:03}")).collect()
+    };
 
-    // Offset 35, limit 3: user035 to user037 and `truncated`, holding at
-    // most 4 though 35 first offers come before the page.
-    let page = entry_candidates(&case, entry, 3, 35).unwrap();
-    assert!((1..=4).contains(&held()), "{}", held());
-    let values: Vec<&str> = page.items.iter().map(|c| c.value.as_str()).collect();
-    assert_eq!(values, ["user035", "user036", "user037"]);
+    // The start: 20 records pass through, 4 are held.
+    let first = entry_candidates(&case, entry, 3, None).unwrap();
+    assert_eq!(held(), 4);
+    assert_eq!(values(&first), users(0..3));
+    assert!(first.truncated);
+
+    // The middle, 15 records before the page: still 4.
+    let after = account_key("user014", Some("acme"));
+    let page = entry_candidates(&case, entry, 3, Some(&after)).unwrap();
+    assert_eq!(held(), 4);
+    assert_eq!(values(&page), users(15..18));
     assert!(page.truncated);
     let named: Vec<Option<i64>> = page.items.iter().map(|c| c.existing_id).collect();
     assert_eq!(named, [None, None, Some(known)]);
 
-    // The last page: user030 to user039 and no more; the 10 repeats, read
-    // after them, are never offered again.
-    let last = entry_candidates(&case, entry, 10, 30).unwrap();
-    assert!(held() <= 11, "{}", held());
-    let values: Vec<&str> = last.items.iter().map(|c| c.value.as_str()).collect();
-    let expected: Vec<String> = (30..40).map(|i| format!("user{i:03}")).collect();
-    assert_eq!(values, expected);
+    // The end: the last 2, which is all it held, and then none.
+    let after = page.items[2].key();
+    let last = entry_candidates(&case, entry, 3, Some(&after)).unwrap();
+    assert_eq!(held(), 2);
+    assert_eq!(values(&last), users(18..20));
     assert!(!last.truncated);
-
-    // A large offset, far past the 40: nothing returned, and no more held
-    // than a page.
-    let past = entry_candidates(&case, entry, 20, 1_000_000_000).unwrap();
-    assert!(held() <= 21, "{}", held());
+    let after = last.items[1].key();
+    let past = entry_candidates(&case, entry, 3, Some(&after)).unwrap();
+    assert_eq!(held(), 0);
     assert!(past.items.is_empty());
     assert!(!past.truncated);
 
-    // A refused call records nothing.
-    let e = entry_candidates(&case, entry, 3, u64::MAX).unwrap_err();
+    // A larger page holds its own and one more, or as many as there are.
+    let ten = entry_candidates(&case, entry, 10, None).unwrap();
+    assert_eq!((ten.items.len(), held()), (10, 11));
+    let all = entry_candidates(&case, entry, 100, None).unwrap();
+    assert_eq!((all.items.len(), held()), (20, 20));
+
+    // A refused call records nothing: not the 20 of the call before it.
+    let e = entry_candidates(&case, entry, 0, None).unwrap_err();
     assert_eq!(e.code(), "invalid", "{e}");
     assert_eq!(entry_candidates_held(), None);
 
     // A case without the record tables answers none, and says it held
-    // none rather than leave the earlier call's count.
-    entry_candidates(&case, entry, 3, 0).unwrap();
-    assert_eq!(entry_candidates_held(), Some(4));
+    // none.
     let old = d.path().join("old.case.duckdb");
     let old = Case::create_at_format_2(&old, "Old", &analyst()).unwrap();
-    assert!(entry_candidates(&old, 1, 3, 0).unwrap().items.is_empty());
+    assert!(entry_candidates(&old, 1, 3, None).unwrap().items.is_empty());
     assert_eq!(entry_candidates_held(), Some(0));
+}
+
+/// A record is offered once across an entry's pages, however its rows are
+/// spread and however they spell it: paged 2 at a time, nine rows naming
+/// five accounts give each once, as its first row wrote it, ordered by
+/// name and then domain with ASCII case ignored (`Zed` after `amy`, an
+/// account without a domain before the same name with one). A cursor
+/// spelled as the row spelled it resumes where its folded key does, and
+/// `truncated` says a record is left: not when the page holds exactly as
+/// many as there are.
+#[test]
+fn entry_candidates_offer_a_record_once_across_pages() {
+    let d = tempfile::tempdir().unwrap();
+    let names = [
+        r"CORP\Dave",
+        r"ACME\Zed",
+        "dave",
+        r"acme\ZED",
+        r"ACME\amy",
+        r"Corp\DAVE",
+        r"acme\dave",
+        "DAVE",
+        "-",
+        r"ACME\AMY",
+    ];
+    let (case, entry) = entry_naming(d.path(), &names);
+
+    let mut found: Vec<Candidate> = Vec::new();
+    let mut after: Option<CandidateKey> = None;
+    let mut pages = 0;
+    loop {
+        let page = entry_candidates(&case, entry, 2, after.as_ref()).unwrap();
+        pages += 1;
+        assert!(pages <= 5, "the cursor does not advance: {found:?}");
+        after = page.items.last().map(Candidate::key).or(after);
+        found.extend(page.items);
+        if !page.truncated {
+            break;
+        }
+    }
+    assert_eq!(pages, 3);
+    assert_eq!(
+        found,
+        vec![
+            account("amy", Some("ACME"), None, "UserName"),
+            account("dave", None, None, "UserName"),
+            account("dave", Some("acme"), None, "UserName"),
+            account("Dave", Some("CORP"), None, "UserName"),
+            account("Zed", Some("ACME"), None, "UserName"),
+        ]
+    );
+
+    // The same cursor as a caller would copy it from the candidate.
+    let copied = CandidateKey {
+        kind: RecordKind::Account,
+        ioc_type: None,
+        value: "Dave".into(),
+        domain: Some("CORP".into()),
+    };
+    let rest = entry_candidates(&case, entry, 2, Some(&copied)).unwrap();
+    assert_eq!(
+        rest.items,
+        vec![account("Zed", Some("ACME"), None, "UserName")]
+    );
+    assert!(!rest.truncated);
+
+    // One short of them all, and exactly as many as there are.
+    let four = entry_candidates(&case, entry, 4, None).unwrap();
+    assert_eq!(four.items, found[..4]);
+    assert!(four.truncated);
+    let five = entry_candidates(&case, entry, 5, None).unwrap();
+    assert_eq!(five.items, found);
+    assert!(!five.truncated);
 }

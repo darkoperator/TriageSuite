@@ -455,12 +455,14 @@ pub fn candidates(state: &AppState, at: At<'_>, row_id: i64) -> Result<Vec<Candi
     at.read(state, |c| oxl_engine::candidates(c, row_id))
 }
 
-/// Up to `limit` of the accounts and IOCs live entry `entry_id`'s evidence
-/// rows name, each once, the row attached first naming it
-/// (`entry_candidates`): one read over every evidence row, not one per row
-/// the window has loaded. It reads row after row, so it is stopped as any
-/// read is, through the case's interrupt when it is superseded or
-/// cancelled; `not_found` for an entry the case does not have.
+/// The first `limit`, in the order of their record keys, of the accounts
+/// and IOCs live entry `entry_id`'s evidence rows name, each once, the row
+/// attached first naming it (`entry_candidates`): one read over every
+/// evidence row, not one per row the window has loaded. The candidates
+/// past them are not asked for yet (the engine's `after`). It reads row
+/// after row, so it is stopped as any read is, through the case's
+/// interrupt when it is superseded or cancelled; `not_found` for an entry
+/// the case does not have.
 pub fn entry_candidates(
     state: &AppState,
     at: At<'_>,
@@ -468,7 +470,7 @@ pub fn entry_candidates(
     limit: u32,
 ) -> Result<Listing<Candidate>, CmdError> {
     at.read(state, |c| {
-        oxl_engine::entry_candidates(c, entry_id, limit, 0)
+        oxl_engine::entry_candidates(c, entry_id, limit, None)
     })
 }
 

@@ -5,7 +5,10 @@
 //! is added to the case here.
 //!
 //! An entry's candidates (`entry_candidates`) are its evidence rows'
-//! candidates, every row read, each record offered once.
+//! candidates, every row read, each record offered once, in the order of
+//! their record keys (`CandidateKey`): a page resumes after the last key
+//! of the page before it, so a call holds a page however many records the
+//! entry's rows name.
 //!
 //! The row is read through `row_detail`, from its own source table, so a
 //! superseded row offers what it holds and a removed source's row offers
@@ -21,8 +24,9 @@ use crate::case::Case;
 use crate::catalog;
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
-use crate::query::{check_offset, MAX_LIMIT};
+use crate::query::MAX_LIMIT;
 use duckdb::{params, Connection};
+use std::collections::BTreeMap;
 
 /// A record the row names, for the analyst to link: an account or an IOC.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -48,6 +52,75 @@ pub struct Candidate {
     /// ignored); `None` when it has none, and always below case format 3,
     /// which has no records.
     pub existing_id: Option<i64>,
+}
+
+impl Candidate {
+    /// The key of the record this candidate names: where it stands among
+    /// an entry's candidates, and what `entry_candidates` takes as `after`
+    /// to read the candidates past it.
+    pub fn key(&self) -> CandidateKey {
+        CandidateKey::of(
+            self.kind,
+            self.ioc_type,
+            &self.value,
+            self.domain.as_deref(),
+        )
+    }
+}
+
+/// Which record a candidate names, as the case's own uniqueness rules tell
+/// records apart: its kind and type, and its value and domain with ASCII
+/// case folded. Two candidates name the same record exactly when their
+/// keys are equal (`same_record`).
+///
+/// The keys' order is the order `entry_candidates` lists in: by kind
+/// (accounts before IOCs), then IOC type (S4's order), then value, then
+/// domain (none first), the text compared by its folded bytes.
+///
+/// A key is `Candidate::key`'s. One written otherwise (a caller that
+/// copies a candidate's kind, type, value and domain as they are) is
+/// folded where it is read, so it stands where that candidate's key does.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct CandidateKey {
+    /// `Account` or `Ioc`.
+    pub kind: RecordKind,
+    /// The IOC's type; `None` for an account.
+    pub ioc_type: Option<IocType>,
+    /// The candidate's value, ASCII case folded.
+    pub value: String,
+    /// The account's domain, ASCII case folded; `None` as the candidate's
+    /// is.
+    pub domain: Option<String>,
+}
+
+impl CandidateKey {
+    /// The key of the record of this kind and type, value and domain,
+    /// however they are spelled: the one place the text is folded.
+    fn of(
+        kind: RecordKind,
+        ioc_type: Option<IocType>,
+        value: &str,
+        domain: Option<&str>,
+    ) -> CandidateKey {
+        CandidateKey {
+            kind,
+            ioc_type,
+            value: value.to_ascii_lowercase(),
+            domain: domain.map(str::to_ascii_lowercase),
+        }
+    }
+
+    /// This key with its text folded, as `Candidate::key` writes it.
+    fn folded(&self) -> CandidateKey {
+        CandidateKey::of(
+            self.kind,
+            self.ioc_type,
+            &self.value,
+            self.domain.as_deref(),
+        )
+    }
 }
 
 /// Which relations a `MAP` entry reads.
@@ -219,40 +292,39 @@ fn name_existing(case: &Case, found: &mut [Candidate]) -> Result<()> {
     Ok(())
 }
 
-/// The candidates every evidence row of entry `entry_id` offers (deleted
-/// or not, as `evidence` lists them), each record once: the rows in the
-/// order they were attached (then by row id), each row's candidates in
-/// `candidates`'s order, and a record a later row offers again (the same
-/// kind and type, value and domain, ASCII case ignored, as `same_record`
-/// compares them) left out, so the closest row to the start names it. The
-/// page is the `limit` candidates after the first `offset` of that order,
-/// with one more read to set `truncated`.
+/// The candidates the evidence rows of entry `entry_id` offer (deleted or
+/// not, as `evidence` lists them), each record once, in the order of
+/// their keys (`CandidateKey`): the `limit` first of them, or with `after`
+/// the `limit` first whose key is past it. `truncated` says more follow
+/// the page; the next page is the one `after` the key of this page's last
+/// candidate (`Candidate::key`), until a page is not `truncated`. An
+/// `after` no candidate has is no mistake: the page starts past where it
+/// would stand.
 ///
-/// What one call holds is bounded by its page, never by its `offset` or
-/// the entry: candidates are parsed and validated here, not in SQL, so
-/// whether one is a record's first offer is decided by reading again the
-/// rows before it, not by remembering what they offered. The offers are
-/// read in chunks of at most `limit + 1` minus the page already found;
-/// the rows before a chunk are read again, streaming, and each record they
-/// offer is struck from it; what is left are first offers, counted toward
-/// `offset` and then kept for the page. The time grows with the offset
-/// (each chunk reads the rows before it again); what is held does not:
-/// the page and one chunk together are at most `limit + 1` candidates,
-/// and the rows are read `MAX_LIMIT` ids at a time. Only the page's
-/// candidates are looked up for their `existing_id`. A row the case does
-/// not know offers nothing. A case without the record tables has none.
-/// Read only. `NotFound` for an unknown entry; `Invalid` for a `limit` of 0
-/// or over `MAX_LIMIT`, or an `offset` over `i64::MAX`.
+/// A record more than one row offers (the same key) is offered as the
+/// first of them writes it, the rows in the order they were attached (then
+/// by row id) and each row's candidates in `candidates`'s order: on
+/// whichever page the record falls, its spelling, column and SID are that
+/// row's.
+///
+/// Candidates are parsed and validated here, not in SQL, so every call
+/// reads every evidence row of the entry, once, whichever page it is asked
+/// for. What it holds is bounded by its page, not by the entry: of the
+/// candidates past `after` it keeps the `limit + 1` with the smallest keys
+/// seen so far and lets the rest go as they are read, and the row ids are
+/// read `MAX_LIMIT` at a time. Only the page's candidates are looked up
+/// for their `existing_id`. A row the case does not know offers nothing. A
+/// case without the record tables has none. Read only. `NotFound` for an
+/// unknown entry; `Invalid` for a `limit` of 0 or over `MAX_LIMIT`.
 pub fn entry_candidates(
     case: &Case,
     entry_id: i64,
     limit: u32,
-    offset: u64,
+    after: Option<&CandidateKey>,
 ) -> Result<Listing<Candidate>> {
     #[cfg(feature = "test-support")]
     CANDIDATES_HELD.with(|n| n.set(None));
     check_limit(limit)?;
-    check_offset(offset)?;
     if !has_records(case) {
         #[cfg(feature = "test-support")]
         CANDIDATES_HELD.with(|n| n.set(Some(0)));
@@ -262,107 +334,71 @@ pub fn entry_candidates(
         });
     }
     read_stored(case.conn(), entry_id)?;
+    let after = after.map(CandidateKey::folded);
     let cap = usize::try_from(fetch_limit(limit)).unwrap_or(usize::MAX);
-    let mut page: Vec<Candidate> = Vec::new();
-    // First offers seen before the page, counted toward `offset`.
-    let mut before: u64 = 0;
-    // Where the next chunk starts: a row's place in the evidence order,
-    // and a candidate's place among that row's offers.
-    let mut at: (u64, usize) = (0, 0);
+    // The `cap` smallest keys past `after` among the rows read so far,
+    // each with the first candidate to have it.
+    let mut kept: BTreeMap<CandidateKey, Candidate> = BTreeMap::new();
     #[cfg(feature = "test-support")]
     let mut most: usize = 0;
-    loop {
-        let room = cap - page.len();
-        let start = at;
-        let mut chunk: Vec<Candidate> = Vec::new();
-        let mut more = false;
-        for_each_row(case, entry_id, start.0, u64::MAX, |place, offers| {
-            let skip = if place == start.0 { start.1 } else { 0 };
-            for (i, c) in offers.into_iter().enumerate().skip(skip) {
-                if chunk.len() == room {
-                    at = (place, i);
-                    more = true;
-                    return false;
-                }
-                if !chunk.iter().any(|k| same_record(k, &c)) {
-                    chunk.push(c);
-                }
-            }
-            true
-        })?;
-        if chunk.is_empty() {
-            break;
+    for_each_offer(case, entry_id, |c| {
+        let key = c.key();
+        if after.as_ref().is_some_and(|a| key <= *a) || kept.contains_key(&key) {
+            return;
         }
+        if kept.len() >= cap {
+            // Full: a key before the last one kept takes its place, and a
+            // key after it is past the page. A key let go never comes
+            // back, because the last key kept only ever moves down; so
+            // the candidate kept for a key is its first.
+            if kept.last_key_value().is_some_and(|(last, _)| key > *last) {
+                return;
+            }
+            kept.pop_last();
+        }
+        kept.insert(key, c);
         #[cfg(feature = "test-support")]
         {
-            most = most.max(page.len() + chunk.len());
+            most = most.max(kept.len());
         }
-        // Strike every record a row before the chunk offered.
-        let through = start.0 + u64::from(start.1 > 0);
-        for_each_row(case, entry_id, 0, through, |place, offers| {
-            let earlier = if place == start.0 {
-                start.1
-            } else {
-                offers.len()
-            };
-            for c in offers.iter().take(earlier) {
-                chunk.retain(|k| !same_record(k, c));
-            }
-            !chunk.is_empty()
-        })?;
-        for c in chunk {
-            if before < offset {
-                before += 1;
-            } else {
-                page.push(c);
-            }
-        }
-        if page.len() >= cap || !more {
-            break;
-        }
-    }
+    })?;
     #[cfg(feature = "test-support")]
     CANDIDATES_HELD.with(|n| n.set(Some(most)));
-    name_existing(case, &mut page)?;
-    Ok(Listing::from_fetched(page, limit))
+    let mut page = Listing::from_fetched(kept.into_values().collect(), limit);
+    name_existing(case, &mut page.items)?;
+    Ok(page)
 }
 
-/// Call `f` with each evidence row of entry `entry_id` whose place in the
-/// evidence order (attached, then row id; from 0) is in `from..to`, with
-/// what the row offers (`row_offers`), until `f` answers false. A row the
-/// case does not know is passed over; its place still counts. The row ids
-/// are read `MAX_LIMIT` at a time.
-fn for_each_row<F>(case: &Case, entry_id: i64, from: u64, to: u64, mut f: F) -> Result<()>
+/// Call `f` with each candidate each evidence row of entry `entry_id`
+/// offers (`row_offers`): the rows in the evidence order (attached, then
+/// row id), a row's candidates in `candidates`'s order. A row the case
+/// does not know is passed over. The row ids are read `MAX_LIMIT` at a
+/// time.
+fn for_each_offer<F>(case: &Case, entry_id: i64, mut f: F) -> Result<()>
 where
-    F: FnMut(u64, Vec<Candidate>) -> bool,
+    F: FnMut(Candidate),
 {
     let mut stmt = case.conn().prepare(
         "SELECT row_id FROM ox.evidence WHERE entry_id = ? \
          ORDER BY attached_at, row_id LIMIT ? OFFSET ?",
     )?;
-    let mut place = from;
-    while place < to {
-        let want = (to - place).min(u64::from(MAX_LIMIT));
+    let mut offset: u64 = 0;
+    loop {
         let rows: Vec<i64> = stmt
-            .query_map(params![entry_id, want, place], |r| r.get(0))?
+            .query_map(params![entry_id, MAX_LIMIT, offset], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;
         for &row in &rows {
             match row_offers(case, row) {
-                Ok(offers) => {
-                    if !f(place, offers) {
-                        return Ok(());
-                    }
-                }
+                Ok(offers) => offers.into_iter().for_each(&mut f),
                 Err(EngineError::NotFound(_)) => {}
                 Err(e) => return Err(e),
             }
-            place += 1;
         }
-        if (rows.len() as u64) < want {
-            break;
+        if rows.len() < MAX_LIMIT as usize {
+            return Ok(());
         }
+        offset += u64::try_from(rows.len()).unwrap_or(u64::MAX);
     }
-    Ok(())
 }
 
 #[cfg(feature = "test-support")]
@@ -374,10 +410,10 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// The most candidates (each its record's key) the last `entry_candidates`
-/// on this thread held at once, its page and its chunk together: at most
-/// its `limit` and one, whatever its `offset`. `None` before the first
-/// call and after one that was refused. Built only with `test-support`.
+/// The most candidates (each with its key) the last `entry_candidates` on
+/// this thread held at once: at most its `limit` and one, whatever the
+/// entry holds and wherever `after` stands. `None` before the first call
+/// and after one that was refused. Built only with `test-support`.
 #[cfg(feature = "test-support")]
 pub fn entry_candidates_held() -> Option<usize> {
     CANDIDATES_HELD.with(std::cell::Cell::get)
@@ -476,7 +512,8 @@ fn offer(out: &mut Vec<Candidate>, found: Option<Candidate>) {
 
 /// `a` and `b` name the same record: the same kind and type, and the same
 /// value and domain with ASCII case ignored, as the case's own uniqueness
-/// rules compare them.
+/// rules compare them. True exactly when their keys are equal
+/// (`Candidate::key`), without making the keys.
 fn same_record(a: &Candidate, b: &Candidate) -> bool {
     let same = |a: &Option<String>, b: &Option<String>| match (a, b) {
         (None, None) => true,
@@ -568,5 +605,109 @@ mod tests {
         offer(&mut out, None);
         let columns: Vec<&str> = out.iter().map(|c| c.column.as_str()).collect();
         assert_eq!(columns, ["a", "c", "d"]);
+    }
+
+    /// Candidates of every shape the map makes, some naming one record.
+    fn shapes() -> Vec<Candidate> {
+        let account = |name: &str, domain: Option<&str>| {
+            account_candidate(name.into(), domain.map(str::to_string), None, "c")
+        };
+        let ioc = |t: IocType, raw: &str| ioc_candidate(t, raw, "c").unwrap();
+        vec![
+            account("jdoe", Some("ACME")),
+            account("JDOE", Some("acme")),
+            account("jdoe", None),
+            account("Jdoe", None),
+            account("jdoe", Some("CORP")),
+            account("203.0.113.7", None),
+            ioc(IocType::Ip, "203.0.113.7"),
+            ioc(IocType::Url, "http://a.example/"),
+            ioc(IocType::Url, "HTTP://A.example/"),
+            ioc(IocType::Url, "http://a.example/B"),
+            ioc(IocType::Url, "http://a.example/b"),
+            ioc(IocType::FilePath, r"C:\Temp\a.exe"),
+            ioc(IocType::FilePath, r"c:\temp\A.EXE"),
+            ioc(IocType::FileName, "a.exe"),
+        ]
+    }
+
+    #[test]
+    fn keys_are_equal_exactly_when_the_record_is_the_same() {
+        let all = shapes();
+        let mut same = 0;
+        for a in &all {
+            for b in &all {
+                assert_eq!(a.key() == b.key(), same_record(a, b), "{a:?} {b:?}");
+                same += usize::from(same_record(a, b));
+            }
+        }
+        // The premise: some pairs beside each with itself are one record,
+        // and most are not.
+        assert!(same > all.len() && same < all.len() * all.len(), "{same}");
+    }
+
+    #[test]
+    fn keys_order_by_kind_type_value_then_domain_with_case_folded() {
+        let account = |name: &str, domain: Option<&str>| {
+            account_candidate(name.into(), domain.map(str::to_string), None, "c").key()
+        };
+        let ioc = |t: IocType, raw: &str| ioc_candidate(t, raw, "c").unwrap().key();
+        let in_order = [
+            account("amy", Some("CORP")),
+            account("jdoe", None),
+            account("JDOE", Some("acme")),
+            account("jdoe", Some("Corp")),
+            account("Zed", None),
+            ioc(IocType::Ip, "203.0.113.7"),
+            ioc(IocType::Url, "http://a.example/"),
+            ioc(IocType::Sha1, &"a".repeat(40)),
+            ioc(IocType::FilePath, r"C:\Temp\a.exe"),
+        ];
+        assert!(in_order.windows(2).all(|w| w[0] < w[1]), "{in_order:?}");
+        assert_eq!(
+            in_order[2],
+            CandidateKey {
+                kind: RecordKind::Account,
+                ioc_type: None,
+                value: "jdoe".into(),
+                domain: Some("acme".into()),
+            }
+        );
+        // A key written unfolded reads as the folded one.
+        let unfolded = CandidateKey {
+            kind: RecordKind::Account,
+            ioc_type: None,
+            value: "JDOE".into(),
+            domain: Some("ACME".into()),
+        };
+        assert_ne!(unfolded, in_order[2]);
+        assert_eq!(unfolded.folded(), in_order[2]);
+        assert_eq!(in_order[2].folded(), in_order[2]);
+    }
+
+    /// The key as a caller sends it back: the JSON `Candidate::key`
+    /// serialises reads as that key, the fields named as a candidate's
+    /// are, and a field a key does not have is refused.
+    #[test]
+    fn a_key_reads_back_from_its_json() {
+        let key = account_candidate("Jdoe".into(), Some("ACME".into()), None, "c").key();
+        let json = serde_json::to_value(&key).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "kind": "account", "ioc_type": null, "value": "jdoe", "domain": "acme"
+            })
+        );
+        assert_eq!(serde_json::from_value::<CandidateKey>(json).unwrap(), key);
+        let ioc = ioc_candidate(IocType::FilePath, r"C:\Temp\a.exe", "c")
+            .unwrap()
+            .key();
+        let json = serde_json::to_string(&ioc).unwrap();
+        assert_eq!(serde_json::from_str::<CandidateKey>(&json).unwrap(), ioc);
+        assert_eq!(ioc.ioc_type, Some(IocType::FilePath));
+        let extra = serde_json::json!({
+            "kind": "account", "ioc_type": null, "value": "jdoe", "domain": null, "sid": null
+        });
+        assert!(serde_json::from_value::<CandidateKey>(extra).is_err());
     }
 }

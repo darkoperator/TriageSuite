@@ -84,12 +84,12 @@ pub use record::{
     hosts, hosts_matching, hosts_ordered, ioc_record, ioc_sightings, ioc_type_counts, iocs, link,
     logon_summary, merge_records, new_entry, promote_rows, record_entries, set_entry_status,
     set_record_status, unlink, upsert_account, upsert_host, upsert_ioc, validate_attack_id,
-    validate_ioc, validate_sid, AccountRecord, AccountSpec, Candidate, Entry, EntryEdit, EntryLink,
-    EntryOrder, EntryQuery, EntryStatus, Evidence, EvidenceStanding, HostRecord, HostSpec,
-    IocQuery, IocRecord, IocSpec, IocType, IocTypeCount, LogonCount, LogonOutcome, LogonSummary,
-    Privilege, PromoteOutcome, RecordKind, RecordOrder, RecordOrderBy, RecordStatus, Sightings,
-    MAX_DESCRIPTION, MAX_IOC_VALUE, MAX_RECORD_LABEL, MAX_RECORD_NAME, MAX_RECORD_NOTE,
-    MAX_TECHNIQUES, MAX_TITLE, TACTICS,
+    validate_ioc, validate_sid, AccountRecord, AccountSpec, Candidate, CandidateKey, Entry,
+    EntryEdit, EntryLink, EntryOrder, EntryQuery, EntryStatus, Evidence, EvidenceStanding,
+    HostRecord, HostSpec, IocQuery, IocRecord, IocSpec, IocType, IocTypeCount, LogonCount,
+    LogonOutcome, LogonSummary, Privilege, PromoteOutcome, RecordKind, RecordOrder, RecordOrderBy,
+    RecordStatus, Sightings, MAX_DESCRIPTION, MAX_IOC_VALUE, MAX_RECORD_LABEL, MAX_RECORD_NAME,
+    MAX_RECORD_NOTE, MAX_TECHNIQUES, MAX_TITLE, TACTICS,
 };
 #[cfg(feature = "test-support")]
 pub use record::{
