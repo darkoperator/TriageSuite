@@ -28,12 +28,19 @@
 //! links open tabs it can fill. Beside the answers it writes
 //! `hostile_record_values.json`, `oxl_fixtures::hostile_record_values()`,
 //! which the mock's `HOSTILE_RECORD` is checked against.
+//!
+//! `entry_candidates.json` is recorded apart, in cases of its own
+//! (`record_entry_candidates`): the runs it reads are WS01's events again,
+//! which would supersede the two-host run's.
 
 mod common;
 
 use common::{grid, state};
-use oxl_app::cmd::{self, case, grid as g, load, row, views, At};
-use oxl_engine::{MarkState, MergedRow, MergedSource, PageOptions, ValueOrder, ViewDoc, ViewKind};
+use oxl_app::cmd::{self, case, grid as g, load, record as r, row, views, At};
+use oxl_engine::{
+    Candidate, CandidateKey, MarkState, MergedRow, MergedSource, PageOptions, ValueOrder, ViewDoc,
+    ViewKind,
+};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -657,6 +664,156 @@ fn record_fixtures() {
     record_notebook_imports(&state, &scrub, &dir);
 
     cmd::case::case_close(&state).unwrap();
+
+    record_entry_candidates(&state, &scrub, &dir);
+}
+
+/// The entries whose candidates the mock replays (`entry_candidates`),
+/// each in a case of its own with no record in it (so every `existing_id`
+/// is null): what its evidence rows hold in the columns candidates are read
+/// from, and each page the front end's tests and the `dev:mock` window ask
+/// for, with the `limit` and `after` it was asked with. The mock answers
+/// from these and holds no rule for what a row offers, in what order, or
+/// where a page ends.
+///
+/// - `mixed`: every row of `candidate_pages_run`. Accounts and IOCs of six
+///   types, some named again in another spelling, beside values no record
+///   takes. In pages of 100 (the window's), 5 and 7.
+/// - `many`: 120 rows that each name one account, more than the window's
+///   page: its page of 100 and the one *Show more* reads after it.
+fn record_entry_candidates(state: &oxl_app::state::AppState, scrub: &Scrub, dir: &Path) {
+    let rows_of = |relation: &str| -> Vec<i64> {
+        let page = g::grid_page(state, at("rows"), &grid(relation), 1000, 0, &utc_page()).unwrap();
+        assert!(!page.truncated, "{relation} has more than one page");
+        page.row_ids
+    };
+
+    case::case_new(state, &dir.join("candidates-mixed.duckdb"), "Candidates").unwrap();
+    load::load_run(state, &oxl_fixtures::candidate_pages_run(dir)).unwrap();
+    let rows: Vec<i64> = [
+        "evtxtriage_events",
+        "browsertriage_history",
+        "browsertriage_downloads",
+        "amcachetriage_unassociated_file_entries",
+    ]
+    .into_iter()
+    .flat_map(rows_of)
+    .collect();
+    let columns = [
+        "UserName",
+        "PayloadData1",
+        "RemoteHost",
+        "SourceFile",
+        "URL",
+        "Download URL",
+        "Hash (SHA-256)",
+        "SHA1",
+    ];
+    let (mixed, offered) = recorded_candidates(state, "mixed", &rows, &columns, &[100, 5, 7]);
+    cmd::case::case_close(state).unwrap();
+    // What the recording is there to show. The address in parentheses after
+    // a line break is offered, and so is each record once, however many
+    // rows name it; an address, a URL and hashes that do not validate, a
+    // host name and the account `-` are not.
+    let values: Vec<&str> = offered.iter().map(|c| c.value.as_str()).collect();
+    assert!(values.contains(&"203.0.113.44"), "{values:?}");
+    for refused in [
+        "999.999.999.999",
+        "198.51.100.07",
+        "198.51.100.1",
+        "http://?x",
+        "ftp://acme.local:65536/x",
+        "Mail.Acme.local",
+        "-",
+    ] {
+        assert!(!values.contains(&refused), "{refused}: {values:?}");
+    }
+    assert_eq!(offered.len(), 14, "{values:?}");
+    assert!(offered.iter().all(|c| c.existing_id.is_none()));
+
+    case::case_new(state, &dir.join("candidates-many.duckdb"), "Candidates").unwrap();
+    let names: Vec<String> = (0..120).map(|i| format!("user{i:03}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    load::load_run(state, &oxl_fixtures::ws01_user_names_run(dir, &names)).unwrap();
+    let rows = rows_of("evtxtriage_events");
+    let (many, offered) = recorded_candidates(state, "many", &rows, &["UserName"], &[100]);
+    cmd::case::case_close(state).unwrap();
+    assert_eq!(offered.len(), 120);
+
+    write(scrub, "entry_candidates", &json!([mixed, many]));
+}
+
+/// An entry of the open case with `rows` as its evidence (M on the first,
+/// the rest attached), recorded as `name`: each evidence row's relation
+/// and its cells of `columns` that are not null, and for each of `sizes`
+/// every page of that many candidates, read as the window reads them: the
+/// first, then the page `after` the last candidate of the page before,
+/// until one is not `truncated`. `after` is written as the window sends it
+/// (`Candidates.tsx`'s `keyOf`): that candidate's kind, type, value and
+/// domain as they came, not the folded key. Beside it, every candidate of
+/// the entry in order, which the pages of each size must add up to.
+fn recorded_candidates(
+    state: &oxl_app::state::AppState,
+    name: &str,
+    rows: &[i64],
+    columns: &[&str],
+    sizes: &[u32],
+) -> (Value, Vec<Candidate>) {
+    let entry = r::rows_promote(state, &rows[..1]).unwrap()[0]
+        .entry_id
+        .unwrap();
+    let attached = r::rows_attach(state, entry, &rows[1..]).unwrap();
+    assert!(attached.iter().all(|o| o.done), "{attached:?}");
+    let evidence = r::evidence_list(state, at("evidence"), entry, 1000, 0).unwrap();
+    assert!(!evidence.truncated && evidence.items.len() == rows.len());
+    let evidence: Vec<Value> = evidence
+        .items
+        .iter()
+        .map(|e| {
+            let view = row::row_view(state, at("row"), e.row_id, "UTC").unwrap();
+            let cells: Vec<(&str, &str)> = columns
+                .iter()
+                .filter_map(|column| {
+                    view.detail
+                        .fields
+                        .iter()
+                        .find(|(name, _)| name == column)
+                        .and_then(|(_, cell)| cell.text.as_deref())
+                        .map(|text| (*column, text))
+                })
+                .collect();
+            json!({ "relation": e.relation, "cells": cells })
+        })
+        .collect();
+
+    let whole = r::entry_candidates(state, at("candidates"), entry, 1000, None).unwrap();
+    assert!(!whole.truncated, "{name} has more than 1000 candidates");
+    let mut pages: Vec<Value> = Vec::new();
+    for &limit in sizes {
+        let mut after: Option<Value> = None;
+        let mut read: Vec<Candidate> = Vec::new();
+        loop {
+            let key: Option<CandidateKey> = after
+                .clone()
+                .map(|key| serde_json::from_value(key).unwrap());
+            let page = r::entry_candidates(state, at("candidates"), entry, limit, key).unwrap();
+            let next = page.items.last().map(|c| {
+                json!({ "kind": c.kind, "ioc_type": c.ioc_type, "value": c.value, "domain": c.domain })
+            });
+            read.extend(page.items.iter().cloned());
+            let more = page.truncated;
+            pages.push(json!({ "limit": limit, "after": after, "page": page }));
+            if !more {
+                break;
+            }
+            after = next;
+        }
+        assert_eq!(read, whole.items, "{name}: its pages of {limit}");
+    }
+    (
+        json!({ "name": name, "evidence": evidence, "pages": pages }),
+        whole.items,
+    )
 }
 
 /// The notebook pane's imports, as the engine answers them

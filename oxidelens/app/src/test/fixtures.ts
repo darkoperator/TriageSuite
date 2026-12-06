@@ -7,6 +7,8 @@
 // literals widened to `string` (JSON modules infer `string`, never a literal). A field the generated type requires
 // and some fixture lacks, anywhere, fails `tsc` (so `npm run build`, which type-checks the test files too). Run the
 // recorder again after a contract change.
+import type { Candidate } from "../contract/generated/Candidate";
+import type { CandidateKey } from "../contract/generated/CandidateKey";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { CheckRun } from "../contract/generated/CheckRun";
 import type { Chip } from "../contract/generated/Chip";
@@ -38,6 +40,7 @@ import type { RelationInfo } from "../contract/generated/RelationInfo";
 import type { ViewListing } from "../contract/generated/ViewListing";
 import attentionJson from "./fixtures/attention.json";
 import coverageJson from "./fixtures/coverage.json";
+import entryCandidatesJson from "./fixtures/entry_candidates.json";
 import findRowIdsIpJson from "./fixtures/find_row_ids_ip.json";
 import findRunIpJson from "./fixtures/find_run_ip.json";
 import findRangedJson from "./fixtures/find_ranged.json";
@@ -189,10 +192,35 @@ export interface RecordedImport {
   added: NotebookQuery[];
 }
 
+/** One page of an entry's candidates, as the engine answered it (`entry_candidates`) for this `limit` and `after`. */
+export interface RecordedCandidatePage {
+  limit: number;
+  /** As the window sends it: the `kind`, `ioc_type`, `value` and `domain` of the page before's last candidate, as they came. */
+  after: CandidateKey | null;
+  page: Listing<Candidate>;
+}
+
+/**
+ * One entry's candidates as the engine read them, by name: what its evidence rows hold in the columns candidates are
+ * read from (each row's relation and its cells that are not null, as name-value pairs, in the evidence order), and each
+ * page the recorder asked for. The recorded case has no record, so every `existing_id` is null.
+ */
+export interface RecordedCandidates {
+  name: string;
+  evidence: Array<{ relation: string; cells: Array<[string, string]> }>;
+  pages: RecordedCandidatePage[];
+}
+
 /** One loader per recorded file (by its name without `.json`). */
 export const FIXTURES = {
   attention: () => copy<CheckRun[]>(attentionJson),
   coverage: () => copy<Coverage>(coverageJson),
+  /**
+   * The engine's pages of two entries' candidates, which the mock's `entry_candidates` replays: `mixed` (accounts and
+   * IOCs of six types, some named twice in another spelling, beside values no record takes), in pages of 100, 5 and 7,
+   * and `many` (120 accounts), in pages of 100.
+   */
+  entry_candidates: () => copy<RecordedCandidates[]>(entryCandidatesJson),
   find_row_ids_ip: () => copy<number[]>(findRowIdsIpJson),
   find_run_ip: () => copy<FindResult>(findRunIpJson),
   /** The address found exactly over a recorded time range: the request, its answer, the rows it names and its merged list. */
@@ -246,6 +274,7 @@ export const FIXTURES = {
 
 export const attention = FIXTURES.attention;
 export const coverage = FIXTURES.coverage;
+export const entryCandidates = FIXTURES.entry_candidates;
 export const findRowIdsIp = FIXTURES.find_row_ids_ip;
 export const findRunIp = FIXTURES.find_run_ip;
 export const findRanged = FIXTURES.find_ranged;

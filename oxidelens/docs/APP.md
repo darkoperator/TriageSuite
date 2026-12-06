@@ -56,6 +56,11 @@ an import replays the engine's recorded import of a file of the same name
 (`notebook_import_answers.json`: Review Focus 5's hostile file and the files
 refused for size, format, version and count), and under `dev:mock` *Import…*
 picks `notebook.json`.
+An entry's candidates are the engine's recorded pages as well
+(`entry_candidates.json`: an entry whose rows name accounts and IOCs of six
+types, some twice in another spelling, beside values no record takes, and an
+entry with 120 accounts), looked up by the `limit` and `after` asked. The mock
+reads no row for a candidate, and a page the recorder did not ask is refused.
 The recorded relations' rows carry what the engine's merged list says of each
 (`overview_relations.json`: its summary, and its primary time in UTC
 microseconds), and the mock repeats that instead of working it out.

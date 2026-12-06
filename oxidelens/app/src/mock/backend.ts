@@ -20,7 +20,10 @@
 // filters, search, hosts, columns and order) among the engine's recorded stacks (`stack_answers.json`), and a stack the
 // recorder did not ask is refused, saying so. Times come as recorded, shown in UTC whatever zone is asked. The notebook keeps the
 // recorded case queries (an analyst's and an agent's) and changes them in memory; an import replays the engine's recorded
-// import of a file of the same name (`notebook_import_answers.json`). The recorded relations' rows carry
+// import of a file of the same name (`notebook_import_answers.json`). An entry's candidates are the engine's recorded
+// pages of one recorded entry (`entry_candidates.json`: `mixed` unless `setMockCandidates` names another), looked up by
+// the `limit` and `after` asked, whatever the mock's entry holds; a page the recorder did not ask is refused, saying so.
+// The recorded relations' rows carry
 // what the engine's merged list says of each (`overview_relations.json`: its summary, and its primary time in
 // microseconds), which the mock repeats in its merged lists, the detail pane and the case record, and does not work out.
 //
@@ -138,6 +141,15 @@ export function setMockRecorded(relations: fx.RecordedRelation[]): void {
   recorded = recordedFrom(relations);
 }
 
+/** The recorded entry (`entry_candidates.json`, by name) whose candidates every entry of the mock answers with. */
+const CANDIDATES = "mixed";
+let candidatesOf = CANDIDATES;
+
+/** Answer `entry_candidates` with the recorded entry named `name` until `resetMock` (tests only). */
+export function setMockCandidates(name: string): void {
+  candidatesOf = name;
+}
+
 /** Whether cell `col` of row `index` failed to convert (only a recorded relation says; generated cells all convert). */
 const failedAt = (rel: MockRelation, index: number, col: number): boolean => rel.failed?.get(index)?.has(col) ?? false;
 
@@ -210,6 +222,7 @@ export function resetMock(): void {
   latencyMs = 25;
   findDelayMs = FIND_DELAY_MS;
   recorded = recordedFrom(fx.FIXTURES.overview_relations());
+  candidatesOf = CANDIDATES;
 }
 
 /** Replace the open case's marks outright, whatever its evidence gives them (tests only). */
@@ -1361,8 +1374,14 @@ const handlers: Handlers = {
     read(a.slot, a.queryId, () => rec.recordEntries(theCase().records, a.kind, a.id, a.limit, a.offset)),
 
   // reads over a row, an IOC, an account, the history
+  // The engine's recorded pages of the entry `candidatesOf` names, looked up by what was asked (`rec.entryCandidates`).
   entry_candidates: (a) =>
-    read(a.slot, a.queryId, () => rec.entryCandidates(theCase().records, mockRows, a.entryId, a.limit, a.after ?? null)),
+    read(a.slot, a.queryId, () => {
+      const recorded =
+        fx.entryCandidates().find((e) => e.name === candidatesOf) ??
+        fail("invalid", `the mock has no recorded candidates named ${JSON.stringify(candidatesOf)}`);
+      return rec.entryCandidates(theCase().records, recorded, a.entryId, a.limit, a.after ?? null);
+    }),
   ioc_sightings: (a) => read(a.slot, a.queryId, () => rec.sightings(theCase().records, mockRows, a.id)),
   ioc_type_counts: (a) => read(a.slot, a.queryId, () => rec.iocTypeCounts(theCase().records)),
   logon_summary: (a) => read(a.slot, a.queryId, () => rec.logonSummary(theCase().records, mockRows, a.id)),

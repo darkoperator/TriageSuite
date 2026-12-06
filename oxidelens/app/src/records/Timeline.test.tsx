@@ -13,7 +13,7 @@ import type { Entry } from "../contract/generated/Entry";
 import type { EntryQuery } from "../contract/generated/EntryQuery";
 import type { GridState } from "../contract/generated/GridState";
 import type { Evidence } from "../contract/generated/Evidence";
-import { mockCall } from "../mock/backend";
+import { mockCall, setMockCandidates } from "../mock/backend";
 import { HOSTILE_RECORD } from "../mock/generated";
 import { epochMicros } from "../mock/records";
 import Shell from "../shell/Shell";
@@ -830,32 +830,24 @@ describe("the candidates after M", () => {
   });
 
   it("show_more_reads_the_next_page", async () => {
-    // 120 candidates in the order of their keys; the engine answers the page after the key it is sent.
-    const offers: Candidate[] = Array.from({ length: 120 }, (_, i) => ({
-      kind: "ioc", ioc_type: "domain", value: `h${String(i).padStart(3, "0")}.acme.local`, domain: null, sid: null,
-      column: "QueryName", existing_id: null,
-    }));
-    overrideCommand("entry_candidates", async (a) => {
-      const { limit, after } = a as { limit: number; after: CandidateKey | null };
-      const from = after === null ? 0 : offers.findIndex((c) => c.value.toLowerCase() > after.value.toLowerCase());
-      const past = from < 0 ? [] : offers.slice(from);
-      return { items: past.slice(0, limit), truncated: past.length > limit };
-    });
+    // The engine's recorded pages of an entry whose 120 evidence rows each name one account (`entry_candidates.json`,
+    // `many`): its first page of 100, and the page after the key it is sent. The mock replays them and works out neither.
+    setMockCandidates("many");
     const { user, editor } = await promoteRow3();
     const panel = await within(editor).findByRole("region", { name: "Candidates" });
-    await within(panel).findByRole("button", { name: "Create and link IOC domain h099.acme.local" });
+    await within(panel).findByRole("button", { name: "Create and link account user099" });
     expect(within(panel).getAllByRole("listitem")).toHaveLength(100);
-    expect(within(panel).queryByRole("button", { name: "Create and link IOC domain h100.acme.local" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Create and link account user100" })).toBeNull();
 
     await user.click(within(panel).getByRole("button", { name: "Show more" }));
-    await within(panel).findByRole("button", { name: "Create and link IOC domain h119.acme.local" });
+    await within(panel).findByRole("button", { name: "Create and link account user119" });
     expect(within(panel).getAllByRole("listitem")).toHaveLength(120);
     expect(within(panel).queryByRole("button", { name: "Show more" })).toBeNull();
     // The second page is asked for after the key of the last candidate shown, and only it is read.
     const asked = callsOf("entry_candidates").map((c) => c.args as { limit: number; after: CandidateKey | null });
     expect(asked.map((a) => a.after)).toEqual([
       null,
-      { kind: "ioc", ioc_type: "domain", value: "h099.acme.local", domain: null },
+      { kind: "account", ioc_type: null, value: "user099", domain: null },
     ]);
     expect(asked.every((a) => a.limit === 100)).toBe(true);
   });

@@ -30,7 +30,7 @@ import { MAX_HIGHLIGHTS } from "../contract/generated/limits";
 import {
   HOSTILE, HOSTILE_RECORD, HAYABUSA_COLUMNS, HAYABUSA_FIRST_ID, EVENT_COLUMNS, EVENT_ROWS, eventRows, hayabusaRows,
 } from "./generated";
-import { attachRows, entryCandidates, hostsSeenOrder, seedRecords, type RowFacts, type Rows } from "./records";
+import { hostsSeenOrder } from "./records";
 import { FIXTURES } from "../test/fixtures";
 
 const apiCommands = [...apiSource.matchAll(/\bcall(?:<[^(]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
@@ -713,63 +713,90 @@ describe("the case record", () => {
     expect(await rejection(mockCall("entry_status", { id: 4, status: "reviewed" }))).toMatchObject({ code: "refused" });
   });
 
-  it("pages_an_entrys_candidates_by_key_as_the_engine_does", () => {
-    // Rows naming accounts and IOCs of four types through the columns the engine maps (`UserName`, `RemoteHost`, `SHA1`,
-    // `Hash (SHA-256)`, `URL`) and the mock's own `SourceIp`, spelled in mixed case, attached to E-3 in this order. Keys:
-    // accounts before IOCs, IOC types in S4's order (ip, url, sha1, sha256), each by its ASCII-folded bytes (`bob`
-    // before `Zed`, `http://x…` before `HTTP://Y…`, and `198.51.100.10` before `198.51.100.2`), each record once as the
-    // first row to name it spells it. `RemoteHost` offers an address only: a host name there offers nothing.
-    const upper = "AB".repeat(20);
-    const cells: Record<number, Record<string, string>> = {
-      100: { UserName: "ACME\\Zed", RemoteHost: "WS01 (203.0.113.9)", URL: "HTTP://Y.acme.local/b", SHA1: upper },
-      101: { UserName: "bob", SourceIp: "198.51.100.2", URL: "http://x.acme.local/a", RemoteHost: "Mail.Acme.local" },
-      102: { UserName: "acme\\zed", SourceIp: "198.51.100.10", SHA1: upper.toLowerCase(), "Hash (SHA-256)": "CD".repeat(32) },
-      103: { UserName: "Alice", RemoteHost: "WS01.acme.local" },
-      // Values the engine's validation refuses, one or more per column read: each offers nothing.
-      104: {
-        UserName: "ACME\\-", SourceIp: "203.0.113.256", RemoteHost: "WS01 (999.999.999.999)", URL: "http://?x",
-        SHA1: "ab".repeat(19) + "a", "Hash (SHA-256)": "g".repeat(64),
-      },
-      105: { UserName: " ", SourceIp: "198.51.100.07", RemoteHost: "WS01 (198.51.100.1", URL: "ftp://acme.local:65536/x" },
-    };
-    const facts = (id: number): RowFacts | null =>
-      id in cells || id === 7 || id === 12
-        ? { relation: "mock_events", host: null, time: null, summary: `row ${id}`, cells: Object.entries(cells[id] ?? {}) }
-        : null;
-    const rows: Rows = { facts, all: () => [] };
-    const r = seedRecords(rows, "analyst01", []);
-    attachRows(r, rows, 3, [100, 101, 102, 103, 104, 105], "analyst01");
+  it("pages_an_entrys_candidates_by_key_as_the_engine_does", async () => {
+    // The mock reads no row for a candidate: it replays the engine's own pages of the recorded entry `mixed`
+    // (`entry_candidates.json`, read from `oxl_fixtures::candidate_pages_run` by `record_fixtures`). The sequence below is
+    // the engine's: accounts before IOCs, the IOC types in S4's order, each by its ASCII-folded bytes (`bob` before
+    // `Zed`, `http://x…` before `HTTP://Y…`, `198.51.100.10` before `198.51.100.2`), a record that several rows name in
+    // other spellings (`acme\zed`, `BOB`, `http://y.acme.local/b`, the log's path in another case, the SHA1 in lower
+    // case) once, as the first row spells it.
+    await open();
+    const read = (limit: number, after: CandidateKey | null, entryId = 1) =>
+      mockCall<Listing<Candidate>>("entry_candidates", { ...q("cand"), entryId, limit, after });
     const key = (c: Candidate) => [c.kind, c.ioc_type, c.value, c.domain];
     const expected = [
       ["account", null, "Alice", null],
       ["account", null, "bob", null],
+      ["account", null, "Zed", null],
       ["account", null, "Zed", "ACME"],
       ["ioc", "ip", "198.51.100.10", null],
       ["ioc", "ip", "198.51.100.2", null],
+      ["ioc", "ip", "203.0.113.44", null],
       ["ioc", "ip", "203.0.113.9", null],
       ["ioc", "url", "http://x.acme.local/a", null],
       ["ioc", "url", "HTTP://Y.acme.local/b", null],
+      ["ioc", "url", "https://files.acme.local/tool.zip", null],
       ["ioc", "sha1", "ab".repeat(20), null],
       ["ioc", "sha256", "cd".repeat(32), null],
+      ["ioc", "file_path", "C:\\Windows\\System32\\winevt\\Logs\\Security.evtx", null],
     ];
-    const all = entryCandidates(r, rows, 3, 100, null);
+    const all = await read(100, null);
     expect(all.items.map(key)).toEqual(expected);
     expect(all.truncated).toBe(false);
-    // A page at a time, each after the last key of the page before it sent back spelled otherwise (folded where it is
-    // read): the same sequence, each once, `truncated` on every page but the last.
-    for (const size of [1, 2, 4]) {
+    // A page at a time, as the window reads: each after the last candidate of the page before, its key sent back as it
+    // came. The same sequence, each once, `truncated` on every page but the last: 5, 5 and 4, then 7 and 7 (a last page
+    // that is full).
+    const lengths: Record<number, number[]> = {};
+    for (const size of [5, 7]) {
       const paged: unknown[][] = [];
+      lengths[size] = [];
       let after: CandidateKey | null = null;
       for (;;) {
-        const got = entryCandidates(r, rows, 3, size, after);
+        const got = await read(size, after);
         paged.push(...got.items.map(key));
+        lengths[size].push(got.items.length);
         expect(got.truncated, `size ${size}`).toBe(paged.length < expected.length);
         if (!got.truncated) break;
         const last = got.items[got.items.length - 1];
-        after = { kind: last.kind, ioc_type: last.ioc_type, value: last.value.toUpperCase(), domain: last.domain?.toLowerCase() ?? null };
+        after = { kind: last.kind, ioc_type: last.ioc_type, value: last.value, domain: last.domain };
       }
       expect(paged, `size ${size}`).toEqual(expected);
     }
+    expect(lengths).toEqual({ 5: [5, 5, 4], 7: [7, 7] });
+    // What the engine was offered and left out: the recorded evidence holds each of these, and no candidate above is
+    // read from it, but the address in parentheses after a line break (`203.0.113.44`).
+    const held = FIXTURES.entry_candidates().find((e) => e.name === "mixed")!.evidence.flatMap((e) => e.cells.map(([, text]) => text));
+    for (const text of [
+      "WS01\n (203.0.113.44)", "WS01 (999.999.999.999)", "198.51.100.07", "WS01 (198.51.100.1", "Mail.Acme.local", "http://?x",
+      "ftp://acme.local:65536/x", "ACME\\-", "-", "Target: -", "g".repeat(64), "ab".repeat(19) + "a",
+    ]) {
+      expect(held, text).toContain(text);
+    }
+    // A page the recorder did not ask, and a key spelled otherwise than the window sends it, are refused, not worked out.
+    expect(await rejection(read(3, null))).toMatchObject({ code: "invalid" });
+    expect(await rejection(read(5, { kind: "account", ioc_type: null, value: "ZED", domain: null }))).toMatchObject({ code: "invalid" });
+    expect(await rejection(read(100, null, 999))).toMatchObject({ code: "not_found" });
+  });
+
+  it("a_replayed_candidate_names_the_mocks_own_record", async () => {
+    // The recorded case has no record, so every `existing_id` is recorded null; the mock names its own records.
+    await open();
+    const offers = async () =>
+      (await mockCall<Listing<Candidate>>("entry_candidates", { ...q("cand"), entryId: 1, limit: 100, after: null })).items;
+    const named = async () => (await offers()).filter((c) => c.existing_id !== null).map((c) => [c.value, c.domain, c.existing_id]);
+    expect(FIXTURES.entry_candidates().flatMap((e) => e.pages.flatMap((p) => p.page.items)).every((c) => c.existing_id === null)).toBe(true);
+    expect(await named()).toEqual([]);
+    // What the panel's "Create and link" makes for a candidate is then that candidate's record, whatever its case; an
+    // account with no domain also stands for the same name in a domain.
+    const ip = await mockCall<CaseRecord>("record_upsert", {
+      spec: { kind: "ioc", id: null, ioc_type: "ip", value: "203.0.113.9", tool: null, attack_ids: [], note: "" },
+    });
+    const zed = await mockCall<CaseRecord>("record_upsert", {
+      spec: { kind: "account", id: null, name: "ZED", domain: null, sid: null, description: "", privilege: "unknown", note: "" },
+    });
+    expect(await named()).toEqual([["Zed", null, zed.id], ["Zed", "ACME", zed.id], ["203.0.113.9", null, ip.id]]);
+    await mockCall("record_delete", { kind: "ioc", id: ip.id });
+    expect(await named()).toEqual([["Zed", null, zed.id], ["Zed", "ACME", zed.id]]);
   });
 
   it("an export is a job, and ioc_sightings is a cancellable read", async () => {

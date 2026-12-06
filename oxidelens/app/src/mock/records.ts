@@ -6,7 +6,8 @@
 //
 // Like the rest of the mock it holds no rules beyond what a screen needs to see answers of the right shape: a missing
 // entry or record is `not_found`, an undated entry is not reviewed, an entry needs a title. Validation, ownership (S3)
-// and canonical forms are the engine's; do not test them here.
+// and canonical forms are the engine's; do not test them here. An entry's candidates are not read from its rows at all:
+// they are the engine's recorded pages, replayed (`entryCandidates`).
 import type { AccountRecord } from "../contract/generated/AccountRecord";
 import type { CaseRecord } from "../contract/generated/CaseRecord";
 import type { Candidate } from "../contract/generated/Candidate";
@@ -37,6 +38,7 @@ import type { RowOutcome } from "../contract/generated/RowOutcome";
 import type { Sightings } from "../contract/generated/Sightings";
 import type { TagInfo } from "../contract/generated/TagInfo";
 import type { TextChange } from "../contract/generated/TextChange";
+import type { RecordedCandidates } from "../test/fixtures";
 import { HOSTILE, HOSTILE_RECORD } from "./generated";
 
 const fail = (code: "not_found" | "invalid" | "refused", message: string): never => {
@@ -435,161 +437,42 @@ export function historyList(r: MockRecords, kind: string | null, id: string | nu
   return page(all, limit, offset);
 }
 
-// The readers below mirror `record/validate.rs` and `record/candidates.rs` for the columns the mock reads. The mock
-// reads no IPv6 address (the engine does), so a candidate the mock offers is one the engine offers too.
-const CONTROL = /\p{Cc}/u;
-const codePoints = (text: string): number => [...text].length;
-/** `validate_ioc`'s checks for every type: at most 4,096 characters, not blank, no control character but tab. */
-const iocText = (text: string): boolean =>
-  codePoints(text) <= 4096 && text.trim() !== "" && !CONTROL.test(text.replace(/\t/g, ""));
-/** Rust's `Ipv4Addr` parse: four decimal octets of 0 to 255, none with a leading zero; written back as read. */
-function ipv4(text: string): string | null {
-  const octets = text.split(".");
-  return octets.length === 4 && octets.every((o) => /^(0|[1-9]\d{0,2})$/.test(o) && Number(o) <= 255) ? text : null;
-}
-/** `is_domain`: 1 to 253 characters of labels of 1 to 63 letters, digits or hyphens, joined by dots. */
-const isDomain = (text: string): boolean =>
-  text.length >= 1 && text.length <= 253 && text.split(".").every((l) => /^[A-Za-z0-9-]{1,63}$/.test(l));
-/** `decimal` then the port bound: 1 to 20 ASCII digits, at most 65,535. */
-const port = (text: string): boolean => /^\d{1,20}$/.test(text) && Number(text) <= 65535;
-/**
- * `is_url`: no whitespace, scheme http, https or ftp (case ignored), and an authority whose host (after any `user@`,
- * before any `:port`) is a domain or an IPv4 address; kept as written. A bracketed IPv6 host is not read here.
- */
-function url(text: string): string | null {
-  if (/\s/.test(text)) return null;
-  const at = text.indexOf("://");
-  if (at < 0 || !["http", "https", "ftp"].includes(asciiFold(text.slice(0, at)))) return null;
-  const authority = text.slice(at + 3).split(/[/?#]/)[0];
-  const hostPort = authority.slice(authority.lastIndexOf("@") + 1);
-  const colon = hostPort.indexOf(":");
-  const host = colon < 0 ? hostPort : hostPort.slice(0, colon);
-  if (colon >= 0 && !port(hostPort.slice(colon + 1))) return null;
-  return ipv4(host) !== null || isDomain(host) ? text : null;
-}
-/** The text inside a trailing ` (…)`, as the engine's `parenthesised` reads `NAME (IP)`. */
-function parenthesised(text: string): string | null {
-  if (!text.endsWith(")")) return null;
-  const at = text.lastIndexOf(" (");
-  return at < 0 ? null : text.slice(at + 2, -1);
-}
-/** `hash`: exactly `count` hexadecimal digits, lowercased. */
-const hash = (text: string, count: number): string | null =>
-  text.length === count && /^[0-9A-Fa-f]+$/.test(text) ? asciiFold(text) : null;
-/** `check_line`: at most 256 characters, no control character, and when `required`, not blank. */
-const line = (text: string, required: boolean): boolean =>
-  !(required && text.trim() === "") && codePoints(text) <= 256 && !CONTROL.test(text);
-/**
- * `account`: `DOMAIN\name` split at the last backslash; no account when the name is `-`, blank or not a line; a blank or
- * `-` domain is none, and any other domain must be a line.
- */
-function account(text: string): { name: string; domain: string | null } | null {
-  const at = text.lastIndexOf("\\");
-  const name = at < 0 ? text : text.slice(at + 1);
-  const raw = at < 0 ? null : text.slice(0, at);
-  if (name.trim() === "-" || !line(name, true)) return null;
-  const domain = raw === null || raw.trim() === "" || raw.trim() === "-" ? null : raw;
-  if (domain !== null && !line(domain, false)) return null;
-  return { name, domain };
-}
-
-/**
- * The candidates row `rowId` offers, in column order, by the columns of the engine's `MAP` (`record/candidates.rs`),
- * read as it reads them, whatever the row's relation (the mock's relations are not the real runs' names):
- *
- * - `UserName`: an account (`account`);
- * - `RemoteHost`: an IPv4 address, bare or as `NAME (IP)`, and nothing else;
- * - `SHA1` and `Hash (SHA-256)`: the hash, lowercased, when it is exactly the digits;
- * - `URL`: the URL as written, when `is_url` takes it.
- *
- * And `SourceIp` as an IPv4 address, which the engine does not map: the mock's data has always offered it.
- */
-function rowCandidates(r: MockRecords, rows: Rows, rowId: number): Candidate[] {
-  const facts = rows.facts(rowId) ?? fail("not_found", `no row ${rowId}`);
-  const cell = (name: string) => facts.cells.find(([n]) => n === name)?.[1] ?? null;
-  const out: Candidate[] = [];
-  const user = cell("UserName");
-  const named = user === null ? null : account(user);
-  if (named !== null) {
-    const { name, domain } = named;
-    const existing = r.accounts.find(
-      (a) => !a.deleted && asciiFold(a.name) === asciiFold(name) && (a.domain === null ? null : asciiFold(a.domain)) === (domain === null ? null : asciiFold(domain)),
-    );
-    out.push({ kind: "account", ioc_type: null, value: name, domain, sid: null, column: "UserName", existing_id: existing?.id ?? null });
-  }
-  const ioc = (column: string, ioc_type: IocType, value: string | null) => {
-    if (!value) return;
-    const existing = r.iocs.find((i) => !i.deleted && i.ioc_type === ioc_type && asciiFold(i.value) === asciiFold(value));
-    out.push({ kind: "ioc", ioc_type, value, domain: null, sid: null, column, existing_id: existing?.id ?? null });
-  };
-  const read = (column: string, take: (text: string) => string | null) => {
-    const text = cell(column);
-    return text === null || !iocText(text) ? null : take(text);
-  };
-  ioc("SourceIp", "ip", read("SourceIp", ipv4));
-  ioc("RemoteHost", "ip", read("RemoteHost", (t) => {
-    const inner = parenthesised(t);
-    return ipv4(t) ?? (inner === null || !iocText(inner) ? null : ipv4(inner));
-  }));
-  ioc("SHA1", "sha1", read("SHA1", (t) => hash(t, 40)));
-  ioc("Hash (SHA-256)", "sha256", read("Hash (SHA-256)", (t) => hash(t, 64)));
-  ioc("URL", "url", read("URL", url));
-  return out;
-}
-
 /** ASCII case folded, as the engine's `to_ascii_lowercase`: other letters are left as they are. */
 const asciiFold = (text: string): string => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
-const utf8 = new TextEncoder();
-/** Two texts by their UTF-8 bytes, as Rust orders `String`s. */
-function byBytes(a: string, b: string): number {
-  const x = utf8.encode(a);
-  const y = utf8.encode(b);
-  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] - y[i];
-  return x.length - y.length;
-}
-/** The engine's `RecordKind` in declaration order, which its derived `Ord` follows. */
-const KIND_ORDER: RecordKind[] = ["host", "account", "ioc"];
 
 /**
- * Two candidate keys in the engine's `CandidateKey` order: kind (accounts before IOCs), IOC type (S4's order, none
- * first), value, then domain (none first), the text ASCII case folded and compared by its bytes.
+ * The mock's own live record that candidate `c` names, which no recording can hold (the recorded case has no record, so
+ * its `existing_id`s are all null): an IOC of its type and value; an account of its name and domain, else of its name
+ * and no domain. ASCII case is ignored and the lowest id wins, as the engine names one (`name_existing`).
  */
-function compareKeys(a: CandidateKey, b: CandidateKey): number {
-  const typeRank = (t: IocType | null) => (t === null ? -1 : IOC_TYPE_ORDER.indexOf(t));
-  return (
-    KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
-    typeRank(a.ioc_type) - typeRank(b.ioc_type) ||
-    byBytes(asciiFold(a.value), asciiFold(b.value)) ||
-    (a.domain === null ? (b.domain === null ? 0 : -1) : b.domain === null ? 1 : byBytes(asciiFold(a.domain), asciiFold(b.domain)))
-  );
+function existingId(r: MockRecords, c: Candidate): number | null {
+  const same = (a: string | null, b: string | null) => (a === null || b === null ? a === b : asciiFold(a) === asciiFold(b));
+  const lowest = (found: Array<{ id: number }>) => (found.length === 0 ? null : Math.min(...found.map((x) => x.id)));
+  if (c.kind !== "account") return lowest(r.iocs.filter((i) => !i.deleted && i.ioc_type === c.ioc_type && same(i.value, c.value)));
+  const named = r.accounts.filter((a) => !a.deleted && same(a.name, c.value));
+  return lowest(named.filter((a) => same(a.domain, c.domain))) ?? lowest(named.filter((a) => a.domain === null));
 }
 
+const sameKey = (a: CandidateKey | null, b: CandidateKey | null): boolean =>
+  a === null || b === null
+    ? a === b
+    : a.kind === b.kind && a.ioc_type === b.ioc_type && a.value === b.value && a.domain === b.domain;
+
 /**
- * The candidates of every evidence row of entry `entryId`, each once by kind, IOC type, value and domain (case
- * ignored), as written by the row attached first naming it, as the engine's `entry_candidates` dedupes them; listed in
- * the order of their keys, the first `limit` past `after` (or from the start), `truncated` when more follow.
+ * A page of entry `entryId`'s candidates: the engine's own page for this `limit` and `after`, replayed from `recorded`
+ * (one entry of `entry_candidates.json`), whatever evidence the mock's entry has. The mock reads no row for a candidate
+ * and holds no rule for what one is, how they are ordered or where a page ends: `after` is looked up as it was recorded,
+ * which is as the window sends it (the last candidate's `kind`, `ioc_type`, `value` and `domain` as they came), and a
+ * page the recorder did not ask is refused, saying so. Only `existing_id` is the mock's (`existingId`).
  */
 export function entryCandidates(
-  r: MockRecords, rows: Rows, entryId: number, limit: number, after: CandidateKey | null,
+  r: MockRecords, recorded: RecordedCandidates, entryId: number, limit: number, after: CandidateKey | null,
 ): Listing<Candidate> {
   entryGet(r, entryId);
-  // The `limit + 1` smallest keys past `after` seen so far, in key order, each as the first row to offer it wrote it: a
-  // read holds its page and one more, however many the entry's rows name. A key once let go is never taken back, since
-  // every key kept is smaller.
-  const kept: Candidate[] = [];
-  for (const ev of r.evidence.get(entryId) ?? []) {
-    if (rows.facts(ev.row_id) === null) continue;
-    for (const c of rowCandidates(r, rows, ev.row_id)) {
-      if (after !== null && compareKeys(c, after) <= 0) continue;
-      let at = kept.length;
-      while (at > 0 && compareKeys(kept[at - 1], c) > 0) at--;
-      if (at > 0 && compareKeys(kept[at - 1], c) === 0) continue;
-      if (at > limit) continue;
-      kept.splice(at, 0, c);
-      if (kept.length > limit + 1) kept.pop();
-    }
-  }
-  return { items: kept.slice(0, limit), truncated: kept.length > limit };
+  const asked =
+    recorded.pages.find((p) => p.limit === limit && sameKey(p.after, after)) ??
+    fail("invalid", `the mock has no recorded page of ${limit} candidates of "${recorded.name}" after ${JSON.stringify(after)}`);
+  return { items: asked.page.items.map((c) => ({ ...c, existing_id: existingId(r, c) })), truncated: asked.page.truncated };
 }
 
 /** Every IOC type in S4's order (the engine's `IocType::ALL`). */

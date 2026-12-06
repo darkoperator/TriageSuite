@@ -67,6 +67,13 @@ describe("recorded fixtures", () => {
     expect(imports.filter((r) => r.error !== null).map((r) => [r.file, r.added.length])).toEqual([
       ["too_large.json", 0], ["unknown_format.json", 0], ["unknown_version.json", 0], ["too_many.json", 0],
     ]);
+    // The entries whose candidates the mock replays, each page with the size it was asked with: `mixed` in the window's
+    // page and two smaller sizes, `many` in two pages of the window's size.
+    const pagesOf = (e: fx.RecordedCandidates) => e.pages.map((p) => [p.limit, p.page.items.length, p.page.truncated]);
+    expect(fx.entryCandidates().map((e) => [e.name, e.evidence.length, pagesOf(e)])).toEqual([
+      ["mixed", 18, [[100, 14, false], [5, 5, true], [5, 5, true], [5, 4, false], [7, 7, true], [7, 7, false]]],
+      ["many", 120, [[100, 100, true], [100, 20, false]]],
+    ]);
     expect(fx.sqlCheckOk().ok).toBe(true);
     expect(fx.sqlCheckRefused().ok).toBe(false);
   });

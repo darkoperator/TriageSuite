@@ -848,6 +848,235 @@ pub fn ws01_user_names_run(dir: &Path, user_names: &[&str]) -> PathBuf {
     )
 }
 
+/// [`csv_line`] for values it refuses: every named cell is written in
+/// quotes, a quote in it doubled, so a comma or a line break stays inside
+/// its cell. Panics on a name the header lacks.
+fn csv_line_quoted(header: &str, cells: &[(&str, &str)]) -> String {
+    for (name, _) in cells {
+        assert!(
+            header.split(',').any(|h| h == *name),
+            "{name} is not in the header"
+        );
+    }
+    header
+        .split(',')
+        .map(|h| {
+            cells
+                .iter()
+                .find(|(name, _)| *name == h)
+                .map_or(String::new(), |(_, value)| {
+                    format!("\"{}\"", value.replace('"', "\"\""))
+                })
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// A run of WS01 whose rows, taken together as one entry's evidence, name
+/// accounts and IOCs of six types, some more than once in another
+/// spelling, beside values no record takes: what the app's recorder reads
+/// an entry's candidates from (`entry_candidates.json`). Each relation has
+/// the header its tool really writes. Run id `20260119000000-mmmm`. Load
+/// it into a case of its own, as [`remote_hosts_run`].
+///
+/// - `evtxtriage_events`, with `SourceFile` as its evidence path, eight
+///   Security 4624s by `EventRecordId`:
+///   1. `Zed`, target `ACME\Zed`, from `WS01 (203.0.113.9)`;
+///   2. `bob`, target `acme\zed`, from `198.51.100.2`, its `SourceFile` the
+///      first row's in another case;
+///   3. `Alice`, target `BOB`, from `198.51.100.10`;
+///   4. `ACME\-`, target `-`, from `WS01`, a line break, ` (203.0.113.44)`;
+///   5. `-`, from `WS01 (999.999.999.999)`;
+///   6. from `Mail.Acme.local`, its `PayloadData1` no target;
+///   7. from `198.51.100.07`;
+///   8. from `WS01 (198.51.100.1`, the parenthesis never closed.
+/// - `browsertriage_history`, by `Visit ID`: `HTTP://Y.acme.local/b`,
+///   `http://x.acme.local/a`, `http://y.acme.local/b`, `http://?x` and
+///   `ftp://acme.local:65536/x`.
+/// - `browsertriage_downloads`, by `Download ID`:
+///   `https://files.acme.local/tool.zip` with an upper-case SHA-256 (`CD`
+///   32 times), and `http://x.acme.local/a` with 64 `g`s for its hash.
+/// - `amcachetriage_unassociated_file_entries`, by `Name`: `a.exe` with an
+///   upper-case SHA1 (`AB` 20 times), `b.exe` with the same in lower case,
+///   and `c.exe` with 39 digits.
+pub fn candidate_pages_run(dir: &Path) -> PathBuf {
+    let ws = "Processed-WS01-20260119000000";
+    let security = r"C:\Windows\System32\winevt\Logs\Security.evtx";
+    let event = |record: u32, cells: &[(&str, &str)]| -> String {
+        let record = record.to_string();
+        let time = format!("2026-01-05T02:50:{record:0>2}.0000000Z");
+        let mut all: Vec<(&str, &str)> = vec![
+            ("EventRecordId", &record),
+            ("TimeCreated", &time),
+            ("EventId", "4624"),
+            ("Channel", "Security"),
+            ("Computer", "WS01"),
+            ("MapDescription", "Successful logon"),
+        ];
+        all.extend_from_slice(cells);
+        csv_line_quoted(EVTX_REAL_HEADER, &all)
+    };
+    let events = [
+        event(
+            1,
+            &[
+                ("UserName", "Zed"),
+                ("PayloadData1", r"Target: ACME\Zed"),
+                ("RemoteHost", "WS01 (203.0.113.9)"),
+                ("SourceFile", security),
+            ],
+        ),
+        event(
+            2,
+            &[
+                ("UserName", "bob"),
+                ("PayloadData1", r"Target: acme\zed"),
+                ("RemoteHost", "198.51.100.2"),
+                (
+                    "SourceFile",
+                    r"c:\windows\system32\winevt\logs\SECURITY.EVTX",
+                ),
+            ],
+        ),
+        event(
+            3,
+            &[
+                ("UserName", "Alice"),
+                ("PayloadData1", "Target: BOB"),
+                ("RemoteHost", "198.51.100.10"),
+            ],
+        ),
+        event(
+            4,
+            &[
+                ("UserName", r"ACME\-"),
+                ("PayloadData1", "Target: -"),
+                ("RemoteHost", "WS01\n (203.0.113.44)"),
+            ],
+        ),
+        event(
+            5,
+            &[("UserName", "-"), ("RemoteHost", "WS01 (999.999.999.999)")],
+        ),
+        event(
+            6,
+            &[
+                ("PayloadData1", "LogonType 3"),
+                ("RemoteHost", "Mail.Acme.local"),
+            ],
+        ),
+        event(7, &[("RemoteHost", "198.51.100.07")]),
+        event(8, &[("RemoteHost", "WS01 (198.51.100.1")]),
+    ];
+    let visit = |id: u32, url: &str| -> String {
+        let id = id.to_string();
+        csv_line_quoted(
+            BROWSER_HISTORY_HEADER,
+            &[
+                ("Browser", "Chrome"),
+                ("Record Type", "Visit"),
+                ("Visit Time", "2026-01-05T02:49:00.0000000Z"),
+                ("URL", url),
+                ("Visit ID", &id),
+            ],
+        )
+    };
+    let history = [
+        visit(1, "HTTP://Y.acme.local/b"),
+        visit(2, "http://x.acme.local/a"),
+        visit(3, "http://y.acme.local/b"),
+        visit(4, "http://?x"),
+        visit(5, "ftp://acme.local:65536/x"),
+    ];
+    let download = |id: u32, url: &str, sha256: &str| -> String {
+        let id = id.to_string();
+        csv_line_quoted(
+            BROWSER_DOWNLOADS_HEADER,
+            &[
+                ("Browser", "Chrome"),
+                ("Record Type", "Download"),
+                ("Start Time", "2026-01-05T02:48:00.0000000Z"),
+                ("Download URL", url),
+                ("Hash (SHA-256)", sha256),
+                ("Download ID", &id),
+            ],
+        )
+    };
+    let downloads = [
+        download(1, "https://files.acme.local/tool.zip", &"CD".repeat(32)),
+        download(2, "http://x.acme.local/a", &"g".repeat(64)),
+    ];
+    let file = |name: &str, sha1: &str| -> String {
+        csv_line_quoted(
+            AMCACHE_FILE_ENTRIES_HEADER,
+            &[
+                ("ApplicationName", "Unassociated"),
+                ("FileKeyLastWriteTimestamp", "2026-01-05T02:47:00.0000000Z"),
+                ("SHA1", sha1),
+                ("Name", name),
+            ],
+        )
+    };
+    let amcache = [
+        file("a.exe", &"AB".repeat(20)),
+        file("b.exe", &"ab".repeat(20)),
+        file("c.exe", &format!("{}a", "ab".repeat(19))),
+    ];
+    let (events, history, downloads, amcache) = (
+        refs(&events),
+        refs(&history),
+        refs(&downloads),
+        refs(&amcache),
+    );
+    let paths = [
+        format!("{ws}/EventLogs/evtx.csv"),
+        format!("{ws}/Browsers/history.csv"),
+        format!("{ws}/Browsers/downloads.csv"),
+        format!("{ws}/ProgramExecution/amcache_unassociated.csv"),
+    ];
+    write_run(
+        &dir.join("run-20260119000000-mmmm"),
+        "20260119000000-mmmm",
+        vec![
+            DatasetSpec {
+                evidence_path_column: Some("SourceFile"),
+                ..untyped(
+                    "EvtxTriage",
+                    "events",
+                    "evtxtriage_events",
+                    &paths[0],
+                    EVTX_REAL_HEADER,
+                    &events,
+                )
+            },
+            untyped(
+                "BrowserTriage",
+                "history",
+                "browsertriage_history",
+                &paths[1],
+                BROWSER_HISTORY_HEADER,
+                &history,
+            ),
+            untyped(
+                "BrowserTriage",
+                "downloads",
+                "browsertriage_downloads",
+                &paths[2],
+                BROWSER_DOWNLOADS_HEADER,
+                &downloads,
+            ),
+            untyped(
+                "AmcacheTriage",
+                "unassociated_file_entries",
+                "amcachetriage_unassociated_file_entries",
+                &paths[3],
+                AMCACHE_FILE_ENTRIES_HEADER,
+                &amcache,
+            ),
+        ],
+    )
+}
+
 /// Each of `rows`, borrowed.
 fn refs(rows: &[String]) -> Vec<&str> {
     rows.iter().map(String::as_str).collect()
