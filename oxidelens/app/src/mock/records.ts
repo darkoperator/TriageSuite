@@ -435,10 +435,30 @@ export function historyList(r: MockRecords, kind: string | null, id: string | nu
   return page(all, limit, offset);
 }
 
+/** An IPv4 address as the mock reads one (the engine also takes IPv6). */
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+/** The text inside a trailing ` (…)`, as the engine's `parenthesised` reads `NAME (IP)`. */
+function parenthesised(text: string): string | null {
+  if (!text.endsWith(")")) return null;
+  const at = text.lastIndexOf(" (");
+  return at < 0 ? null : text.slice(at + 2, -1);
+}
+/** `count` hexadecimal digits, lowercased as the engine writes a hash; null otherwise. */
+const hash = (text: string, count: number): string | null =>
+  text.length === count && /^[0-9A-Fa-f]+$/.test(text) ? asciiFold(text) : null;
+/** A URL the engine's `is_url` takes: scheme http, https or ftp and a host; kept as written. */
+const url = (text: string): string | null => (/^(https?|ftp):\/\/[^/\s]+/i.test(text) ? text : null);
+
 /**
- * The candidates row `rowId` offers, in column order: the account named in `UserName` (`DOMAIN\name` split at the last
- * backslash, as the engine splits it), the address in `SourceIp`, and `RemoteHost` as an IOC of the type its value
- * reads as (none when it reads as none).
+ * The candidates row `rowId` offers, in column order, by the columns of the engine's `MAP` (`record/candidates.rs`),
+ * read as it reads them, whatever the row's relation (the mock's relations are not the real runs' names):
+ *
+ * - `UserName`: an account, `DOMAIN\name` split at the last backslash;
+ * - `RemoteHost`: an IP address, bare or as `NAME (IP)`, and nothing else;
+ * - `SHA1` and `Hash (SHA-256)`: the hash, lowercased, when it has the digits;
+ * - `URL`: the URL as written.
+ *
+ * And `SourceIp` as an address, which the engine does not map: the mock's data has always offered it.
  */
 function rowCandidates(r: MockRecords, rows: Rows, rowId: number): Candidate[] {
   const facts = rows.facts(rowId) ?? fail("not_found", `no row ${rowId}`);
@@ -453,14 +473,24 @@ function rowCandidates(r: MockRecords, rows: Rows, rowId: number): Candidate[] {
     );
     out.push({ kind: "account", ioc_type: null, value: name, domain, sid: null, column: "UserName", existing_id: existing?.id ?? null });
   }
-  const ioc = (column: string, ioc_type: IocType | null, value: string | null) => {
-    if (!value || ioc_type === null) return;
+  const ioc = (column: string, ioc_type: IocType, value: string | null) => {
+    if (!value) return;
     const existing = r.iocs.find((i) => !i.deleted && i.ioc_type === ioc_type && asciiFold(i.value) === asciiFold(value));
     out.push({ kind: "ioc", ioc_type, value, domain: null, sid: null, column, existing_id: existing?.id ?? null });
   };
-  ioc("SourceIp", "ip", cell("SourceIp"));
-  const remote = cell("RemoteHost");
-  ioc("RemoteHost", remote === null ? null : guessIocType(remote), remote);
+  const read = (column: string, take: (text: string) => string | null) => {
+    const text = cell(column);
+    return text === null ? null : take(text);
+  };
+  ioc("SourceIp", "ip", read("SourceIp", (t) => (IPV4.test(t) ? t : null)));
+  ioc("RemoteHost", "ip", read("RemoteHost", (t) => {
+    if (IPV4.test(t)) return t;
+    const inner = parenthesised(t);
+    return inner !== null && IPV4.test(inner) ? inner : null;
+  }));
+  ioc("SHA1", "sha1", read("SHA1", (t) => hash(t, 40)));
+  ioc("Hash (SHA-256)", "sha256", read("Hash (SHA-256)", (t) => hash(t, 64)));
+  ioc("URL", "url", read("URL", url));
   return out;
 }
 

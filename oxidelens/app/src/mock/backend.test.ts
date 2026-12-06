@@ -714,13 +714,16 @@ describe("the case record", () => {
   });
 
   it("pages_an_entrys_candidates_by_key_as_the_engine_does", () => {
-    // Rows of three kinds of value, spelled in mixed case, attached to E-3 in this order. Keys: accounts before IOCs,
-    // IOC types in S4's order (ip, domain, …, url), each by its ASCII-folded bytes (`bob` before `Zed`, and
-    // `198.51.100.10` before `198.51.100.2`), each record once as the first row to name it spells it.
+    // Rows naming accounts and IOCs of four types through the columns the engine maps (`UserName`, `RemoteHost`, `SHA1`,
+    // `Hash (SHA-256)`, `URL`) and the mock's own `SourceIp`, spelled in mixed case, attached to E-3 in this order. Keys:
+    // accounts before IOCs, IOC types in S4's order (ip, url, sha1, sha256), each by its ASCII-folded bytes (`bob`
+    // before `Zed`, `http://x…` before `HTTP://Y…`, and `198.51.100.10` before `198.51.100.2`), each record once as the
+    // first row to name it spells it. `RemoteHost` offers an address only: a host name there offers nothing.
+    const upper = "AB".repeat(20);
     const cells: Record<number, Record<string, string>> = {
-      100: { UserName: "ACME\\Zed", SourceIp: "203.0.113.9", RemoteHost: "Mail.Acme.local" },
-      101: { UserName: "bob", SourceIp: "198.51.100.2", RemoteHost: "http://x.acme.local/a" },
-      102: { UserName: "acme\\zed", SourceIp: "198.51.100.10", RemoteHost: "mail.acme.local" },
+      100: { UserName: "ACME\\Zed", RemoteHost: "WS01 (203.0.113.9)", URL: "HTTP://Y.acme.local/b", SHA1: upper },
+      101: { UserName: "bob", SourceIp: "198.51.100.2", URL: "http://x.acme.local/a", RemoteHost: "Mail.Acme.local" },
+      102: { UserName: "acme\\zed", SourceIp: "198.51.100.10", SHA1: upper.toLowerCase(), "Hash (SHA-256)": "CD".repeat(32) },
       103: { UserName: "Alice", RemoteHost: "WS01.acme.local" },
     };
     const facts = (id: number): RowFacts | null =>
@@ -738,9 +741,10 @@ describe("the case record", () => {
       ["ioc", "ip", "198.51.100.10", null],
       ["ioc", "ip", "198.51.100.2", null],
       ["ioc", "ip", "203.0.113.9", null],
-      ["ioc", "domain", "Mail.Acme.local", null],
-      ["ioc", "domain", "WS01.acme.local", null],
       ["ioc", "url", "http://x.acme.local/a", null],
+      ["ioc", "url", "HTTP://Y.acme.local/b", null],
+      ["ioc", "sha1", "ab".repeat(20), null],
+      ["ioc", "sha256", "cd".repeat(32), null],
     ];
     const all = entryCandidates(r, rows, 3, 100, null);
     expect(all.items.map(key)).toEqual(expected);
