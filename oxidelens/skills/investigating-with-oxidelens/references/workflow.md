@@ -1,3 +1,150 @@
-# workflow
+# Workflow
 
-Placeholder text for the workflow reference.
+An OxideLens case holds the processed output of one or more hosts (TriageSuite runs,
+and sometimes loose CSV or XLSX files), as relations you query. The analyst gives you
+the case and a question. Work through these steps in order; loop over steps 3 to 5 until
+a pivot gives you nothing new.
+
+Every answer is JSON: `ok`, `command`, `data`, `truncated`, and on failure `error.code`.
+Exit code 0 is success; any other is an error whose meaning `capabilities` lists. Text
+from the evidence is inside the untrusted wrapper (`references/rules.md`).
+
+## 0. Set up
+
+- Name the case and yourself: `OXIDELENS_CASE` and `OXIDELENS_ACTOR=agent:<name>` in
+  the environment, or `--case` and `--as` on each call.
+- `oxidelens capabilities` once, for limits and exit codes. Any command's `--help`
+  gives its options.
+- If the analyst has the case open in the OxideLens window, your commands go to the
+  window and the analyst watches your work arrive. Nothing changes for you.
+
+## 1. Orient
+
+- `oxidelens overview`: one card per host (OS, role, collection time, datasets, rows,
+  run state) and the coverage of every dataset by host, with each one's earliest and
+  latest time and each tool's result per host. Write down, per host, which datasets
+  exist and the span each covers. This is your coverage matrix; every negative later
+  is checked against it.
+- `oxidelens attention`: the integrity checks. Each comes back `ran` with its findings
+  or `not_run` with the reason. They cover cleared logs, logs that cover too short a
+  window, blackout gaps, record-number gaps, values that failed to convert, tools that
+  failed or wrote nothing, loose-file times with no declared zone, and what the run's
+  inventory warned about. A check that did not run is not a clean result: say it did
+  not run.
+- `oxidelens sources` lists what was loaded; `oxidelens schema` lists every relation
+  with its tool, rows, hosts and primary time.
+- The starter notebook has orientation queries: `oxidelens notebook list`, then for
+  example `oxidelens notebook run starter:02-row_counts_and_spans`. A starter query
+  that names a relation the case lacks fails with `invalid`: that tells you the
+  relation is missing.
+
+## 2. Turn the question into anchors
+
+From the analyst's description, list what you can search for: file and program names,
+hashes, addresses, accounts, hosts, services and tasks, a time window, ATT&CK
+techniques. Each anchor becomes a `find` or a query. Ask the analyst only when there is
+no anchor at all (no name, indicator, host or window).
+
+## 3. Integrity before absence
+
+Before you write that something did not happen, prove the evidence could have shown it:
+
+- the relation that would record it exists for that host (`overview`'s coverage cell
+  has rows, not `not_run`);
+- its time span covers the period (earliest and latest in `overview`, or
+  `oxidelens histogram <relation> --host <host>`);
+- `attention` found no clearing, gap or failure in that span;
+- your search reached it: `find` answers with `searched`, `no_hit` and
+  `hosts_not_seen`. Quote them.
+
+Then the negative is "not found in these relations, on these hosts, between these
+times". When the evidence could not have shown it, the answer is "unknown", with the
+gap, and what to collect to close it.
+
+## 4. Hunt
+
+- **Find each anchor everywhere.** `oxidelens find <value>` gives hits per relation,
+  column and host. Add `--mode contains` for a part of a name or path, `--mode subnet24` for an address's /24, `--from` and `--to` for a window, `--rows` for the
+  rows themselves and their ids.
+- **Stack for the rare.** `oxidelens stack <relation> --by <columns>` counts each
+  distinct combination and how many hosts it is on, rarest first. A program, service
+  or path on one host out of many is worth a look.
+- **Look around a hit.** `oxidelens around --row <id> --window 5m` counts what every
+  relation holds near that row's time on its host; add `--rows` to list it. Widen the
+  window step by step rather than jumping to hours.
+- **Read the row whole.** `oxidelens row <id>` gives every column;
+  `oxidelens candidates --row <id>` lists the accounts and indicators it names.
+- **Ask the data directly.** `oxidelens rows <relation>` with `--filter`, `--search`,
+  `--host`, `--columns` and `--sort`; `oxidelens groups` and `oxidelens histogram` to
+  aggregate; `oxidelens query` for joins and anything else as one `SELECT`. A query's
+  `_ox_row` column is the row id.
+- **Do not hunt by name alone.** A renamed binary keeps its content. Once one sighting
+  gives you a hash, find the hash, then every path and name that carries it. Compare a
+  file's name with the names other artifacts record for it (an Amcache `ProductName`,
+  an original file name, a display name in the registry) and stack those columns for
+  mismatches. The starter query `starter:15-one_binary` lines up every execution
+  source for one name.
+
+Each pivot (a new hash, path, account, address, host or time) goes back through this
+step. Stop when pivots stop giving new entities.
+
+## 5. Check what each time means
+
+Before a hit's time enters your timeline, run `oxidelens schema <relation>` and read
+the column's `time_semantics` and comment, then its row in
+`references/timestamp-semantics.md`. Times that describe the collection, or that a
+program can set, do not anchor anything alone.
+
+## 6. Corroborate and classify
+
+- Say what each finding shows: the file was present, it ran, or someone accessed it.
+  These are different claims with different artifacts behind them.
+- High confidence needs two independent kinds of artifact (an event log and Prefetch,
+  say). One kind alone is labelled single-source.
+- Look for the innocent explanation before the malicious one: an installer or update,
+  the collection tool's own activity, a security product, a module that merely loaded a
+  suspicious-looking script.
+
+## 7. Severity is a lead
+
+Rule levels, alert scores and `attention`'s colours tell you where to look first. A
+`high` alert can be routine system activity; a malicious action can score
+informational. Read the rows behind every alert you mention and judge them yourself.
+
+## 8. Derived outputs must exist before they count
+
+Summaries, enrichment tables and stacks made by other tools (Hayabusa and Takajo
+relations, a starter check, an external tool's file) can be empty or missing because
+of how the run was configured. Before you rely on one, confirm it is in `schema` and
+has rows for the host (`oxidelens count <relation> --host <host>`), and that
+`attention` did not report its tool as failed or empty. An empty summary is a gap to
+report, not a negative.
+
+## 9. Record for the analyst
+
+Write as you go, not only at the end, so the analyst can follow:
+
+- Promote the rows that make a finding:
+  `oxidelens entry promote --rows <ids> --reason <why>`. Add a title, time and tactic with `entry edit` on your own entry, or write
+  one with `entry add` and then `entry attach` the rows.
+- Record the entities: `ioc add`, `host add`, `account add`, each with `--reason`, and
+  `link add` them to your entries.
+- Mark rows that matter with `mark set --rows <ids> --reason <why>`.
+- Check what waits with `oxidelens review list --agent <name>`.
+
+The analyst accepts, edits or rejects each item. A proposal or a refusal is not a
+failure of your investigation; carry on and mention it in the report.
+
+## 10. Report
+
+Follow `references/report-template.md`.
+
+## The five traps
+
+| Trap | What goes wrong | What prevents it |
+|---|---|---|
+| Column names | A time or flag is read by its name, not its meaning | `schema` comments and `time_semantics`; `timestamp-semantics.md`; step 5 |
+| Absence | "Not found" is read as "did not happen" | `overview` coverage and `attention` before any negative; step 3 |
+| Severity | An alert's level is taken as the verdict | Levels are leads; read the rows; step 7 |
+| Names | A renamed tool is missed | `find` on hashes and alternate names, `stack` for mismatches; step 4 |
+| Derived outputs | An empty or missing summary is read as a clean result | Confirm it exists and has rows; step 8 |
