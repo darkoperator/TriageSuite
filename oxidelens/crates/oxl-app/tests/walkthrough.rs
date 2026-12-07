@@ -4270,7 +4270,7 @@ const TIMED_MARKS: usize = 1_000;
 ///
 /// ```text
 /// OXL_BRIDGE_CASE=<copy of a case> [OXL_BRIDGE_EXE=<an oxidelens binary>]
-///   [OXL_BRIDGE_FIND=10.200.200.1] [OXL_BRIDGE_STACK=evtxtriage_events.EventId] \
+///   [OXL_BRIDGE_FIND=<an address in the case>] [OXL_BRIDGE_STACK=evtxtriage_events.EventId] \
 ///   cargo test -p oxl-app --test walkthrough -- --ignored --nocapture real_case_bridge_timings
 /// ```
 ///
@@ -4281,7 +4281,7 @@ fn real_case_bridge_timings() {
     let case_path = case_from_env("OXL_BRIDGE_CASE");
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let exe = env("OXL_BRIDGE_EXE").map_or_else(|| oxidelens_exe().to_path_buf(), PathBuf::from);
-    let find = env("OXL_BRIDGE_FIND").unwrap_or_else(|| "10.200.200.1".to_string());
+    let find = env("OXL_BRIDGE_FIND").unwrap_or_else(|| ADDRESS.to_string());
     let stack = env("OXL_BRIDGE_STACK").unwrap_or_else(|| "evtxtriage_events.EventId".to_string());
     let (relation, column) = stack
         .split_once('.')

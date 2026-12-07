@@ -106,8 +106,8 @@ root runs them all. Four ignored tests are run on purpose:
   agent's commands on that case, over the bridge and then direct, each a
   process of the `oxidelens` binary (`OXL_BRIDGE_EXE` chooses another, a
   release build say): `overview`, `find` of an address (`OXL_BRIDGE_FIND`,
-  default `10.200.200.1`), `stack` (`OXL_BRIDGE_STACK`, default
-  `evtxtriage_events.EventId`) and `mark set` of 1,000 rows as an agent. The
+  default `203.0.113.7`, the fixtures' address; set it to one the case
+  holds), `stack` (`OXL_BRIDGE_STACK`, default `evtxtriage_events.EventId`) and `mark set` of 1,000 rows as an agent. The
   case is held by an app state in the test process that serves the bridge as
   the window's does, without a window. It writes marks and batches.
 
