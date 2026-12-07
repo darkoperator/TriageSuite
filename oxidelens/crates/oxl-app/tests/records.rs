@@ -159,6 +159,10 @@ const OTHER_NON_READS: &[&str] = &[
     "recent_clear",
     "recent_remove",
     "query_cancel",
+    // The bridge's log and status: neither reads nor writes the case
+    // (tests/bridge.rs).
+    "activity_list",
+    "bridge_status",
 ];
 
 /// Every write of the case record, in the order this test calls them,

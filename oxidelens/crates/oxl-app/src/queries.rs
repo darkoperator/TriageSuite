@@ -70,13 +70,13 @@ impl Stop {
 }
 
 /// The thread that keeps interrupting a stopped query.
-struct Interrupter {
+pub(crate) struct Interrupter {
     done: mpsc::Sender<()>,
     thread: JoinHandle<()>,
 }
 
 impl Interrupter {
-    fn start(handle: Arc<InterruptHandle>) -> Interrupter {
+    pub(crate) fn start(handle: Arc<InterruptHandle>) -> Interrupter {
         let (done, finished) = mpsc::channel::<()>();
         let thread = std::thread::spawn(move || loop {
             handle.interrupt();
@@ -90,7 +90,7 @@ impl Interrupter {
 
     /// End the thread and wait for it: after this, nothing interrupts the
     /// connection on this query's behalf.
-    fn finish(self) {
+    pub(crate) fn finish(self) {
         drop(self.done);
         let _ = self.thread.join();
     }

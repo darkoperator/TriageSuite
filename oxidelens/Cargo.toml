@@ -34,6 +34,8 @@ unusual_byte_groupings = "deny"
 
 [workspace.dependencies]
 oxl-engine = { path = "crates/oxl-engine" }
+# The app serves the CLI's commands over the agent bridge (oxl-app).
+oxl-cli = { path = "crates/oxl-cli" }
 oxl-fixtures = { path = "crates/oxl-fixtures" }
 triage-core = { path = "../crates/triage-core" }
 # Test scaffolding only: skip_if_missing, the suite's gate for tests that

@@ -645,6 +645,8 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   recent_clear: {},
   recent_remove: { path: "/cases/acme.case.duckdb" },
   query_cancel: { queryIds: ["nothing"] },
+  activity_list: { limit: 500 },
+  bridge_status: {},
 };
 
 describe("the case record", () => {

@@ -1,11 +1,13 @@
 //! The events the app sends the window, and where they go.
 //!
 //! Each payload is one of the structs below and nothing else. No cell text,
-//! relation or host name from the case rides on an event, with one
-//! exception: `find-progress` streams a find's own answer, relation by
+//! relation or host name from the case rides on an event, with two
+//! exceptions: `find-progress` streams a find's own answer, relation by
 //! relation (ruling Q8), and carries exactly what the find answers for that
 //! relation, which the window draws through `displaySafe` as it draws the
-//! answer. Otherwise the window re-reads what it shows when one arrives.
+//! answer; and `agent-activity` carries a bridge request's arguments, drawn
+//! the same way. Otherwise the window re-reads what it shows when one
+//! arrives.
 
 use serde::Serialize;
 
@@ -22,6 +24,10 @@ pub const JOB_FINISHED: &str = "job-finished";
 pub const SETTINGS_DAMAGED: &str = "settings-damaged";
 /// A find (`find_run`) has searched one more relation: `FindProgress`.
 pub const FIND_PROGRESS: &str = "find-progress";
+/// The agent bridge answered a request: `activity::ActivityRow` (ruling
+/// S10). Its `args` are the request's own text, which the window draws
+/// through `displaySafe`.
+pub const AGENT_ACTIVITY: &str = "agent-activity";
 
 /// What changed in the case, and the app's change counter after it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]

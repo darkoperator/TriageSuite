@@ -17,7 +17,13 @@
 //! back, and drops the readers before the writer, so that when `close`
 //! returns no connection to the file is left and it can be opened again.
 //! Quitting closes through `close_within`, which bounds the wait.
+//!
+//! **The agent bridge** (`bridge`), when the app serves one
+//! (`serve_bridge`), starts with every case open and is stopped before every
+//! close or switch, so no request runs on a case that is closing.
 
+use crate::activity::ActivityLog;
+use crate::bridge::{Bridge, BridgeConfig, BridgeStatus};
 use crate::error::CmdError;
 use crate::events::{
     send, CaseChanged, EventSink, JobFinished, JobStarted, CASE_CHANGED, JOB_FINISHED, JOB_STARTED,
@@ -25,7 +31,7 @@ use crate::events::{
 };
 use crate::queries::{QueryRegistry, Ticket};
 use crate::settings::{app_actor, os_user, SettingsStore};
-use oxl_engine::{Actor, Case};
+use oxl_engine::{Actor, Case, EngineError};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError};
@@ -166,6 +172,96 @@ impl OpenCase {
         self.readers.close();
         drop(lock(&self.writer).take());
     }
+
+    /// A connection of its own to this case (`Case::try_clone` of the
+    /// writer): `None` once the case is closed.
+    pub(crate) fn clone_connection(&self) -> oxl_engine::Result<Option<Case>> {
+        lock(&self.writer).as_ref().map(Case::try_clone).transpose()
+    }
+}
+
+/// What a change to the case goes through, shared with the bridge's worker,
+/// which outlives no case but runs on a thread of its own: the write gate,
+/// the generation, and the window's events.
+#[derive(Clone)]
+pub(crate) struct Writes {
+    /// Held by the write that is running, and by an open or close.
+    gate: Arc<Mutex<()>>,
+    /// Rises with every open, close and successful write.
+    generation: Arc<AtomicU64>,
+    events: Arc<dyn EventSink>,
+}
+
+/// Why `Writes::write_waiting` ran nothing, or how its work failed.
+#[derive(Debug)]
+pub(crate) enum WriteStop {
+    /// `stop` was set while it waited for the gate.
+    Stopped,
+    /// The gate stayed taken for the whole wait.
+    TimedOut,
+    /// The case it was asked to change is closed.
+    Closed,
+    /// The work ran and failed; nothing it did was kept.
+    Failed(EngineError),
+}
+
+impl Writes {
+    fn next_generation(&self) -> u64 {
+        self.generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub(crate) fn emit(&self, event: &str, payload: &impl serde::Serialize) {
+        send(self.events.as_ref(), event, payload);
+    }
+
+    fn changed(&self, kinds: &[&str], generation: u64) {
+        self.emit(
+            CASE_CHANGED,
+            &CaseChanged {
+                kinds: kinds.iter().map(|k| k.to_string()).collect(),
+                generation,
+            },
+        );
+    }
+
+    /// Run `work` on `open`'s writer as the window's own write does (the
+    /// gate, then `case-changed` with `kinds` and a new generation), except
+    /// that a taken gate is waited for, at most `wait`, looking at `stop`
+    /// every `GATE_POLL`. With no `kinds` (an export, which only needs the
+    /// gate) the window is told nothing: the case is unchanged.
+    pub(crate) fn write_waiting<T>(
+        &self,
+        open: &OpenCase,
+        kinds: &[&str],
+        wait: Duration,
+        stop: &dyn Fn() -> bool,
+        work: impl FnOnce(&mut Case) -> oxl_engine::Result<T>,
+    ) -> Result<T, WriteStop> {
+        let deadline = std::time::Instant::now() + wait;
+        let _gate = loop {
+            if stop() {
+                return Err(WriteStop::Stopped);
+            }
+            match self.gate.try_lock() {
+                Ok(guard) => break guard,
+                Err(TryLockError::Poisoned(p)) => break p.into_inner(),
+                Err(TryLockError::WouldBlock) => {
+                    if std::time::Instant::now() >= deadline {
+                        return Err(WriteStop::TimedOut);
+                    }
+                    std::thread::sleep(GATE_POLL);
+                }
+            }
+        };
+        let mut writer = lock(&open.writer);
+        let case = writer.as_mut().ok_or(WriteStop::Closed)?;
+        let value = work(case).map_err(WriteStop::Failed)?;
+        if !kinds.is_empty() {
+            let generation = self.next_generation();
+            self.changed(kinds, generation);
+        }
+        Ok(value)
+    }
 }
 
 /// Everything the commands share.
@@ -173,11 +269,13 @@ pub struct AppState {
     open: Mutex<Option<Arc<OpenCase>>>,
     pub queries: QueryRegistry,
     pub settings: SettingsStore,
-    /// Held by the write that is running, and by an open or close.
-    write_gate: Mutex<()>,
-    /// Rises with every open, close and successful write.
-    generation: AtomicU64,
-    events: Arc<dyn EventSink>,
+    writes: Writes,
+    /// What the bridge answered this session.
+    activity: Arc<ActivityLog>,
+    /// Where the bridge is served from, once `serve_bridge` said to.
+    bridge_config: Mutex<Option<BridgeConfig>>,
+    /// The bridge serving the open case, if any.
+    bridge: Mutex<Option<Bridge>>,
     /// Pauses a read at a `Point`, so a unit test can interleave a close.
     #[cfg(test)]
     hooks: Mutex<Vec<(Point, Hook)>>,
@@ -226,9 +324,14 @@ impl AppState {
             open: Mutex::new(None),
             queries: QueryRegistry::default(),
             settings,
-            write_gate: Mutex::new(()),
-            generation: AtomicU64::new(0),
-            events,
+            writes: Writes {
+                gate: Arc::new(Mutex::new(())),
+                generation: Arc::new(AtomicU64::new(0)),
+                events,
+            },
+            activity: Arc::new(ActivityLog::default()),
+            bridge_config: Mutex::new(None),
+            bridge: Mutex::new(None),
             #[cfg(test)]
             hooks: Mutex::new(Vec::new()),
         }
@@ -271,7 +374,68 @@ impl AppState {
 
     /// Send `payload` as `event` to the window.
     pub(crate) fn emit(&self, event: &str, payload: &impl serde::Serialize) {
-        send(self.events.as_ref(), event, payload);
+        self.writes.emit(event, payload);
+    }
+
+    /// Serve the agent bridge from the next case open on, with `config`
+    /// (ruling S1). An app never told to serves none.
+    pub fn serve_bridge(&self, config: BridgeConfig) {
+        *lock(&self.bridge_config) = Some(config);
+    }
+
+    /// Whether the bridge serves, on which port, and which agent works.
+    pub fn bridge_status(&self) -> BridgeStatus {
+        let port = lock(&self.bridge).as_ref().map(Bridge::port);
+        BridgeStatus {
+            serving: port.is_some(),
+            port,
+            agent_working: self.activity.agent_working(),
+            last_agent: self.activity.last_agent(),
+        }
+    }
+
+    /// Whether the bridge is running a request, and how many connections
+    /// wait (in their handshake or queued); `None` while it does not serve.
+    /// For tests that must act while a request runs or waits.
+    #[doc(hidden)]
+    pub fn bridge_load(&self) -> Option<(bool, usize)> {
+        lock(&self.bridge).as_ref().map(Bridge::load)
+    }
+
+    /// The bridge's activity log.
+    pub fn activity(&self) -> &ActivityLog {
+        &self.activity
+    }
+
+    /// Start the bridge for `open`, which was just opened, when the app
+    /// serves one. A bridge that cannot start leaves the case open without
+    /// it; `bridge_status` says so.
+    fn start_bridge(&self, open: &Arc<OpenCase>) {
+        let Some(config) = lock(&self.bridge_config).clone() else {
+            return;
+        };
+        let started = Bridge::start(
+            config,
+            open.clone(),
+            self.writes.clone(),
+            self.activity.clone(),
+        );
+        match started {
+            Ok(bridge) => *lock(&self.bridge) = bridge,
+            // The window has no place for this yet; the case is open and
+            // `bridge_status` says no bridge serves it.
+            Err(e) => eprintln!("the agent bridge did not start: {e}"),
+        }
+    }
+
+    /// Stop the bridge, if one serves (ruling S4): its running request is
+    /// stopped, queued ones are answered, its discovery file is deleted and
+    /// its listener and connection closed, before this returns.
+    fn stop_bridge(&self) {
+        let bridge = lock(&self.bridge).take();
+        if let Some(bridge) = bridge {
+            bridge.stop();
+        }
     }
 
     /// Who the app's changes are recorded under (`settings::app_actor`).
@@ -281,11 +445,11 @@ impl AppState {
 
     /// The app's generation now.
     pub fn generation(&self) -> u64 {
-        self.generation.load(Ordering::SeqCst)
+        self.writes.generation.load(Ordering::SeqCst)
     }
 
     fn next_generation(&self) -> u64 {
-        self.generation.fetch_add(1, Ordering::SeqCst) + 1
+        self.writes.next_generation()
     }
 
     /// The open case; `no_case` when there is none.
@@ -295,7 +459,7 @@ impl AppState {
 
     /// The write gate; `busy` while another write, open or close holds it.
     fn gate(&self) -> Result<MutexGuard<'_, ()>, CmdError> {
-        match self.write_gate.try_lock() {
+        match self.writes.gate.try_lock() {
             Ok(guard) => Ok(guard),
             Err(TryLockError::Poisoned(p)) => Ok(p.into_inner()),
             Err(TryLockError::WouldBlock) => Err(CmdError::busy()),
@@ -431,7 +595,7 @@ impl AppState {
             if stop.load(Ordering::SeqCst) {
                 return Err(oxl_engine::EngineError::Invalid("cancelled".to_string()));
             }
-            match self.write_gate.try_lock() {
+            match self.writes.gate.try_lock() {
                 Ok(guard) => return Ok(guard),
                 Err(TryLockError::Poisoned(p)) => return Ok(p.into_inner()),
                 Err(TryLockError::WouldBlock) => std::thread::sleep(GATE_POLL),
@@ -453,13 +617,7 @@ impl AppState {
     }
 
     fn changed(&self, kinds: &[&str], generation: u64) {
-        self.emit(
-            CASE_CHANGED,
-            &CaseChanged {
-                kinds: kinds.iter().map(|k| k.to_string()).collect(),
-                generation,
-            },
-        );
+        self.writes.changed(kinds, generation);
     }
 
     /// Close the open case and open the one `make` opens (or creates), with
@@ -486,7 +644,9 @@ impl AppState {
         };
         // The registry knows the case before any read can find it.
         self.queries.open_case(open.generation);
-        *lock(&self.open) = Some(Arc::new(open));
+        let open = Arc::new(open);
+        *lock(&self.open) = Some(open.clone());
+        self.start_bridge(&open);
         Ok(answer)
     }
 
@@ -501,6 +661,9 @@ impl AppState {
 
     /// `close`, with the gate held by the caller.
     fn close_held(&self) {
+        // Before the case goes: no bridge request may run on it, or hold a
+        // connection to it, once it starts to close (ruling S4).
+        self.stop_bridge();
         let Some(open) = lock(&self.open).take() else {
             return;
         };

@@ -398,7 +398,7 @@ pub fn execute(cli: &Cli, command: &str, access: CaseAccess) -> Result<Reply> {
 
 /// `--as` or `OXIDELENS_ACTOR`, else the OS user name reduced to what an
 /// actor name accepts.
-fn resolve_actor(given: Option<&str>) -> Result<Actor> {
+pub(crate) fn resolve_actor(given: Option<&str>) -> Result<Actor> {
     if let Some(text) = given {
         return Actor::parse(text);
     }

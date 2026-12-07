@@ -3084,6 +3084,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "duckdb",
+ "oxl-cli",
  "oxl-engine",
  "oxl-fixtures",
  "serde",

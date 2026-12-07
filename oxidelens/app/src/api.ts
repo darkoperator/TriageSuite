@@ -465,3 +465,10 @@ export const recentRemove = (path: string) =>
 // cancelling
 export const queryCancel = (queryIds: string[]) =>
   call<CommandResult["query_cancel"]>("query_cancel", { queryIds } satisfies Args<"query_cancel">);
+
+// the agent bridge
+/** The newest `limit` requests the bridge answered this session (at most 500), newest last. */
+export const activityList = (limit: number) =>
+  call<CommandResult["activity_list"]>("activity_list", { limit } satisfies Args<"activity_list">);
+/** Whether the bridge serves the open case, and which agent works. */
+export const bridgeStatus = () => call<CommandResult["bridge_status"]>("bridge_status");

@@ -26,13 +26,15 @@
 //! parameter in camelCase (`query_id` is `queryId`). Every read takes
 //! `queryId` and `slot` first. An argument typed `Option` may be left out.
 
+use crate::activity::ActivityRow;
+use crate::bridge::BridgeStatus;
 use crate::cmd::case::CaseSummary;
 use crate::cmd::record::{CaseRecord, EntryChanges, RecordQuery, RecordSpec};
 use crate::cmd::sql::SchemaListing;
 use crate::error::CmdError;
 use crate::events::{
-    CaseChanged, FindProgress, JobFinished, JobStarted, CASE_CHANGED, FIND_PROGRESS, JOB_FINISHED,
-    JOB_STARTED, SETTINGS_DAMAGED,
+    CaseChanged, FindProgress, JobFinished, JobStarted, AGENT_ACTIVITY, CASE_CHANGED,
+    FIND_PROGRESS, JOB_FINISHED, JOB_STARTED, SETTINGS_DAMAGED,
 };
 use crate::settings::{DamagedSettings, Settings, SettingsReply};
 use oxl_engine::{
@@ -154,6 +156,8 @@ pub const COMMANDS: &[&str] = &[
     "recent_clear",
     "recent_remove",
     "query_cancel",
+    "activity_list",
+    "bridge_status",
 ];
 
 /// Every event the app sends the window.
@@ -163,6 +167,7 @@ pub const EVENTS: &[&str] = &[
     JOB_FINISHED,
     SETTINGS_DAMAGED,
     FIND_PROGRESS,
+    AGENT_ACTIVITY,
 ];
 
 /// How the contract is generated: 64-bit integers as `number`.
@@ -570,6 +575,8 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         cmd!(c, recent_clear() -> SettingsReply),
         cmd!(c, recent_remove(path: String) -> SettingsReply),
         cmd!(c, query_cancel(queryIds: Vec<String>) -> ()),
+        cmd!(c, activity_list(limit: u32) -> Vec<ActivityRow>),
+        cmd!(c, bridge_status() -> BridgeStatus),
     ]
 }
 
@@ -598,6 +605,7 @@ pub fn generate(dir: &Path) -> Result<(), String> {
         (JOB_FINISHED, c.ty::<JobFinished>()),
         (SETTINGS_DAMAGED, c.ty::<DamagedSettings>()),
         (FIND_PROGRESS, c.ty::<FindProgress>()),
+        (AGENT_ACTIVITY, c.ty::<ActivityRow>()),
     ];
     let error = c.ty::<CmdError>();
     for found in c.found.values() {

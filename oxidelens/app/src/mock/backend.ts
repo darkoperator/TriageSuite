@@ -1530,6 +1530,10 @@ const handlers: Handlers = {
     for (const id of a.queryIds) if ([...slotQuery.values()].includes(id)) cancelled.add(id);
     return null;
   },
+
+  // the agent bridge: the mock serves none, and no request ever reached it
+  activity_list: () => [],
+  bridge_status: () => ({ serving: false, port: null, agent_working: null, last_agent: null }),
 };
 
 /** Every command the mock answers: sorted, and (by the type of `handlers`) every command of the contract. */

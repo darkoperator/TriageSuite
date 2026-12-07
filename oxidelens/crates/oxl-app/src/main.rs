@@ -1,6 +1,7 @@
 // No console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use oxl_app::bridge::BridgeConfig;
 use oxl_app::events::TauriSink;
 use oxl_app::state::{close_within, AppState, EXIT_CLOSE_LIMIT};
 use std::sync::Arc;
@@ -21,7 +22,14 @@ fn main() {
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let events = Arc::new(TauriSink(app.handle().clone()));
-            app.manage(AppState::with_settings_dir(&dir, events));
+            let state = AppState::with_settings_dir(&dir, events);
+            // The agent bridge, from the per-user discovery directory; with
+            // none (its variable unset), the app serves no bridge and the CLI
+            // opens the case itself.
+            if let Some(bridge_dir) = oxl_cli::bridge::discovery_dir() {
+                state.serve_bridge(BridgeConfig::new(bridge_dir));
+            }
+            app.manage(state);
             Ok(())
         })
         .invoke_handler(oxl_app::invoke_handler())

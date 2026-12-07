@@ -82,6 +82,27 @@ pub(crate) fn parse(args: &[OsString], use_env: bool) -> Result<Parsed, clap::Er
     })
 }
 
+/// What a command line held by the app asks for, as its activity log names
+/// it (ruling S10): the command's path (`mark set`) and who runs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestCommand {
+    pub path: String,
+    /// `--as`, else the OS user as an analyst, exactly as `run_with` resolves
+    /// it for a held case; `None` when `--as` is not an actor.
+    pub actor: Option<oxl_engine::Actor>,
+}
+
+/// The command `args` (the first is the program name) runs, read as
+/// `run_with` reads it for a held case (no environment); `None` for a line
+/// that does not parse (help, version and usage errors among them).
+pub fn request_command(args: &[OsString]) -> Option<RequestCommand> {
+    let parsed = parse(args, false).ok()?;
+    Some(RequestCommand {
+        actor: cmd::resolve_actor(parsed.cli.actor.as_deref()).ok(),
+        path: parsed.path,
+    })
+}
+
 /// Run the CLI over `args` (the first is the program name) on the case
 /// file directly, writing the envelope to `out`. Returns the process exit
 /// code.

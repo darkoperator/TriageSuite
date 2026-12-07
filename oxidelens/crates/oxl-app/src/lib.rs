@@ -8,8 +8,12 @@
 //! which every read can be superseded by a newer one or cancelled. Every
 //! command is a plain function over `AppState`, which is what the tests
 //! call; `cmd::*::commands` wraps each for Tauri. `contract` is the
-//! TypeScript the window is built against.
+//! TypeScript the window is built against. `bridge` serves the `oxidelens`
+//! CLI's commands on the open case to an agent, and `activity` logs what it
+//! served.
 
+pub mod activity;
+pub mod bridge;
 pub mod cmd;
 pub mod contract;
 pub mod error;
@@ -140,4 +144,6 @@ handlers![
     [cmd::settings::commands] recent_clear,
     [cmd::settings::commands] recent_remove,
     [cmd::commands] query_cancel,
+    [activity::commands] activity_list,
+    [bridge::commands] bridge_status,
 ];
