@@ -24,11 +24,17 @@ from the evidence is inside the untrusted wrapper (`references/rules.md`).
   run state), the rows of every dataset by host, and each tool's result per host.
   Its earliest and latest times are the dataset's across all hosts, not any one
   host's: a dataset can span a month on WS01 and an hour on SRV01.
-- For each dataset you rely on, get the span per host:
-  `oxidelens groups <relation> --by _triage_host` gives each host's row count and
-  first and last time on the relation's primary time. Write down, per host, which
-  datasets exist and the span each covers there. This is your coverage matrix; every
-  negative later is checked against it.
+- For each dataset you rely on, get the span per host with
+  `oxidelens histogram <relation> --host <host>`. `--host` narrows to the host through
+  the column the engine records as the relation's host, whatever it is named, so never
+  group or filter on a host column by guessing its name. The first and last buckets
+  with rows bound that host's span on the relation's primary time, empty buckets are
+  holes, and `untimed` counts rows whose time did not convert. For the exact first and
+  last time, sort that host's rows on the primary time (`schema` names it):
+  `oxidelens rows <relation> --host <host> --sort <time column> --limit 1`, then again
+  with `--sort <time column>:desc`. Write down, per host, which datasets exist and the
+  span each covers there. This is your coverage matrix; every negative later is checked
+  against it.
 - `oxidelens attention`: the integrity checks. Each comes back `ran` with its findings
   or `not_run` with the reason. They cover cleared logs, logs that cover too short a
   window, blackout gaps, record-number gaps, values that failed to convert, tools that
@@ -55,10 +61,10 @@ Before you write that something did not happen, prove the evidence could have sh
 
 - the relation that would record it exists for that host (`overview`'s coverage cell
   has rows, not `not_run`);
-- its span on that host covers the period. Take the span from
-  `oxidelens groups <relation> --by _triage_host`, never from `overview`'s earliest and
-  latest, which are across all hosts. A span with holes in it is not full coverage:
-  `oxidelens histogram <relation> --host <host>` shows the buckets with no rows;
+- its span on that host covers the period, with no hole in it. Take the span from
+  `oxidelens histogram <relation> --host <host>` (step 1), never from `overview`'s
+  earliest and latest, which are across all hosts. Its empty buckets are holes, and a
+  span with holes in it is not full coverage;
 - `attention` found no clearing, gap or failure in that span;
 - your search reached it: `find` answers with `searched`, `no_hit` and
   `hosts_not_seen`. Quote them.
@@ -150,7 +156,7 @@ Follow `references/report-template.md`.
 | Trap | What goes wrong | What prevents it |
 |---|---|---|
 | Column names | A time or flag is read by its name, not its meaning | `schema` comments and `time_semantics`; `timestamp-semantics.md`; step 5 |
-| Absence | "Not found" is read as "did not happen" | The per-host span from `groups --by _triage_host`, and `attention`, before any negative; step 3 |
+| Absence | "Not found" is read as "did not happen" | The per-host span from `histogram --host`, and `attention`, before any negative; step 3 |
 | Severity | An alert's level is taken as the verdict | Levels are leads; read the rows; step 7 |
 | Names | A renamed tool is missed | `find` on hashes and alternate names, `stack` for mismatches; step 4 |
 | Derived outputs | An empty or missing summary is read as a clean result | Confirm it exists and has rows; step 8 |

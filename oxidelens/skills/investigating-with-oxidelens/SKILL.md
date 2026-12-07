@@ -25,7 +25,7 @@ Follow `references/workflow.md`. In brief:
 2. **Integrity before absence.** Before you say something did not happen, name the
    dataset, host and time span you checked, and say whether `attention` found that
    span damaged. Take the span per host from
-   `oxidelens groups <relation> --by _triage_host`; `overview`'s times are across all
+   `oxidelens histogram <relation> --host <host>`; `overview`'s times are across all
    hosts. No coverage, no negative.
 3. **Read columns, not their names.** `oxidelens schema <relation>` gives each
    column's type, `time_semantics` and comment. Look up every time column in

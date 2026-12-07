@@ -387,7 +387,7 @@ fn named_values_not_synthetic(line: &str) -> Vec<String> {
         let value = raw.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';' | ')' | '('));
         // An option named in prose (`--host`, then a comma or a code mark)
         // carries no value.
-        if value.is_empty() || value.starts_with('-') {
+        if !value.chars().any(|c| c.is_ascii_alphanumeric()) || value.starts_with('-') {
             continue;
         }
         let synthetic = HOSTS.contains(&value) || value == DOMAIN || value.starts_with('<');
@@ -442,8 +442,14 @@ fn the_skill_names_no_client_or_lab_identifier() {
 /// The command that gives one host's own span of a relation. `overview`'s
 /// earliest and latest are across every host, so they never establish one
 /// host's coverage; every place the skill sets the bar for a negative names
-/// this instead.
-const PER_HOST_SPAN: &str = "oxidelens groups <relation> --by _triage_host";
+/// this instead. It narrows by `--host`, which the engine applies through
+/// the column it records as the relation's host: that column is not always
+/// `_triage_host` (a source with its own `_triage_host` gets
+/// `_triage_host_1`), so the skill never groups or filters on it by name.
+const PER_HOST_SPAN: &str = "oxidelens histogram <relation> --host <host>";
+
+/// The host column guessed by name, which a renamed metadata column defeats.
+const GUESSED_HOST_COLUMN: &str = "--by _triage_host";
 
 #[test]
 fn the_skill_takes_coverage_per_host() {
@@ -470,6 +476,21 @@ fn the_skill_takes_coverage_per_host() {
         .expect("workflow.md has its absence step");
     assert!(step.contains(PER_HOST_SPAN), "{step}");
     assert!(step.contains("across all hosts"), "{step}");
+    // Narrowing to a host goes through the engine's host role, never a name.
+    let guessed: Vec<&String> = texts
+        .iter()
+        .filter(|(_, text)| normalised(text).contains(GUESSED_HOST_COLUMN))
+        .map(|(file, _)| file)
+        .collect();
+    assert!(
+        guessed.is_empty(),
+        "{guessed:?} group on a guessed host column"
+    );
+    let rules = normalised(&texts["references/rules.md"]);
+    assert!(
+        rules.contains("never by guessing the name of a host column"),
+        "rules.md does not say to narrow with --host"
+    );
 }
 
 #[test]
@@ -531,4 +552,5 @@ fn the_scanners_catch_what_they_are_for() {
     assert!(named_values_not_synthetic("--domain acme.local --host WS01").is_empty());
     assert!(named_values_not_synthetic("account add --name svc_backup").is_empty());
     assert!(named_values_not_synthetic("`--host`, `--domain` and --host --rows").is_empty());
+    assert!(named_values_not_synthetic("in SQL there is no `--host`: the column").is_empty());
 }

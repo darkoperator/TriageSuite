@@ -15,7 +15,7 @@ Say "unknown" where the evidence cannot answer, and why.
 
 - Case: <case file>. Hosts: WS01, SRV01, DC01 (from `oxidelens overview`).
 - Per host: the datasets relied on, with that host's first and last time in each,
-  from `oxidelens groups <relation> --by _triage_host` (not `overview`'s times, which
+  from `oxidelens histogram <relation> --host <host>` (not `overview`'s times, which
   are across all hosts).
 - `oxidelens attention`: each check that found something, each check that did not run
   and why. State the effect on this question (for example, "the Security log on SRV01
@@ -48,7 +48,7 @@ column, and its `time_semantics`, for each.
 
 | What | Searched | Hosts | Span | Integrity |
 |---|---|---|---|---|
-| The hash on DC01 | `oxidelens find <sha1>`: searched all, no_hit all | DC01 | DC01's own span per relation, from `groups --by _triage_host` | no gaps reported |
+| The hash on DC01 | `oxidelens find <sha1>`: searched all, no_hit all | DC01 | DC01's own span per relation, from `histogram --host DC01` | no gaps reported |
 
 A row here is a negative with its coverage, never a bare "did not happen".
 

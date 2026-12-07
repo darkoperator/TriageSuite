@@ -82,8 +82,9 @@ names the rule. Do not try another way around a refusal: report it to the analys
   and the command or SQL that found them, exactly as run.
 - **A negative carries its coverage**: the relations, hosts and time span searched,
   and what `attention` said about that span. The span is the host's own, from
-  `oxidelens groups <relation> --by _triage_host`; `overview`'s earliest and latest
-  are across all hosts and never establish one host's coverage. "Not found in X between A and B on
+  `oxidelens histogram <relation> --host <host>`; `overview`'s earliest and latest
+  are across all hosts and never establish one host's coverage. Narrow to a host with
+  `--host`, never by guessing the name of a host column. "Not found in X between A and B on
   WS01" is a finding; "it did not happen" is not.
 - **A time column is looked up before it is used.** Read its `time_semantics` and
   comment in `schema`, and its meaning in `timestamp-semantics.md`. A time that only

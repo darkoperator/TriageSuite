@@ -61,15 +61,17 @@ oxidelens rows evtxtriage_events --host WS01 --filter '{"column":"EventId","op":
 oxidelens count evtxtriage_events --host SRV01 --filter '{"column":"EventId","op":"eq","value":"7045"}'
 ```
 
-`groups`: one level of grouping, with first and last time per group. Grouped by
-`_triage_host`, it gives each host's own span of a relation, the coverage a negative
-needs.
+`groups`: one level of grouping, with first and last time per group.
 
 ```
-oxidelens groups evtxtriage_events --by _triage_host
+oxidelens groups evtxtriage_events --by EventId --host WS01 --limit 50
 ```
 
 `histogram`: rows per time bucket; `untimed` counts rows whose time failed to convert.
+With `--host` it is that host's own span of the relation, the coverage a negative
+needs: the first and last buckets with rows bound it and empty buckets are holes.
+`--host` works for every command that takes it, whatever the relation's host column
+is called.
 
 ```
 oxidelens histogram evtxtriage_events --host DC01 --buckets 48
@@ -115,7 +117,10 @@ oxidelens around --host SRV01 --at 2026-01-05T02:14:07Z --window 15m --rows --li
 ```
 
 `query`: one read-only `SELECT` over the case, with a time limit. `_ox_row` is the row
-id. Name the columns, aggregate first, keep a `LIMIT`.
+id. Name the columns, aggregate first, keep a `LIMIT`. In SQL there is no `--host`: the
+relation's host column is the one the engine records,
+`SELECT name, host_column FROM ox.relation`, usually `_triage_host` but renamed (as
+`_triage_host_1`) when the tool's own output already had a column of that name.
 
 ```
 oxidelens query "SELECT _triage_host, ExecutableName, count(*) AS n FROM petriage_timeline GROUP BY ALL ORDER BY n LIMIT 50"
