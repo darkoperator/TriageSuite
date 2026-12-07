@@ -439,6 +439,68 @@ fn the_skill_names_no_client_or_lab_identifier() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
+/// What the private evals found agents getting wrong with the skill (ruling
+/// R14-2), each by the file and phrase that now says it (normalised as
+/// `normalised` does).
+const EVAL_LESSONS: &[(&str, &str, &str)] = &[
+    (
+        "read every kind of an anchor's hits",
+        "references/workflow.md",
+        "and read every group, not only the one you expected",
+    ),
+    (
+        "search before the main source starts",
+        "references/workflow.md",
+        "search every source for the anchor before that first record",
+    ),
+    (
+        "an attention finding is a lead",
+        "references/workflow.md",
+        "a finding is a lead, like a severity: open its rows",
+    ),
+    (
+        "every cited row id goes into the case",
+        "SKILL.md",
+        "every row id your report cites, coverage bounds included, goes into the case",
+    ),
+    (
+        "cited rows are checked against the entries' evidence",
+        "SKILL.md",
+        "oxidelens evidence list --entry <id>",
+    ),
+    (
+        "a hit is read in the column find names",
+        "references/workflow.md",
+        "a hit is in the column find names",
+    ),
+    (
+        "an empty raw column does not make a row empty",
+        "references/workflow.md",
+        "never call a row empty or unreadable because another column is empty",
+    ),
+    (
+        "an unresolved in-scope lead keeps the answer unknown",
+        "references/rules.md",
+        "a lead inside the question's scope that you did not resolve makes the answer \"unknown\", not a negative",
+    ),
+    (
+        "a span is dated, never a placeholder",
+        "references/report-template.md",
+        "\"the host's span\", \"all\" or \"as above\" is not a span",
+    ),
+];
+
+#[test]
+fn the_skill_states_what_the_evals_taught() {
+    let texts = skill_texts();
+    let missing: Vec<&str> = EVAL_LESSONS
+        .iter()
+        .filter(|(_, file, phrase)| !normalised(&texts[*file]).contains(phrase))
+        .map(|(lesson, ..)| *lesson)
+        .collect();
+    assert!(missing.is_empty(), "the skill does not say: {missing:#?}");
+}
+
 /// The command that gives one host's own span of a relation. `overview`'s
 /// earliest and latest are across every host, so they never establish one
 /// host's coverage; every place the skill sets the bar for a negative names

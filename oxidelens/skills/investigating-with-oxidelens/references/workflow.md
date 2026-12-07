@@ -40,7 +40,9 @@ from the evidence is inside the untrusted wrapper (`references/rules.md`).
   window, blackout gaps, record-number gaps, values that failed to convert, tools that
   failed or wrote nothing, loose-file times with no declared zone, and what the run's
   inventory warned about. A check that did not run is not a clean result: say it did
-  not run.
+  not run. A finding is a lead, like a severity: open its rows (`oxidelens row <id>`,
+  or the rows its filter selects) and read what they say before you repeat the
+  finding in your own words.
 - `oxidelens sources` lists what was loaded; `oxidelens schema` lists every relation
   with its tool, rows, hosts and primary time.
 - The starter notebook has orientation queries: `oxidelens notebook list`, then for
@@ -76,8 +78,16 @@ gap, and what to collect to close it.
 ## 4. Hunt
 
 - **Find each anchor everywhere.** `oxidelens find <value>` gives hits per relation,
-  column and host. Add `--mode contains` for a part of a name or path, `--mode subnet24` for an address's /24, `--from` and `--to` for a window, `--rows` for the
-  rows themselves and their ids.
+  column and host. Add `--mode contains` for a part of a name or path,
+  `--mode subnet24` for an address's /24, `--from` and `--to` for a window, `--rows`
+  for the rows themselves and their ids.
+- **Read every kind of hit.** One relation can hold many kinds of record, such as an
+  event log's channels and event ids. Group an anchor's hits by kind,
+  `oxidelens groups <relation> --by <kind columns> --search <anchor>`, and read every
+  group, not only the one you expected.
+- **Look before the main source starts.** Activity can begin before the first record
+  of the log that shows most of it. Search every source for the anchor before that
+  first record (`--to` with that time), not only inside the span you expected.
 - **Stack for the rare.** `oxidelens stack <relation> --by <columns>` counts each
   distinct combination and how many hosts it is on, rarest first. A program, service
   or path on one host out of many is worth a look.
@@ -86,6 +96,10 @@ gap, and what to collect to close it.
   window step by step rather than jumping to hours.
 - **Read the row whole.** `oxidelens row <id>` gives every column;
   `oxidelens candidates --row <id>` lists the accounts and indicators it names.
+- **A hit is in the column `find` names.** Read that column of the hit rows, or the
+  whole row, before you describe them. Never call a row empty or unreadable because
+  another column is empty: a raw payload column is often blank where the parsed
+  columns hold the text.
 - **Ask the data directly.** `oxidelens rows <relation>` with `--filter`, `--search`,
   `--host`, `--columns` and `--sort`; `oxidelens groups` and `oxidelens histogram` to
   aggregate; `oxidelens query` for joins and anything else as one `SELECT`. A query's
@@ -142,6 +156,10 @@ Write as you go, not only at the end, so the analyst can follow:
 - Record the entities: `ioc add`, `host add`, `account add`, each with `--reason`, and
   `link add` them to your entries.
 - Mark rows that matter with `mark set --rows <ids> --reason <why>`.
+- Every row id the report will cite goes into the case, the rows that bound a
+  coverage span included. Before writing the report, list each of your entries' rows
+  with `oxidelens evidence list --entry <id>` and promote or attach any cited row
+  that is missing.
 - Check what waits with `oxidelens review list --agent <name>`.
 
 The analyst accepts, edits or rejects each item. A proposal or a refusal is not a

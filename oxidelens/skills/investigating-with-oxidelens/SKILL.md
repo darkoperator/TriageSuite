@@ -53,6 +53,10 @@ Write only what the evidence supports, through the commands, always with
 - `oxidelens ioc add`, `oxidelens host add`, `oxidelens account add` record entities.
 - `oxidelens mark set --rows <ids> --reason <why>` marks rows; each call is one batch.
 
+Every row id your report cites, coverage bounds included, goes into the case:
+promote it, or attach it to that finding's entry. Before the report, check them
+against `oxidelens evidence list --entry <id>` for each of your entries.
+
 Your items are unreviewed until the analyst accepts them. A change to the analyst's
 own work comes back as a proposal (`"applied": false`); that is success, not an
 error. Never try to accept, reject or change a status: you will be refused.

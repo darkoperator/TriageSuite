@@ -86,6 +86,9 @@ names the rule. Do not try another way around a refusal: report it to the analys
   are across all hosts and never establish one host's coverage. Narrow to a host with
   `--host`, never by guessing the name of a host column. "Not found in X between A and B on
   WS01" is a finding; "it did not happen" is not.
+- **An unresolved lead keeps the answer unknown.** A lead inside the question's scope
+  that you did not resolve makes the answer "unknown", not a negative. Name the lead
+  in the report's Answer.
 - **A time column is looked up before it is used.** Read its `time_semantics` and
   comment in `schema`, and its meaning in `timestamp-semantics.md`. A time that only
   says when a file was copied, extracted or collected never enters the timeline as
