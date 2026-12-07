@@ -66,9 +66,11 @@ pub fn case_new(state: &AppState, path: &Path, name: &str) -> Result<CaseSummary
     Ok(summary)
 }
 
-/// Open the case at `path`, closing the one open now.
+/// Open the case at `path`, closing the one open now. An older case is
+/// upgraded under the app's analyst.
 pub fn case_open(state: &AppState, path: &Path) -> Result<CaseSummary, CmdError> {
-    let summary = state.open_with(|| Case::open(path), summary)?;
+    let actor = state.actor();
+    let summary = state.open_with(|| Case::open_by(path, &actor), summary)?;
     remember(state, &summary.path);
     Ok(summary)
 }

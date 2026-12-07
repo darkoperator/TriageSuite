@@ -88,6 +88,30 @@ fn case_open_reopens_a_closed_case() {
     assert_eq!(summary.relations.len(), 4);
 }
 
+/// An older case opened in the window is upgraded under the app's analyst
+/// (the one its settings name), and the upgrade's history says so.
+#[test]
+fn case_open_upgrades_under_the_apps_analyst() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("old.duckdb");
+    let creator = oxl_engine::Actor::Analyst("creator".into());
+    drop(oxl_engine::Case::create_at_format_4(&path, "WS01 triage", &creator).unwrap());
+    let (_events, state) = state();
+    state
+        .settings
+        .update(|s| s.analyst = Some("examiner".to_string()))
+        .unwrap();
+    case::case_open(&state, &path).unwrap();
+    let by = state
+        .read("q1", "history", |c| {
+            c.scalar_text(
+                "SELECT string_agg(DISTINCT \"by\") FROM ox.history WHERE action = 'case_upgrade'",
+            )
+        })
+        .unwrap();
+    assert_eq!(by.as_deref(), Some("analyst:examiner"));
+}
+
 #[test]
 fn case_close_leaves_no_case() {
     let l = loaded();

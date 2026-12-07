@@ -473,3 +473,26 @@ fn an_agent_cannot_upgrade_the_case() {
     assert_eq!(Case::open_by(&path, &analyst()).unwrap().format(), 5);
     assert_eq!(Case::open_by(&path, &agent()).unwrap().format(), 5);
 }
+
+/// An upgrade's history rows name the analyst who opened the case, not the
+/// operating system user: `open_by` with `--as analyst:examiner` records
+/// the format-4 to 5 step under `analyst:examiner`.
+#[test]
+fn an_upgrade_is_recorded_under_the_opening_analyst() {
+    let d = tempfile::tempdir().unwrap();
+    let path = step4_case(d.path());
+    let examiner = oxl_engine::Actor::Analyst("examiner".into());
+    let case = Case::open_by(&path, &examiner).unwrap();
+    assert_eq!(case.format(), 5);
+    let upgrades: Vec<(String, String)> = history(&case, Some("case"), None, 50, 0)
+        .unwrap()
+        .items
+        .into_iter()
+        .filter(|h| h.action == "case_upgrade")
+        .map(|h| (h.action, h.by))
+        .collect();
+    assert_eq!(
+        upgrades,
+        [("case_upgrade".to_string(), "analyst:examiner".to_string())]
+    );
+}

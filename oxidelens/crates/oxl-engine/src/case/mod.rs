@@ -289,20 +289,25 @@ impl Case {
     /// `case_upgrade` history row per step. When any of it fails,
     /// none of it is kept, the file is at the format it had, and the error
     /// is returned.
+    ///
+    /// The upgrade's history rows name the analyst the operating system
+    /// user stands for, as the CLI's default actor does; `open_by` names
+    /// the analyst who opens it.
     pub fn open(path: &Path) -> Result<Case> {
-        Case::open_as(path, AccessMode::ReadWrite, true)
+        Case::open_by(path, &os_analyst())
     }
 
     /// `open`, for a change `actor` is about to make. An agent may never
     /// upgrade the case (spec rule: every decision is the analyst's), so a
     /// case of an older format opened by an agent is `Refused` once its
     /// format is read, before anything is written: it stays at its format
-    /// until an analyst opens it. An analyst's open is `open`'s.
+    /// until an analyst opens it. An analyst's open is `open`'s, with the
+    /// upgrade's history rows recorded under `actor`.
     pub fn open_by(path: &Path, actor: &Actor) -> Result<Case> {
         if !actor.is_agent() {
-            return Case::open(path);
+            return Case::open_as(path, AccessMode::ReadWrite, Some(actor));
         }
-        let case = Case::open_as(path, AccessMode::ReadWrite, false)?;
+        let case = Case::open_as(path, AccessMode::ReadWrite, None)?;
         if case.format < CASE_FORMAT {
             return Err(EngineError::Refused(format!(
                 "this case is format {}, and only an upgrade to format {CASE_FORMAT} lets it \
@@ -319,10 +324,12 @@ impl Case {
     /// on a case opened this way. An older case is read as it is: what a
     /// later format added reads as its default (`format` says which it is).
     pub fn open_read_only(path: &Path) -> Result<Case> {
-        Case::open_as(path, AccessMode::ReadOnly, false)
+        Case::open_as(path, AccessMode::ReadOnly, None)
     }
 
-    fn open_as(path: &Path, mode: AccessMode, upgrade: bool) -> Result<Case> {
+    /// Open `path` in `mode`; an older case is upgraded, its history rows
+    /// recorded under `upgrade_by`, only when one is given.
+    fn open_as(path: &Path, mode: AccessMode, upgrade_by: Option<&Actor>) -> Result<Case> {
         if !path.try_exists()? {
             return Err(EngineError::NotFound(format!(
                 "no case file at {}",
@@ -331,8 +338,8 @@ impl Case {
         }
         let mut conn = connect(path, mode)?;
         let mut format = check_format(&conn, path)?;
-        if upgrade && format < CASE_FORMAT {
-            upgrade_to_current(&mut conn, format)?;
+        if let Some(by) = upgrade_by.filter(|_| format < CASE_FORMAT) {
+            upgrade_to_current(&mut conn, format, by)?;
             format = CASE_FORMAT;
         }
         Ok(Case {
@@ -678,6 +685,13 @@ fn new_case_id() -> Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// The analyst the operating system user stands for, as the CLI's default
+/// actor is.
+fn os_analyst() -> Actor {
+    let user = std::env::var(if cfg!(windows) { "USERNAME" } else { "USER" }).unwrap_or_default();
+    Actor::from_os_user(&user)
+}
+
 fn is_case_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -687,11 +701,9 @@ fn is_case_id(id: &str) -> bool {
 /// `upgrade_from_3`, then `upgrade_from_4`. Any failure rolls all of it
 /// back, so the file is left at `from`.
 ///
-/// Opening takes no actor, so the history rows name the analyst the
-/// operating system user stands for, as the CLI's default actor does.
-fn upgrade_to_current(conn: &mut Connection, from: u32) -> Result<()> {
-    let user = std::env::var(if cfg!(windows) { "USERNAME" } else { "USER" }).unwrap_or_default();
-    let by = Actor::from_os_user(&user).label();
+/// The history rows name `actor`, the analyst who opened the case.
+fn upgrade_to_current(conn: &mut Connection, from: u32, actor: &Actor) -> Result<()> {
+    let by = actor.label();
     let tx = conn.transaction()?;
     let mut format = from;
     if format == OLDEST_FORMAT {
