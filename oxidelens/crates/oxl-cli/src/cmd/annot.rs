@@ -70,24 +70,25 @@ pub(super) fn outcomes_reply(outcomes: Vec<RowOutcome>) -> Reply {
 
 pub fn mark_set(ctx: &Ctx, rows: &str) -> Result<Reply> {
     let rows = parse_rows(rows)?;
-    let mut case = ctx.open_case()?;
-    Ok(outcomes_reply(oxl_engine::mark_suspicious(
-        &mut case, &rows, &ctx.actor,
-    )?))
+    ctx.write(|case| {
+        Ok(outcomes_reply(oxl_engine::mark_suspicious(
+            case, &rows, &ctx.actor,
+        )?))
+    })
 }
 
 pub fn mark_clear(ctx: &Ctx, rows: &str) -> Result<Reply> {
     let rows = parse_rows(rows)?;
-    let mut case = ctx.open_case()?;
-    Ok(outcomes_reply(oxl_engine::clear_suspicious(
-        &mut case, &rows, &ctx.actor,
-    )?))
+    ctx.write(|case| {
+        Ok(outcomes_reply(oxl_engine::clear_suspicious(
+            case, &rows, &ctx.actor,
+        )?))
+    })
 }
 
 pub fn mark_list(ctx: &Ctx, by: Option<&str>, page: &PageArgs) -> Result<Reply> {
     let by = by.map(Actor::parse).transpose()?;
-    let case = ctx.read_case()?;
-    let marks = oxl_engine::marks(&case, by.as_ref(), page.limit, page.offset)?;
+    let marks = ctx.read(|case| oxl_engine::marks(case, by.as_ref(), page.limit, page.offset))?;
     Ok(Reply {
         data: json!({
             "marks": marks.items.len(),
@@ -101,23 +102,24 @@ pub fn mark_list(ctx: &Ctx, by: Option<&str>, page: &PageArgs) -> Result<Reply> 
 
 pub fn tag_add(ctx: &Ctx, rows: &str, tag: &str) -> Result<Reply> {
     let rows = parse_rows(rows)?;
-    let mut case = ctx.open_case()?;
-    Ok(outcomes_reply(oxl_engine::add_tag(
-        &mut case, &rows, tag, &ctx.actor,
-    )?))
+    ctx.write(|case| {
+        Ok(outcomes_reply(oxl_engine::add_tag(
+            case, &rows, tag, &ctx.actor,
+        )?))
+    })
 }
 
 pub fn tag_remove(ctx: &Ctx, rows: &str, tag: &str) -> Result<Reply> {
     let rows = parse_rows(rows)?;
-    let mut case = ctx.open_case()?;
-    Ok(outcomes_reply(oxl_engine::remove_tag(
-        &mut case, &rows, tag, &ctx.actor,
-    )?))
+    ctx.write(|case| {
+        Ok(outcomes_reply(oxl_engine::remove_tag(
+            case, &rows, tag, &ctx.actor,
+        )?))
+    })
 }
 
 pub fn tag_list(ctx: &Ctx, page: &PageArgs) -> Result<Reply> {
-    let case = ctx.read_case()?;
-    let tags = oxl_engine::tags(&case, page.limit, page.offset)?;
+    let tags = ctx.read(|case| oxl_engine::tags(case, page.limit, page.offset))?;
     Ok(Reply {
         data: json!({"tags": tags.items}),
         truncated: tags.truncated,
@@ -126,23 +128,22 @@ pub fn tag_list(ctx: &Ctx, page: &PageArgs) -> Result<Reply> {
 
 pub fn note_add(ctx: &Ctx, row: i64, text: &str) -> Result<Reply> {
     let text = text_arg(text)?;
-    let mut case = ctx.open_case()?;
-    let note = oxl_engine::add_note(&mut case, row, &text, &ctx.actor)?;
+    let note = ctx.write(|case| oxl_engine::add_note(case, row, &text, &ctx.actor))?;
     Ok(Reply::new(json!({"id": note.id, "row_id": note.row_id})))
 }
 
 pub fn note_delete(ctx: &Ctx, id: i64) -> Result<Reply> {
-    let mut case = ctx.open_case()?;
-    oxl_engine::delete_note(&mut case, id, &ctx.actor)?;
+    ctx.write(|case| oxl_engine::delete_note(case, id, &ctx.actor))?;
     Ok(Reply::new(json!({"id": id})))
 }
 
 /// The notes on a row, with where the row stands: a superseded row's notes
 /// usually moved to `current_row`, which an empty list would not say.
 pub fn note_list(ctx: &Ctx, row: i64, page: &PageArgs) -> Result<Reply> {
-    let case = ctx.read_case()?;
-    let notes = oxl_engine::notes(&case, row, page.limit, page.offset)?;
-    let place = oxl_engine::row_place(&case, row)?;
+    let (notes, place) = ctx.read(|case| {
+        let notes = oxl_engine::notes(case, row, page.limit, page.offset)?;
+        Ok((notes, oxl_engine::row_place(case, row)?))
+    })?;
     Ok(Reply {
         data: json!({
             "standing": place.map(|p| p.standing),
@@ -173,25 +174,25 @@ pub fn declare(
         SemanticsArg::Utc => TimeSemantics::Utc,
         SemanticsArg::Unknown => TimeSemantics::Unknown,
     });
-    let mut case = ctx.open_case()?;
-    oxl_engine::declare_type(&mut case, relation, column, sql_type, semantics, &ctx.actor)?;
+    ctx.write(|case| {
+        oxl_engine::declare_type(case, relation, column, sql_type, semantics, &ctx.actor)
+    })?;
     Ok(Reply::new(json!({"declared": true})))
 }
 
 pub fn primary_time(ctx: &Ctx, relation: &str, column: Option<&str>) -> Result<Reply> {
-    let mut case = ctx.open_case()?;
-    oxl_engine::set_primary_time(&mut case, relation, column, &ctx.actor)?;
+    ctx.write(|case| oxl_engine::set_primary_time(case, relation, column, &ctx.actor))?;
     Ok(Reply::new(json!({"set": column.is_some()})))
 }
 
 pub fn history(ctx: &Ctx, kind: Option<&str>, id: Option<&str>, page: &PageArgs) -> Result<Reply> {
-    let case = ctx.read_case()?;
     // An entry or record by the id the case shows (`E-12`) is its number.
     let id = match (kind, id) {
         (Some(kind), Some(id)) => Some(crate::args::target_id(kind, id)),
         _ => None,
     };
-    let entries = oxl_engine::history(&case, kind, id.as_deref(), page.limit, page.offset)?;
+    let entries =
+        ctx.read(|case| oxl_engine::history(case, kind, id.as_deref(), page.limit, page.offset))?;
     Ok(Reply {
         data: json!({
             "entries": entries.items.len(),

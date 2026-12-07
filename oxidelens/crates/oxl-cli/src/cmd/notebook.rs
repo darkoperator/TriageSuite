@@ -10,7 +10,7 @@
 //! the set, the `agent` flag and the check id are the tool's own and stay
 //! outside.
 
-use super::read::text_arg;
+use super::read::{select, text_arg};
 use super::{Ctx, Reply};
 use crate::args::PageArgs;
 use crate::envelope::wrap;
@@ -97,7 +97,7 @@ pub fn list(ctx: &Ctx, page: &PageArgs) -> Result<Reply> {
             page.limit
         )));
     }
-    let all = oxl_engine::notebook_list(&ctx.read_case()?)?;
+    let all = ctx.read(oxl_engine::notebook_list)?;
     let total = all.len();
     let offset = usize::try_from(page.offset).unwrap_or(usize::MAX);
     let shown: Vec<&NotebookQuery> = all.iter().skip(offset).take(page.limit as usize).collect();
@@ -114,7 +114,7 @@ pub fn list(ctx: &Ctx, page: &PageArgs) -> Result<Reply> {
 }
 
 pub fn show(ctx: &Ctx, key: &str) -> Result<Reply> {
-    let q = find(oxl_engine::notebook_list(&ctx.read_case()?)?, key)?;
+    let q = find(ctx.read(oxl_engine::notebook_list)?, key)?;
     let mut data = facts(&q);
     data["untrusted"] = json!(wrap(&texts(&q, true)));
     Ok(Reply::new(data))
@@ -122,8 +122,8 @@ pub fn show(ctx: &Ctx, key: &str) -> Result<Reply> {
 
 pub fn add(ctx: &Ctx, title: &str, sql: &str, description: &str) -> Result<Reply> {
     let (sql, description) = (text_arg(sql)?, text_arg(description)?);
-    let mut case = ctx.open_case()?;
-    let id = oxl_engine::notebook_add(&mut case, &ctx.actor, title, &sql, &description)?;
+    let id =
+        ctx.write(|case| oxl_engine::notebook_add(case, &ctx.actor, title, &sql, &description))?;
     Ok(Reply::new(json!({"id": id, "key": format!("case:{id}")})))
 }
 
@@ -137,33 +137,30 @@ pub fn edit(
     let id = case_id(key, "editing a notebook query")?;
     let sql = sql.map(text_arg).transpose()?;
     let description = description.map(text_arg).transpose()?;
-    let mut case = ctx.open_case()?;
     let title = title.map(str::to_string);
-    oxl_engine::notebook_edit(&mut case, &ctx.actor, id, title, sql, description)?;
+    ctx.write(|case| oxl_engine::notebook_edit(case, &ctx.actor, id, title, sql, description))?;
     Ok(Reply::new(json!({"id": id, "key": format!("case:{id}")})))
 }
 
 pub fn move_to(ctx: &Ctx, key: &str, position: u32) -> Result<Reply> {
     let id = case_id(key, "reordering the notebook")?;
-    let mut case = ctx.open_case()?;
-    oxl_engine::notebook_move(&mut case, &ctx.actor, id, position)?;
+    ctx.write(|case| oxl_engine::notebook_move(case, &ctx.actor, id, position))?;
     Ok(Reply::new(json!({"id": id, "position": position})))
 }
 
 pub fn remove(ctx: &Ctx, key: &str) -> Result<Reply> {
     let id = case_id(key, "removing a notebook query")?;
-    let mut case = ctx.open_case()?;
-    oxl_engine::notebook_remove(&mut case, &ctx.actor, id)?;
+    ctx.write(|case| oxl_engine::notebook_remove(case, &ctx.actor, id))?;
     Ok(Reply::new(json!({"id": id})))
 }
 
 pub fn export(ctx: &Ctx, path: &Path) -> Result<Reply> {
-    let case = ctx.read_case()?;
     // The guard keeps the case's sources from changing between the export's
-    // two looks at `path`. This process loads nothing while it runs and no
-    // other process may load into a case it holds, so there is nothing to
-    // keep still: a guard that does nothing.
-    let queries = oxl_engine::notebook_export(&case, path, |_| Ok(()))?;
+    // two looks at `path`. Direct, this process loads nothing while it runs
+    // and no other process may load into a case it holds; held, the whole
+    // export runs under the app's write gate (`read_gated`). Either way
+    // there is nothing left to keep still: a guard that does nothing.
+    let queries = ctx.read_gated(|case| oxl_engine::notebook_export(case, path, |_| Ok(())))?;
     Ok(Reply::new(json!({
         "queries": queries,
         "untrusted": wrap(&json!({"path": path.to_string_lossy()})),
@@ -171,8 +168,7 @@ pub fn export(ctx: &Ctx, path: &Path) -> Result<Reply> {
 }
 
 pub fn import(ctx: &Ctx, path: &Path) -> Result<Reply> {
-    let mut case = ctx.open_case()?;
-    let report = oxl_engine::notebook_import(&mut case, &ctx.actor, path)?;
+    let report = ctx.write(|case| oxl_engine::notebook_import(case, &ctx.actor, path))?;
     // A skip's reason can quote the file's own text.
     let skipped: Vec<Value> = report
         .skipped
@@ -205,9 +201,8 @@ fn param_map(params: &[String]) -> Result<BTreeMap<String, String>> {
     Ok(values)
 }
 
-/// Fill the query's placeholders and run it through the locked SQL path, as
-/// `query` does. No `Case` is held while it runs: `query_sql_within` takes
-/// its own locked connection to the file.
+/// Fill the query's placeholders and run it as `query` runs a SELECT
+/// (`read::select`).
 pub fn run(
     ctx: &Ctx,
     key: &str,
@@ -217,16 +212,10 @@ pub fn run(
 ) -> Result<Reply> {
     let values = param_map(params)?;
     let sql = {
-        let query = find(oxl_engine::notebook_list(&ctx.read_case()?)?, key)?;
+        let query = find(ctx.read(oxl_engine::notebook_list)?, key)?;
         oxl_engine::fill(&query.sql, &values)?
     };
-    let r = oxl_engine::query_sql_within(
-        ctx.case_path()?,
-        &sql,
-        page.limit,
-        page.offset,
-        Duration::from_secs(timeout_seconds),
-    )?;
+    let r = select(ctx, &sql, page, Duration::from_secs(timeout_seconds))?;
     Ok(Reply {
         data: json!({
             "rows_returned": r.rows.len(),

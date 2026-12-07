@@ -11,20 +11,20 @@ pub fn new(ctx: &Ctx, path: Option<&Path>, name: &str) -> Result<Reply> {
 }
 
 pub fn info(ctx: &Ctx) -> Result<Reply> {
-    let case = ctx.read_case()?;
-    let mut reply = info_reply(case.info()?);
-    let size = case.size()?;
-    reply.data["bytes"] = size.bytes.into();
-    reply.data["free_bytes"] = size.free_bytes.into();
-    Ok(reply)
+    ctx.read(|case| {
+        let mut reply = info_reply(case.info()?);
+        let size = case.size()?;
+        reply.data["bytes"] = size.bytes.into();
+        reply.data["free_bytes"] = size.free_bytes.into();
+        Ok(reply)
+    })
 }
 
 /// The case is only read, but opened as for a change: DuckDB writes the
 /// copy only from a case opened that way, and no other process can then
 /// change the case while it is copied.
 pub fn compact(ctx: &Ctx, out: &Path) -> Result<Reply> {
-    let case = ctx.open_case()?;
-    let report = case.compact_to(out)?;
+    let report = ctx.write(|case| case.compact_to(out))?;
     Ok(Reply::new(json!({
         "bytes_before": report.bytes_before,
         "bytes_after": report.bytes_after,

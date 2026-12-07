@@ -435,17 +435,18 @@ pub fn capabilities() -> Reply {
 /// `schema`: every relation, or one relation (alone in the list) and its
 /// columns with the comments DuckDB holds for them.
 pub fn schema(ctx: &Ctx, relation: Option<&str>) -> Result<Reply> {
-    let case = ctx.read_case()?;
-    let (relations, catalog_columns) = match relation {
-        Some(name) => (
-            vec![oxl_engine::relation(&case, name)?],
-            Some((
-                oxl_engine::columns(&case, name)?,
-                oxl_engine::column_comments(&case, name)?,
-            )),
-        ),
-        None => (oxl_engine::relations(&case)?, None),
-    };
+    let (relations, catalog_columns) = ctx.read(|case| {
+        Ok(match relation {
+            Some(name) => (
+                vec![oxl_engine::relation(case, name)?],
+                Some((
+                    oxl_engine::columns(case, name)?,
+                    oxl_engine::column_comments(case, name)?,
+                )),
+            ),
+            None => (oxl_engine::relations(case)?, None),
+        })
+    })?;
     let list: Vec<_> = relations
         .iter()
         .map(|r| {

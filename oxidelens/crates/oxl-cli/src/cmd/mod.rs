@@ -1,9 +1,14 @@
 //! One function per command: parsed arguments in, envelope data or an
 //! `EngineError` out. `execute` is the only place that knows every command.
+//!
+//! A command reaches the case only through its `Ctx`, whose `CaseAccess`
+//! says how: opened from the file here (`Path`), or the app's open case
+//! (`Held`), which a command forwarded over the bridge runs on.
 
 mod annot;
 mod case;
 mod describe;
+pub(crate) mod kinds;
 mod load;
 mod notebook;
 mod overview;
@@ -16,6 +21,7 @@ use crate::args::{
 use oxl_engine::{Actor, Case, EngineError, Result};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// What a command returns on success.
 pub struct Reply {
@@ -33,35 +39,116 @@ impl Reply {
     }
 }
 
-/// The global options a command may need.
+/// A case some other owner holds open: the app, for a command forwarded
+/// over the bridge (ruling S1). Each call runs `work` once, on the owner's
+/// terms: `read` on a connection that only reads, `write` through the
+/// owner's one writer, telling the window `kinds` changed (ruling S4), and
+/// `sql` where a query over the case runs (`query_sql_on`, ruling S3).
+pub trait HeldCase: Send + Sync {
+    /// The held case's file, canonicalised.
+    fn case_path(&self) -> &Path;
+    fn read(&self, work: &mut dyn FnMut(&Case) -> oxl_engine::Result<()>)
+        -> oxl_engine::Result<()>;
+    fn write(
+        &self,
+        kinds: &[&str],
+        work: &mut dyn FnMut(&mut Case) -> oxl_engine::Result<()>,
+    ) -> oxl_engine::Result<()>;
+    fn sql(&self, work: &mut dyn FnMut(&Case) -> oxl_engine::Result<()>) -> oxl_engine::Result<()>;
+}
+
+/// How a command reaches its case.
+#[derive(Clone)]
+pub enum CaseAccess {
+    /// This process opens the case file for each command: the file the
+    /// arguments name (`--case` or `OXIDELENS_CASE`), else this one.
+    Path(Option<PathBuf>),
+    /// The app's open case serves the command.
+    Held(Arc<dyn HeldCase>),
+}
+
+/// The global options a command may need, and its way to the case.
 pub struct Ctx {
+    access: CaseAccess,
+    /// The case the command names (`Path`: the file it opens).
     case: Option<PathBuf>,
+    /// The command's path (`mark set`), which says what a write changes.
+    command: String,
     pub actor: Actor,
 }
 
 impl Ctx {
-    /// Open the case named by `--case` or `OXIDELENS_CASE` to change it,
-    /// which holds it to this process alone. An older case is upgraded
-    /// first, but only for an analyst: an agent's open of one is refused
-    /// and leaves it as it is (`Case::open_by`).
-    pub fn open_case(&self) -> Result<Case> {
-        Case::open_by(self.case_path()?, &self.actor)
+    /// Run `work` on the case to read it. Direct, the case is opened read
+    /// only, so that any number of such commands run at once.
+    pub fn read<T>(&self, work: impl FnOnce(&Case) -> Result<T>) -> Result<T> {
+        match &self.access {
+            CaseAccess::Path(_) => work(&Case::open_read_only(self.case_path()?)?),
+            CaseAccess::Held(held) => once(work, |w| held.read(w)),
+        }
     }
 
-    /// Open the same case for a command that only reads it, so that any
-    /// number of such commands run at once.
-    pub fn read_case(&self) -> Result<Case> {
-        Case::open_read_only(self.case_path()?)
+    /// Run `work` on the case to change it. Direct, the case is opened to
+    /// change it, which holds it to this process alone; an older case is
+    /// upgraded first, but only for an analyst: an agent's open of one is
+    /// refused and leaves it as it is (`Case::open_by`). Held, the change
+    /// goes through the app's writer, which tells the window what changed:
+    /// the kinds `kinds.rs` lists for this command.
+    pub fn write<T>(&self, work: impl FnOnce(&mut Case) -> Result<T>) -> Result<T> {
+        let kinds = kinds::of_write(&self.command).ok_or_else(|| {
+            EngineError::Internal(format!(
+                "{} changes the case but kinds.rs lists no case-changed kinds for it",
+                self.command
+            ))
+        })?;
+        match &self.access {
+            CaseAccess::Path(_) => work(&mut Case::open_by(self.case_path()?, &self.actor)?),
+            CaseAccess::Held(held) => once_mut(work, |w| held.write(kinds, w)),
+        }
     }
 
-    /// The case file's path, for the engine calls that open their own
-    /// connection and so must not find the case already open here.
-    pub fn case_path(&self) -> Result<&Path> {
+    /// Run `work`, which reads the case and writes a file beside it (an
+    /// export), so that no load can make the file part of a source while
+    /// it is checked and renamed into place. Direct, the case is opened read
+    /// only: this process holds it, and loads nothing meanwhile. Held, the
+    /// work runs under the app's write gate, as the window's own exports
+    /// do, telling the window nothing changed (no kinds).
+    pub fn read_gated<T>(&self, work: impl FnOnce(&Case) -> Result<T>) -> Result<T> {
+        if !kinds::GATED_READS.contains(&self.command.as_str()) {
+            return Err(EngineError::Internal(format!(
+                "{} is not listed in kinds.rs as an export",
+                self.command
+            )));
+        }
+        match &self.access {
+            CaseAccess::Path(_) => work(&Case::open_read_only(self.case_path()?)?),
+            CaseAccess::Held(held) => once_mut(|case| work(case), |w| held.write(&[], w)),
+        }
+    }
+
+    /// One SELECT over the case: direct, `direct` is given the case file
+    /// to take its own locked connection to; held, `held` runs where the
+    /// app runs a query (ruling S3, `query_sql_on`).
+    pub fn sql<T>(
+        &self,
+        direct: impl FnOnce(&Path) -> Result<T>,
+        held: impl FnOnce(&Case) -> Result<T>,
+    ) -> Result<T> {
+        match &self.access {
+            CaseAccess::Path(_) => direct(self.case_path()?),
+            CaseAccess::Held(h) => once(held, |w| h.sql(w)),
+        }
+    }
+
+    fn case_path(&self) -> Result<&Path> {
         self.case.as_deref().ok_or_else(no_case)
     }
 
     /// The path `case new` creates: its own argument, else the case option.
+    /// Never for a held case: the app makes no case for a request.
     pub fn new_case_path<'a>(&'a self, given: Option<&'a Path>) -> Result<&'a Path> {
+        if let CaseAccess::Held(_) = self.access {
+            return Err(bridge_refusal(&self.command));
+        }
         given.or(self.case.as_deref()).ok_or_else(|| {
             EngineError::Invalid(
                 "case new needs a path: case new <path>, or --case <path> or OXIDELENS_CASE"
@@ -71,13 +158,94 @@ impl Ctx {
     }
 }
 
+/// `work` run once through `call`, which takes it as the `FnMut` a held
+/// case is given, and its value.
+fn once<T>(
+    work: impl FnOnce(&Case) -> Result<T>,
+    call: impl FnOnce(&mut dyn FnMut(&Case) -> Result<()>) -> Result<()>,
+) -> Result<T> {
+    let mut work = Some(work);
+    let mut value = None;
+    call(&mut |case| {
+        let work = work.take().ok_or_else(ran_twice)?;
+        value = Some(work(case)?);
+        Ok(())
+    })?;
+    value.ok_or_else(never_ran)
+}
+
+/// `once` for a change.
+fn once_mut<T>(
+    work: impl FnOnce(&mut Case) -> Result<T>,
+    call: impl FnOnce(&mut dyn FnMut(&mut Case) -> Result<()>) -> Result<()>,
+) -> Result<T> {
+    let mut work = Some(work);
+    let mut value = None;
+    call(&mut |case| {
+        let work = work.take().ok_or_else(ran_twice)?;
+        value = Some(work(case)?);
+        Ok(())
+    })?;
+    value.ok_or_else(never_ran)
+}
+
+fn ran_twice() -> EngineError {
+    EngineError::Internal("the held case ran a command's work twice".to_string())
+}
+
+fn never_ran() -> EngineError {
+    EngineError::Internal("the held case answered without running the command".to_string())
+}
+
 fn no_case() -> EngineError {
     EngineError::Invalid("no case: pass --case <path> or set OXIDELENS_CASE".to_string())
 }
 
-pub fn execute(cli: &Cli) -> Result<Reply> {
+/// The refusal of a `BRIDGE_REFUSED` command over the bridge (ruling S3).
+fn bridge_refusal(command: &str) -> EngineError {
+    EngineError::Refused(format!(
+        "{command} runs only with the app closed: close the case in the window first"
+    ))
+}
+
+/// What a held case lets a command do before it runs: not one of the
+/// `BRIDGE_REFUSED`, and only on the held case, named by `--case`.
+fn check_held(command: &str, named: Option<&Path>, held: &dyn HeldCase) -> Result<()> {
+    if crate::BRIDGE_REFUSED.contains(&command) {
+        return Err(bridge_refusal(command));
+    }
+    let named = named.ok_or_else(no_case)?;
+    let canonical = |p: &Path| std::fs::canonicalize(p).ok();
+    let held_path = canonical(held.case_path());
+    if held_path.is_none() || canonical(named) != held_path {
+        return Err(EngineError::Refused(format!(
+            "this request names the case {}, and the app holds {}; nothing was run",
+            named.display(),
+            held.case_path().display()
+        )));
+    }
+    Ok(())
+}
+
+pub fn execute(cli: &Cli, command: &str, access: CaseAccess) -> Result<Reply> {
+    // A command kinds.rs does not list could change the case without the
+    // window hearing of it; the table test keeps this from happening.
+    if !kinds::is_listed(command) {
+        return Err(EngineError::Internal(format!(
+            "{command} is listed in kinds.rs neither as a write nor as a read"
+        )));
+    }
+    let case = match &access {
+        CaseAccess::Held(held) => {
+            check_held(command, cli.case.as_deref(), held.as_ref())?;
+            cli.case.clone()
+        }
+        CaseAccess::Path(fallback) => cli.case.clone().or_else(|| fallback.clone()),
+    };
     let ctx = Ctx {
-        case: cli.case.clone(),
+        access,
+        case,
+        command: command.to_string(),
         actor: match cli.command {
             // `capabilities` needs no actor, so a bad --as does not stop it.
             Command::Capabilities => Actor::from_os_user(""),

@@ -858,10 +858,12 @@ pub enum AccountCmd {
         domain: Option<String>,
         #[arg(long)]
         sid: Option<String>,
+        /// The description, or @file to read it from a file.
         #[arg(long)]
         description: Option<String>,
         #[arg(long)]
         privilege: Option<String>,
+        /// The note, or @file to read it from a file.
         #[arg(long)]
         note: Option<String>,
     },
@@ -946,6 +948,7 @@ pub enum IocCmd {
         /// Remove every ATT&CK id.
         #[arg(long, conflicts_with = "attack_ids")]
         clear_attack_ids: bool,
+        /// The note, or @file to read it from a file.
         #[arg(long)]
         note: Option<String>,
     },

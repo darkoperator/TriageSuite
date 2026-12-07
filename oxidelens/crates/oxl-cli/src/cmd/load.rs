@@ -8,13 +8,10 @@ use std::path::Path;
 pub fn run(ctx: &Ctx, out_root: &Path, per_channel: bool) -> Result<Reply> {
     // Before the open, which would upgrade an older case.
     oxl_engine::refuse_agent_load(&ctx.actor)?;
-    let mut case = ctx.open_case()?;
-    Ok(report_reply(oxl_engine::load_run_with(
-        &mut case,
-        out_root,
-        RunOptions { per_channel },
-        &ctx.actor,
-    )?))
+    let report = ctx.write(|case| {
+        oxl_engine::load_run_with(case, out_root, RunOptions { per_channel }, &ctx.actor)
+    })?;
+    Ok(report_reply(report))
 }
 
 pub fn file(
@@ -26,11 +23,9 @@ pub fn file(
 ) -> Result<Reply> {
     // Before the open, which would upgrade an older case.
     oxl_engine::refuse_agent_load(&ctx.actor)?;
-    let mut case = ctx.open_case()?;
     let opts = FileOptions { name, host };
-    Ok(report_reply(oxl_engine::load_file(
-        &mut case, path, opts, sheet, &ctx.actor,
-    )?))
+    let report = ctx.write(|case| oxl_engine::load_file(case, path, opts, sheet, &ctx.actor))?;
+    Ok(report_reply(report))
 }
 
 fn report_reply(report: LoadReport) -> Reply {
@@ -76,8 +71,8 @@ fn report_reply(report: LoadReport) -> Reply {
 }
 
 pub fn sources(ctx: &Ctx) -> Result<Reply> {
-    let case = ctx.read_case()?;
-    let list: Vec<_> = oxl_engine::sources(&case)?
+    let list: Vec<_> = ctx
+        .read(oxl_engine::sources)?
         .into_iter()
         .map(|s| {
             json!({"id": s.id, "kind": s.kind, "path": s.path, "run_id": s.run_id,
@@ -92,8 +87,8 @@ pub fn sources(ctx: &Ctx) -> Result<Reply> {
 }
 
 pub fn remove(ctx: &Ctx, id: i64, confirm_orphans: bool) -> Result<Reply> {
-    let mut case = ctx.open_case()?;
-    let report = oxl_engine::remove_source(&mut case, id, confirm_orphans, &ctx.actor)?;
+    let report =
+        ctx.write(|case| oxl_engine::remove_source(case, id, confirm_orphans, &ctx.actor))?;
     Ok(Reply::new(json!({
         "orphaned_marks": report.orphaned_marks,
         "orphaned_tags": report.orphaned_tags,

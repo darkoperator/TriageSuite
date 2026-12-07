@@ -3,16 +3,35 @@
 //! here.
 
 mod args;
+pub mod bridge;
 mod cmd;
 pub mod envelope;
 
 use args::Cli;
+use bridge::Route;
 use clap::error::ErrorKind;
-use clap::Parser;
+use clap::{ArgMatches, CommandFactory, FromArgMatches};
 use oxl_engine::EngineError;
 use serde_json::Value;
 use std::ffi::OsString;
-use std::io::Write;
+use std::io::{self, Write};
+
+pub use cmd::{CaseAccess, HeldCase};
+
+/// The commands the app refuses over the bridge (ruling S3, exit 4,
+/// `refused`): each needs the case to itself, or makes another.
+pub const BRIDGE_REFUSED: &[&str] = &[
+    "case new",
+    "case compact",
+    "load run",
+    "load file",
+    "source remove",
+];
+
+/// The commands the CLI always runs itself, even while the app holds the
+/// case (ruling S3): none reads the case. `--help`, `--version` and usage
+/// errors stop at parsing and are never forwarded either.
+pub const NEVER_FORWARDED: &[&str] = &["capabilities", "skill install", "skill show"];
 
 /// Every command path clap knows, nested ones as `parent child`, a command
 /// with subcommands excluded (only the leaves run). The contract tests hold
@@ -33,19 +52,149 @@ pub fn command_paths() -> Vec<String> {
         }
     }
     let mut out = Vec::new();
-    walk(&<Cli as clap::CommandFactory>::command(), "", &mut out);
+    walk(&Cli::command(), "", &mut out);
     out
 }
 
-/// Run the CLI over `args` (the first is the program name), writing the
-/// envelope to `out`. Returns the process exit code.
+/// A parsed command line: the options, the command's path (`mark set`)
+/// and clap's matches, which say where each value came from.
+pub(crate) struct Parsed {
+    pub cli: Cli,
+    pub path: String,
+    pub matches: ArgMatches,
+}
+
+/// Parse `args` (the first is the program name). Without `use_env`,
+/// `OXIDELENS_CASE` and `OXIDELENS_ACTOR` are not read: a command the app
+/// runs for the bridge is told everything by its arguments, and the app's
+/// own environment names no case or actor for it.
+pub(crate) fn parse(args: &[OsString], use_env: bool) -> Result<Parsed, clap::Error> {
+    let mut command = Cli::command();
+    if !use_env {
+        command = command.mut_args(|a| a.env(None::<&'static str>));
+    }
+    let matches = command.try_get_matches_from_mut(args)?;
+    let cli = Cli::from_arg_matches(&matches).map_err(|e| e.format(&mut command))?;
+    Ok(Parsed {
+        path: cli.command.name().to_string(),
+        cli,
+        matches,
+    })
+}
+
+/// Run the CLI over `args` (the first is the program name) on the case
+/// file directly, writing the envelope to `out`. Returns the process exit
+/// code.
 pub fn run(args: impl IntoIterator<Item = OsString>, out: &mut dyn Write) -> i32 {
+    run_with(args, out, &mut io::stderr(), CaseAccess::Path(None))
+}
+
+/// What the `oxidelens` binary does: send the command to the app when the
+/// app holds the case `--case` names (ruling S3), else run it here. A
+/// discovery file whose app is gone sends it direct with a note on `err`;
+/// once the app has the request, a failure is reported and never retried
+/// direct, since the app may have run it.
+pub fn run_or_forward(
+    args: impl IntoIterator<Item = OsString>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let args: Vec<OsString> = args.into_iter().collect();
+    let (command, discovery, request) = match bridge::route(&args) {
+        Route::Direct { stale } => return direct(args, out, err, stale),
+        Route::Forward {
+            command,
+            discovery,
+            request,
+        } => (command, *discovery, *request),
+    };
+    let compact = args.iter().any(|a| a == "--json");
+    let request = match request {
+        Ok(request) => request,
+        Err(why) => {
+            if !bridge::answers(&discovery) {
+                return direct(args, out, err, true);
+            }
+            let e = EngineError::Invalid(format!(
+                "this command cannot be sent to the app that holds the case: {why}"
+            ));
+            emit(out, &envelope::err(&command, &e), compact);
+            return envelope::exit_code(&e);
+        }
+    };
+    let mut counted = Counting {
+        inner: &mut *out,
+        written: false,
+    };
+    let sent = bridge::forward(&discovery, &request, &mut counted, err);
+    let answered = counted.written;
+    match sent {
+        Ok(code) => i32::from(code),
+        Err(e) if e.kind() == io::ErrorKind::NotConnected => direct(args, out, err, true),
+        Err(e) => {
+            let e = EngineError::Io(io::Error::new(
+                e.kind(),
+                format!("the app that holds the case did not answer in full: {e}"),
+            ));
+            if answered {
+                // Part of an answer is on stdout already; a second envelope
+                // after it would leave the reader a document it cannot parse.
+                let _ = writeln!(err, "error: {e}");
+            } else {
+                emit(out, &envelope::err(&command, &e), compact);
+            }
+            envelope::exit_code(&e)
+        }
+    }
+}
+
+/// Run `args` here, after the stale-file note when `stale`.
+fn direct(args: Vec<OsString>, out: &mut dyn Write, err: &mut dyn Write, stale: bool) -> i32 {
+    if stale {
+        // Nobody is left to tell when stderr itself is closed.
+        let _ = writeln!(err, "{}", bridge::STALE_NOTE);
+    }
+    run_with(args, out, err, CaseAccess::Path(None))
+}
+
+/// `out`, noting whether anything was written to it.
+struct Counting<'a> {
+    inner: &'a mut dyn Write,
+    written: bool,
+}
+
+impl Write for Counting<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.written |= n > 0;
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// Run the CLI over `args` (the first is the program name) on the case
+/// `access` gives, writing the envelope to `out`; returns the exit code.
+///
+/// With `CaseAccess::Path`, the case file is opened here, as the binary
+/// does. With `CaseAccess::Held`, the app's open case serves the command
+/// (ruling S1): the environment is not read, the command must name the held
+/// case with `--case`, and the `BRIDGE_REFUSED` commands are refused. `err`
+/// is the command's stderr; no command writes to it today.
+pub fn run_with(
+    args: impl IntoIterator<Item = OsString>,
+    out: &mut dyn Write,
+    _err: &mut dyn Write,
+    access: CaseAccess,
+) -> i32 {
     let args: Vec<OsString> = args.into_iter().collect();
     // Help and usage errors end parsing before `--json` is known, so the
     // output format is read from the raw arguments for them.
     let compact = args.iter().any(|a| a == "--json");
-    let cli = match Cli::try_parse_from(&args) {
-        Ok(cli) => cli,
+    let use_env = matches!(access, CaseAccess::Path(_));
+    let Parsed { cli, path, .. } = match parse(&args, use_env) {
+        Ok(parsed) => parsed,
         Err(e) => {
             let help_text = e.to_string();
             match e.kind() {
@@ -84,7 +233,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>, out: &mut dyn Write) -> i32
         if std::env::var_os("OXIDELENS_TEST_PANIC").is_some() {
             panic!("OXIDELENS_TEST_PANIC is set");
         }
-        cmd::execute(&cli)
+        cmd::execute(&cli, &path, access)
     }));
     let result = match result {
         Ok(result) => result,

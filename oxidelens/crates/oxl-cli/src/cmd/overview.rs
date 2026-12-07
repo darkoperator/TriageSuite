@@ -14,12 +14,15 @@ use std::sync::atomic::AtomicBool;
 /// Each is bounded (`MAX_LIMIT` hosts, relations and tools) and says when it
 /// was cut, with the true total.
 pub fn overview(ctx: &Ctx) -> Result<Reply> {
-    let case = ctx.read_case()?;
-    let zone = oxl_engine::display_zone(&case)?;
-    let cards = oxl_engine::host_cards(&case, &zone)?;
-    // One process, nobody to cancel it: the command ends when it is done.
+    // Nobody to cancel it here: the command ends when it is done, or, held,
+    // when the app interrupts the read.
     let never = AtomicBool::new(false);
-    let coverage = oxl_engine::coverage(&case, &zone, &never)?;
+    let (zone, cards, coverage) = ctx.read(|case| {
+        let zone = oxl_engine::display_zone(case)?;
+        let cards = oxl_engine::host_cards(case, &zone)?;
+        let coverage = oxl_engine::coverage(case, &zone, &never)?;
+        Ok((zone, cards, coverage))
+    })?;
     let truncated = cards.truncated
         || coverage.hosts_truncated
         || coverage.relations_truncated
@@ -43,10 +46,11 @@ pub fn overview(ctx: &Ctx) -> Result<Reply> {
 /// run says why, and a check that ran with nothing found has no findings:
 /// the two are never the same reply.
 pub fn attention(ctx: &Ctx) -> Result<Reply> {
-    let case = ctx.read_case()?;
-    let zone = oxl_engine::display_zone(&case)?;
     let never = AtomicBool::new(false);
-    let runs = oxl_engine::attention(&case, &zone, &never)?;
+    let runs = ctx.read(|case| {
+        let zone = oxl_engine::display_zone(case)?;
+        oxl_engine::attention(case, &zone, &never)
+    })?;
     let ran = runs
         .iter()
         .filter(|r| matches!(r.state, CheckState::Ran))

@@ -11,6 +11,7 @@ use oxl_engine::{
     MergedSource, Result, SearchMode, SearchState, SortKey, StackOrder, TimeSemantics,
 };
 use serde_json::{json, Value};
+use std::sync::atomic::AtomicBool;
 
 /// The longest `around` window: a day, in seconds.
 pub(super) const MAX_WINDOW_SECONDS: u64 = 24 * 3600;
@@ -193,43 +194,43 @@ fn parse_window(text: &str) -> Result<u64> {
 
 pub fn rows(ctx: &Ctx, relation: &str, query: &QueryArgs, page: &PageArgs) -> Result<Reply> {
     let q = grid_query(relation, query)?;
-    let case = ctx.read_case()?;
-    let p = oxl_engine::page(&case, &q, page.limit, page.offset)?;
-    let mut failed = Vec::new();
-    let mut clipped = false;
-    let cells: Vec<Vec<Option<&str>>> = p
-        .cells
-        .iter()
-        .enumerate()
-        .map(|(r, row)| {
-            row.iter()
-                .enumerate()
-                .map(|(c, cell)| {
-                    if cell.failed {
-                        failed.push(json!([r, c]));
-                    }
-                    clipped |= cell.clipped;
-                    cell.text.as_deref()
-                })
-                .collect()
+    ctx.read(|case| {
+        let p = oxl_engine::page(case, &q, page.limit, page.offset)?;
+        let mut failed = Vec::new();
+        let mut clipped = false;
+        let cells: Vec<Vec<Option<&str>>> = p
+            .cells
+            .iter()
+            .enumerate()
+            .map(|(r, row)| {
+                row.iter()
+                    .enumerate()
+                    .map(|(c, cell)| {
+                        if cell.failed {
+                            failed.push(json!([r, c]));
+                        }
+                        clipped |= cell.clipped;
+                        cell.text.as_deref()
+                    })
+                    .collect()
+            })
+            .collect();
+        let data = json!({
+            "row_ids": p.row_ids,
+            "marks": p.marks,
+            "cells_clipped": clipped,
+            "untrusted": wrap(&json!({"columns": p.columns, "cells": cells, "failed": failed})),
+        });
+        Ok(Reply {
+            data,
+            truncated: p.truncated,
         })
-        .collect();
-    let data = json!({
-        "row_ids": p.row_ids,
-        "marks": p.marks,
-        "cells_clipped": clipped,
-        "untrusted": wrap(&json!({"columns": p.columns, "cells": cells, "failed": failed})),
-    });
-    Ok(Reply {
-        data,
-        truncated: p.truncated,
     })
 }
 
 pub fn count(ctx: &Ctx, relation: &str, query: &QueryArgs) -> Result<Reply> {
     let q = grid_query(relation, query)?;
-    let case = ctx.read_case()?;
-    Ok(Reply::new(json!({"count": oxl_engine::count(&case, &q)?})))
+    ctx.read(|case| Ok(Reply::new(json!({"count": oxl_engine::count(case, &q)?}))))
 }
 
 pub fn groups(
@@ -250,25 +251,26 @@ pub fn groups(
         })?,
         None => Vec::new(),
     };
-    let case = ctx.read_case()?;
-    let list = oxl_engine::groups(&case, &q, by, &parent, page.limit, page.offset)?;
-    let groups: Vec<_> = list
-        .items
-        .iter()
-        .map(|g| {
-            json!({"key": g.key, "count": g.count, "first": g.first, "last": g.last,
-                   "suspicious": g.suspicious})
+    ctx.read(|case| {
+        let list = oxl_engine::groups(case, &q, by, &parent, page.limit, page.offset)?;
+        let groups: Vec<_> = list
+            .items
+            .iter()
+            .map(|g| {
+                json!({"key": g.key, "count": g.count, "first": g.first, "last": g.last,
+                       "suspicious": g.suspicious})
+            })
+            .collect();
+        Ok(Reply {
+            data: json!({
+                "groups": groups.len(),
+                // A cut key is not the group's key, so it cannot go back as
+                // --parent; the engine keeps the whole one for in-process callers.
+                "cells_clipped": list.items.iter().any(|g| g.key_clipped),
+                "untrusted": wrap(&json!({"groups": groups})),
+            }),
+            truncated: list.truncated,
         })
-        .collect();
-    Ok(Reply {
-        data: json!({
-            "groups": groups.len(),
-            // A cut key is not the group's key, so it cannot go back as
-            // --parent; the engine keeps the whole one for in-process callers.
-            "cells_clipped": list.items.iter().any(|g| g.key_clipped),
-            "untrusted": wrap(&json!({"groups": groups})),
-        }),
-        truncated: list.truncated,
     })
 }
 
@@ -280,26 +282,27 @@ pub fn histogram(
     query: &QueryArgs,
 ) -> Result<Reply> {
     let q = grid_query(relation, query)?;
-    let case = ctx.read_case()?;
-    // The CLI speaks UTC: storage's own zone, and the one an agent's
-    // `--from`/`--at` take. The labels are the engine's own text.
-    let h = oxl_engine::histogram(&case, &q, column, buckets, "UTC")?;
-    let list: Vec<_> = h
-        .buckets
-        .iter()
-        .map(|b| {
-            json!({"start": b.start, "label": b.label, "end_label": b.end_label,
-                   "count": b.count, "suspicious": b.suspicious})
-        })
-        .collect();
-    Ok(Reply::new(json!({
-        "zone": h.zone,
-        "time_semantics": zoning(h.time_semantics),
-        "bucket_seconds": h.bucket_seconds,
-        "untimed": h.untimed,
-        "buckets": list,
-        "untrusted": wrap(&json!({"column": h.column})),
-    })))
+    ctx.read(|case| {
+        // The CLI speaks UTC: storage's own zone, and the one an agent's
+        // `--from`/`--at` take. The labels are the engine's own text.
+        let h = oxl_engine::histogram(case, &q, column, buckets, "UTC")?;
+        let list: Vec<_> = h
+            .buckets
+            .iter()
+            .map(|b| {
+                json!({"start": b.start, "label": b.label, "end_label": b.end_label,
+                       "count": b.count, "suspicious": b.suspicious})
+            })
+            .collect();
+        Ok(Reply::new(json!({
+            "zone": h.zone,
+            "time_semantics": zoning(h.time_semantics),
+            "bucket_seconds": h.bucket_seconds,
+            "untimed": h.untimed,
+            "buckets": list,
+            "untrusted": wrap(&json!({"column": h.column})),
+        })))
+    })
 }
 
 pub fn stack(
@@ -316,29 +319,30 @@ pub fn stack(
         StackOrderArg::Rarest => StackOrder::Rarest,
         StackOrderArg::Commonest => StackOrder::Commonest,
     };
-    let case = ctx.read_case()?;
-    let zone = oxl_engine::display_zone(&case)?;
-    let s = oxl_engine::stack(&case, &q, by, order, page.limit, page.offset, &zone)?;
-    let rows: Vec<_> = s
-        .rows
-        .iter()
-        .map(|r| {
-            json!({"values": r.values, "count": r.count, "hosts": r.hosts, "first": r.first,
-                   "last": r.last, "first_shown": r.first_shown, "last_shown": r.last_shown,
-                   "suspicious": r.suspicious})
+    ctx.read(|case| {
+        let zone = oxl_engine::display_zone(case)?;
+        let s = oxl_engine::stack(case, &q, by, order, page.limit, page.offset, &zone)?;
+        let rows: Vec<_> = s
+            .rows
+            .iter()
+            .map(|r| {
+                json!({"values": r.values, "count": r.count, "hosts": r.hosts, "first": r.first,
+                       "last": r.last, "first_shown": r.first_shown, "last_shown": r.last_shown,
+                       "suspicious": r.suspicious})
+            })
+            .collect();
+        Ok(Reply {
+            data: json!({
+                "hosts_total": s.hosts_total,
+                "distinct": s.distinct,
+                "rows_counted": s.rows_counted,
+                "rows": rows.len(),
+                "cells_clipped": s.cells_clipped,
+                "time_semantics": zoning(s.time_semantics),
+                "untrusted": wrap(&json!({"by": s.by, "rows": rows})),
+            }),
+            truncated: s.truncated,
         })
-        .collect();
-    Ok(Reply {
-        data: json!({
-            "hosts_total": s.hosts_total,
-            "distinct": s.distinct,
-            "rows_counted": s.rows_counted,
-            "rows": rows.len(),
-            "cells_clipped": s.cells_clipped,
-            "time_semantics": zoning(s.time_semantics),
-            "untrusted": wrap(&json!({"by": s.by, "rows": rows})),
-        }),
-        truncated: s.truncated,
     })
 }
 
@@ -358,9 +362,10 @@ pub fn stack_sql(
         StackOrderArg::Rarest => StackOrder::Rarest,
         StackOrderArg::Commonest => StackOrder::Commonest,
     };
-    let case = ctx.read_case()?;
-    let sql = oxl_engine::stack_sql(&case, &state, by, order)?;
-    Ok(Reply::new(json!({"untrusted": wrap(&json!({"sql": sql}))})))
+    ctx.read(|case| {
+        let sql = oxl_engine::stack_sql(case, &state, by, order)?;
+        Ok(Reply::new(json!({"untrusted": wrap(&json!({"sql": sql}))})))
+    })
 }
 
 /// A merged-rows reply: ids and marks outside, the readable parts inside.
@@ -395,121 +400,142 @@ pub fn find(ctx: &Ctx, args: &FindArgs) -> Result<Reply> {
         from: args.from.clone(),
         to: args.to.clone(),
     };
-    let case = ctx.read_case()?;
-    if args.rows {
-        let page = args.page.page();
-        let rows =
-            oxl_engine::merged_rows(&case, &MergedSource::Find(req), page.limit, page.offset)?;
-        return Ok(merged_reply(&rows));
-    }
-    let zone = oxl_engine::display_zone(&case)?;
-    let found = oxl_engine::find(&case, &req, &zone, &mut |_| true)?;
-    let hits: Vec<_> = found
-        .hits
-        .iter()
-        .map(|h| {
-            json!({"relation": h.relation, "column": h.column, "host": h.host,
-                   "count": h.count, "first": h.first, "last": h.last,
-                   "first_shown": h.first_shown, "last_shown": h.last_shown})
-        })
-        .collect();
-    Ok(Reply::new(json!({
-        "hits": hits.len(),
-        // One per hit, in the order of the wrapped list.
-        "time_semantics": found.hits.iter().map(|h| zoning(h.time_semantics)).collect::<Vec<_>>(),
-        "cancelled": found.cancelled,
-        "total": found.total,
-        "untrusted": wrap(&json!({
-            "hits": hits,
-            "searched": found.searched,
-            "no_hit": found.no_hit,
-            "hosts_not_seen": found.hosts_not_seen,
-        })),
-    })))
+    ctx.read(|case| {
+        if args.rows {
+            let page = args.page.page();
+            let rows =
+                oxl_engine::merged_rows(case, &MergedSource::Find(req), page.limit, page.offset)?;
+            return Ok(merged_reply(&rows));
+        }
+        let zone = oxl_engine::display_zone(case)?;
+        let found = oxl_engine::find(case, &req, &zone, &mut |_| true)?;
+        let hits: Vec<_> = found
+            .hits
+            .iter()
+            .map(|h| {
+                json!({"relation": h.relation, "column": h.column, "host": h.host,
+                       "count": h.count, "first": h.first, "last": h.last,
+                       "first_shown": h.first_shown, "last_shown": h.last_shown})
+            })
+            .collect();
+        Ok(Reply::new(json!({
+            "hits": hits.len(),
+            // One per hit, in the order of the wrapped list.
+            "time_semantics": found.hits.iter().map(|h| zoning(h.time_semantics)).collect::<Vec<_>>(),
+            "cancelled": found.cancelled,
+            "total": found.total,
+            "untrusted": wrap(&json!({
+                "hits": hits,
+                "searched": found.searched,
+                "no_hit": found.no_hit,
+                "hosts_not_seen": found.hosts_not_seen,
+            })),
+        })))
+    })
 }
 
 pub fn around(ctx: &Ctx, args: &AroundArgs) -> Result<Reply> {
     let window_seconds = parse_window(&args.window)?;
-    let case = ctx.read_case()?;
-    let (host, at) = match (args.row, &args.host, &args.at) {
-        (Some(row), _, _) => oxl_engine::anchor_of(&case, row)?,
-        (None, Some(host), Some(at)) => (host.clone(), at.clone()),
-        // clap requires one anchor and pairs --host with --at.
-        _ => {
-            return Err(EngineError::Invalid(
-                "around needs --row, or --host with --at".to_string(),
-            ))
-        }
-    };
-    if args.rows {
-        let source = MergedSource::Around {
-            host,
-            at,
-            window_seconds,
+    ctx.read(|case| {
+        let (host, at) = match (args.row, &args.host, &args.at) {
+            (Some(row), _, _) => oxl_engine::anchor_of(case, row)?,
+            (None, Some(host), Some(at)) => (host.clone(), at.clone()),
+            // clap requires one anchor and pairs --host with --at.
+            _ => {
+                return Err(EngineError::Invalid(
+                    "around needs --row, or --host with --at".to_string(),
+                ))
+            }
         };
-        let page = args.page.page();
-        let rows = oxl_engine::merged_rows(&case, &source, page.limit, page.offset)?;
-        return Ok(merged_reply(&rows));
-    }
-    let found = oxl_engine::around(&case, &host, &at, window_seconds)?;
-    let counts: Vec<Value> = found
-        .iter()
-        .map(|c| json!({"relation": c.relation, "count": c.count}))
-        .collect();
-    Ok(Reply::new(json!({
-        "counts": counts.len(),
-        // One per count, in the order of the wrapped list.
-        "time_semantics": found.iter().map(|c| zoning(c.time_semantics)).collect::<Vec<_>>(),
-        "untrusted": wrap(&json!({"counts": counts})),
-    })))
+        if args.rows {
+            let source = MergedSource::Around {
+                host,
+                at,
+                window_seconds,
+            };
+            let page = args.page.page();
+            let rows = oxl_engine::merged_rows(case, &source, page.limit, page.offset)?;
+            return Ok(merged_reply(&rows));
+        }
+        let found = oxl_engine::around(case, &host, &at, window_seconds)?;
+        let counts: Vec<Value> = found
+            .iter()
+            .map(|c| json!({"relation": c.relation, "count": c.count}))
+            .collect();
+        Ok(Reply::new(json!({
+            "counts": counts.len(),
+            // One per count, in the order of the wrapped list.
+            "time_semantics": found.iter().map(|c| zoning(c.time_semantics)).collect::<Vec<_>>(),
+            "untrusted": wrap(&json!({"counts": counts})),
+        })))
+    })
 }
 
 pub fn row(ctx: &Ctx, id: i64) -> Result<Reply> {
-    let case = ctx.read_case()?;
-    let d = oxl_engine::row_detail(&case, id)?;
-    let fields: Vec<_> = d
-        .fields
-        .iter()
-        .map(|(name, cell)| json!([name, cell.text, cell.failed]))
-        .collect();
-    let notes: Vec<_> = d
-        .notes
-        .iter()
-        .map(|n| {
-            json!({"id": n.id, "text": n.text, "written_by": n.written_by,
-                   "written_at": n.written_at})
-        })
-        .collect();
-    Ok(Reply::new(json!({
-        "row_id": d.row_id,
-        "source_id": d.source_id,
-        "hash": d.hash,
-        "active": d.active,
-        "standing": d.standing,
-        "current_row": d.current_row,
-        "mark": d.mark,
-        "marked_by": d.marked_by,
-        "tags": d.tags,
-        "untrusted": wrap(&json!({
-            "relation": d.relation,
-            "host": d.host,
-            "fields": fields,
-            "notes": notes,
-            "evidence_path": d.evidence_path,
-            "output_file": d.output_file,
-        })),
-    })))
+    ctx.read(|case| {
+        let d = oxl_engine::row_detail(case, id)?;
+        let fields: Vec<_> = d
+            .fields
+            .iter()
+            .map(|(name, cell)| json!([name, cell.text, cell.failed]))
+            .collect();
+        let notes: Vec<_> = d
+            .notes
+            .iter()
+            .map(|n| {
+                json!({"id": n.id, "text": n.text, "written_by": n.written_by,
+                       "written_at": n.written_at})
+            })
+            .collect();
+        Ok(Reply::new(json!({
+            "row_id": d.row_id,
+            "source_id": d.source_id,
+            "hash": d.hash,
+            "active": d.active,
+            "standing": d.standing,
+            "current_row": d.current_row,
+            "mark": d.mark,
+            "marked_by": d.marked_by,
+            "tags": d.tags,
+            "untrusted": wrap(&json!({
+                "relation": d.relation,
+                "host": d.host,
+                "fields": fields,
+                "notes": notes,
+                "evidence_path": d.evidence_path,
+                "output_file": d.output_file,
+            })),
+        })))
+    })
 }
 
-/// No `Case` is opened here: `query_sql` takes its own locked connection to
-/// the file, and a second open handle would defeat the lock.
+/// Run one SELECT: up to `page.limit` rows from `page.offset`, stopped after
+/// `time_limit`. Direct, no `Case` is opened here: `query_sql_within` takes
+/// its own locked connection to the file, and a second open handle would
+/// defeat the lock. Held, the query runs where the app runs one, on a
+/// connection of its own (`query_sql_on`, ruling S3); nothing here sets its
+/// cancel flag, so `time_limit` and the app's interrupt are what stop it.
+pub(super) fn select(
+    ctx: &Ctx,
+    sql: &str,
+    page: &PageArgs,
+    time_limit: std::time::Duration,
+) -> Result<oxl_engine::SqlResult> {
+    ctx.sql(
+        |path| oxl_engine::query_sql_within(path, sql, page.limit, page.offset, time_limit),
+        |case| {
+            let never = AtomicBool::new(false);
+            oxl_engine::query_sql_on(case, sql, page.limit, page.offset, time_limit, &never)
+        },
+    )
+}
+
 pub fn query(ctx: &Ctx, sql: &str, timeout_seconds: u64, page: &PageArgs) -> Result<Reply> {
     let sql = text_arg(sql)?;
-    let r = oxl_engine::query_sql_within(
-        ctx.case_path()?,
+    let r = select(
+        ctx,
         &sql,
-        page.limit,
-        page.offset,
+        page,
         std::time::Duration::from_secs(timeout_seconds),
     )?;
     Ok(Reply {

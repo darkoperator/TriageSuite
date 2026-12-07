@@ -3111,6 +3111,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "triage-testkit",
 ]
 
 [[package]]

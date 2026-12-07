@@ -29,6 +29,8 @@ oxl-fixtures.workspace = true
 duckdb.workspace = true
 assert_cmd.workspace = true
 tempfile.workspace = true
+# The boundary sweep the bridge's request decoder is held to (bridge_wire.rs).
+triage-testkit.workspace = true
 
 [lints]
 workspace = true
