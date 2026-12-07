@@ -430,3 +430,39 @@ fn every_new_object_has_a_comment() {
         }
     }
 }
+
+/// An agent may never upgrade the case: `Case::open_by` an agent refuses a
+/// format-4 case once its format is read, naming the rule, and leaves it at
+/// format 4 with its objects and its history; read-only, the agent reads it
+/// as it is. An analyst's `open_by` upgrades it, and the agent's then opens
+/// it.
+#[test]
+fn an_agent_cannot_upgrade_the_case() {
+    let d = tempfile::tempdir().unwrap();
+    let path = step4_case(d.path());
+    let objects = ox_objects(&path);
+    let history_before = raw_text(&path, "SELECT CAST(count(*) AS VARCHAR) FROM ox.history");
+
+    let e = Case::open_by(&path, &agent())
+        .err()
+        .expect("an agent upgraded the case");
+    assert_eq!(e.code(), "refused", "{e}");
+    assert!(
+        e.to_string()
+            .contains("an agent may not upgrade the case: an analyst must open it"),
+        "{e}"
+    );
+    assert_eq!(
+        raw_text(&path, "SELECT value FROM ox.meta WHERE key = 'format'").as_deref(),
+        Some("4")
+    );
+    assert_eq!(ox_objects(&path), objects);
+    assert_eq!(
+        raw_text(&path, "SELECT CAST(count(*) AS VARCHAR) FROM ox.history"),
+        history_before
+    );
+    assert_eq!(Case::open_read_only(&path).unwrap().format(), 4);
+
+    assert_eq!(Case::open_by(&path, &analyst()).unwrap().format(), 5);
+    assert_eq!(Case::open_by(&path, &agent()).unwrap().format(), 5);
+}

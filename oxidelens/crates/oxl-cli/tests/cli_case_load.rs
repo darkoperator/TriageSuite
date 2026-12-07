@@ -390,3 +390,130 @@ fn without_json_the_output_is_pretty_printed() {
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["data"]["limits"]["rows_max"], 1000);
 }
+
+/// Make the case at `p`, written by this build, what step 4 wrote: the
+/// format-5 tables, sequences and columns dropped and the format set to 4
+/// (the engine's catalog test proves the two DDLs make the same format-4
+/// part). The CLI builds no test-only engine constructor.
+fn as_format_4(p: &str) {
+    let conn = duckdb::Connection::open(p).unwrap();
+    conn.execute_batch(
+        "DROP TABLE ox.proposal; DROP TABLE ox.agent_batch; \
+         DROP SEQUENCE ox.proposal_seq; DROP SEQUENCE ox.batch_seq; \
+         ALTER TABLE ox.row_mark DROP COLUMN batch_id; \
+         ALTER TABLE ox.entry DROP COLUMN agent_reason; \
+         ALTER TABLE ox.host DROP COLUMN agent_reason; \
+         ALTER TABLE ox.account DROP COLUMN agent_reason; \
+         ALTER TABLE ox.ioc DROP COLUMN agent_reason; \
+         UPDATE ox.meta SET value = '4' WHERE key = 'format';",
+    )
+    .unwrap();
+}
+
+/// The case's format, its history and every `ox` object and column, read
+/// with DuckDB alone.
+fn snapshot(p: &str) -> (String, i64, Vec<String>) {
+    let conn = duckdb::Connection::open(p).unwrap();
+    let format = conn
+        .query_row("SELECT value FROM ox.meta WHERE key = 'format'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let history = conn
+        .query_row("SELECT count(*) FROM ox.history", [], |r| r.get(0))
+        .unwrap();
+    let objects = conn
+        .prepare(
+            "SELECT 'table ' || table_name FROM duckdb_tables() WHERE schema_name = 'ox' \
+             UNION ALL SELECT 'sequence ' || sequence_name FROM duckdb_sequences() \
+               WHERE schema_name = 'ox' \
+             UNION ALL SELECT 'column ' || table_name || '.' || column_name \
+               FROM duckdb_columns() WHERE schema_name = 'ox' \
+             ORDER BY 1",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    (format, history, objects)
+}
+
+/// An agent may never load a source nor upgrade the case. On a format-4
+/// case, an agent's `load run` and `load file` are refused as loads before
+/// the case is opened, and any other command that changes the case (here
+/// `mark set`) is refused as an upgrade: the case keeps its format, its
+/// history and its objects. An agent's read opens it as it is. The
+/// analyst's next change upgrades it.
+#[test]
+fn an_agent_neither_loads_nor_upgrades_an_older_case() {
+    let (d, p, run) = setup();
+    let p = p.as_str();
+    assert_eq!(ox(&["case", "new", p, "--name", "IR-1"]).0, 0);
+    assert_eq!(ox(&["--case", p, "load", "run", &run]).0, 0);
+    let row = {
+        let conn = duckdb::Connection::open(p).unwrap();
+        conn.query_row("SELECT min(_ox_row) FROM petriage_timeline", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    as_format_4(p);
+    let before = snapshot(p);
+    assert_eq!(before.0, "4");
+    std::fs::create_dir(d.path().join("files")).unwrap();
+    let csv = oxl_fixtures::loose_fw_csv(&d.path().join("files"))
+        .to_string_lossy()
+        .into_owned();
+    let agent = |args: &[&str]| {
+        let mut all = vec!["--case", p, "--as", "agent:claude"];
+        all.extend_from_slice(args);
+        ox(&all)
+    };
+    let message = |v: &serde_json::Value| {
+        inner(&v["error"]["untrusted"])["message"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+
+    for args in [
+        vec!["load", "run", run.as_str()],
+        vec!["load", "file", csv.as_str()],
+    ] {
+        let (code, v) = agent(&args);
+        assert_eq!(
+            (code, v["error"]["code"].as_str()),
+            (4, Some("refused")),
+            "{v}"
+        );
+        assert!(
+            message(&v).contains("an agent may not load a source; an analyst must"),
+            "{v}"
+        );
+        assert_eq!(snapshot(p), before, "{args:?}");
+    }
+    let (code, v) = agent(&["mark", "set", "--rows", &row.to_string()]);
+    assert_eq!(
+        (code, v["error"]["code"].as_str()),
+        (4, Some("refused")),
+        "{v}"
+    );
+    assert!(
+        message(&v).contains("an agent may not upgrade the case: an analyst must open it"),
+        "{v}"
+    );
+    assert_eq!(snapshot(p), before);
+    // A read opens it as it is.
+    let (code, v) = agent(&["case", "info"]);
+    assert_eq!((code, v["data"]["format"].as_u64()), (0, Some(4)), "{v}");
+    assert_eq!(snapshot(p), before);
+
+    // The analyst's change upgrades it, and then the agent may change it.
+    let (code, _) = ox(&["--case", p, "mark", "set", "--rows", &row.to_string()]);
+    assert_eq!(code, 0);
+    let after = snapshot(p);
+    assert_eq!((after.0.as_str(), after.1), ("5", before.1 + 2));
+    let (code, v) = agent(&["mark", "clear", "--rows", &row.to_string()]);
+    assert_eq!(code, 0, "{v}");
+}

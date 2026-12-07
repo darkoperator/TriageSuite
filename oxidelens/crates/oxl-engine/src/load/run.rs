@@ -72,7 +72,7 @@ pub fn load_run_with(
     options: RunOptions,
     actor: &Actor,
 ) -> Result<LoadReport> {
-    refuse_agent(actor)?;
+    refuse_agent_load(actor)?;
     let root = canonical_path(out_root)?;
     let mut inventory = read_inventory(&root)?;
     check_inventory(&inventory)?;
@@ -135,8 +135,10 @@ pub(super) fn discard(conn: &Connection, source_id: Option<i64>) {
 
 /// Refuse a load by an agent: only an analyst loads a source (spec rule:
 /// an agent may never load or remove a source). Every loader calls it
-/// first, before it reads the source or touches the case.
-pub(super) fn refuse_agent(actor: &Actor) -> Result<()> {
+/// first, before it reads the source or touches the case; a caller that
+/// opens the case for a load calls it before opening, since opening an
+/// older case upgrades it.
+pub fn refuse_agent_load(actor: &Actor) -> Result<()> {
     if actor.is_agent() {
         return Err(EngineError::Refused(
             "an agent may not load a source; an analyst must".to_string(),

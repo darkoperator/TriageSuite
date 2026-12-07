@@ -15,7 +15,7 @@
 //! (`xlsx.rs`), and loaded as that CSV would be; the workbook is the source.
 
 use super::conversion::{count_tables, keeps_counts};
-use super::run::{canonical_path, discard, read_path, refuse_agent};
+use super::run::{canonical_path, discard, read_path, refuse_agent_load};
 use super::stage::{materialize, rebuild_relations, source_schema, HashColumn};
 use super::xlsx;
 use super::{fold_name, LoadReport, LoadThreads, LoadedRelation};
@@ -93,7 +93,7 @@ pub fn load_file(
     sheet: Option<String>,
     actor: &Actor,
 ) -> Result<LoadReport> {
-    refuse_agent(actor)?;
+    refuse_agent_load(actor)?;
     let supported = "only .csv, .tsv and .xlsx are supported";
     let (delim, workbook) = match extension(path).as_deref() {
         Some("csv") => (',', false),

@@ -293,6 +293,26 @@ impl Case {
         Case::open_as(path, AccessMode::ReadWrite, true)
     }
 
+    /// `open`, for a change `actor` is about to make. An agent may never
+    /// upgrade the case (spec rule: every decision is the analyst's), so a
+    /// case of an older format opened by an agent is `Refused` once its
+    /// format is read, before anything is written: it stays at its format
+    /// until an analyst opens it. An analyst's open is `open`'s.
+    pub fn open_by(path: &Path, actor: &Actor) -> Result<Case> {
+        if !actor.is_agent() {
+            return Case::open(path);
+        }
+        let case = Case::open_as(path, AccessMode::ReadWrite, false)?;
+        if case.format < CASE_FORMAT {
+            return Err(EngineError::Refused(format!(
+                "this case is format {}, and only an upgrade to format {CASE_FORMAT} lets it \
+                 change; an agent may not upgrade the case: an analyst must open it to upgrade it",
+                case.format
+            )));
+        }
+        Ok(case)
+    }
+
     /// Open an existing case file for reading only, which is how any number
     /// of processes may have it open at once. `CaseLocked` only while a
     /// process has it open to change it. A call that changes the case fails

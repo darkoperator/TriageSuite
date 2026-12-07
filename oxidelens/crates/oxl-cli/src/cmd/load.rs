@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 pub fn run(ctx: &Ctx, out_root: &Path, per_channel: bool) -> Result<Reply> {
+    // Before the open, which would upgrade an older case.
+    oxl_engine::refuse_agent_load(&ctx.actor)?;
     let mut case = ctx.open_case()?;
     Ok(report_reply(oxl_engine::load_run_with(
         &mut case,
@@ -22,6 +24,8 @@ pub fn file(
     host: Option<String>,
     sheet: Option<String>,
 ) -> Result<Reply> {
+    // Before the open, which would upgrade an older case.
+    oxl_engine::refuse_agent_load(&ctx.actor)?;
     let mut case = ctx.open_case()?;
     let opts = FileOptions { name, host };
     Ok(report_reply(oxl_engine::load_file(

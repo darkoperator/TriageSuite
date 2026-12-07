@@ -41,9 +41,11 @@ pub struct Ctx {
 
 impl Ctx {
     /// Open the case named by `--case` or `OXIDELENS_CASE` to change it,
-    /// which holds it to this process alone.
+    /// which holds it to this process alone. An older case is upgraded
+    /// first, but only for an analyst: an agent's open of one is refused
+    /// and leaves it as it is (`Case::open_by`).
     pub fn open_case(&self) -> Result<Case> {
-        Case::open(self.case_path()?)
+        Case::open_by(self.case_path()?, &self.actor)
     }
 
     /// Open the same case for a command that only reads it, so that any
