@@ -574,5 +574,132 @@
         }
       }
     }
-  ]
+  ],
+  "edited": {
+    "values": "{\"title\":\"RDP logon on WS01 from 203.0.113.7 (svc_backup)\"}",
+    "items": [
+      {
+        "item": {
+          "kind": "entry",
+          "id": "E-2"
+        },
+        "refusal": {
+          "code": "invalid",
+          "message": "invalid: only a proposal is accepted with edited values; an entry or record is edited once it is accepted"
+        },
+        "decision": null
+      },
+      {
+        "item": {
+          "kind": "record",
+          "id": "I-1"
+        },
+        "refusal": {
+          "code": "invalid",
+          "message": "invalid: only a proposal is accepted with edited values; an entry or record is edited once it is accepted"
+        },
+        "decision": null
+      },
+      {
+        "item": {
+          "kind": "batch",
+          "id": "1"
+        },
+        "refusal": {
+          "code": "invalid",
+          "message": "invalid: only a proposal is accepted with edited values; an entry or record is edited once it is accepted"
+        },
+        "decision": null
+      },
+      {
+        "item": {
+          "kind": "proposal",
+          "id": "1"
+        },
+        "refusal": null,
+        "decision": {
+          "item": {
+            "kind": "proposal",
+            "id": "1"
+          },
+          "answer": {
+            "item": {
+              "kind": "proposal",
+              "id": "1"
+            },
+            "agent": "agent:claude",
+            "at": "2026-01-10T12:00:00.000000Z",
+            "at_shown": "2026-01-10 12:00:00",
+            "title": "entry_edit on E-1",
+            "reason": "the logon came from 203.0.113.7, not from inside",
+            "state": "accepted",
+            "links_on_accept": [],
+            "links_more": 0
+          },
+          "proposal": {
+            "id": 1,
+            "kind": "entry_edit",
+            "target_kind": "entry",
+            "target_id": "1",
+            "before": {
+              "title": "RDP logon on WS01"
+            },
+            "after": {
+              "title": "RDP logon on WS01 from 203.0.113.7"
+            },
+            "reason": "the logon came from 203.0.113.7, not from inside",
+            "created_by": "agent:claude",
+            "created_at": "2026-01-10T12:00:00.000000Z",
+            "created_at_shown": "2026-01-10 12:00:00",
+            "state": "accepted",
+            "decided_by": "analyst:analyst01",
+            "decided_at": "2026-01-10T12:00:00.000000Z"
+          },
+          "batch_rows": null,
+          "again": {
+            "accept": {
+              "code": "invalid",
+              "message": "invalid: proposal 1 is already accepted"
+            },
+            "reject": {
+              "code": "invalid",
+              "message": "invalid: proposal 1 is already accepted"
+            }
+          }
+        }
+      },
+      {
+        "item": {
+          "kind": "proposal",
+          "id": "2"
+        },
+        "refusal": {
+          "code": "invalid",
+          "message": "invalid: a link_add proposal is accepted as proposed; only an edit's values can be edited"
+        },
+        "decision": null
+      }
+    ]
+  },
+  "stale": {
+    "refusal": {
+      "code": "refused",
+      "message": "refused: E-1 changed since this was proposed; proposal 1 is stale and can only be rejected"
+    },
+    "item": {
+      "item": {
+        "kind": "proposal",
+        "id": "1"
+      },
+      "agent": "agent:claude",
+      "at": "2026-01-10T12:00:00.000000Z",
+      "at_shown": "2026-01-10 12:00:00",
+      "title": "entry_edit on E-1",
+      "reason": "the logon came from 203.0.113.7, not from inside",
+      "stale_reason": "E-1 changed since this was proposed",
+      "state": "stale",
+      "links_on_accept": [],
+      "links_more": 0
+    }
+  }
 }

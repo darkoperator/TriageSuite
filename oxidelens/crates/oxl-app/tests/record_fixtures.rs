@@ -694,6 +694,14 @@ struct RecordedRow {
 ///   item as the decision answers it, the proposal and the batch's rows as
 ///   they read after it, and the engine's refusal of accepting and of
 ///   rejecting it again.
+/// - `edited`: Accept and edit, in a case of its own where every item, in
+///   the queue's order, is accepted with the analyst's values `values`
+///   (JSON text): for each item the engine's refusal (anything but an
+///   edit's proposal takes no values), or its decision as `accepted` holds
+///   one, the refusals of deciding it again with the same values.
+/// - `stale`: proposal 1 after the analyst retitled its target, E-1, in a
+///   case of its own: the engine's refusal of accepting it, and the item as
+///   the queue then lists it, stale, with its `stale_reason`.
 fn record_review_queue(
     state: &oxl_app::state::AppState,
     scrub: &Scrub,
@@ -701,7 +709,7 @@ fn record_review_queue(
     relations: &[Value],
 ) {
     use oxl_app::cmd::review as rv;
-    use oxl_engine::{ReviewItem, ReviewKind};
+    use oxl_engine::{ReviewItem, ReviewKind, ReviewRef};
 
     // The agent's case, made by the engine, then opened in the app.
     let open = |name: &str| {
@@ -831,15 +839,81 @@ fn record_review_queue(
     let accepted = decided("agent-accepted", true);
     let rejected = decided("agent-rejected", false);
 
+    // Accept and edit, every item in the queue's order, in a case of its own.
+    let values = json!({ "title": EDITED_PROPOSAL_TITLE }).to_string();
+    open("agent-edited");
+    let edited: Vec<Value> = items
+        .iter()
+        .map(|i| match rv::review_accept(state, &i.item, Some(&values)) {
+            Err(e) => json!({ "item": i.item, "refusal": error(e), "decision": null }),
+            Ok(answer) => {
+                let proposal = (i.item.kind == ReviewKind::Proposal)
+                    .then(|| rv::proposal_show(state, at("proposal"), id_of(i)).unwrap());
+                let accept = rv::review_accept(state, &i.item, Some(&values)).unwrap_err();
+                let reject = rv::review_reject(state, &i.item).unwrap_err();
+                json!({
+                    "item": i.item,
+                    "refusal": null,
+                    "decision": {
+                        "item": i.item, "answer": answer, "proposal": proposal, "batch_rows": null,
+                        "again": { "accept": error(accept), "reject": error(reject) },
+                    },
+                })
+            }
+        })
+        .collect();
+    let took: Vec<&Value> = edited
+        .iter()
+        .filter(|e| e["decision"].is_object())
+        .collect();
+    assert_eq!(took.len(), 1, "only the entry_edit proposal takes values");
+    cmd::case::case_close(state).unwrap();
+
+    // A proposal already stale when the queue is read: the analyst retitles
+    // E-1, and accepting proposal 1 (the agent's title for it) finds it.
+    open("agent-stale");
+    let retitle = r::EntryChanges {
+        title: Some(STALE_ENTRY_TITLE.to_string()),
+        description: None,
+        time: None,
+        tactic: None,
+        technique_ids: None,
+    };
+    r::entry_edit(state, 1, &retitle).unwrap();
+    let first = ReviewRef {
+        kind: ReviewKind::Proposal,
+        id: "1".to_string(),
+    };
+    let refusal = rv::review_accept(state, &first, None).unwrap_err();
+    let now = rv::review_queue(state, at("review"), None, None, 1000, 0).unwrap();
+    let stale_item = now
+        .items
+        .into_iter()
+        .find(|i| i.item == first)
+        .expect("proposal 1 is still in the queue");
+    assert_eq!(stale_item.state, "stale");
+    assert!(stale_item.stale_reason.is_some(), "{stale_item:?}");
+    cmd::case::case_close(state).unwrap();
+
     write(
         scrub,
         "review_queue",
         &json!({
             "queue": queue, "counts": counts, "proposals": proposals, "batches": batches,
             "accepted": accepted, "rejected": rejected,
+            "edited": { "values": values, "items": edited },
+            "stale": { "refusal": error(refusal), "item": stale_item },
         }),
     );
 }
+
+/// The analyst's own title for E-1 when it accepts proposal 1 with edited
+/// values (`review_queue.json`'s `edited`).
+const EDITED_PROPOSAL_TITLE: &str = "RDP logon on WS01 from 203.0.113.7 (svc_backup)";
+
+/// The title the analyst gives E-1 before accepting proposal 1, which makes
+/// it stale (`review_queue.json`'s `stale`).
+const STALE_ENTRY_TITLE: &str = "RDP logon on WS01, checked by the analyst";
 
 /// The entries whose candidates the mock replays (`entry_candidates`),
 /// each in a case of its own with no record in it (so every `existing_id`
