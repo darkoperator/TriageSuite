@@ -19,6 +19,7 @@ import HostsSheet from "../records/HostsSheet";
 import IocsSheet from "../records/IocsSheet";
 import TimelineSheet from "../records/TimelineSheet";
 import Overview from "../overview/Overview";
+import ReviewTab from "../review/ReviewTab";
 import ViewList from "../views/ViewList";
 import { useShell } from "./context";
 import type { Tab } from "./tabs";
@@ -42,6 +43,7 @@ export function TabBody(props: TabBodyProps): ReactNode {
   if (props.tab.kind === "sheet" && props.tab.sheet === "hosts") return <HostsSheet {...props} />;
   if (props.tab.kind === "sheet" && props.tab.sheet === "accounts") return <AccountsSheet {...props} />;
   if (props.tab.kind === "sheet" && props.tab.sheet === "iocs") return <IocsSheet {...props} />;
+  if (props.tab.kind === "review") return <ReviewTab {...props} />;
   if (props.tab.kind === "merged") return <MergedTab tab={props.tab} active={props.active} />;
   if (props.tab.kind === "find") return <FindTab tab={props.tab} active={props.active} />;
   if (props.tab.kind === "sql") {

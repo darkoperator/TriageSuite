@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { groupChip, groupChips } from "../grid/chips";
 import { activate, closeTab, initialTabs, loadTabs, openDataset, openScoped, saveTabs, type Tab } from "./tabs";
 
-const PINNED = ["sheet:timeline", "sheet:hosts", "sheet:accounts", "sheet:iocs"];
+const PINNED = ["sheet:timeline", "sheet:hosts", "sheet:accounts", "sheet:iocs", "review"];
 const seeded = (id: string): Tab => ({
   id, kind: "dataset", relation: "mock_events", title: "mock_events · Security",
   seed: { by: [], state: { relation: "mock_events", chips: [], search: { text: "", regex: false, case_sensitive: false, mode: "filter" }, hosts: [], sort: [], columns: null, highlight: [] } },
@@ -20,8 +20,8 @@ describe("tabs opened from a group", () => {
     const back = loadTabs("c1", ["mock_events"]);
     expect(back.state.tabs.map((t) => t.id)).toEqual(["overview", ...PINNED, "dataset:mock_events", "scoped:a"]);
     expect(back.state.active).toBe("scoped:a");
-    expect(back.state.tabs[6].seed).toEqual(seeded("scoped:a").seed);
-    expect(back.state.tabs[6].title).toBe("mock_events · Security");
+    expect(back.state.tabs[7].seed).toEqual(seeded("scoped:a").seed);
+    expect(back.state.tabs[7].title).toBe("mock_events · Security");
 
     // A seed that is not valid (a chip id outside the alphabet, a relation that no longer exists) is dropped, the rest kept.
     const bad = seeded("scoped:b");
@@ -77,7 +77,7 @@ describe("restoring a seed", () => {
     (t.seed.state as Record<string, unknown>).extra = "junk";
     (t.seed as Record<string, unknown>).other = 1;
     localStorage.setItem("oxl.tabs.v1.c4", JSON.stringify({ v: 1, active: "overview", scroll: {}, tabs: [t] }));
-    const seed = loadTabs("c4", ["mock_events"]).state.tabs[5].seed as unknown as Record<string, unknown>;
+    const seed = loadTabs("c4", ["mock_events"]).state.tabs[6].seed as unknown as Record<string, unknown>;
     expect(seed.other).toBeUndefined();
     expect((seed.state as Record<string, unknown>).extra).toBeUndefined();
   });
@@ -109,7 +109,7 @@ describe("pinned sheet tabs", () => {
 
   it("tabs_restore_after_reopen", () => {
     const SHEETS = ["sheet:timeline", "sheet:hosts", "sheet:accounts", "sheet:iocs"];
-    expect(initialTabs().tabs.map((t) => t.id)).toEqual(["overview", ...SHEETS]);
+    expect(initialTabs().tabs.map((t) => t.id)).toEqual(["overview", ...SHEETS, "review"]);
     let s = openDataset(initialTabs(), "mock_events");
     s = activate(s, "sheet:accounts");
     saveTabs("c5", s, { "sheet:accounts": 40 });
@@ -118,11 +118,12 @@ describe("pinned sheet tabs", () => {
     expect(saved.tabs).toEqual([{ relation: "mock_events" }]);
     expect(saved.active).toBe("sheet:accounts");
     const back = loadTabs("c5", ["mock_events"]);
-    expect(back.state.tabs.map((t) => t.id)).toEqual(["overview", ...SHEETS, "dataset:mock_events"]);
+    expect(back.state.tabs.map((t) => t.id)).toEqual(["overview", ...SHEETS, "review", "dataset:mock_events"]);
     expect(back.state.active).toBe("sheet:accounts");
     expect(back.scroll).toEqual({ "sheet:accounts": 40 });
     // Nothing saved: the pinned tabs are there all the same. Closing one is refused.
-    expect(loadTabs("none", []).state.tabs.map((t) => t.id)).toEqual(["overview", ...SHEETS]);
+    expect(loadTabs("none", []).state.tabs.map((t) => t.id)).toEqual(["overview", ...SHEETS, "review"]);
     expect(closeTab(back.state, "sheet:hosts")).toBe(back.state);
+    expect(closeTab(back.state, "review")).toBe(back.state);
   });
 });

@@ -46,6 +46,14 @@ const TIMELINE_KEYS: KeyLine = [
   ["Del", "remove (keeps evidence rows)"],
 ];
 
+/** The Review tab's keys (`review/ReviewTab.tsx`). */
+const REVIEW_KEYS: KeyLine = [
+  ["↑ ↓", "select"],
+  ["A", "accept"],
+  ["E", "accept and edit"],
+  ["R", "reject"],
+];
+
 /** The Hosts, Accounts and IOCs sheets' keys (`records/RecordSheet.tsx`). */
 const RECORD_KEYS: KeyLine = [
   ["↑ ↓", "select"],
@@ -54,14 +62,15 @@ const RECORD_KEYS: KeyLine = [
 
 /** The keys live on a tab of `kind`, in the order the key strip shows them: only what works there. A grouped grid
  *  (`grouped`) takes the row keys, I, F and K on its focused data row, and none of the flat grid's other cell keys; the Timeline
- *  sheet (`timeline`) has its own, and the record sheets (`sheet`) theirs. */
-export function keyStrip(kind: "overview" | "sheet" | "timeline" | "dataset" | "merged" | "find" | "sql" | "stack" | "grouped" | null): KeyLine {
+ *  sheet (`timeline`) has its own, the record sheets (`sheet`) theirs, and the Review tab (`review`) its own. */
+export function keyStrip(kind: "overview" | "sheet" | "timeline" | "review" | "dataset" | "merged" | "find" | "sql" | "stack" | "grouped" | null): KeyLine {
   if (kind === "sql") return [...SQL_KEYS, ...PANE_KEYS];
   if (kind === "timeline") return [...TIMELINE_KEYS, ...PANE_KEYS];
   if (kind === "dataset") return [...ROW_KEYS, ...CELL_KEYS, ...PANE_KEYS];
   if (kind === "grouped") return [...ROW_KEYS, ...CELL_KEYS.slice(0, 3), ...PANE_KEYS];
   if (kind === "merged") return [...ROW_KEYS, ...PANE_KEYS];
   if (kind === "sheet") return [...RECORD_KEYS, ...PANE_KEYS];
+  if (kind === "review") return [...REVIEW_KEYS, ...PANE_KEYS];
   return PANE_KEYS;
 }
 

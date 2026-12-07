@@ -1,0 +1,40 @@
+/* The Review tab, on the theme tokens only. The agent colour (`.agent-words`) is reserved: it marks what an agent wrote
+   or did (its reasoning, its values, its name), as it does on the agent's mark and the Timeline's `agent · review`. */
+.review-tab { display: flex; flex-direction: column; height: 100%; min-height: 0; font: var(--ui-font); outline: none; }
+.review-kinds { display: flex; gap: 2px; }
+.review-kinds button { background: none; border: 1px solid transparent; border-radius: 4px; padding: 2px 8px; color: var(--text-2); font: inherit; cursor: pointer; }
+.review-kinds button[aria-pressed="true"] { background: var(--raised-2); color: var(--text); border-color: var(--line-strong); }
+.review-count { color: var(--muted); font: var(--cell-font); }
+.review-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 2fr) 3fr; }
+.review-queue { min-height: 0; overflow: auto; border-right: 1px solid var(--line); }
+.review-queue ul { list-style: none; margin: 0; padding: 0; }
+.review-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 10px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font: inherit; cursor: pointer; }
+.review-row:hover { background: var(--row-hover); }
+.review-row-selected, .review-row-selected:hover { background: var(--row-selected); }
+.review-row:focus { outline: 1px solid var(--cell-focus); outline-offset: -1px; }
+.review-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-row-meta { color: var(--muted); font: var(--cell-font); }
+.review-stale-badge { color: var(--text-2); }
+.review-kind { color: var(--accent-text); font: var(--cell-font); }
+.review-detail { min-height: 0; overflow: auto; padding: 10px 14px; }
+.review-item { display: flex; flex-direction: column; gap: 10px; }
+.review-item h2 { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.review-item h3 { margin: 0 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.review-meta { margin: 0; color: var(--muted); }
+.agent-words { color: var(--agent); }
+.review-reason { padding: 8px 10px; background: var(--agent-bg); border-left: 2px solid var(--agent); border-radius: 4px; }
+.review-words { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.review-none { color: var(--muted); }
+.review-reason .review-none { margin: 0; }
+.review-evidence, .review-diff { width: 100%; border-collapse: collapse; font: var(--cell-font); }
+.review-evidence th, .review-diff th { padding: 3px 6px; text-align: left; font: var(--ui-font); font-size: 11px; color: var(--accent-text); border-bottom: 1px solid var(--line); }
+.review-evidence td, .review-diff td { padding: 3px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
+.review-field { color: var(--muted); }
+.review-links ul { margin: 0; padding-left: 18px; font: var(--cell-font); }
+.review-hint { margin: 0; color: var(--muted); }
+.review-stale { margin: 0; color: var(--text-2); }
+.review-refusal { margin: 0; color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.review-editor { display: flex; flex-direction: column; gap: 8px; }
+.review-edit-field { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 11px; }
+.review-edit-field textarea { background: var(--card); color: var(--text); border: 1px solid var(--line-strong); border-radius: 4px; padding: 3px 6px; font: var(--cell-font); resize: vertical; }

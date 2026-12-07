@@ -25,3 +25,15 @@ export function displaySafe(s: string): string {
 export function displaySafeMultiline(s: string): string {
   return s.split(/\r?\n/).map(displaySafe).join("\n");
 }
+
+/**
+ * Untrusted text made safe ([`displaySafeMultiline`], or [`displaySafe`] for one line) and cut to `max` characters
+ * (code points) with an ellipsis: `shown` is what to draw, `whole` the safe text uncut, for a tooltip. The cut is made
+ * on the safe text, so an escape counts at its drawn length and nothing drawn is longer than `max` and the ellipsis.
+ */
+export function clipSafe(s: string, max: number, multiline = false): { shown: string; whole: string; cut: boolean } {
+  const whole = multiline ? displaySafeMultiline(s) : displaySafe(s);
+  const chars = [...whole];
+  if (chars.length <= max) return { shown: whole, whole, cut: false };
+  return { shown: chars.slice(0, max).join("") + "…", whole, cut: true };
+}

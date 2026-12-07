@@ -32,7 +32,7 @@ export const sheetTabId = (kind: SheetKind) => `sheet:${kind}`;
 
 export interface Tab {
   id: string;
-  kind: "overview" | "sheet" | "dataset" | "merged" | "find" | "sql" | "stack";
+  kind: "overview" | "sheet" | "review" | "dataset" | "merged" | "find" | "sql" | "stack";
   /** A pinned case sheet: which one. It is never saved (the sheets always exist) and never closed. */
   sheet?: SheetKind;
   /** The relation a dataset tab shows; `null` for the Overview. */
@@ -71,7 +71,7 @@ export interface SqlOpening {
 }
 
 export interface TabsState {
-  /** The Overview, the four pinned case sheets, then dataset tabs in the order they were opened. */
+  /** The Overview, the four pinned case sheets, the Review tab, then dataset tabs in the order they were opened. */
   tabs: Tab[];
   active: string;
 }
@@ -82,10 +82,14 @@ const OVERVIEW: Tab = { id: OVERVIEW_ID, kind: "overview", relation: null };
 export const storageKey = (caseId: string) => `oxl.tabs.v1.${caseId}`;
 export const datasetTabId = (relation: string) => `dataset:${relation}`;
 
-const PINNED: Tab[] = SHEETS.map((s) => ({ id: sheetTabId(s.kind), kind: "sheet", relation: null, sheet: s.kind }));
+/** The Review tab (rulings S6–S8), pinned after the sheets; it titles itself `Review · n` once the queue is counted. */
+export const REVIEW_ID = "review";
+const REVIEW: Tab = { id: REVIEW_ID, kind: "review", relation: null, title: "Review" };
 
-/** The Overview and the sheets stay open for good. */
-export const isPinned = (t: Tab): boolean => t.kind === "overview" || t.kind === "sheet";
+const PINNED: Tab[] = [...SHEETS.map((s): Tab => ({ id: sheetTabId(s.kind), kind: "sheet", relation: null, sheet: s.kind })), REVIEW];
+
+/** The Overview, the sheets and the Review tab stay open for good. */
+export const isPinned = (t: Tab): boolean => t.kind === "overview" || t.kind === "sheet" || t.kind === "review";
 
 export const initialTabs = (): TabsState => ({ tabs: [OVERVIEW, ...PINNED], active: OVERVIEW_ID });
 
@@ -121,7 +125,7 @@ export function activate(s: TabsState, id: string): TabsState {
   return s.tabs.some((t) => t.id === id) ? { ...s, active: id } : s;
 }
 
-/** Closes a dataset tab (the Overview and the sheets stay); the active tab becomes its left neighbour when it was the one closed. */
+/** Closes a dataset tab (the pinned tabs stay); the active tab becomes its left neighbour when it was the one closed. */
 export function closeTab(s: TabsState, id: string): TabsState {
   const ix = s.tabs.findIndex((t) => t.id === id);
   if (ix < 0 || isPinned(s.tabs[ix])) return s;

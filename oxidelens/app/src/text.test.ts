@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displaySafe, displaySafeMultiline } from "./text";
+import { clipSafe, displaySafe, displaySafeMultiline } from "./text";
 
 describe("displaySafe", () => {
   it("escapes the bidi override, the zero-width joiner, BEL and the BOM", () => {
@@ -34,5 +34,21 @@ describe("displaySafe", () => {
 describe("displaySafeMultiline", () => {
   it("keeps line breaks and escapes everything else", () => {
     expect(displaySafeMultiline("a\r\nb\nc‮d\u0007")).toBe("a\nb\nc\\u{202E}d\\u{0007}");
+  });
+});
+
+describe("clipSafe", () => {
+  it("cuts the safe text, not the raw one, at the character count given", () => {
+    const raw = "\u202E" + "y".repeat(20);
+    const c = clipSafe(raw, 10);
+    expect(c.cut).toBe(true);
+    expect(c.shown).toBe("\\u{202E}yy…");
+    expect(c.whole).toBe("\\u{202E}" + "y".repeat(20));
+    expect(clipSafe("short", 10)).toEqual({ shown: "short", whole: "short", cut: false });
+  });
+
+  it("keeps line breaks when multiline, escapes them otherwise", () => {
+    expect(clipSafe("a\nb", 10, true).shown).toBe("a\nb");
+    expect(clipSafe("a\nb", 10).shown).toBe("a\\u{000A}b");
   });
 });

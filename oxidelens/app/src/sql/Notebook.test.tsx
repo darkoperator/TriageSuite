@@ -47,7 +47,9 @@ const panel = () => screen.getByRole("tabpanel", { name: /^SQL/ });
 async function openSql(user: User) {
   await user.click(screen.getByRole("button", { name: "SQL" }));
   await screen.findByRole("tab", { name: "SQL", selected: true });
-  await waitFor(() => expect(panel().querySelector(".cm-content")).toHaveFocus());
+  // The SQL tab is a lazy chunk (CodeMirror): the file's first import of it can outlast `waitFor`'s 1 s default while
+  // the rest of the suite runs beside it.
+  await waitFor(() => expect(panel().querySelector(".cm-content")).toHaveFocus(), { timeout: 5000 });
   await waitFor(() => expect(caseItems().length).toBeGreaterThan(0));
 }
 const editor = () => EditorView.findFromDOM(panel().querySelector(".cm-editor") as HTMLElement)!;
