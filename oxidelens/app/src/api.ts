@@ -479,11 +479,15 @@ export const reviewQueue = (
 export const reviewCounts = (slot: string, queryId = newQueryId()) =>
   call<CommandResult["review_counts"]>("review_counts", { queryId, slot } satisfies Args<"review_counts">);
 /**
- * Accepts an item as the analyst; for an edit's proposal, `editedAfter` is the analyst's own values (Accept and edit).
- * The item as it now is. A write: `case-changed` names `entries`, `marks`, `records` and `review`.
+ * Accepts an item as the analyst; for an edit's proposal, `editedAfter` is the analyst's own values (Accept and edit),
+ * sent as JSON text, which the backend refuses `invalid` past 128 KiB before it parses it. The item as it now is. A
+ * write: `case-changed` names `entries`, `marks`, `records` and `review`.
  */
 export const reviewAccept = (item: ReviewRef, editedAfter: JsonValue | null = null) =>
-  call<CommandResult["review_accept"]>("review_accept", { item, editedAfter } satisfies Args<"review_accept">);
+  call<CommandResult["review_accept"]>(
+    "review_accept",
+    { item, editedAfter: editedAfter === null ? null : JSON.stringify(editedAfter) } satisfies Args<"review_accept">,
+  );
 /** Rejects an item as the analyst: an entry or record deleted, a batch's marks cleared, a proposal not applied. */
 export const reviewReject = (item: ReviewRef) =>
   call<CommandResult["review_reject"]>("review_reject", { item } satisfies Args<"review_reject">);

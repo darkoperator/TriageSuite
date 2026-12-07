@@ -5,8 +5,8 @@
 //
 // What it does NOT do: it holds no rule. A decision answers what the engine answered when that item was decided in a
 // case where every item was decided the same way, in the queue's order, whatever was decided here before it (the
-// engine would find a proposal stale after its target changed; the mock does not). Accept and edit's values are not
-// applied: the proposal reads as the engine's plain accept left it, which keeps the agent's words either way. The
+// engine would find a proposal stale after its target changed; the mock does not). Accept and edit's values (JSON text,
+// which the app bounds and parses) are neither checked nor applied: the proposal reads as the engine's plain accept left it, which keeps the agent's words either way. The
 // queue's entries and records are the agent's case's, not the mock's own case record (`records.ts`); a batch's rows
 // are rows of the recorded relations, the ones the engine marked.
 import type { Listing } from "../contract/generated/Listing";

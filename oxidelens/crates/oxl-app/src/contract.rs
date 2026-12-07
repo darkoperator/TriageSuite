@@ -593,7 +593,7 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         read!(c, review_counts() -> ReviewCounts),
         cmd!(
             c,
-            review_accept(item: ReviewRef, editedAfter: Option<serde_json::Value>) -> ReviewItem
+            review_accept(item: ReviewRef, editedAfter: Option<String>) -> ReviewItem
         ),
         cmd!(c, review_reject(item: ReviewRef) -> ReviewItem),
         read!(c, proposal_show(id: i64) -> Proposal),

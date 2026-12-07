@@ -208,7 +208,7 @@ fn sample(cmd: &str, arg: &str, dir: &Path) -> Value {
         "kind" if cmd == "review_queue" => json!("proposal"),
         "agent" => json!("claude"),
         "item" => json!({ "kind": "entry", "id": "E-1" }),
-        "editedAfter" => json!({ "title": "sample" }),
+        "editedAfter" => json!(r#"{"title":"sample"}"#),
         "kind" if record => json!("host"),
         "query" if record => json!({ "kind": "ioc", "ioc_type": null, "tool": null, "text": null }),
         "query" => {

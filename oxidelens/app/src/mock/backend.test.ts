@@ -1119,7 +1119,7 @@ describe("the review queue", () => {
     expect(changed).toHaveLength(1);
 
     const proposal = { kind: "proposal" as const, id: "1" };
-    const accepted = await mockCall<ReviewItem>("review_accept", { item: proposal, editedAfter: { title: "x" } });
+    const accepted = await mockCall<ReviewItem>("review_accept", { item: proposal, editedAfter: '{"title":"x"}' });
     expect(accepted.state).toBe("accepted");
     expect((await mockCall<Proposal>("proposal_show", { ...q("p"), id: 1 })).state).toBe("accepted");
     expect(await rejection(mockCall("review_accept", { item: { kind: "entry", id: "E-9" }, editedAfter: null }))).toMatchObject({

@@ -39,7 +39,6 @@ import type { IocType } from "./IocType";
 import type { IocTypeCount } from "./IocTypeCount";
 import type { JobFinished } from "./JobFinished";
 import type { JobStarted } from "./JobStarted";
-import type { JsonValue } from "./serde_json/JsonValue";
 import type { Listing } from "./Listing";
 import type { LoadReport } from "./LoadReport";
 import type { LogonSummary } from "./LogonSummary";
@@ -307,7 +306,7 @@ export type CommandArgs = {
   query_cancel: { queryIds: Array<string> };
   review_queue: { queryId: string; slot: string; kind?: ReviewKind | null; agent?: string | null; limit: number; offset: number };
   review_counts: { queryId: string; slot: string };
-  review_accept: { item: ReviewRef; editedAfter?: JsonValue | null };
+  review_accept: { item: ReviewRef; editedAfter?: string | null };
   review_reject: { item: ReviewRef };
   proposal_show: { queryId: string; slot: string; id: number };
   batch_rows: { queryId: string; slot: string; id: number; limit: number; offset: number };

@@ -14,7 +14,7 @@ mod notebook;
 mod overview;
 mod read;
 mod record;
-mod review;
+pub(crate) mod review;
 mod skill;
 
 use crate::args::{

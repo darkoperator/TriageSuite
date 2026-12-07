@@ -15,6 +15,7 @@
 use super::At;
 use crate::error::CmdError;
 use crate::state::AppState;
+use oxl_cli::MAX_EDITED_BYTES;
 use oxl_engine::{Listing, Proposal, ReviewCounts, ReviewItem, ReviewKind, ReviewRef};
 
 /// What deciding a review item touches, as `case-changed` names it.
@@ -42,17 +43,34 @@ pub fn review_counts(state: &AppState, at: At<'_>) -> Result<ReviewCounts, CmdEr
 }
 
 /// Accept review item `item` as the analyst; `edited_after`, for an edit's
-/// proposal, the analyst's own values (Accept and edit). The item as it now
-/// is (`review_accept`).
+/// proposal, the analyst's own values (Accept and edit) as JSON text. The
+/// item as it now is (`review_accept`).
+///
+/// `invalid` for edited values over `MAX_EDITED_BYTES` or not JSON, before
+/// anything is written.
 pub fn review_accept(
     state: &AppState,
     item: &ReviewRef,
-    edited_after: Option<serde_json::Value>,
+    edited_after: Option<&str>,
 ) -> Result<ReviewItem, CmdError> {
+    let edited_after = edited_after.map(parse_edited).transpose()?;
     let actor = state.actor();
     state.write(DECIDE, |c| {
         oxl_engine::review_accept(c, item, edited_after, &actor)
     })
+}
+
+/// Edited values as JSON: the text's size is checked first, at the CLI's
+/// own `--edited` limit, so oversize input is never parsed.
+fn parse_edited(text: &str) -> Result<serde_json::Value, CmdError> {
+    if text.len() > MAX_EDITED_BYTES {
+        return Err(CmdError::invalid(format!(
+            "edited values are at most {MAX_EDITED_BYTES} bytes, not {}",
+            text.len()
+        )));
+    }
+    serde_json::from_str(text)
+        .map_err(|e| CmdError::invalid(format!("edited values are not JSON: {e}")))
 }
 
 /// Reject review item `item` as the analyst. The item as it now is
@@ -116,9 +134,9 @@ pub mod commands {
     pub fn review_accept(
         app: State<'_, AppState>,
         item: ReviewRef,
-        edited_after: Option<serde_json::Value>,
+        edited_after: Option<String>,
     ) -> Result<ReviewItem, CmdError> {
-        super::review_accept(&app, &item, edited_after)
+        super::review_accept(&app, &item, edited_after.as_deref())
     }
 
     #[tauri::command(async)]

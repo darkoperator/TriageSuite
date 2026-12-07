@@ -28,9 +28,17 @@ struct Open {
 
 /// `agent_case`, made by the engine, then opened in a new app state.
 fn open() -> Open {
+    open_with(|_| {})
+}
+
+/// `agent_case` with `more` done to it by the engine, then opened in a new
+/// app state.
+fn open_with(more: impl FnOnce(&mut oxl_engine::Case)) -> Open {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("t.case.duckdb");
-    drop(oxl_fixtures::agent_case(dir.path()));
+    let mut made = oxl_fixtures::agent_case(dir.path());
+    more(&mut made);
+    drop(made);
     let (events, state) = state();
     case::case_open(&state, &path).unwrap();
     events.clear();
@@ -39,6 +47,24 @@ fn open() -> Open {
         events,
         state,
     }
+}
+
+/// The counts as `(entries, records, batches, proposals, total)`, checked
+/// against the queue's own items of each kind.
+fn counts(o: &Open) -> (u64, u64, u64, u64, u64) {
+    let c = rv::review_counts(&o.state, at("review:counts")).unwrap();
+    let page = rv::review_queue(&o.state, at("review"), None, None, 1000, 0).unwrap();
+    let of = |kind: ReviewKind| page.items.iter().filter(|i| i.item.kind == kind).count() as u64;
+    let listed = (
+        of(ReviewKind::Entry),
+        of(ReviewKind::Record),
+        of(ReviewKind::Batch),
+        of(ReviewKind::Proposal),
+        page.items.len() as u64,
+    );
+    let counted = (c.entries, c.records, c.batches, c.proposals, c.total);
+    assert_eq!(counted, listed, "the counts are the queue's");
+    counted
 }
 
 fn at(slot: &str) -> At<'_> {
@@ -192,16 +218,88 @@ fn a_decision_is_a_write_that_tells_the_window_what_it_can_touch() {
     assert!(changed(&o.events).is_empty());
 }
 
+/// Each count is its own kind's: with one more agent IOC and two more mark
+/// batches, then the entry rejected and a proposal accepted, every count
+/// differs from every other.
+#[test]
+fn each_count_counts_its_own_kind() {
+    let o = open_with(|c| {
+        let agent = oxl_engine::Actor::Agent("claude".into());
+        oxl_engine::upsert_ioc(
+            c,
+            &oxl_engine::IocSpec {
+                id: None,
+                ioc_type: oxl_engine::IocType::Ip,
+                value: "198.51.100.9".to_string(),
+                tool: None,
+                attack_ids: Vec::new(),
+                note: String::new(),
+            },
+            &agent,
+            None,
+        )
+        .and_then(oxl_engine::Outcome::applied)
+        .unwrap();
+        for k in 0..2 {
+            let row = c
+                .scalar_i64(&format!(
+                    "SELECT _ox_row FROM evtxtriage_events WHERE _triage_host = 'SRV01'                      ORDER BY _ox_row LIMIT 1 OFFSET {k}"
+                ))
+                .unwrap();
+            let marked = oxl_engine::mark_set_with_reason(c, &[row], None, &agent).unwrap();
+            assert!(marked.iter().all(|m| m.done), "{marked:?}");
+        }
+    });
+    assert_eq!(counts(&o), (1, 2, 3, 2, 8));
+    rv::review_reject(&o.state, &item(ReviewKind::Entry, "E-2")).unwrap();
+    rv::review_accept(&o.state, &item(ReviewKind::Proposal, "1"), None).unwrap();
+    assert_eq!(counts(&o), (0, 2, 3, 1, 6));
+    rv::review_accept(&o.state, &item(ReviewKind::Batch, "1"), None).unwrap();
+    rv::review_reject(&o.state, &item(ReviewKind::Record, "I-1")).unwrap();
+    rv::review_reject(&o.state, &item(ReviewKind::Proposal, "2")).unwrap();
+    assert_eq!(counts(&o), (0, 1, 2, 0, 3));
+}
+
+/// The analyst's edited values are bounded before they are parsed, at the
+/// CLI's own `--edited` limit: exactly the limit is taken, one byte more is
+/// `invalid`, and nothing is written or announced.
+#[test]
+fn edited_values_are_bounded_before_they_are_parsed() {
+    let max = oxl_cli::MAX_EDITED_BYTES;
+    let padded = |len: usize| {
+        let mut text = r#"{"title":"Edited title"}"#.to_string();
+        text.push_str(&" ".repeat(len - text.len()));
+        text
+    };
+    let proposal = item(ReviewKind::Proposal, "1");
+
+    let o = open();
+    let over = rv::review_accept(&o.state, &proposal, Some(&padded(max + 1))).unwrap_err();
+    assert_eq!(over.code, "invalid");
+    assert!(over.message.contains(&max.to_string()), "{}", over.message);
+    assert!(changed(&o.events).is_empty());
+    let shown = rv::proposal_show(&o.state, at("review:proposal"), 1).unwrap();
+    assert_eq!(shown.state, ProposalState::Open);
+    let entry = record::entry_get(&o.state, at("entry"), 1).unwrap();
+    assert_eq!(entry.title, oxl_fixtures::ANALYST_ENTRY_TITLE);
+
+    let bad = rv::review_accept(&o.state, &proposal, Some("{"));
+    assert_eq!(bad.unwrap_err().code, "invalid");
+    assert!(changed(&o.events).is_empty());
+
+    let done = rv::review_accept(&o.state, &proposal, Some(&padded(max))).unwrap();
+    assert_eq!(done.state, "accepted");
+    let entry = record::entry_get(&o.state, at("entry"), 1).unwrap();
+    assert_eq!(entry.title, "Edited title");
+    assert_eq!(changed(&o.events), vec![DECIDED.map(String::from).to_vec()]);
+}
+
 #[test]
 fn accept_and_edit_applies_the_analysts_values() {
     let o = open();
-    let edited = json!({ "title": "RDP logon on WS01, checked" });
-    let done = rv::review_accept(
-        &o.state,
-        &item(ReviewKind::Proposal, "1"),
-        Some(edited.clone()),
-    )
-    .unwrap();
+    let edited = json!({ "title": "RDP logon on WS01, checked" }).to_string();
+    let done =
+        rv::review_accept(&o.state, &item(ReviewKind::Proposal, "1"), Some(&edited)).unwrap();
     assert_eq!(done.state, "accepted");
     let entry = record::entry_get(&o.state, at("entry"), 1).unwrap();
     assert_eq!(entry.title, "RDP logon on WS01, checked");
@@ -214,7 +312,7 @@ fn accept_and_edit_applies_the_analysts_values() {
     );
 
     // Edited values are for a proposal only.
-    let wrong = rv::review_accept(&o.state, &item(ReviewKind::Record, "I-1"), Some(edited));
+    let wrong = rv::review_accept(&o.state, &item(ReviewKind::Record, "I-1"), Some(&edited));
     assert_eq!(wrong.unwrap_err().code, "invalid");
 }
 

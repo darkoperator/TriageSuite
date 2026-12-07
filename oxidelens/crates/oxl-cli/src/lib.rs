@@ -16,6 +16,7 @@ use serde_json::Value;
 use std::ffi::OsString;
 use std::io::{self, Write};
 
+pub use cmd::review::MAX_EDITED_BYTES;
 pub use cmd::{CaseAccess, HeldCase};
 
 /// The `case-changed` kinds write command `command` tells the window it

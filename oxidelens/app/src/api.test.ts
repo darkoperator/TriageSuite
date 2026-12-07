@@ -122,7 +122,7 @@ describe("the typed wrappers", () => {
       ["review_counts", { queryId: "r2", slot: "review:counts" }],
       ["proposal_show", { queryId: "r3", slot: "review:proposal", id: 1 }],
       ["batch_rows", { queryId: "r4", slot: "review:batch", id: 1, limit: 10, offset: 0 }],
-      ["review_accept", { item: { kind: "proposal", id: "1" }, editedAfter: { title: "x" } }],
+      ["review_accept", { item: { kind: "proposal", id: "1" }, editedAfter: '{"title":"x"}' }],
       ["review_reject", { item: { kind: "proposal", id: "2" } }],
     ]);
   });
