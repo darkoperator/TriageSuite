@@ -251,7 +251,7 @@ COMMENT ON TABLE ox.history IS 'Append-only log of every change to the case; not
 COMMENT ON COLUMN ox.history.id IS 'Entry id, from ox.history_seq; increases with time.';
 COMMENT ON COLUMN ox.history."at" IS 'When the change was made (UTC text).';
 COMMENT ON COLUMN ox.history."by" IS 'Who made it (actor label).';
-COMMENT ON COLUMN ox.history.target_kind IS 'source, relation, row_mark, row_tag, note, case, saved_view, entry, evidence, host, account, ioc, link or notebook_query.';
+COMMENT ON COLUMN ox.history.target_kind IS 'source, relation, row_mark, row_tag, note, case, saved_view, entry, evidence, host, account, ioc, link, notebook_query or agent_batch.';
 COMMENT ON COLUMN ox.history.target_id IS 'The changed object''s id, as text.';
 COMMENT ON COLUMN ox.history.action IS 'What was done, for example source_load or mark_set.';
 COMMENT ON COLUMN ox.history.before_json IS 'The object before the change, as JSON; NULL when it did not exist.';

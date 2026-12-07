@@ -77,3 +77,6 @@ COMMENT ON COLUMN ox.agent_batch.rows IS 'How many rows the call marked. The mar
 COMMENT ON COLUMN ox.agent_batch.state IS 'open (to decide), accepted or rejected.';
 COMMENT ON COLUMN ox.agent_batch.decided_by IS 'The analyst who accepted or rejected it (actor label); NULL while open.';
 COMMENT ON COLUMN ox.agent_batch.decided_at IS 'When it was decided (UTC text); NULL while open.';
+
+-- A batch's creation and decision are history rows of their own.
+COMMENT ON COLUMN ox.history.target_kind IS 'source, relation, row_mark, row_tag, note, case, saved_view, entry, evidence, host, account, ioc, link, notebook_query or agent_batch.';

@@ -75,7 +75,7 @@ use crate::case::Case;
 use crate::error::{EngineError, Result};
 
 /// The first case format with the record tables.
-const RECORD_FORMAT: u32 = 3;
+pub(crate) const RECORD_FORMAT: u32 = 3;
 
 /// The fourteen ATT&CK Enterprise tactics, by name, in the matrix's order
 /// (TA0043 Reconnaissance through TA0040 Impact), as

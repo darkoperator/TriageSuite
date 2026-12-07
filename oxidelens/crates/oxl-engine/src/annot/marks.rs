@@ -26,7 +26,8 @@ use crate::case::Case;
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
 use crate::query::{check_offset, read_mark, MarkState};
-use crate::record::{detach_there, has_records, holders, marks_relation, Holder};
+use crate::record::{detach_there, has_records, holders, marks_relation, Holder, RECORD_FORMAT};
+use crate::review::REVIEW_FORMAT;
 use crate::time::now_iso;
 use duckdb::types::Value as SqlValue;
 use duckdb::{params_from_iter, Connection};
@@ -59,14 +60,21 @@ pub(super) struct Mark {
     pub mark: String,
     pub marked_by: String,
     pub marked_at: String,
+    /// The agent batch the mark was set in, where the writer knows it: a
+    /// mark set by an agent's call. A mark read back leaves it `None`.
+    pub batch_id: Option<i64>,
 }
 
 impl Mark {
     fn json(&self, row_id: i64) -> serde_json::Value {
-        serde_json::json!({
+        let mut json = serde_json::json!({
             "row_id": row_id, "mark": self.mark,
             "marked_by": self.marked_by, "marked_at": self.marked_at,
-        })
+        });
+        if let (Some(batch), Some(fields)) = (self.batch_id, json.as_object_mut()) {
+            fields.insert("batch_id".to_string(), batch.into());
+        }
+        json
     }
 }
 
@@ -78,15 +86,32 @@ impl Mark {
 /// given more than once is one row, with one outcome, at its first place.
 /// `Invalid` for an empty list; `Refused` for an agent passing more than
 /// `AGENT_ROWS_PER_CALL` distinct rows.
+///
+/// This is mark set with no reason: an agent's call is one batch for the
+/// analyst to decide (`review::mark_set_with_reason`).
 pub fn mark_suspicious(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<RowOutcome>> {
-    let rows = &check_batch(rows, actor)?;
-    let at = now_iso();
-    let records = has_records(case);
-    let tx = case.conn_mut().transaction()?;
-    let mut batch = MarkBatch::new(&tx, rows, actor, &at, records)?;
+    crate::review::mark_set_with_reason(case, rows, None, actor)
+}
+
+/// Mark each of `rows` (already through `check_batch`) suspicious in the
+/// caller's transaction, stamped `at`, as `mark_suspicious` decides each.
+/// Once every row is decided and before anything is written,
+/// `open_batch(conn, set)` is told how many marks the call sets and returns
+/// the agent batch they carry, if any: the marks set are written with its
+/// id. `format` is the case's: a case below format 5 has no batches.
+pub(crate) fn mark_rows(
+    conn: &Connection,
+    rows: &[i64],
+    actor: &Actor,
+    at: &str,
+    format: u32,
+    open_batch: impl FnOnce(&Connection, u64) -> Result<Option<i64>>,
+) -> Result<Vec<RowOutcome>> {
+    let mut batch = MarkBatch::new(conn, rows, actor, at, format)?;
     let out = rows.iter().map(|&row| batch.mark(row)).collect();
-    batch.write()?;
-    tx.commit()?;
+    let set = u64::try_from(batch.inserts.len()).unwrap_or(u64::MAX);
+    let batch_id = open_batch(conn, set)?;
+    batch.write(batch_id)?;
     Ok(out)
 }
 
@@ -99,11 +124,11 @@ pub fn mark_suspicious(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<V
 pub fn clear_suspicious(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<RowOutcome>> {
     let rows = &check_batch(rows, actor)?;
     let at = now_iso();
-    let records = has_records(case);
+    let format = case.format();
     let tx = case.conn_mut().transaction()?;
-    let mut batch = MarkBatch::new(&tx, rows, actor, &at, records)?;
+    let mut batch = MarkBatch::new(&tx, rows, actor, &at, format)?;
     let out = rows.iter().map(|&row| batch.clear(row)).collect();
-    batch.write()?;
+    batch.write(None)?;
     tx.commit()?;
     Ok(out)
 }
@@ -115,6 +140,8 @@ struct MarkBatch<'a> {
     conn: &'a Connection,
     actor: &'a Actor,
     at: &'a str,
+    /// The case has `ox.row_mark.batch_id` (format 5).
+    batches: bool,
     located: HashMap<i64, LocatedRow>,
     /// The entry each row that is evidence takes its derived mark from.
     held: HashMap<i64, Holder>,
@@ -127,21 +154,22 @@ struct MarkBatch<'a> {
 }
 
 impl<'a> MarkBatch<'a> {
-    /// `records`: the case has entries (format 3), so a row may be
-    /// evidence.
+    /// `format`: the case's. From format 3 it has entries, so a row may be
+    /// evidence; from format 5 a mark may carry a batch.
     fn new(
         conn: &'a Connection,
         rows: &[i64],
         actor: &'a Actor,
         at: &'a str,
-        records: bool,
+        format: u32,
     ) -> Result<Self> {
         Ok(MarkBatch {
             conn,
             actor,
             at,
+            batches: format >= REVIEW_FORMAT,
             located: locate_rows(conn, rows)?,
-            held: if records {
+            held: if format >= RECORD_FORMAT {
                 holders(conn, rows)?
             } else {
                 HashMap::new()
@@ -174,6 +202,7 @@ impl<'a> MarkBatch<'a> {
             mark: MarkState::Suspicious.as_str().to_string(),
             marked_by: self.actor.label(),
             marked_at: self.at.to_string(),
+            batch_id: None,
         };
         let Some(existing) = self.marked.get(&row).cloned() else {
             self.history
@@ -233,8 +262,23 @@ impl<'a> MarkBatch<'a> {
         RowOutcome::changed(row)
     }
 
-    /// Write every change the batch decided, and its history.
-    fn write(self) -> Result<()> {
+    /// Write every change the batch decided, and its history. The marks it
+    /// sets carry `batch_id`; one it takes over leaves its batch, as an
+    /// analyst's mark has none.
+    fn write(mut self, batch_id: Option<i64>) -> Result<()> {
+        if let Some(batch) = batch_id {
+            for (_, mark) in &mut self.inserts {
+                mark.batch_id = Some(batch);
+            }
+            for change in &mut self.history {
+                if change.action != "mark_set" {
+                    continue;
+                }
+                if let Some(fields) = change.after.as_mut().and_then(|a| a.as_object_mut()) {
+                    fields.insert("batch_id".to_string(), batch.into());
+                }
+            }
+        }
         let conn = self.conn;
         per_id_chunk(
             conn,
@@ -242,34 +286,53 @@ impl<'a> MarkBatch<'a> {
             &[],
             &self.clears,
         )?;
-        let values = |marks: &[(i64, Mark)]| -> Vec<Vec<SqlValue>> {
+        let batches = self.batches;
+        let values = |marks: &[(i64, Mark)], with_batch: bool| -> Vec<Vec<SqlValue>> {
             marks
                 .iter()
                 .map(|(row, m)| {
-                    vec![
+                    let mut values = vec![
                         SqlValue::BigInt(*row),
                         SqlValue::Text(m.mark.clone()),
                         SqlValue::Text(m.marked_by.clone()),
                         SqlValue::Text(m.marked_at.clone()),
-                    ]
+                    ];
+                    if with_batch {
+                        values.push(m.batch_id.map_or(SqlValue::Null, SqlValue::BigInt));
+                    }
+                    values
                 })
                 .collect()
         };
+        // A take-over makes the mark the analyst's, which has no batch.
+        let leave_batch = if batches { ", batch_id = NULL" } else { "" };
         write_rows(
             conn,
-            "UPDATE ox.row_mark AS m \
-             SET mark = v.mark, marked_by = v.marked_by, marked_at = v.marked_at \
-             FROM (VALUES {values}) AS v(row_id, mark, marked_by, marked_at) \
-             WHERE m.row_id = v.row_id",
+            &format!(
+                "UPDATE ox.row_mark AS m \
+                 SET mark = v.mark, marked_by = v.marked_by, marked_at = v.marked_at{leave_batch} \
+                 FROM (VALUES {{values}}) AS v(row_id, mark, marked_by, marked_at) \
+                 WHERE m.row_id = v.row_id"
+            ),
             "(CAST(? AS BIGINT), CAST(? AS VARCHAR), CAST(? AS VARCHAR), CAST(? AS VARCHAR))",
-            &values(&self.take_overs),
+            &values(&self.take_overs, false),
         )?;
-        write_rows(
-            conn,
-            "INSERT INTO ox.row_mark (row_id, mark, marked_by, marked_at) VALUES {values}",
-            "(?, ?, ?, ?)",
-            &values(&self.inserts),
-        )?;
+        if batches {
+            write_rows(
+                conn,
+                "INSERT INTO ox.row_mark (row_id, mark, marked_by, marked_at, batch_id) \
+                 VALUES {values}",
+                "(?, ?, ?, ?, CAST(? AS BIGINT))",
+                &values(&self.inserts, true),
+            )?;
+        } else {
+            write_rows(
+                conn,
+                "INSERT INTO ox.row_mark (row_id, mark, marked_by, marked_at) VALUES {values}",
+                "(?, ?, ?, ?)",
+                &values(&self.inserts, false),
+            )?;
+        }
         record_all(conn, self.actor, self.at, self.history)
     }
 }
@@ -304,6 +367,43 @@ pub(crate) fn clear_where_allowed(
         .collect())
 }
 
+/// Clear, in the caller's transaction, every mark of agent batch `batch`
+/// that `owner` (the batch's agent, as a label) still holds: one an
+/// analyst took over has left the batch, and one the agent cleared is gone.
+/// Returns the history of each clear, by row, as `clear_suspicious` writes
+/// it, for the caller to record with the rest of its change.
+pub(crate) fn clear_batch(
+    conn: &Connection,
+    batch: i64,
+    owner: &str,
+) -> Result<Vec<Change<'static>>> {
+    let held: Vec<(i64, Mark)> = conn
+        .prepare(
+            "SELECT row_id, mark, marked_by, marked_at FROM ox.row_mark \
+             WHERE batch_id = ? AND marked_by = ? ORDER BY row_id",
+        )?
+        .query_map(duckdb::params![batch, owner], |r| {
+            Ok((
+                r.get(0)?,
+                Mark {
+                    mark: r.get(1)?,
+                    marked_by: r.get(2)?,
+                    marked_at: r.get(3)?,
+                    batch_id: Some(batch),
+                },
+            ))
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    conn.execute(
+        "DELETE FROM ox.row_mark WHERE batch_id = ? AND marked_by = ?",
+        duckdb::params![batch, owner],
+    )?;
+    Ok(held
+        .iter()
+        .map(|(row, mark)| change(*row, "mark_clear", Some(mark), None))
+        .collect())
+}
+
 /// The mark on each of `rows` that has one: its earliest, should a row
 /// carry more than one. Every reader of one row's mark goes through here.
 pub(super) fn marks_on(conn: &Connection, rows: &[i64]) -> Result<HashMap<i64, Mark>> {
@@ -322,6 +422,7 @@ pub(super) fn marks_on(conn: &Connection, rows: &[i64]) -> Result<HashMap<i64, M
                     mark: r.get(1)?,
                     marked_by: r.get(2)?,
                     marked_at: r.get(3)?,
+                    batch_id: None,
                 },
             ))
         })?;

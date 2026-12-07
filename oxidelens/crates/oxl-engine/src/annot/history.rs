@@ -13,7 +13,7 @@ use duckdb::{params, params_from_iter, Connection};
 
 /// Every target kind a history row names (ruling R2), as the comment on
 /// `ox.history.target_kind` lists them.
-const TARGET_KINDS: [&str; 14] = [
+const TARGET_KINDS: [&str; 15] = [
     "source",
     "relation",
     "row_mark",
@@ -28,6 +28,7 @@ const TARGET_KINDS: [&str; 14] = [
     "ioc",
     "link",
     "notebook_query",
+    "agent_batch",
 ];
 
 #[derive(Debug, Clone, serde::Serialize)]

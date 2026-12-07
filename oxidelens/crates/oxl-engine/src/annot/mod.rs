@@ -22,7 +22,7 @@ mod tags;
 pub use counts::{mark_counts, MarkCounts, RelationMarks};
 pub use history::{history, HistoryRow};
 pub(crate) use history::{record, record_all, Change};
-pub(crate) use marks::clear_where_allowed;
+pub(crate) use marks::{clear_batch, clear_where_allowed, mark_rows};
 pub use marks::{clear_suspicious, mark_suspicious, marks, MarkedRow};
 pub use notes::{add_note, delete_note, notes, Note, MAX_NOTE};
 pub use row::{row_detail, row_place, RowDetail, RowPlace, RowStanding};

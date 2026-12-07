@@ -19,6 +19,7 @@ pub mod notebook;
 pub mod overview;
 pub mod query;
 pub mod record;
+pub mod review;
 pub mod search;
 pub mod time;
 #[cfg(feature = "ts")]
@@ -99,6 +100,10 @@ pub use record::{
     export_timeline_csv_paused, export_workbook_before_rename, export_workbook_on_evidence,
     export_workbook_paused, ioc_sightings_paused, take_evidence_statements,
     take_largest_evidence_read,
+};
+pub use review::{
+    batch_accept, batch_list, batch_reject, batch_rows, mark_set_with_reason, AgentBatch,
+    BatchState,
 };
 pub use search::{compile_search, parse_search, Search, SearchExpr, SearchOptions, Term};
 pub use time::{now_iso, parse_utc_text};
