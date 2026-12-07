@@ -110,24 +110,66 @@ fn standing(path: &Path, name: &str, text: &str) -> Result<Standing> {
     })
 }
 
+/// How many temporary names are tried before giving up.
+const TEMP_ATTEMPTS: usize = 16;
+
+/// A name part that differs on every call: the process, a counter, the clock.
+fn unique_suffix() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    format!(
+        "{}.{}.{nanos}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 /// Write `text` to `path` through a new file beside it, renamed into place,
 /// so a half-written skill file is never left and nothing at `path` is
 /// opened for writing.
 fn write_beside(path: &Path, text: &str) -> Result<()> {
+    write_beside_named(path, text, unique_suffix)
+}
+
+/// `write_beside`, with the temporary names' unique part from `suffix`. A
+/// name already taken is skipped and left alone (up to `TEMP_ATTEMPTS`
+/// names); only a file this call created is ever removed.
+fn write_beside_named(path: &Path, text: &str, mut suffix: impl FnMut() -> String) -> Result<()> {
     use std::io::Write;
     let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("skill");
-    let temp = path.with_file_name(format!(".{file_name}.{}.tmp", std::process::id()));
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
-        .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()))
-        .and_then(|()| std::fs::rename(&temp, path));
-    if written.is_err() {
-        // Best effort: the error below is the one that matters.
-        let _ = std::fs::remove_file(&temp);
+    for _ in 0..TEMP_ATTEMPTS {
+        let temp = path.with_file_name(format!(".{file_name}.{}.tmp", suffix()));
+        let mut file = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+        {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        };
+        let written = file
+            .write_all(text.as_bytes())
+            .and_then(|()| file.sync_all())
+            .and_then(|()| {
+                drop(file);
+                std::fs::rename(&temp, path)
+            });
+        if let Err(e) = written {
+            // This call made `temp`, so it is this call's to remove; the
+            // error returned is the one that matters.
+            let _ = std::fs::remove_file(&temp);
+            return Err(e.into());
+        }
+        return Ok(());
     }
-    Ok(written?)
+    Err(EngineError::Io(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        format!("no unused temporary name beside {file_name} after {TEMP_ATTEMPTS} tries"),
+    )))
 }
 
 /// `skill install --dir <dir> [--force]`: write the skill to
@@ -187,4 +229,39 @@ pub fn install(dir: &Path, force: bool) -> Result<Reply> {
         "files": files,
         "untrusted": wrap(&json!({"dir": root.to_string_lossy()})),
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_at_the_temporary_name_survives() {
+        let d = std::env::temp_dir().join(format!("oxl-skill-{}", unique_suffix()));
+        std::fs::create_dir_all(&d).unwrap();
+        let target = d.join("SKILL.md");
+        let taken = d.join(".SKILL.md.a.tmp");
+        std::fs::write(&taken, "not the skill's").unwrap();
+        let mut names = ["a", "b"].into_iter().map(String::from);
+        write_beside_named(&target, "new", || names.next().unwrap()).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(&taken).unwrap(), "not the skill's");
+        assert!(
+            !d.join(".SKILL.md.b.tmp").exists(),
+            "its own temp is renamed away"
+        );
+
+        // Every name taken: bounded, an error, and nothing of the others touched.
+        std::fs::remove_file(&target).unwrap();
+        let e = write_beside_named(&target, "new", || "a".to_string()).unwrap_err();
+        assert!(matches!(e, EngineError::Io(_)), "{e:?}");
+        assert!(!target.exists());
+        assert_eq!(std::fs::read_to_string(&taken).unwrap(), "not the skill's");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn temporary_names_differ_per_call() {
+        assert_ne!(unique_suffix(), unique_suffix());
+    }
 }
