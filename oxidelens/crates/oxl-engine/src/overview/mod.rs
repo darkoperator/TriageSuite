@@ -422,6 +422,23 @@ pub fn coverage_tested(
     coverage_within(case, zone, cancel, limit, hook.as_deref())
 }
 
+/// Register `ox_scan_held(BIGINT) -> BOOLEAN` on `case`'s database, for a
+/// test's own statement to call: every connection to the database (a clone
+/// made before or after, and the one `query_sql_on` makes) can then name
+/// it, and each call tells `hook` `ScanEvent::Running` from inside DuckDB
+/// and answers NULL. A slow scalar: a test that selects it over a range no
+/// machine finishes hears when its statement is executing, and the
+/// statement runs until it is interrupted (failing `held::LIMIT` after the
+/// hook first returned otherwise). A later registration's hook takes the
+/// place of this one. Built only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn register_held_scan(
+    case: &Case,
+    hook: std::sync::Arc<dyn Fn(ScanEvent) + Send + Sync>,
+) -> Result<()> {
+    held::register(case.conn(), hook)
+}
+
 /// The function a held scan calls from inside its statement, so a test
 /// hears that DuckDB is executing the statement and can hold it there.
 #[cfg(feature = "test-support")]

@@ -6,9 +6,11 @@
 //! **Who may ask.** A connection proves itself with the session token of the
 //! discovery file (`bridge.json` in the per-user directory, written last
 //! when the bridge starts and new for every case open). A wrong token, a
-//! line over its limit, a request that is not one, or silence past
-//! `HANDSHAKE` closes the connection with no answer: nothing runs and
-//! nothing is logged. At most `MAX_WAITING` connections wait (in their
+//! token line over its limit, or silence before a whole token line closes
+//! the connection with no answer. After this session's token, a request
+//! line over its limit, one that is not a request, or one not whole within
+//! `HANDSHAKE` is answered `invalid` with its exit code (ruling R7-1).
+//! Either way nothing runs and nothing is logged. At most `MAX_WAITING` connections wait (in their
 //! handshake or queued); more are closed at once. A request from another
 //! build is answered `refused`. Which case a command may touch is
 //! `run_with`'s rule: only the held case, named by `--case`.
@@ -45,7 +47,7 @@ use oxl_engine::{Actor, Case, EngineError};
 use serde::Serialize;
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -673,22 +675,93 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>, token: String, handsh
     }
 }
 
+/// What reading a connection's request came to.
+enum Received {
+    Request(Request),
+    /// No valid token: the connection is closed unanswered.
+    Stranger,
+    /// The token was this session's and the request is not one (too long,
+    /// not JSON, not whole within the handshake): it is answered `invalid`
+    /// with an exit code, as every caller holding the token is (ruling
+    /// R7-1).
+    Malformed(wire::WireError),
+}
+
+/// Read one connection's token and request within `limit`.
+fn read_received(stream: &TcpStream, token: &str, limit: Duration, arrived: Instant) -> Received {
+    let Ok(read_half) = stream
+        .set_nonblocking(false)
+        .and_then(|()| stream.try_clone())
+    else {
+        return Received::Stranger;
+    };
+    let mut reader = BufReader::new(Deadline {
+        stream: read_half,
+        deadline: arrived + limit,
+    });
+    // The token line is read here first, with the decoder's own limit, so
+    // that a failure can be placed: a whole first line puts every later
+    // failure after the token, which `read_request` checks again below.
+    let mut first = Vec::new();
+    if (&mut reader)
+        .take(wire::MAX_TOKEN_LINE as u64)
+        .read_until(b'\n', &mut first)
+        .is_err()
+    {
+        return Received::Stranger;
+    }
+    let whole_line = first.last() == Some(&b'\n');
+    let mut again = io::Cursor::new(first).chain(reader);
+    let mut again = BufReader::new(&mut again);
+    match wire::read_request(&mut again, token) {
+        Ok(req) => Received::Request(req),
+        Err(wire::WireError::Token | wire::WireError::TokenLine) => Received::Stranger,
+        Err(_) if !whole_line => Received::Stranger,
+        Err(e) => Received::Malformed(e),
+    }
+}
+
+/// Answer a request that is not one, then take in what the caller still
+/// sends (a bounded amount, briefly) before closing, so the close does not
+/// reset the connection over the answer.
+fn answer_malformed(stream: TcpStream, e: &wire::WireError, cut: Arc<AtomicBool>) {
+    let Ok(mut sender) = Sender::new(stream, cut) else {
+        return;
+    };
+    answer(
+        &mut sender,
+        "usage",
+        false,
+        &EngineError::Invalid(e.to_string()),
+    );
+    let stream = sender.stream;
+    let _ = stream.shutdown(Shutdown::Write);
+    if stream.set_nonblocking(false).is_ok()
+        && stream
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .is_ok()
+    {
+        let _ = io::copy(&mut (&stream).take(4 << 20), &mut io::sink());
+    }
+}
+
 /// Read one connection's token and request within `limit`, and queue it.
-/// Anything else closes the connection unanswered: no command runs and
-/// nothing is logged.
+/// Without this session's token the connection is closed unanswered; with
+/// it, a request that is not one is answered `invalid`. Either way no
+/// command runs and nothing is logged.
 fn receive(stream: TcpStream, shared: &Shared, token: &str, limit: Duration) {
     let arrived = Instant::now();
-    let read = || -> Option<Request> {
-        stream.set_nonblocking(false).ok()?;
-        let mut reader = BufReader::new(Deadline {
-            stream: stream.try_clone().ok()?,
-            deadline: arrived + limit,
-        });
-        wire::read_request(&mut reader, token).ok()
-    };
-    let Some(req) = read() else {
-        shared.waiting.fetch_sub(1, Ordering::SeqCst);
-        return;
+    let req = match read_received(&stream, token, limit, arrived) {
+        Received::Request(req) => req,
+        Received::Stranger => {
+            shared.waiting.fetch_sub(1, Ordering::SeqCst);
+            return;
+        }
+        Received::Malformed(e) => {
+            answer_malformed(stream, &e, shared.cut.clone());
+            shared.waiting.fetch_sub(1, Ordering::SeqCst);
+            return;
+        }
     };
     let job = Job {
         stream,

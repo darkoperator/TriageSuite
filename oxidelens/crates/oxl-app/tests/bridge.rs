@@ -35,6 +35,11 @@ use std::time::{Duration, Instant};
 const RUNAWAY: &str = "SELECT a.range FROM range(300000) a, range(300000) b \
                        WHERE a.range * b.range = 7 ORDER BY 1 LIMIT 1";
 
+/// A query that calls the test-support slow scalar `ox_scan_held` on every
+/// batch of a range no machine finishes: it runs until it is interrupted.
+const HELD_QUERY: &str =
+    "SELECT count(*) FROM range(10000000000) WHERE ox_scan_held(range) IS NULL";
+
 /// The message `run_with` refuses a `BRIDGE_REFUSED` command with.
 const APP_CLOSED_ONLY: &str = "runs only with the app closed: close the case in the window first";
 
@@ -136,29 +141,39 @@ fn message(v: &Value) -> String {
         .to_string()
 }
 
-/// `v` with each wrapper replaced by the JSON inside it (the boundary is
-/// fresh per call either way) and each `*_at` time (and its `_shown` text) by a placeholder (a
-/// change made at another moment).
-fn normal(v: &Value) -> Value {
+/// `v` with each wrapper replaced by the JSON inside it: the boundary is
+/// fresh per call either way, and it is the only difference allowed. Every
+/// other value, times included, must be equal.
+fn unwrapped(v: &Value) -> Value {
     match v {
         Value::String(s) if s.starts_with("<untrusted_data boundary=") => {
-            json!({ "wrapped": normal(&inner(s)) })
+            json!({ "wrapped": unwrapped(&inner(s)) })
         }
-        Value::Array(items) => Value::Array(items.iter().map(normal).collect()),
-        Value::Object(map) => Value::Object(
-            map.iter()
-                .map(|(k, v)| {
-                    let v = if (k.ends_with("_at") || k.ends_with("_at_shown")) && v.is_string() {
-                        json!("<time>")
-                    } else {
-                        normal(v)
-                    };
-                    (k.clone(), v)
-                })
-                .collect(),
-        ),
+        Value::Array(items) => Value::Array(items.iter().map(unwrapped).collect()),
+        Value::Object(map) => {
+            Value::Object(map.iter().map(|(k, v)| (k.clone(), unwrapped(v))).collect())
+        }
         other => other.clone(),
     }
+}
+
+/// `unwrapped`, with the two values a proposal mints when it is stored,
+/// `data.proposal.created_at` and its `created_at_shown`, replaced: the two
+/// copies of the case store theirs at different moments. Each must be
+/// present, so a proposal that is not one fails the comparison.
+fn proposal_unwrapped(v: &Value) -> Value {
+    let mut v = unwrapped(v);
+    if let Some(p) = v["data"].get_mut("proposal").and_then(Value::as_object_mut) {
+        for key in ["created_at", "created_at_shown"] {
+            let minted = p
+                .get(key)
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty());
+            assert!(minted, "a proposal has its {key}: {p:?}");
+            p.insert(key.to_string(), json!("<minted>"));
+        }
+    }
+    v
 }
 
 /// The case's history rows, read through the app.
@@ -175,6 +190,20 @@ fn srv01_row(case: &Path) -> String {
     let r = on(case, &["rows", "evtxtriage_events", "--host", "SRV01"]);
     assert_eq!(r.code, 0, "{:?}", r.out);
     r.out["data"]["row_ids"][0].as_i64().unwrap().to_string()
+}
+
+/// SRV01's event rows, none of which `agent_case` touches.
+fn srv01_rows(case: &Path) -> Vec<String> {
+    let r = on(case, &["rows", "evtxtriage_events", "--host", "SRV01"]);
+    assert_eq!(r.code, 0, "{:?}", r.out);
+    let ids: Vec<String> = r.out["data"]["row_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_i64().unwrap().to_string())
+        .collect();
+    assert!(ids.len() >= 3, "{ids:?}");
+    ids
 }
 
 fn activity(state: &AppState) -> Vec<ActivityRow> {
@@ -261,8 +290,8 @@ fn a_forwarded_read_equals_a_direct_read() {
         let direct = on(&case, args);
         assert_eq!(over.code, 0, "{args:?}: {:?}", over.out);
         assert_eq!(
-            (over.code, normal(&over.out)),
-            (direct.code, normal(&direct.out)),
+            (over.code, unwrapped(&over.out)),
+            (direct.code, unwrapped(&direct.out)),
             "{args:?}"
         );
     }
@@ -273,8 +302,10 @@ fn every_ownership_outcome_matches() {
     let _serial = serial();
     let d = tempfile::tempdir().unwrap();
     let held = fixture(&d.path().join("held"));
-    // The analyst's own mark and notebook query, for the agent to meet.
-    let r = srv01_row(&held);
+    // What the analyst owns, for the agent to meet: a mark, a notebook
+    // query, evidence and a host link on the reviewed E-1, and a second host.
+    let rows = srv01_rows(&held);
+    let (r, r2, r3) = (rows[0].clone(), rows[1].clone(), rows[2].clone());
     assert_eq!(on(&held, &["mark", "set", "--rows", &r]).code, 0);
     let added = on(
         &held,
@@ -288,6 +319,19 @@ fn every_ownership_outcome_matches() {
         ],
     );
     assert_eq!(added.out["data"]["key"], "case:1", "{:?}", added.out);
+    let attached = on(&held, &["entry", "attach", "1", "--rows", &r2]);
+    assert_eq!(attached.code, 0, "{:?}", attached.out);
+    let linked = on(
+        &held,
+        &["link", "add", "--entry", "1", "--kind", "host", "--id", "1"],
+    );
+    assert_eq!(linked.code, 0, "{:?}", linked.out);
+    let host = on(&held, &["host", "add", "--name", "SRV09"]);
+    assert_eq!(host.code, 0, "{:?}", host.out);
+    let h2 = host.out["data"]["id"]
+        .as_i64()
+        .unwrap_or_else(|| panic!("the new host's id: {:?}", host.out))
+        .to_string();
     // The same case twice: one the app holds, one run direct.
     let direct = d.path().join("direct.duckdb");
     std::fs::copy(&held, &direct).unwrap();
@@ -295,7 +339,8 @@ fn every_ownership_outcome_matches() {
     let (_events, state) = app();
     open(&state, &held);
     let agent = ["--as", "agent:claude"];
-    let cases: Vec<(Vec<&str>, i32)> = vec![
+    // The rules that refuse, or leave a row undone, whatever path asks.
+    let refusals: Vec<(Vec<&str>, i32)> = vec![
         // A tag without the `ai:` prefix.
         (vec!["tag", "add", "--rows", &r, "--tag", "exfil"], 4),
         // The analyst's mark: not done, with the reason, exit 0.
@@ -318,7 +363,10 @@ fn every_ownership_outcome_matches() {
         ),
         // The analyst's notebook query cannot be renamed.
         (vec!["notebook", "edit", "case:1", "--title", "x"], 4),
-        // The analyst's reviewed entry: a proposal, exit 0.
+    ];
+    // Every S6 change to what the analyst owns whose command exists: a
+    // proposal, exit 0, of its kind.
+    let proposals: Vec<(Vec<&str>, &str)> = vec![
         (
             vec![
                 "entry",
@@ -327,37 +375,74 @@ fn every_ownership_outcome_matches() {
                 "--title",
                 oxl_fixtures::PROPOSED_ENTRY_TITLE,
             ],
-            0,
+            "entry_edit",
+        ),
+        (vec!["entry", "delete", "1"], "entry_delete"),
+        (
+            vec!["entry", "attach", "1", "--rows", &r3],
+            "evidence_attach",
+        ),
+        (
+            vec!["entry", "detach", "1", "--row", &r2],
+            "evidence_detach",
+        ),
+        (
+            vec!["link", "add", "--entry", "1", "--kind", "host", "--id", &h2],
+            "link_add",
+        ),
+        (
+            vec![
+                "link", "remove", "--entry", "1", "--kind", "host", "--id", "1",
+            ],
+            "link_remove",
+        ),
+        (vec!["host", "edit", "1", "--role", "Server"], "record_edit"),
+        (vec!["host", "delete", &h2], "record_delete"),
+        (
+            vec!["host", "merge", "--from", &h2, "--into", "1"],
+            "record_merge",
         ),
     ];
-    for (args, code) in &cases {
+    let run = |args: &[&str]| {
         let mut full = agent.to_vec();
         full.extend_from_slice(args);
-        let over = on(&held, &full);
-        let here = on(&direct, &full);
+        (on(&held, &full), on(&direct, &full))
+    };
+    for (args, code) in &refusals {
+        let (over, here) = run(args);
         assert_eq!(over.code, *code, "{args:?}: {:?}", over.out);
         assert_eq!(
-            (over.code, normal(&over.out)),
-            (here.code, normal(&here.out)),
+            (over.code, unwrapped(&over.out)),
+            (here.code, unwrapped(&here.out)),
             "{args:?}"
         );
     }
-    assert_eq!(activity(&state).len(), cases.len(), "each was forwarded");
-    // What the outcomes are, on the forwarded side.
+    for (args, kind) in &proposals {
+        let (over, here) = run(args);
+        assert_eq!(over.code, 0, "{args:?}: {:?}", over.out);
+        let data = &over.out["data"];
+        assert_eq!(
+            (data["applied"].as_bool(), data["proposal"]["kind"].as_str()),
+            (Some(false), Some(*kind)),
+            "{args:?}: {data}"
+        );
+        assert_eq!(
+            (over.code, proposal_unwrapped(&over.out)),
+            (here.code, proposal_unwrapped(&here.out)),
+            "{args:?}"
+        );
+    }
+    assert_eq!(
+        activity(&state).len(),
+        refusals.len() + proposals.len(),
+        "each was forwarded"
+    );
     let refused = on(
         &held,
         &["--as", "agent:claude", "mark", "clear", "--rows", &r],
     );
     assert_eq!(refused.out["data"]["not_done"], 1, "{:?}", refused.out);
-    let proposal = on(
-        &held,
-        &["--as", "agent:claude", "entry", "edit", "1", "--title", "y"],
-    );
-    let data = &proposal.out["data"];
-    assert_eq!(data["applied"], false, "{data}");
-    assert!(data.to_string().contains("proposal"), "{data}");
 }
-
 #[test]
 fn a_forwarded_write_refreshes() {
     let _serial = serial();
@@ -481,6 +566,24 @@ fn closed_unanswered(mut s: TcpStream, limit: Duration) -> bool {
     }
 }
 
+/// The one envelope and the exit code the app answered on `s`.
+fn answered(mut s: TcpStream, limit: Duration) -> (u8, Value) {
+    s.set_read_timeout(Some(limit)).unwrap();
+    let mut out = Vec::new();
+    let mut code = None;
+    while let Some((kind, bytes)) = read_frame(&mut s).unwrap() {
+        assert!(code.is_none(), "a frame after EXIT");
+        match kind {
+            OUT => out.extend(bytes),
+            EXIT => code = Some(bytes[0]),
+            _ => {}
+        }
+    }
+    let v = serde_json::from_slice(&out)
+        .unwrap_or_else(|e| panic!("not one envelope ({e}): {}", String::from_utf8_lossy(&out)));
+    (code.expect("the answer ends with EXIT"), v)
+}
+
 fn connect(d: &Discovery) -> TcpStream {
     TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], d.port))).unwrap()
 }
@@ -534,7 +637,21 @@ fn the_hostile_wire_runs_nothing() {
     let _ = s.write_all(&vec![b'a'; 10 << 20]);
     assert!(closed_unanswered(s, limit), "10 MB token line");
 
-    // The right token, then a request line over 1 MiB.
+    // The right token: what follows is answered `invalid` with exit 2, as
+    // the CLI answers a usage error, and runs nothing (ruling R7-1).
+    let invalid = |s: TcpStream, what: &str, has: &str| {
+        let (code, v) = answered(s, limit);
+        assert_eq!(code, 2, "{what}: {v}");
+        assert_eq!(
+            (v["ok"].as_bool(), v["error"]["code"].as_str()),
+            (Some(false), Some("invalid")),
+            "{what}"
+        );
+        let m = message(&v);
+        assert!(m.contains(has), "{what}: {m}");
+    };
+
+    // A request line over 1 MiB.
     let mut s = connect(&disc);
     let mut long = format!("{}\n", disc.token).into_bytes();
     long.extend(std::iter::repeat_n(
@@ -542,15 +659,25 @@ fn the_hostile_wire_runs_nothing() {
         oxl_cli::bridge::MAX_REQUEST_LINE + 16,
     ));
     long.push(b'\n');
-    let _ = s.write_all(&long);
-    assert!(closed_unanswered(s, limit), "request line over 1 MiB");
+    s.write_all(&long).unwrap();
+    invalid(s, "request line over 1 MiB", "the request line is too long");
 
-    // The right token, then invalid JSON.
+    // Invalid JSON.
     let mut s = connect(&disc);
     s.write_all(format!("{}\n{{\"version\": 1,\n", disc.token).as_bytes())
         .unwrap();
-    assert!(closed_unanswered(s, limit), "invalid JSON");
+    invalid(s, "invalid JSON", "the request is not valid");
 
+    // The token, then silence past HANDSHAKE.
+    let start = Instant::now();
+    let mut s = connect(&disc);
+    s.write_all(format!("{}\n", disc.token).as_bytes()).unwrap();
+    invalid(s, "silence after the token", "reading the request failed");
+    let took = start.elapsed();
+    assert!(
+        took >= Duration::from_millis(2500) && took < Duration::from_secs(8),
+        "silence after the token was answered after {took:?}"
+    );
     // Silence past HANDSHAKE.
     let start = Instant::now();
     let s = connect(&disc);
@@ -564,18 +691,8 @@ fn the_hostile_wire_runs_nothing() {
     // A version mismatch is answered, and runs nothing.
     let mut s = connect(&disc);
     write_request(&mut s, &disc.token, &request("0.0.0-other", mark.clone())).unwrap();
-    s.set_read_timeout(Some(limit)).unwrap();
-    let mut answer = Vec::new();
-    let mut code = None;
-    while let Some((kind, bytes)) = read_frame(&mut s).unwrap() {
-        match kind {
-            OUT => answer.extend(bytes),
-            EXIT => code = Some(bytes[0]),
-            _ => {}
-        }
-    }
-    assert_eq!(code, Some(4));
-    let v: Value = serde_json::from_slice(&answer).unwrap();
+    let (code, v) = answered(s, limit);
+    assert_eq!(code, 4);
     assert_eq!(v["error"]["code"], "refused", "{v}");
     assert_eq!(
         message(&v),
@@ -621,14 +738,24 @@ fn closing_mid_read_interrupts_and_answers_queued() {
     let r = srv01_row(&case);
     let (_events, state) = app();
     open(&state, &case);
+    // The slow scalar: every call tells this test, from inside DuckDB, that
+    // the query is executing.
+    let (executing_tx, executing) = std::sync::mpsc::channel::<()>();
+    let executing_tx = std::sync::Mutex::new(executing_tx);
+    let hook: Arc<dyn Fn(oxl_engine::ScanEvent) + Send + Sync> = Arc::new(move |_| {
+        let _ = executing_tx.lock().unwrap().send(());
+    });
+    state
+        .read("test", "hold", |c| oxl_engine::register_held_scan(c, hook))
+        .unwrap();
     within(Duration::from_secs(60), move || {
         let slow = {
             let case = case.clone();
-            std::thread::spawn(move || on(&case, &["query", RUNAWAY, "--timeout", "600"]))
+            std::thread::spawn(move || on(&case, &["query", HELD_QUERY, "--timeout", "600"]))
         };
-        wait_until(Duration::from_secs(10), "the query running", || {
-            state.bridge_load().is_some_and(|(running, _)| running)
-        });
+        executing
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the query executing inside DuckDB");
         // A read and a write queue behind it, one after the other.
         let mut queued = Vec::new();
         for (n, args) in [
@@ -927,4 +1054,128 @@ fn activity_records_each_request() {
     assert_eq!(all.len(), 500);
     assert_eq!(all[0].command, "entry list");
     assert_eq!(all[499].command, "case info");
+}
+
+/// The `oxidelens` executable cargo builds from oxl-cli, built now (cargo
+/// builds no other package's binary for this crate's tests), once per test
+/// binary, in this test's profile.
+///
+/// It is built into a target directory of its own beside the test's
+/// (`<target>/oxidelens-bin`): cargo runs a test with an environment of its
+/// own (its `PATH`, its package's variables), which DuckDB's build script
+/// watches, so a build into the shared directory would rebuild DuckDB for
+/// both this build and the next `cargo test`. Its own directory builds
+/// DuckDB once and keeps it.
+fn oxidelens_exe() -> &'static Path {
+    static EXE: OnceLock<PathBuf> = OnceLock::new();
+    EXE.get_or_init(|| {
+        // <target>/<profile>/deps/bridge-<hash>(.exe)
+        let me = std::env::current_exe().unwrap();
+        let profile_dir = me.parent().and_then(Path::parent).unwrap().to_path_buf();
+        let profile = profile_dir.file_name().unwrap().to_owned();
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| profile_dir.parent().unwrap().to_path_buf())
+            .join("oxidelens-bin");
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into());
+        let mut build = std::process::Command::new(cargo);
+        build
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args([
+                "build",
+                "-p",
+                "oxl-cli",
+                "--bin",
+                "oxidelens",
+                "--target-dir",
+            ])
+            .arg(&target);
+        if profile == "release" {
+            build.arg("--release");
+        }
+        let status = build.status().expect("cargo runs");
+        assert!(status.success(), "building oxidelens: {status}");
+        let exe = target
+            .join(&profile)
+            .join(format!("oxidelens{}", std::env::consts::EXE_SUFFIX));
+        assert!(exe.is_file(), "{} was built", exe.display());
+        exe
+    })
+}
+/// `oxidelens --json --case <case> <args>`, run as a process; the discovery
+/// directory reaches it through the environment this binary set
+/// (`bridge_dir`).
+fn exe_on(case: &Path, args: &[&str]) -> Ran {
+    let out = std::process::Command::new(oxidelens_exe())
+        .arg("--json")
+        .arg("--case")
+        .arg(case)
+        .args(args)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    Ran {
+        code: out.status.code().unwrap(),
+        out: serde_json::from_str(&text)
+            .unwrap_or_else(|e| panic!("stdout is not one JSON document ({e}): {text}")),
+        err: String::from_utf8(out.stderr).unwrap(),
+    }
+}
+
+#[test]
+fn the_built_binary_is_served_by_the_app() {
+    let _serial = serial();
+    let exe = oxidelens_exe();
+    assert!(exe.is_file());
+    let d = tempfile::tempdir().unwrap();
+    let case = fixture(d.path());
+    let r = srv01_row(&case);
+    let (events, state) = app();
+    open(&state, &case);
+    events.clear();
+
+    // A read: the same envelope as the in-process client gets.
+    let read = exe_on(&case, &["entry", "list"]);
+    assert_eq!(read.code, 0, "{:?} {}", read.out, read.err);
+    assert_eq!(
+        unwrapped(&read.out),
+        unwrapped(&on(&case, &["entry", "list"]).out)
+    );
+    // A write: the window hears of it.
+    let write = exe_on(
+        &case,
+        &["--as", "agent:claude", "mark", "set", "--rows", &r],
+    );
+    assert_eq!(write.code, 0, "{:?} {}", write.out, write.err);
+    assert_eq!(
+        events.named("case-changed"),
+        [json!({ "kinds": ["marks"], "generation": state.generation() })]
+    );
+    // A bridge-refused command: exit 4, nothing made.
+    let compacted = d.path().join("compact.duckdb");
+    let refused = exe_on(&case, &["case", "compact", &compacted.to_string_lossy()]);
+    assert_eq!(
+        (refused.code, refused.out["error"]["code"].as_str()),
+        (4, Some("refused")),
+        "{:?}",
+        refused.out
+    );
+    assert_eq!(
+        message(&refused.out),
+        format!("refused: case compact {APP_CLOSED_ONLY}")
+    );
+    assert!(!compacted.exists());
+    // Each went over the bridge.
+    assert_eq!(
+        activity(&state)
+            .iter()
+            .map(|a| (a.command.as_str(), a.exit, a.wrote))
+            .collect::<Vec<_>>(),
+        [
+            ("entry list", 0, false),
+            ("entry list", 0, false),
+            ("mark set", 0, true),
+            ("case compact", 4, false)
+        ]
+    );
 }
