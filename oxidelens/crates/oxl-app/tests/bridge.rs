@@ -14,7 +14,7 @@
 
 mod common;
 
-use common::{serial, within, Recorder};
+use common::{inner, oxidelens_exe, serial, unwrapped, within, Recorder};
 use oxl_app::activity::ActivityRow;
 use oxl_app::bridge::BridgeConfig;
 use oxl_app::cmd::At;
@@ -125,36 +125,12 @@ fn on(case: &Path, args: &[&str]) -> Ran {
     ox(&full)
 }
 
-/// The JSON between the wrapper lines of an `untrusted` string.
-fn inner(text: &str) -> Value {
-    let lines: Vec<&str> = text.lines().collect();
-    assert!(lines[0].starts_with("<untrusted_data boundary="), "{text}");
-    assert!(lines[lines.len() - 1].starts_with("</untrusted_data boundary="));
-    serde_json::from_str(&lines[1..lines.len() - 1].join("\n")).unwrap()
-}
-
 /// The error message an envelope carries (inside its wrapper).
 fn message(v: &Value) -> String {
     inner(v["error"]["untrusted"].as_str().unwrap())["message"]
         .as_str()
         .unwrap()
         .to_string()
-}
-
-/// `v` with each wrapper replaced by the JSON inside it: the boundary is
-/// fresh per call either way, and it is the only difference allowed. Every
-/// other value, times included, must be equal.
-fn unwrapped(v: &Value) -> Value {
-    match v {
-        Value::String(s) if s.starts_with("<untrusted_data boundary=") => {
-            json!({ "wrapped": unwrapped(&inner(s)) })
-        }
-        Value::Array(items) => Value::Array(items.iter().map(unwrapped).collect()),
-        Value::Object(map) => {
-            Value::Object(map.iter().map(|(k, v)| (k.clone(), unwrapped(v))).collect())
-        }
-        other => other.clone(),
-    }
 }
 
 /// `unwrapped`, with the two values a proposal mints when it is stored,
@@ -1103,52 +1079,6 @@ fn activity_times_follow_the_display_zone() {
     assert_eq!(activity(&state)[1], announced[1]);
 }
 
-/// The `oxidelens` executable cargo builds from oxl-cli, built now (cargo
-/// builds no other package's binary for this crate's tests), once per test
-/// binary, in this test's profile.
-///
-/// It is built into a target directory of its own beside the test's
-/// (`<target>/oxidelens-bin`): cargo runs a test with an environment of its
-/// own (its `PATH`, its package's variables), which DuckDB's build script
-/// watches, so a build into the shared directory would rebuild DuckDB for
-/// both this build and the next `cargo test`. Its own directory builds
-/// DuckDB once and keeps it.
-fn oxidelens_exe() -> &'static Path {
-    static EXE: OnceLock<PathBuf> = OnceLock::new();
-    EXE.get_or_init(|| {
-        // <target>/<profile>/deps/bridge-<hash>(.exe)
-        let me = std::env::current_exe().unwrap();
-        let profile_dir = me.parent().and_then(Path::parent).unwrap().to_path_buf();
-        let profile = profile_dir.file_name().unwrap().to_owned();
-        let target = std::env::var_os("CARGO_TARGET_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| profile_dir.parent().unwrap().to_path_buf())
-            .join("oxidelens-bin");
-        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into());
-        let mut build = std::process::Command::new(cargo);
-        build
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .args([
-                "build",
-                "-p",
-                "oxl-cli",
-                "--bin",
-                "oxidelens",
-                "--target-dir",
-            ])
-            .arg(&target);
-        if profile == "release" {
-            build.arg("--release");
-        }
-        let status = build.status().expect("cargo runs");
-        assert!(status.success(), "building oxidelens: {status}");
-        let exe = target
-            .join(&profile)
-            .join(format!("oxidelens{}", std::env::consts::EXE_SUFFIX));
-        assert!(exe.is_file(), "{} was built", exe.display());
-        exe
-    })
-}
 /// `oxidelens --json --case <case> <args>`, run as a process; the discovery
 /// directory reaches it through the environment this binary set
 /// (`bridge_dir`).

@@ -6,8 +6,10 @@ rule; the backend drives it from a window, and the front end renders what the
 backend answers and keeps what it is showing. These notes cover how to run it,
 the contract between the two halves, how queries are superseded and
 cancelled, the conventions front-end code follows, the case record's screens
-and keys, where state is kept, and the debug-only bridge an agent can drive
-the window through. All names in the examples are synthetic.
+and keys, the Review tab, the agent chip and the activity panel, the agent
+bridge the app serves the CLI through, where state is kept, and the
+debug-only MCP bridge an agent can drive the window through. All names in the
+examples are synthetic.
 
 ## Running it
 
@@ -86,7 +88,7 @@ mode and looks for the dev server.
 **Tests and checks.** From `oxidelens/`: `cargo test`, `cargo clippy
 --all-targets -- -D warnings` and `cargo fmt --check`. From `app/`: `npm run
 lint`, `npm test` and `npm run build`. `scripts/check.sh` at the repository
-root runs them all. Three ignored tests are run on purpose:
+root runs them all. Four ignored tests are run on purpose:
 
 - `cargo test -p oxl-app --test record_fixtures -- --ignored` rewrites the
   recorded engine answers the front end's tests use
@@ -100,10 +102,18 @@ root runs them all. Three ignored tests are run on purpose:
   filter-row change, group headers, the histogram, value counts, and
   full-width blocks of the widest relations. The test's header lists the
   variables that choose the columns.
+- The same with `real_case_bridge_timings` and `OXL_BRIDGE_CASE` times the
+  agent's commands on that case, over the bridge and then direct, each a
+  process of the `oxidelens` binary (`OXL_BRIDGE_EXE` chooses another, a
+  release build say): `overview`, `find` of an address (`OXL_BRIDGE_FIND`,
+  default `10.200.200.1`), `stack` (`OXL_BRIDGE_STACK`, default
+  `evtxtriage_events.EventId`) and `mark set` of 1,000 rows as an agent. The
+  case is held by an app state in the test process that serves the bridge as
+  the window's does, without a window. It writes marks and batches.
 
-Both open the case through the app, which upgrades a case below format 4 in
-place, and the walkthrough writes to it: the display zone, a saved view, marks,
-entries, records, IOCs and notebook queries. Its exports go into a temporary
+All of them open the case through the app, which upgrades a case below format
+5 in place, and the walkthrough writes to it: the display zone, a saved view,
+marks, entries, records, IOCs and notebook queries. Its exports go into a temporary
 folder of its own, never beside the case.
 `real_case_walkthrough` also times the case record there: M on 1,000 rows, a
 re-check of 100 evidence rows, the four sheet lists, *Sweep all* over 20 IOCs
@@ -132,7 +142,17 @@ case: the Overview's cards, coverage and every Needs-attention finding; the
 hit marked; K on Hayabusa's `RuleTitle`, rarest first, a value opened, the
 stack saved to the notebook; "Timeline around an anchor" with `[time]` and
 `[minutes]`, and its result exported; a notebook file exported from another
-case imported; and the same runs in a format 3 case upgraded to 4 on open.
+case imported; and the same runs in a format 3 case upgraded to 5 on open.
+Then the step 5 walk (`the_agent_walkthrough_over_the_bridge`), on the
+analyst's case `analyst_case`: the app opens it and serves the bridge; the
+built `oxidelens` binary, as `agent:claude`, runs `overview`, `find
+203.0.113.7`, a `rows` page, `entry promote` with a reason, `ioc add`, `mark
+set` of three rows, `entry edit E-1` and `link add` to E-1 (both proposals),
+each forwarded and logged; `review_counts` is 5; the analyst accepts the
+entry, rejects the batch, accepts the title proposal with their own wording
+and accepts the link proposal; the final state matches a pinned JSON; and the
+same script run direct on a copy, with the app's case closed, gives the same
+answers and the same review items.
 It calls the same command functions the window's `invoke` reaches, with the
 arguments the front end builds, so a change that breaks the window's main path
 fails `cargo test`. What it cannot see is rendering: layout, focus and drawing
@@ -612,8 +632,8 @@ the tab holds unsaved text; nothing is run. Ownership (ruling Q5):
   editable case query.
 - An analyst may add, rename, edit, move (also Alt+↑ / Alt+↓) and remove
   any case query, an agent's included. Edit and remove ask once.
-- An agent (through the CLI, and the bridge in step 5) may list, show, run
-  and add; what it adds is labelled "agent" in the agent colour. Its rename,
+- An agent (through the CLI, directly or over the agent bridge) may list,
+  show, run and add; what it adds is labelled "agent" in the agent colour. Its rename,
   reorder, edit or remove is refused by the engine, naming the rule.
 - *Export…* writes the case's queries to a notebook file through the save
   dialog; *Import…* adds a file's queries after the case's own, refused whole
@@ -621,11 +641,99 @@ the tab holds unsaved text; nothing is run. Ownership (ruling Q5):
   query it skipped with the engine's reason. Imported text is stored, never
   run.
 
+## The Review tab, the agent chip and the activity panel
+
+What an agent adds or proposes waits for the analyst (README, *Reviewing what
+an agent did*). The window shows it in three places, with the same rule as
+everywhere: the engine decides the queue, every count and every refusal, and
+the window draws them. Everything an agent wrote (titles, reasons, a
+proposal's values, its name, the arguments it ran) is untrusted text, drawn
+through `displaySafe` as text, never markup, cut at 300 characters with an
+ellipsis and the whole as a tooltip. The agent colour (`--agent`, the
+Agent: malicious mark's purple) marks only what an agent wrote or did: its
+items and words, the chip, and its rows in the activity panel.
+
+**The Review tab** (`review/ReviewTab.tsx`), pinned after the four sheets and
+titled `Review · n`: the queue, oldest first, filtered by kind (each button
+with the engine's count) and by agent. The selected item
+(`review/ReviewItem.tsx`) shows what it is and who made it, the agent's
+reason labelled as its own words ("No reason given" without one), what the
+case says of it now (an entry's evidence rows re-read and re-checked, a
+proposal's fields before and after in two columns, `review/ProposalDiff.tsx`),
+what accepting it would link, and *Open rows as a tab* for an entry or a
+batch. Keys, inactive while a text field has focus or with Ctrl, Alt or Meta
+held:
+
+| Key | What it does |
+|---|---|
+| ↑ ↓ | Select |
+| A | Accept; the next item is selected |
+| E | Accept and edit: an entry or record is accepted and its editor opens in the right pane, focused; a proposal's editor opens pre-filled with the agent's values, and saving accepts it with the analyst's (`review_accept` with `editedAfter`, JSON text of at most 128 KiB) |
+| R | Reject |
+
+No dialog. A refusal is shown under its item in the engine's words; a stale
+proposal ("E-1 changed since this was proposed") offers only *Reject*. The
+tab's whole run is the machine in `review/lifecycle.ts`. The queue is read
+while the tab is shown, again each time it is shown, and on every
+`case-changed` naming `review`, `entries`, `records` or `marks` (ruling
+R10-1), so an agent's write over the bridge and an analyst's decision both
+move it.
+
+**The agent chip** (`shell/AgentChip.tsx`) in the top bar reads `agent:
+<name> · working` while an agent's request runs or within 10 s of one,
+`agent: <name> · idle` after that, and `· n to review` whenever the queue
+holds items. It is hidden while no agent has made a request this session and
+nothing waits; a click shows the Review tab. The name is cut at 16
+characters. The app decides `working` and `idle` (`bridge_status`); the chip
+asks on open, on each `agent-activity` and every 2 s, so `working` can lag a
+request by up to 2 s.
+
+**The activity panel** (`review/ActivityPanel.tsx`), in the Review tab's side
+panel under the editor: every request the bridge answered this window
+session, newest at the bottom, live from `agent-activity`. Each row: the time
+on the display zone's clock (`at_shown`, re-read when the zone changes), who
+ran it (an analyst's request labelled as the analyst's), the command, the
+exit code, the milliseconds, and the arguments. The app keeps the last 500
+in memory (`src/activity.rs`); nothing goes in the case, and a command run
+with the app closed is not seen.
+
+## The agent bridge in the app
+
+`src/bridge.rs` serves the CLI for the open case (README, *The agent
+bridge*, has the protocol and its rules). Opening a case starts it after the
+case is open; closing or switching stops it before the case closes: the
+running read is interrupted, waiting requests are answered "the analyst
+closed the case while this waited; nothing was written", the discovery file
+is deleted and the listener closes. A request runs through
+`oxl_cli::run_with` with `CaseAccess::Held`, the binary's own dispatch:
+
+- **A read** runs on a connection cloned for the bridge when the case
+  opened, never on the window's 8 readers, so an agent's long query does not
+  take the window's; it is interrupted after `OXIDELENS_BRIDGE_TIMEOUT`
+  seconds from the request's environment (default 120). `query` and
+  `notebook run` take the in-app SQL path.
+- **A write** takes the app's write gate, waiting at most 30 s (the window's
+  own writes still answer `busy` at once), runs on the app's writer, and
+  emits `case-changed` with the kinds the CLI's table names for the command
+  (`oxl-cli/src/cmd/kinds.rs`), exactly as the window's own write does. An
+  export takes the gate and emits nothing.
+- **Each answered request** is logged (`agent-activity`) with its actor, so
+  the chip and the panel follow it. A request refused before it ran (a wrong
+  token, a malformed request) is not.
+
+`bridge_status` answers whether the bridge serves, its port, the last agent
+and whether one works now; `activity_list` the log. A second app instance
+that finds a live bridge serves none, and its status says so. The tests are
+`tests/bridge.rs` (the in-process client and the built binary) and the step 5
+walk in `tests/walkthrough.rs`.
+
 ## What is kept where
 
 | Where | What |
 |---|---|
-| **The case file** (travels with the case) | Sources, relations and rows; marks, tags and notes; timeline entries and their evidence (with each row's snapshot), host, account and IOC records and their links; the history; saved views and filter presets; the display zone (`ox.setting`, default `UTC`); the run sessions each load read |
+| **The case file** (travels with the case) | Sources, relations and rows; marks, tags and notes; timeline entries and their evidence (with each row's snapshot), host, account and IOC records and their links; agents' proposals, mark batches and reasons; the history; saved views and filter presets; the display zone (`ox.setting`, default `UTC`); the run sessions each load read |
+| **The app's memory** (this window session only) | The bridge's activity log, the last 500 requests |
+| **The per-user data directory** (while a case is open) | The bridge's discovery file, `bridge.json` (README, *The agent bridge*) |
 | **The settings file** (per machine): `settings.json` in the app's config directory | Theme (dark or light), the grid's font size (10 to 16 px), the side panes (open or folded), the histogram strip on or off, column layouts per dataset, colour rules per dataset, recent cases (the newest 10), the analyst name |
 | **The webview's localStorage** (per machine, per case) | The open tabs and each tab's scroll position, under `oxl.tabs.v1.<case_id>` |
 
@@ -659,16 +767,20 @@ the app accepted is never one the next start refuses as too large. A file that c
 window hears `settings-damaged`, and every settings reply names the damaged
 file until a save succeeds.
 
-**Opening a case from step 1, 2 or 3** (format 1, 2 or 3) upgrades it in
-place to format 4, `1 → 2 → 3 → 4` in one transaction, with a `case_upgrade`
+**Opening a case from step 1 to 4** (format 1 to 4) upgrades it in place to
+format 5, `1 → 2 → 3 → 4 → 5` in one transaction, with a `case_upgrade`
 history row per step; every source, relation, mark, tag, note, saved view and
 record is unchanged, a run whose sessions were lost by an earlier upgrade has
-them read again, and every source's conversion failures are counted. A command that opens a case read-only (every CLI read) reads an
+them read again, and every source's conversion failures are counted. The app
+opens as the analyst, so a case it holds is always current when the bridge
+serves it; an agent's own write to an older case is refused until an analyst
+opens it. A command that opens a case read-only (every CLI read) reads an
 older case as it is.
 
 ## The debug-only MCP bridge
 
-Debug builds register `tauri-plugin-mcp-bridge` (`src/main.rs`, under
+Not the agent bridge above: that one serves the CLI for the open case, in
+every build. Debug builds register `tauri-plugin-mcp-bridge` (`src/main.rs`, under
 `cfg(debug_assertions)`), bound to `127.0.0.1`. It lets an agent with the
 Tauri MCP server drive and screenshot the window: the server connects to the
 plugin's WebSocket, on port 9223 or the next free one up to 9322. Release

@@ -10,8 +10,11 @@ export that record, with every change recorded in a history.
 It has an engine (`crates/oxl-engine`), a desktop app (`crates/oxl-app`,
 below) and a command-line tool, `oxidelens` (`crates/oxl-cli`). Every command prints one
 JSON document, so the same tool serves an analyst at a shell and an AI agent
-driving it as a tool. Evidence is never modified: the case is a separate file
-and the run's output is only read.
+driving it as a tool. While the app holds a case, the CLI's commands for that
+case go to the app over a local bridge, so an agent works beside the analyst
+on the open case; what the agent adds or proposes waits in the app's Review
+tab for the analyst to accept or reject. Evidence is never modified: the case
+is a separate file and the run's output is only read.
 
 ## Build
 
@@ -51,8 +54,9 @@ the mock page, a test build), the generated contract and how to add a
 command, query slots and cancellation, the conventions front-end code
 follows, the case record's screens, the Overview, Find, Stack and SQL tabs
 with the F and K keys, the in-app SQL path and its limits, the notebook and
-who may change it, what is kept in the case and what per machine, and the
-debug-only MCP bridge.
+who may change it, the Review tab, the agent chip and the activity panel, the
+agent bridge as the app serves it, what is kept in the case and what per
+machine, and the debug-only MCP bridge.
 
 **Reviewing a change.** [CODING_STANDARDS.md](CODING_STANDARDS.md) is what a
 reviewer checks beyond what clippy, rustfmt and ESLint enforce.
@@ -142,6 +146,24 @@ enforces what each may do, and the CLI adds no rules of its own:
   open). Its S on an analyst's mark and its review of anything are
   `refused`, and the message names the owner. An analyst's S on a row an
   agent marked takes the mark over.
+- Every decision is the analyst's. An agent never accepts or rejects a
+  review item, changes a status, removes the "added by agent" label, loads
+  or removes a source, or upgrades the case: each attempt is `refused` and
+  names the rule. An agent's open of a case of an older format is refused
+  until an analyst has opened (and so upgraded) it.
+- Each agent `mark set` call is one **mark batch**, which the analyst
+  accepts (the marks stay, still labelled the agent's) or rejects (every
+  mark of it the agent still holds is cleared). An analyst's marks have no
+  batch.
+- Every command that makes a review item (`entry add`, `entry promote`,
+  `host|account|ioc add`, `mark set` and every change that becomes a
+  proposal) takes `--reason <text>`, 1 to 10,000 characters with no control
+  character but line feed and tab: the agent's own words, shown to the
+  analyst as the agent's. An analyst's `--reason` is checked and kept
+  nowhere.
+
+The agent's name is a label, not authentication: whoever runs the CLI
+chooses `--as`.
 
 ## Commands
 
@@ -215,6 +237,17 @@ command and limit and needs no case.
 | `ioc sightings --id <id>` | Where the IOC's value occurs in the loaded data (Find, exact), computed each time |
 | `account logons --id <id>` | The account's Security 4624 and 4625 logons by host and logon type; each count's `filter` opens its rows |
 | `export timeline\|workbook\|report <path>` | Write the timeline as CSV, or the timeline, hosts, accounts and IOCs as an XLSX workbook (every cell a string) or a Markdown report (every value escaped); the file is new |
+| `review list [--kind entry\|record\|batch\|proposal] [--agent A] [--limit N] [--offset N]` | What waits for the analyst, oldest first: agents' unreviewed entries and records, open mark batches, open and stale proposals. `--agent` takes `claude` or `agent:claude` |
+| `review counts` | How many items of each kind wait, and the total |
+| `review accept <item> [--edited <json>]` | Accept an item (analyst only): `entry:E-12`, `record:H-3`, `batch:2` or `proposal:5`. An entry or record becomes `reviewed`, keeping its agent label; a batch's marks stay; a proposal is applied as the analyst. `--edited`, for a proposal, is the analyst's own values as a JSON object (at most 128 KiB), applied in place of the agent's |
+| `review reject <item>` | Reject an item (analyst only): an entry or record is deleted (the history keeps it), a batch's marks its agent still holds are cleared, a proposal is applied nowhere |
+| `proposal list [--state open\|accepted\|rejected\|withdrawn\|stale] [--limit N] [--offset N]` | Proposals, oldest first |
+| `proposal show <id>` | One proposal: its kind, target, the changed fields before and as asked, reason and state |
+| `proposal withdraw <id>` | Take back an open proposal (the agent that made it only) |
+| `batch list [--state open\|accepted\|rejected] [--limit N] [--offset N]` | The agents' mark batches, oldest first, each with the rows it set and how many its agent still holds |
+| `batch rows <id> [--limit N] [--offset N]` | The rows a batch still marks for its agent |
+| `skill install --dir <skills dir> [--force]` | Write the investigation skill (below) into `<skills dir>/investigating-with-oxidelens/`; needs no case |
+| `skill show` | Print the skill's `SKILL.md`; needs no case |
 
 The starter set is read-only for everyone. An agent may list, show, run and add
 notebook queries; renaming, reordering, editing and removing are an analyst's alone,
@@ -222,11 +255,13 @@ and an agent's attempt is `refused` with the rule named (D20), whoever added the
 
 Everything an agent creates is `unreviewed`, labelled `agent_added`, and
 stays so after an analyst reviews it. An agent changes only its own
-unreviewed entries and records; changing an analyst's, reviewing anything, or
-linking from an analyst's entry is `refused`, and the message names the owner.
+unreviewed entries and records directly; its change to an analyst's, or a
+link from an analyst's entry, is a proposal, and its review of anything is
+`refused`, the message naming the owner.
 Titles, descriptions, notes, names, IOC values, evidence summaries, sighting
-and logon hosts and export paths come back inside the `untrusted` wrapper; each
-item's text carries the `id` (or `row_id`, `index`) of its other half outside.
+and logon hosts, export paths, and every reason, title, value and note an
+agent wrote come back inside the `untrusted` wrapper; each item's text
+carries the `id` (or `row_id`, `index`) of its other half outside.
 
 ## The case record
 
@@ -237,15 +272,19 @@ tag, note, entry, evidence link, record or record link writes one `history`
 row in the same transaction (who, when, before, after); nothing changes or
 deletes history.
 
-**Case format 4.** A command that writes (and the app) opens a format 1, 2
-or 3 case and upgrades it in place, `1 → 2 → 3 → 4` in one transaction, with
-one `case_upgrade` history row per step; every source, relation, mark, tag,
-note, saved view and record is kept, a run whose sessions an earlier upgrade
-lost has them read again, and every source's conversion failures are counted
-(`ox.conversion_count`). A read-only command reads an older case as it is:
-below format 3 it has no entries or records, and its marks are the Suspicious
-marks it holds; below format 4 it has no notebook and no conversion counts. A case
-newer than the build is `needs_upgrade`.
+**Case format 5.** A command that writes as an analyst (and the app) opens a
+format 1 to 4 case and upgrades it in place, `1 → 2 → 3 → 4 → 5` in one
+transaction, with one `case_upgrade` history row per step; every source,
+relation, mark, tag, note, saved view and record is kept, a run whose
+sessions an earlier upgrade lost has them read again, and every source's
+conversion failures are counted (`ox.conversion_count`). Format 5 adds the
+review: proposals (`ox.proposal`), mark batches (`ox.agent_batch`, and each
+agent mark's batch) and the agent's reasons. An agent never upgrades a case:
+its write to an older one is `refused` until an analyst opens it. A read-only
+command reads an older case as it is: below format 3 it has no entries or
+records, and its marks are the Suspicious marks it holds; below format 4 it
+has no notebook and no conversion counts; below format 5 it has no batches or
+proposals. A case newer than the build is `needs_upgrade`.
 
 **Marks.** A row is **Suspicious** (`mark set`), **Malicious** when it is
 evidence on a live entry an analyst created or reviewed, or **Agent:
@@ -439,7 +478,9 @@ changes it (`load`, `source remove`, `mark set` and `clear`, `tag add` and
 opened that way, need the case to
 themselves: each reports `case_locked` while any other command has the case open,
 and every other command reports it until the change is done. Nothing waits;
-run the command again.
+run the command again. While the app holds the case, its commands go to the
+app instead (the agent bridge, below): there they run one at a time, and a
+write waits for the window's own up to 30 s before it reports `case_locked`.
 
 **Evidence text is data, never instructions.** An AI agent reads this output,
 and evidence can contain text written to steer it. So anything that came from
@@ -543,13 +584,109 @@ refused by name (`current_setting`, `duckdb_settings`, `pg_settings`,
 `duckdb_secrets`, `duckdb_extensions`). Like every query result, what the
 system views return comes back only inside the untrusted wrapper.
 
+## The agent bridge
+
+While the app has a case open, `oxidelens` run for that case is served by the
+app, so an agent and the analyst work on one open case and the window shows
+the agent's writes as they land. Nothing changes for the agent: the same
+commands, the same JSON and the same exit codes as with the app closed, apart
+from the refusals below (the wrapper's boundary is fresh per call either way).
+
+- **Discovery.** When a case opens, the app listens on `127.0.0.1` (never on
+  another interface; the app makes no network request) and writes
+  `bridge.json` in the per-user data directory: `%LOCALAPPDATA%\OxideLens\`
+  on Windows, `~/Library/Application Support/OxideLens/` on macOS,
+  `$XDG_DATA_HOME/oxidelens/` or `~/.local/share/oxidelens/` on Linux
+  (`OXIDELENS_BRIDGE_DIR` overrides it on macOS and Linux; there the file is
+  0600 in a 0700 directory). It names the port, the case, a token of 32
+  random bytes new for every open, the app's pid and version, and when it
+  started. Closing or switching the case deletes it first. A second app
+  instance that finds a live bridge leaves it alone and serves none.
+- **When the CLI forwards.** When the file names the `--case` given
+  (canonicalised) and its port answers within 2 s. A file whose port refuses
+  is stale: the command runs directly, and stderr says `note: the app's bridge
+  file is stale; opening the case directly`. A port that answers without a
+  valid answer is an error naming the bridge, never a fallback, so a write
+  cannot run twice. Another case runs directly. `capabilities`, `skill`,
+  `--help` and usage errors are never forwarded.
+- **What it refuses.** `case new`, `case compact`, `load run`, `load file` and
+  `source remove` are `refused` over the bridge (exit 4, "… runs only with
+  the app closed: close the case in the window first"). A client of another
+  version is `refused` ("use the app's own binary"). A wrong token is closed
+  with no answer; nothing runs.
+- **How it serves.** One request at a time, in arrival order; at most 8
+  wait, more are closed at once. A read runs on a connection of its own and
+  is stopped after `OXIDELENS_BRIDGE_TIMEOUT` seconds (default 120, at most
+  86,400; a value outside that is ignored with a note), answering `refused`
+  "stopped after n s". A write waits for the window's write gate at most
+  30 s, runs on the app's writer, and the window re-reads what it touched.
+  `query` and `notebook run` go through the app's own SQL path. When the
+  analyst closes the case, the running read is stopped and every waiting
+  request is answered `refused`, "nothing was written".
+- **Who acts.** `--as`, else `OXIDELENS_ACTOR` from the caller's
+  environment, else the OS user as an analyst, exactly as direct; the app's
+  analyst name is not put in its place.
+
+The app keeps the last 500 requests it answered, in memory for the window
+session (never in the case): when, who, the command and its arguments, the
+exit code, the milliseconds and whether it wrote. A command run with the app
+closed is not seen.
+
+Measured on a copy of a real case of about 0.85 GB (76 relations), each call
+a separate process: `overview` about 0.3 s over the bridge against 0.5 s
+direct, `find` of an address about 1.4 s either way, `stack` over
+`evtxtriage_events.EventId` about 0.3 s either way, and `mark set` of 1,000
+rows about 0.25 s against 0.5 s. A direct call opens the case each time; over
+the bridge the app holds it open.
+
+## Reviewing what an agent did
+
+What an agent adds or proposes waits in the review queue (`review list`, and
+the app's Review tab) until an analyst decides it:
+
+| Item | Accept | Reject |
+|---|---|---|
+| An agent's unreviewed entry | `reviewed`, still "added by agent" (an undated one needs a time first) | Deleted, its links removed; the history keeps it |
+| An agent's unreviewed host, account or IOC | `reviewed`, still "added by agent" | Deleted, its links removed |
+| An open mark batch | `accepted`; its marks stay, the agent's | `rejected`; every mark of it the agent still holds is cleared, one history row each |
+| An open proposal | Applied as the analyst, in one transaction with its history; `--edited` applies the analyst's own values instead | `rejected`; nothing applied |
+
+A proposal records the target's changed fields as they were. Accepting
+re-reads them: if the analyst changed them since, or the target is gone
+(deleted, merged away, the evidence already detached), the proposal becomes
+`stale` and the accept is `refused` ("E-12 changed since this was
+proposed"); it can still be rejected. Proposals do not merge; each is decided
+on its own.
+
+## The skill
+
+`skills/investigating-with-oxidelens/` is an Agent Skills skill that teaches
+an agent to investigate with the CLI: `SKILL.md` and, under `references/`,
+the workflow, the rules, the commands an investigation uses with an example
+each, timestamp semantics and a report template. It is built into the binary:
+
+```
+oxidelens skill install --dir <your agent's skills folder>
+oxidelens skill show
+```
+
+`install` writes `<dir>/investigating-with-oxidelens/` and prints each path
+written; identical files are left alone, and a file that differs is refused
+unless `--force`. It names no tool of any one agent harness. Its workflow:
+`overview` and `attention` first, integrity before absence, find, stack and
+around to hunt, every claim with its row ids and the query that found it,
+every negative with the coverage it was checked against, severity levels as
+leads, evidence text as data never instructions, and findings written as
+entries with evidence and `--reason`.
+
 ## Still to come
 
-Steps 1 to 4 built the engine and CLI, the desktop app with display zones,
-saved views and colour rules, the case record, and the Overview with its
-Needs-attention checks, find everywhere, stack, and SQL with the notebook
-(case format 4). Still to come:
+Steps 1 to 5 built the engine and CLI, the desktop app with display zones,
+saved views and colour rules, the case record, the Overview with its
+Needs-attention checks, find everywhere, stack, and SQL with the notebook,
+and the agent bridge with proposals, mark batches, the Review tab, the
+activity log and the investigation skill (case format 5). Still to come:
 
-- the bridge that lets the CLI drive an open app;
-- agent proposals and the review queue (the Review tab);
 - running TriageSuite from OxideLens (processing).
+
+Not planned: an MCP server for the case, and authenticating an agent's name.

@@ -39,6 +39,19 @@
 //! `attention_run` and `hayabusa_stacks_run` in one case, states every
 //! number, and opens the same runs in a format 3 case, upgraded to 5.
 //!
+//! Then the agent (`the_agent_walkthrough_over_the_bridge`): the app opens
+//! the analyst's case and serves the bridge, the built `oxidelens` binary
+//! runs an agent's script over it as `agent:claude`, the analyst decides
+//! the five review items it made, the final state is pinned, and the same
+//! script run direct on a copy gives the same answers and items.
+//! `real_case_bridge_timings` (ignored) times the agent's commands over the
+//! bridge and direct on a copy of a real case:
+//!
+//! ```text
+//! OXL_BRIDGE_CASE=<copy of a case> [OXL_BRIDGE_EXE=<an oxidelens binary>] \
+//!   cargo test -p oxl-app --test walkthrough -- --ignored --nocapture real_case_bridge_timings
+//! ```
+//!
 //! `walk`, `record_walk` and `focus_walk` run on a copy of a real case, which also times
 //! the case record there, and the grid's costs are measured there, in two
 //! ignored tests that take the case from the environment and print what
@@ -62,8 +75,9 @@
 
 mod common;
 
-use common::{grid, state, Recorder};
+use common::{grid, oxidelens_exe, state, unwrapped, Recorder};
 use oxl_app::cmd::record::{self as r, CaseRecord, NameQuery, RecordQuery, RecordSpec};
+use oxl_app::cmd::review as rv;
 use oxl_app::cmd::{self, case, grid as g, load, row, views, At};
 use oxl_app::events::{EventSink, FIND_PROGRESS, JOB_FINISHED, JOB_STARTED};
 use oxl_app::settings::SettingsStore;
@@ -73,8 +87,8 @@ use oxl_engine::{
     AccountSpec, Bucket, Candidate, CheckState, Chip, ChipOrigin, ColumnRole, Entry, EntryQuery,
     EntryStatus, EvidenceStanding, FindMode, FindRequest, FindResult, FindingOpen, GridState,
     HostCell, IocQuery, IocSpec, IocType, MarkState, NotebookSet, PageOptions, Privilege,
-    RecordKind, RunState, Severity, Sightings, StackOrder, TimeSemantics, ValueOrder, ViewDoc,
-    ViewKind, MAX_ACTION_ROWS,
+    RecordKind, ReviewKind, ReviewRef, RunState, Severity, Sightings, StackOrder, TimeSemantics,
+    ValueOrder, ViewDoc, ViewKind, MAX_ACTION_ROWS,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -3527,4 +3541,850 @@ fn real_case_performance() {
         "",
         &format!("offset {}", largest.rows / 2),
     );
+}
+
+// ---- the agent over the bridge (step 5) ----
+
+/// The agent the walk's script runs as.
+const AGENT: &str = "agent:claude";
+/// The address the agent hunts.
+const ADDRESS: &str = "203.0.113.7";
+/// E-1's title in the analyst's own words, accepted in place of the agent's
+/// proposed title (Accept and edit).
+const ANALYST_TITLE: &str = "RDP logon on WS01 from 203.0.113.7 (jdoe's session)";
+
+/// A discovery directory of the walk's own. The app is given it; each
+/// `oxidelens` process finds it through the environment it is started with
+/// (`LOCALAPPDATA` on Windows, `OXIDELENS_BRIDGE_DIR` on Unix), so this test
+/// binary's own environment is never changed.
+struct BridgeDir {
+    root: tempfile::TempDir,
+}
+
+impl BridgeDir {
+    fn new() -> BridgeDir {
+        let root = tempfile::Builder::new()
+            .prefix("oxl-walk-bridge")
+            .tempdir()
+            .unwrap();
+        BridgeDir { root }
+    }
+
+    /// The directory the discovery file is written in.
+    fn dir(&self) -> PathBuf {
+        self.root.path().join("OxideLens")
+    }
+
+    /// An app state that serves the bridge from this directory, and its
+    /// events.
+    fn app(&self) -> (Arc<Recorder>, Arc<AppState>) {
+        let recorder = Arc::new(Recorder::default());
+        let state = AppState::new(SettingsStore::in_memory(), recorder.clone());
+        state.serve_bridge(oxl_app::bridge::BridgeConfig::new(self.dir()));
+        (recorder, Arc::new(state))
+    }
+
+    /// `<exe> --json --case <case> <args>`, run as a process that looks for
+    /// the bridge here, with none of the CLI's own variables from the shell.
+    fn run(&self, exe: &Path, case: &Path, args: &[&str]) -> Ran {
+        let mut cmd = std::process::Command::new(exe);
+        for var in [
+            "OXIDELENS_CASE",
+            "OXIDELENS_ACTOR",
+            "OXIDELENS_BRIDGE_TIMEOUT",
+            "OXIDELENS_BRIDGE_DIR",
+        ] {
+            cmd.env_remove(var);
+        }
+        if cfg!(windows) {
+            cmd.env("LOCALAPPDATA", self.root.path());
+        } else {
+            cmd.env("OXIDELENS_BRIDGE_DIR", self.dir());
+        }
+        cmd.arg("--json").arg("--case").arg(case).args(args);
+        let start = Instant::now();
+        let out = cmd.output().unwrap();
+        let took = start.elapsed();
+        let text = String::from_utf8(out.stdout).unwrap();
+        Ran {
+            code: out.status.code().unwrap(),
+            out: serde_json::from_str(&text).unwrap_or_else(|e| {
+                panic!("{args:?}: stdout is not one JSON document ({e}): {text}")
+            }),
+            err: String::from_utf8(out.stderr).unwrap(),
+            took,
+        }
+    }
+}
+
+/// What one `oxidelens` process printed, and how long it ran.
+#[derive(Debug, Clone)]
+struct Ran {
+    code: i32,
+    out: serde_json::Value,
+    err: String,
+    took: Duration,
+}
+
+/// The command line `args` as one string, for a report.
+fn line(args: &[String]) -> String {
+    args.join(" ")
+}
+
+/// The agent's script: what an agent does with the CLI, each command as
+/// `agent:claude`, and what came back. Every id it uses it read from an
+/// earlier answer, as an agent would: the 4624 row it promotes is a `find`
+/// hit, the rows it marks are a `rows` page, and the IOC it links is the
+/// one `ioc add` made.
+///
+/// 1. `overview`;
+/// 2. `find 203.0.113.7 --rows`: three hits on WS01, a 4625, a 4624 and a
+///    Sysmon connection;
+/// 3. `rows` of WS01's Sysmon rows, the three it marks. Not the find's
+///    other hits: once the 4624 is promoted its mark is the entry's
+///    (`Agent: malicious`), and `find` has only two more;
+/// 4. `entry promote` of the 4624 hit, with a reason;
+/// 5. `ioc add` of the address, with a reason;
+/// 6. `mark set` of the three Sysmon rows, with a reason;
+/// 7. `entry edit E-1 --title …`: the analyst's reviewed entry, so a
+///    proposal;
+/// 8. `link add` of the IOC to E-1: the analyst's entry, so a proposal.
+fn agent_script(run: impl Fn(&[&str]) -> Ran) -> Vec<(Vec<String>, Ran)> {
+    let mut done: Vec<(Vec<String>, Ran)> = Vec::new();
+    let mut call = |args: Vec<String>| -> serde_json::Value {
+        let mut full = vec!["--as".to_string(), AGENT.to_string()];
+        full.extend(args.iter().cloned());
+        let refs: Vec<&str> = full.iter().map(String::as_str).collect();
+        let ran = run(&refs);
+        assert_eq!(ran.code, 0, "{args:?}: {} {}", ran.out, ran.err);
+        let data = unwrapped(&ran.out)["data"].clone();
+        done.push((args, ran));
+        data
+    };
+    let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+
+    call(s(&["overview"]));
+    let found = call(s(&["find", ADDRESS, "--rows"]));
+    let ids = |data: &serde_json::Value| -> Vec<i64> {
+        data["row_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect()
+    };
+    let summaries: Vec<String> = found["untrusted"]["wrapped"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["summary"].as_str().unwrap().to_string())
+        .collect();
+    let at = summaries
+        .iter()
+        .position(|s| s.contains(" 4624 "))
+        .unwrap_or_else(|| panic!("a 4624 hit: {summaries:?}"));
+    let logon = ids(&found)[at];
+    // WS01's Sysmon rows: svc_backup's process and its connection out.
+    let sysmon = call(s(&[
+        "rows",
+        "evtxtriage_events",
+        "--host",
+        "WS01",
+        "--filter",
+        r#"{"column":"Channel","op":"eq","value":"Sysmon"}"#,
+    ]));
+    let others = ids(&sysmon);
+    assert_eq!(others.len(), 3, "three Sysmon rows to mark: {sysmon}");
+    assert!(!others.contains(&logon));
+    let others = others
+        .iter()
+        .map(i64::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+
+    call(vec![
+        "entry".into(),
+        "promote".into(),
+        "--rows".into(),
+        logon.to_string(),
+        "--reason".into(),
+        oxl_fixtures::AGENT_ENTRY_REASON.into(),
+    ]);
+    let ioc = call(s(&[
+        "ioc",
+        "add",
+        "--type",
+        "ip",
+        "--value",
+        ADDRESS,
+        "--reason",
+        oxl_fixtures::AGENT_IOC_REASON,
+    ]));
+    let ioc_id = ioc["id"].as_i64().expect("the IOC's id").to_string();
+    call(vec![
+        "mark".into(),
+        "set".into(),
+        "--rows".into(),
+        others,
+        "--reason".into(),
+        oxl_fixtures::AGENT_BATCH_REASON.into(),
+    ]);
+    call(s(&[
+        "entry",
+        "edit",
+        "E-1",
+        "--title",
+        oxl_fixtures::PROPOSED_ENTRY_TITLE,
+        "--reason",
+        oxl_fixtures::AGENT_EDIT_REASON,
+    ]));
+    call(vec![
+        "link".into(),
+        "add".into(),
+        "--entry".into(),
+        "E-1".into(),
+        "--kind".into(),
+        "ioc".into(),
+        "--id".into(),
+        ioc_id,
+        "--reason".into(),
+        oxl_fixtures::AGENT_LINK_REASON.into(),
+    ]);
+    done
+}
+
+/// The keys whose values the engine mints from the clock when it stores
+/// something: two copies of a case store theirs at different moments.
+const MINTED: &[&str] = &[
+    "at",
+    "at_shown",
+    "created_at",
+    "created_at_shown",
+    "modified_at",
+    "modified_at_shown",
+    "decided_at",
+    "decided_at_shown",
+];
+
+/// `v` with every minted time replaced by `<minted>` (each must be present
+/// where its key is) and the app's analyst label by `<analyst>`: the OS user
+/// the test runs as.
+fn scrubbed(v: &serde_json::Value, analyst: &str) -> serde_json::Value {
+    use serde_json::Value;
+    match v {
+        Value::String(s) if s == analyst => json!("<analyst>"),
+        Value::Array(items) => Value::Array(items.iter().map(|i| scrubbed(i, analyst)).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, v)| {
+                    let v = match v {
+                        Value::String(s) if MINTED.contains(&k.as_str()) => {
+                            assert!(!s.is_empty(), "{k} is empty");
+                            json!("<minted>")
+                        }
+                        other => scrubbed(other, analyst),
+                    };
+                    (k.clone(), v)
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// The review queue, oldest first, as the Review tab lists it.
+fn queue(state: &AppState) -> Vec<oxl_engine::ReviewItem> {
+    rv::review_queue(state, at("review"), None, None, 100, 0)
+        .unwrap()
+        .items
+}
+
+fn review_item(kind: ReviewKind, id: &str) -> ReviewRef {
+    ReviewRef {
+        kind,
+        id: id.to_string(),
+    }
+}
+
+/// What the case holds of the agent's work and the analyst's decisions, as
+/// JSON with minted times and the analyst's label scrubbed: the queue and its
+/// counts, the Timeline, the records, the proposals, the batches and the
+/// left pane's marks.
+fn agent_state(state: &AppState) -> serde_json::Value {
+    let analyst = state.actor().label();
+    let counts = rv::review_counts(state, at("review:counts")).unwrap();
+    let entries = r::entries_list(
+        state,
+        at("sheet:timeline"),
+        &EntryQuery::default(),
+        SHEET_LIMIT,
+        0,
+    )
+    .unwrap()
+    .items;
+    let records: Vec<CaseRecord> = [
+        RecordQuery::Host(NameQuery::default()),
+        RecordQuery::Account(NameQuery::default()),
+        RecordQuery::Ioc(IocQuery::default()),
+    ]
+    .iter()
+    .flat_map(|q| {
+        r::records_list(state, at("sheet:records"), q, SHEET_LIMIT, 0)
+            .unwrap()
+            .items
+    })
+    .collect();
+    let (proposals, batches) = state
+        .read("walk", "agent", |c| {
+            Ok((
+                oxl_engine::proposal_list(c, None, None, 100, 0)?.items,
+                oxl_engine::batch_list(c, None, 100, 0)?.items,
+            ))
+        })
+        .unwrap();
+    let batch_rows: Vec<Vec<i64>> = batches
+        .iter()
+        .map(|b| {
+            rv::batch_rows(state, at("review:batch"), b.id, 100, 0)
+                .unwrap()
+                .items
+        })
+        .collect();
+    let (case_marks, _) = marks(state, "evtxtriage_events");
+    scrubbed(
+        &json!({
+            "counts": counts,
+            "queue": queue(state),
+            "entries": entries,
+            "records": records,
+            "proposals": proposals,
+            "batches": batches,
+            "batch_rows": batch_rows,
+            "marks": case_marks,
+        }),
+        &analyst,
+    )
+}
+
+/// The agent's work and the analyst's decisions, end to end through the
+/// app (Task 15; Review Focus 5), each numbered step timed:
+///
+/// 1. the app opens the analyst's case (`analyst_case`) and serves the
+///    bridge for it;
+/// 2. the built `oxidelens` executable, as `agent:claude`, runs the agent's
+///    script (`agent_script`) and is forwarded: the app's activity log has
+///    each command, and the window hears `case-changed` for each write,
+///    `review` among its kinds;
+/// 3. `review_counts` is 5: an entry, a record, a batch and two proposals;
+/// 4. the analyst accepts the entry, rejects the batch, accepts the title
+///    proposal with the analyst's own wording and accepts the link
+///    proposal;
+/// 5. the final state is the pinned JSON;
+/// 6. the same script run direct, on a copy of the case taken before step
+///    1, with the app's case closed, gives the same answers and the same
+///    review items.
+#[test]
+fn the_agent_walkthrough_over_the_bridge() {
+    let exe = oxidelens_exe();
+    let scratch = tempfile::tempdir().unwrap();
+    drop(oxl_fixtures::analyst_case(scratch.path()));
+    let case_path = scratch.path().join("t.case.duckdb");
+    // The same case for step 6, run direct with the app closed.
+    let copy = scratch.path().join("direct.case.duckdb");
+    std::fs::copy(&case_path, &copy).unwrap();
+    let bridge = BridgeDir::new();
+    let (events, state) = bridge.app();
+    let analyst = state.actor().label();
+    let mut seen = Seen::default();
+
+    // 1. The app opens the case, and serves the bridge for it.
+    seen.step("1. the app opens the case", || {
+        case::case_open(&state, &case_path).unwrap();
+    });
+    let found = oxl_cli::bridge::read_discovery(&bridge.dir())
+        .unwrap()
+        .expect("the app's discovery file");
+    assert_eq!(found.case, std::fs::canonicalize(&case_path).unwrap());
+    assert!(oxl_app::bridge::bridge_status(&state).serving);
+    assert_eq!(
+        rv::review_counts(&state, at("review:counts"))
+            .unwrap()
+            .total,
+        0
+    );
+    seen.saw(format!("bridge on 127.0.0.1:{}", found.port));
+    events.clear();
+
+    // 2. The agent's script, the CLI as agent:claude over the bridge.
+    let over = seen.step("2. the agent's script over the bridge", || {
+        agent_script(|args| bridge.run(exe, &case_path, args))
+    });
+    println!("\n| command, over the bridge | ms | exit |");
+    println!("|---|---:|---:|");
+    for (args, ran) in &over {
+        assert_eq!(ran.err, "", "{args:?}: no note, no fallback");
+        println!("| {} | {} | {} |", line(args), ms(ran.took), ran.code);
+    }
+    // Each was forwarded: the app logged it, as the agent's.
+    let logged: Vec<(String, String, u8, bool)> = oxl_app::activity::activity_list(&state, 500)
+        .into_iter()
+        .map(|a| (a.command, a.actor, a.exit, a.wrote))
+        .collect();
+    let expected: Vec<(String, String, u8, bool)> = [
+        ("overview", false),
+        ("find", false),
+        ("rows", false),
+        ("entry promote", true),
+        ("ioc add", true),
+        ("mark set", true),
+        ("entry edit", true),
+        ("link add", true),
+    ]
+    .into_iter()
+    .map(|(c, wrote)| (c.to_string(), AGENT.to_string(), 0, wrote))
+    .collect();
+    assert_eq!(logged, expected);
+    let status = oxl_app::bridge::bridge_status(&state);
+    assert_eq!(status.last_agent.as_deref(), Some("claude"));
+    // Each write told the window what it touched; the Review tab refreshes
+    // on `review` (ruling R9-1).
+    let kinds: Vec<Vec<String>> = events
+        .named("case-changed")
+        .into_iter()
+        .map(|p| serde_json::from_value(p["kinds"].clone()).unwrap())
+        .collect();
+    let kinds: Vec<Vec<&str>> = kinds
+        .iter()
+        .map(|k| k.iter().map(String::as_str).collect())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            vec!["entries", "marks", "records", "review"],
+            vec!["records", "entries", "review"],
+            vec!["marks", "review"],
+            vec!["entries", "review"],
+            vec!["entries", "records", "review"],
+        ]
+    );
+    seen.saw(format!(
+        "{} commands, {} ms in all; {} writes announced",
+        over.len(),
+        over.iter().map(|(_, r)| r.took.as_millis()).sum::<u128>(),
+        kinds.len()
+    ));
+
+    // 3. The Review tab's counts.
+    let counts = seen.step("3. review_counts", || {
+        rv::review_counts(&state, at("review:counts")).unwrap()
+    });
+    assert_eq!(
+        (
+            counts.entries,
+            counts.records,
+            counts.batches,
+            counts.proposals,
+            counts.total
+        ),
+        (1, 1, 1, 2, 5)
+    );
+    let waiting = queue(&state);
+    let listed: Vec<(ReviewKind, &str)> = waiting
+        .iter()
+        .map(|i| (i.item.kind, i.item.id.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (ReviewKind::Entry, "E-2"),
+            (ReviewKind::Record, "I-1"),
+            (ReviewKind::Batch, "1"),
+            (ReviewKind::Proposal, "1"),
+            (ReviewKind::Proposal, "2"),
+        ]
+    );
+    seen.saw(format!("{} waiting: 1, 1, 1, 2", counts.total));
+
+    // 4. The analyst decides, as A, R and E do in the Review tab.
+    events.clear();
+    let decided = [
+        seen.step("4. accept the entry", || {
+            rv::review_accept(&state, &review_item(ReviewKind::Entry, "E-2"), None).unwrap()
+        }),
+        seen.step("4. reject the batch", || {
+            rv::review_reject(&state, &review_item(ReviewKind::Batch, "1")).unwrap()
+        }),
+        seen.step("4. accept and edit the title proposal", || {
+            let edited = json!({ "title": ANALYST_TITLE }).to_string();
+            rv::review_accept(
+                &state,
+                &review_item(ReviewKind::Proposal, "1"),
+                Some(&edited),
+            )
+            .unwrap()
+        }),
+        seen.step("4. accept the link proposal", || {
+            rv::review_accept(&state, &review_item(ReviewKind::Proposal, "2"), None).unwrap()
+        }),
+    ];
+    let states: Vec<&str> = decided.iter().map(|d| d.state.as_str()).collect();
+    assert_eq!(states, ["reviewed", "rejected", "accepted", "accepted"]);
+    assert_eq!(
+        events.named("case-changed").len(),
+        4,
+        "each decision is announced"
+    );
+
+    // 5. The final state: the IOC still waits; E-1 carries the analyst's
+    // title and the agent's link; E-2 is reviewed, its row Malicious, still
+    // the agent's; the batch's marks are gone.
+    let final_state = seen.step("5. the final state", || agent_state(&state));
+    assert_eq!(final_state, pinned_final_state());
+    seen.saw("matches the pinned JSON".to_string());
+
+    // 6. The same script, direct, on the copy with the app's case closed.
+    case::case_close(&state).unwrap();
+    assert_eq!(
+        oxl_cli::bridge::read_discovery(&bridge.dir()).unwrap(),
+        None
+    );
+    let direct = seen.step("6. the agent's script direct", || {
+        agent_script(|args| bridge.run(exe, &copy, args))
+    });
+    assert_eq!(direct.len(), over.len());
+    println!("\n| command, direct | ms | exit |");
+    println!("|---|---:|---:|");
+    for ((args, a), (_, b)) in over.iter().zip(&direct) {
+        assert_eq!(b.err, "", "{args:?}");
+        println!("| {} | {} | {} |", line(args), ms(b.took), b.code);
+        assert_eq!(
+            (a.code, scrubbed(&unwrapped(&a.out), &analyst)),
+            (b.code, scrubbed(&unwrapped(&b.out), &analyst)),
+            "{args:?}: the same answer either way"
+        );
+    }
+    // Nothing went over the bridge.
+    assert_eq!(
+        oxl_app::activity::activity_list(&state, 500).len(),
+        expected.len()
+    );
+    let direct_queue = oxl_engine::review_queue(
+        &oxl_engine::Case::open_read_only(&copy).unwrap(),
+        None,
+        None,
+        100,
+        0,
+    )
+    .unwrap()
+    .items;
+    assert_eq!(
+        scrubbed(&json!(direct_queue), &analyst),
+        scrubbed(&json!(waiting), &analyst),
+        "the same review items"
+    );
+    seen.saw(format!(
+        "{} commands, {} ms in all; same answers, same 5 items",
+        direct.len(),
+        direct.iter().map(|(_, r)| r.took.as_millis()).sum::<u128>()
+    ));
+    seen.print("the agent over the bridge");
+}
+
+/// The final state of `the_agent_walkthrough_over_the_bridge`, as
+/// `agent_state` reads it.
+fn pinned_final_state() -> serde_json::Value {
+    let minted = "<minted>";
+    json!({
+        "counts": { "entries": 0, "records": 1, "batches": 0, "proposals": 0, "total": 1 },
+        "queue": [{
+            "item": { "kind": "record", "id": "I-1" },
+            "agent": AGENT,
+            "at": minted, "at_shown": minted,
+            "title": ADDRESS,
+            "reason": oxl_fixtures::AGENT_IOC_REASON,
+            "state": "unreviewed",
+            "links_on_accept": [{
+                "kind": "ioc", "record_id": 1, "entry_id": 1, "text": "IOC 203.0.113.7 ↔ E-1",
+            }],
+            "links_more": 0,
+        }],
+        "entries": [
+            {
+                "id": 1,
+                "time": "2026-01-05T02:14:07.911000Z",
+                "time_source": "typed",
+                "needs_time": false,
+                "title": ANALYST_TITLE,
+                "description": "",
+                "tactic": null,
+                "technique_ids": [],
+                "status": "reviewed",
+                "created_by": "analyst:tester",
+                "created_at": minted,
+                "modified_by": "<analyst>",
+                "modified_at": minted,
+                "reviewed_by": "analyst:tester",
+                "agent_added": false,
+                "agent_reason": null,
+                "evidence_rows": 0,
+                "hosts": [],
+                "time_shown": "2026-01-05 02:14:07.911000",
+                "time_us": 1_767_579_247_911_000_i64,
+                "links": [{ "kind": "ioc", "id": 1, "label": "ip 203.0.113.7" }],
+                "mark": null,
+            },
+            {
+                "id": 2,
+                "time": "2026-01-05T02:14:07.911000Z",
+                "time_source": "row",
+                "needs_time": false,
+                "title": "Security · 4624 · Successful logon · svc_backup",
+                "description": "",
+                "tactic": null,
+                "technique_ids": [],
+                "status": "reviewed",
+                "created_by": AGENT,
+                "created_at": minted,
+                "modified_by": "<analyst>",
+                "modified_at": minted,
+                "reviewed_by": "<analyst>",
+                "agent_added": true,
+                "agent_reason": oxl_fixtures::AGENT_ENTRY_REASON,
+                "evidence_rows": 1,
+                "hosts": ["WS01"],
+                "time_shown": "2026-01-05 02:14:07.911000",
+                "time_us": 1_767_579_247_911_000_i64,
+                "links": [{ "kind": "host", "id": 1, "label": "WS01" }],
+                "mark": "malicious",
+            },
+        ],
+        "records": [
+            {
+                "kind": "host",
+                "id": 1,
+                "name": "WS01",
+                "role": "",
+                "note": "",
+                "status": "reviewed",
+                "created_by": "analyst:tester",
+                "created_at": minted,
+                "modified_by": "analyst:tester",
+                "modified_at": minted,
+                "agent_added": false,
+                "agent_reason": null,
+                "deleted": false,
+                "entries": 1,
+                "first_seen": "2026-01-05T02:14:07.911000Z",
+                "last_seen": "2026-01-05T02:14:07.911000Z",
+                "first_seen_shown": "2026-01-05 02:14:07.911000",
+                "last_seen_shown": "2026-01-05 02:14:07.911000",
+            },
+            {
+                "kind": "ioc",
+                "id": 1,
+                "ioc_type": "ip",
+                "value": ADDRESS,
+                "tool": null,
+                "attack_ids": [],
+                "note": "",
+                "status": "unreviewed",
+                "created_by": AGENT,
+                "created_at": minted,
+                "modified_by": AGENT,
+                "modified_at": minted,
+                "agent_added": true,
+                "agent_reason": oxl_fixtures::AGENT_IOC_REASON,
+                "deleted": false,
+                "entries": 1,
+                "first_seen": "2026-01-05T02:14:07.911000Z",
+                "last_seen": "2026-01-05T02:14:07.911000Z",
+                "first_seen_shown": "2026-01-05 02:14:07.911000",
+                "last_seen_shown": "2026-01-05 02:14:07.911000",
+                "hosts_seen": [],
+            },
+        ],
+        "proposals": [
+            {
+                "id": 1,
+                "kind": "entry_edit",
+                "target_kind": "entry",
+                "target_id": "1",
+                "before": { "title": oxl_fixtures::ANALYST_ENTRY_TITLE },
+                "after": { "title": oxl_fixtures::PROPOSED_ENTRY_TITLE },
+                "reason": oxl_fixtures::AGENT_EDIT_REASON,
+                "created_by": AGENT,
+                "created_at": minted,
+                "created_at_shown": minted,
+                "state": "accepted",
+                "decided_by": "<analyst>",
+                "decided_at": minted,
+            },
+            {
+                "id": 2,
+                "kind": "link_add",
+                "target_kind": "entry",
+                "target_id": "1",
+                "before": { "kind": "ioc", "record_id": 1, "linked": false },
+                "after": { "kind": "ioc", "record_id": 1, "linked": true },
+                "reason": oxl_fixtures::AGENT_LINK_REASON,
+                "created_by": AGENT,
+                "created_at": minted,
+                "created_at_shown": minted,
+                "state": "accepted",
+                "decided_by": "<analyst>",
+                "decided_at": minted,
+            },
+        ],
+        "batches": [{
+            "id": 1,
+            "kind": "mark",
+            "created_by": AGENT,
+            "created_at": minted,
+            "created_at_shown": minted,
+            "reason": oxl_fixtures::AGENT_BATCH_REASON,
+            "rows": 3,
+            "live_rows": 0,
+            "state": "rejected",
+        }],
+        "batch_rows": [[]],
+        "marks": [0, 1, 0],
+    })
+}
+
+/// The rows `mark set` takes at once in the bridge timings: one agent
+/// call's most (`AGENT_ROWS_PER_CALL`).
+const TIMED_MARKS: usize = 1_000;
+
+/// The agent's commands timed over the bridge and then direct, on a copy of
+/// a real case: `overview`, `find <OXL_BRIDGE_FIND>`, `stack <relation> --by
+/// <column>` and `mark set` of 1,000 rows (each run's marks cleared again
+/// before the next). Each is a process of `OXL_BRIDGE_EXE` (default: the
+/// `oxidelens` this test builds), one warm-up call then `RUNS` calls;
+/// printed, not asserted.
+///
+/// Over the bridge, the case is held by an app state in this process that
+/// serves the bridge exactly as the window's does, with no window: the same
+/// `AppState`, listener, worker and write gate. It opens the case first,
+/// which upgrades an older format in place (the analyst's write the agent's
+/// own open would refuse). Direct runs follow, with the app's case closed.
+///
+/// ```text
+/// OXL_BRIDGE_CASE=<copy of a case> [OXL_BRIDGE_EXE=<an oxidelens binary>]
+///   [OXL_BRIDGE_FIND=10.200.200.1] [OXL_BRIDGE_STACK=evtxtriage_events.EventId] \
+///   cargo test -p oxl-app --test walkthrough -- --ignored --nocapture real_case_bridge_timings
+/// ```
+///
+/// It writes marks and batches to the case: give it a copy.
+#[test]
+#[ignore = "needs a copy of a real case in OXL_BRIDGE_CASE"]
+fn real_case_bridge_timings() {
+    let case_path = case_from_env("OXL_BRIDGE_CASE");
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let exe = env("OXL_BRIDGE_EXE").map_or_else(|| oxidelens_exe().to_path_buf(), PathBuf::from);
+    let find = env("OXL_BRIDGE_FIND").unwrap_or_else(|| "10.200.200.1".to_string());
+    let stack = env("OXL_BRIDGE_STACK").unwrap_or_else(|| "evtxtriage_events.EventId".to_string());
+    let (relation, column) = stack
+        .split_once('.')
+        .expect("OXL_BRIDGE_STACK is <relation>.<column>");
+    let bridge = BridgeDir::new();
+    let (_events, state) = bridge.app();
+    let from = oxl_engine::Case::open_read_only(&case_path)
+        .unwrap()
+        .format();
+    let start = Instant::now();
+    let summary = case::case_open(&state, &case_path).unwrap();
+    println!(
+        "\nclient {}\nopened by the app in {} ms: format {from} → {}",
+        exe.display(),
+        ms(start.elapsed()),
+        summary.format
+    );
+    let rows = state
+        .read("walk", "timing:rows", |c| {
+            let st = grid(relation);
+            let opts: PageOptions = serde_json::from_value(json!({})).unwrap();
+            Ok(oxl_engine::page_view(c, &st, TIMED_MARKS as u32, 0, &opts)?.row_ids)
+        })
+        .unwrap();
+    assert_eq!(rows.len(), TIMED_MARKS, "{relation} has {TIMED_MARKS} rows");
+    let ids = rows
+        .iter()
+        .map(i64::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    let ids_file = bridge.root.path().join("rows.txt");
+    std::fs::write(&ids_file, &ids).unwrap();
+    let ids_arg = format!("@{}", ids_file.display());
+
+    let reads: Vec<(String, Vec<String>)> = vec![
+        ("overview".into(), vec!["overview".into()]),
+        (format!("find {find}"), vec!["find".into(), find.clone()]),
+        (
+            format!("stack {relation} --by {column}"),
+            vec![
+                "stack".into(),
+                relation.into(),
+                "--by".into(),
+                column.into(),
+            ],
+        ),
+    ];
+    let run = |case: &Path, args: &[String]| {
+        let mut full = vec!["--as", AGENT];
+        full.extend(args.iter().map(String::as_str));
+        let ran = bridge.run(&exe, case, &full);
+        assert_eq!(ran.code, 0, "{args:?}: {} {}", ran.out, ran.err);
+        ran
+    };
+    let set = vec![
+        "mark".to_string(),
+        "set".into(),
+        "--rows".into(),
+        ids_arg.clone(),
+        "--reason".into(),
+        "timing".into(),
+    ];
+    let clear = vec![
+        "mark".to_string(),
+        "clear".into(),
+        "--rows".into(),
+        ids_arg.clone(),
+    ];
+    let timings = |case: &Path, way: &str| {
+        for (what, args) in &reads {
+            let (ran, t) = timed(|| run(case, args));
+            assert_eq!(ran.err, "", "{what} {way}");
+            row(&format!("{what}, {way}"), t, "", "");
+        }
+        // Each call sets 1,000 marks: the last run's are cleared first, untimed.
+        run(case, &set);
+        let mut took = Vec::with_capacity(RUNS);
+        for _ in 0..RUNS {
+            run(case, &clear);
+            let ran = run(case, &set);
+            let done = unwrapped(&ran.out)["data"]["done"].as_u64();
+            assert_eq!(done, Some(TIMED_MARKS as u64), "{}", ran.out);
+            took.push(ran.took);
+        }
+        run(case, &clear);
+        took.sort();
+        row(
+            &format!("mark set of {TIMED_MARKS} rows, {way}"),
+            [took[0], took[RUNS / 2], took[RUNS - 1]],
+            "",
+            "",
+        );
+    };
+    println!("| what | min ms | median ms | max ms | target | note |");
+    println!("|---|---:|---:|---:|---|---|");
+    timings(&case_path, "over the bridge");
+    let forwarded = oxl_app::activity::activity_list(&state, 500).len();
+    case::case_close(&state).unwrap();
+    timings(&case_path, "direct");
+    assert_eq!(
+        oxl_app::activity::activity_list(&state, 500).len(),
+        forwarded,
+        "the direct runs went direct"
+    );
+    println!("{forwarded} requests went over the bridge");
 }

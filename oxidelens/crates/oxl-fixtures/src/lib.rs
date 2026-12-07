@@ -2257,33 +2257,16 @@ pub const ANALYST_ENTRY_TITLE: &str = "RDP logon on WS01";
 /// The title the agent proposes for E-1 in [`agent_case`].
 pub const PROPOSED_ENTRY_TITLE: &str = "RDP logon on WS01 from 203.0.113.7";
 
-/// A case with the agent's review items in it, at `<dir>/t.case.duckdb`
-/// (`new_case`), the two-host run (`two_hosts`, under `<dir>/run`) loaded
-/// by `analyst:tester`. In this order:
-///
-/// 1. as `analyst:tester`, entry `E-1`, titled [`ANALYST_ENTRY_TITLE`], at
-///    `2026-01-05T02:14:07.911Z`, reviewed; and host record `H-1` `WS01`
-///    (reviewed from the start, as an analyst's record is), so that the
-///    agent's evidence links the analyst's host rather than making one of
-///    its own for review;
-/// 2. as `agent:claude`, entry `E-2`, promoted from WS01's 4624 row (its one
-///    evidence row, dated by it, linking `H-1`), with the reason
-///    [`AGENT_ENTRY_REASON`];
-/// 3. as `agent:claude`, IOC `I-1` `203.0.113.7` (ip), with
-///    [`AGENT_IOC_REASON`];
-/// 4. as `agent:claude`, mark batch `1`: WS01's three Sysmon rows marked
-///    Suspicious in one call, with [`AGENT_BATCH_REASON`];
-/// 5. as `agent:claude`, proposal `1`, an `entry_edit` of E-1's title to
-///    [`PROPOSED_ENTRY_TITLE`], with [`AGENT_EDIT_REASON`];
-/// 6. as `agent:claude`, proposal `2`, a `link_add` of `I-1` to E-1, with
-///    [`AGENT_LINK_REASON`].
-///
-/// The review queue holds five items, oldest first: 1 entry (`E-2`), 1
-/// record (`I-1`), 1 batch and 2 proposals, all open. Every count the
-/// review tests pin comes from this list; changing it changes them.
-pub fn agent_case(dir: &Path) -> Case {
+/// The analyst's case before any agent works on it, at
+/// `<dir>/t.case.duckdb` (`new_case`), the two-host run (`two_hosts`, under
+/// `<dir>/run`) loaded by `analyst:tester`, then, as `analyst:tester`,
+/// entry `E-1`, titled [`ANALYST_ENTRY_TITLE`], at
+/// `2026-01-05T02:14:07.911Z`, reviewed; and host record `H-1` `WS01`
+/// (reviewed from the start, as an analyst's record is), so that an agent's
+/// evidence links the analyst's host rather than making one of its own for
+/// review. The review queue is empty. [`agent_case`] starts from it.
+pub fn analyst_case(dir: &Path) -> Case {
     let analyst = Actor::Analyst("tester".into());
-    let agent = Actor::Agent("claude".into());
     let root = two_hosts(&dir.join("run"));
     let mut case = new_case(dir);
     load_run(&mut case, &root, &analyst).expect("load the two-host run");
@@ -2316,6 +2299,34 @@ pub fn agent_case(dir: &Path) -> Case {
     )
     .and_then(oxl_engine::Outcome::applied)
     .expect("the analyst's host WS01");
+    case
+}
+
+/// A case with the agent's review items in it: [`analyst_case`], then in
+/// this order:
+///
+/// 1. as `analyst:tester`, entry `E-1`, titled [`ANALYST_ENTRY_TITLE`], at
+///    `2026-01-05T02:14:07.911Z`, reviewed; and host record `H-1` `WS01`
+///    (both [`analyst_case`]'s);
+/// 2. as `agent:claude`, entry `E-2`, promoted from WS01's 4624 row (its one
+///    evidence row, dated by it, linking `H-1`), with the reason
+///    [`AGENT_ENTRY_REASON`];
+/// 3. as `agent:claude`, IOC `I-1` `203.0.113.7` (ip), with
+///    [`AGENT_IOC_REASON`];
+/// 4. as `agent:claude`, mark batch `1`: WS01's three Sysmon rows marked
+///    Suspicious in one call, with [`AGENT_BATCH_REASON`];
+/// 5. as `agent:claude`, proposal `1`, an `entry_edit` of E-1's title to
+///    [`PROPOSED_ENTRY_TITLE`], with [`AGENT_EDIT_REASON`];
+/// 6. as `agent:claude`, proposal `2`, a `link_add` of `I-1` to E-1, with
+///    [`AGENT_LINK_REASON`].
+///
+/// The review queue holds five items, oldest first: 1 entry (`E-2`), 1
+/// record (`I-1`), 1 batch and 2 proposals, all open. Every count the
+/// review tests pin comes from this list; changing it changes them.
+pub fn agent_case(dir: &Path) -> Case {
+    let agent = Actor::Agent("claude".into());
+    let mut case = analyst_case(dir);
+    let e1 = 1;
 
     let logon = case
         .scalar_i64(
