@@ -19,7 +19,9 @@ use serde_json::Value;
 use std::io::{BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const TOKEN: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 const STALE_NOTE: &str = "note: the app's bridge file is stale; opening the case directly";
@@ -132,12 +134,13 @@ fn a_stale_discovery_goes_direct() {
     let home = Home::new();
     let work = tempfile::tempdir().unwrap();
     let case = real_case(work.path());
-    // A port nothing listens on, and a pid no process has.
+    // A port nothing listens on; the pid is a live one (this test's), so
+    // the refused port alone makes the file stale.
     let port = {
         let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         l.local_addr().unwrap().port()
     };
-    home.publish(&case, port, u32::MAX - 7);
+    home.publish(&case, port, std::process::id());
     let before = std::fs::read(home.dir().join(DISCOVERY_FILE)).unwrap();
 
     let out = home
@@ -395,6 +398,9 @@ struct FakeHeld {
     path: PathBuf,
     case: Mutex<Case>,
     calls: Mutex<Vec<String>>,
+    /// When set, `sql` sets the query's cancel flag this long after the
+    /// query starts, as the app does at its time limit or on close.
+    cancel_after: Option<Duration>,
 }
 
 impl HeldCase for FakeHeld {
@@ -419,9 +425,20 @@ impl HeldCase for FakeHeld {
             .push(format!("write {}", kinds.join(",")));
         work(&mut self.case.lock().unwrap())
     }
-    fn sql(&self, work: &mut dyn FnMut(&Case) -> oxl_engine::Result<()>) -> oxl_engine::Result<()> {
+    fn sql(
+        &self,
+        work: &mut dyn FnMut(&Case, &Arc<AtomicBool>) -> oxl_engine::Result<()>,
+    ) -> oxl_engine::Result<()> {
         self.calls.lock().unwrap().push("sql".into());
-        work(&self.case.lock().unwrap())
+        let cancel = Arc::new(AtomicBool::new(false));
+        if let Some(after) = self.cancel_after {
+            let flag = cancel.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(after);
+                flag.store(true, Ordering::SeqCst);
+            });
+        }
+        work(&self.case.lock().unwrap(), &cancel)
     }
 }
 
@@ -432,6 +449,7 @@ fn held(dir: &Path) -> Arc<FakeHeld> {
         path: std::fs::canonicalize(&path).unwrap(),
         case: Mutex::new(case),
         calls: Mutex::new(Vec::new()),
+        cancel_after: None,
     })
 }
 
@@ -587,4 +605,128 @@ fn every_read_command_runs_through_case_access() {
         "opens outside CaseAccess:\n{}",
         offenders.join("\n")
     );
+}
+
+/// A port that takes the connection but is no app (another program reused
+/// it, or the app died mid-request): the command fails naming the bridge,
+/// and never runs direct, since the app may have run it (ruling R7-1).
+fn assert_bridge_did_not_answer(answer: fn(std::net::TcpStream)) {
+    let home = Home::new();
+    let work = tempfile::tempdir().unwrap();
+    // A real case: run direct, `case info` would succeed.
+    let case = real_case(work.path());
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        if let Ok((stream, _)) = listener.accept() {
+            answer(stream);
+        }
+    });
+    home.publish(&case, port, std::process::id());
+
+    let started = Instant::now();
+    let out = home
+        .cmd()
+        .args(["--json", "--case", case.to_str().unwrap(), "case", "info"])
+        .output()
+        .unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(60),
+        "the client hung"
+    );
+    assert_eq!(out.status.code(), Some(10), "exit 10, the code of io");
+    let v = json(&out.stdout);
+    assert_eq!(
+        (&v["ok"], &v["error"]["code"]),
+        (&Value::Bool(false), &Value::from("io")),
+        "{v}"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(&format!("error: io: the app's bridge at 127.0.0.1:{port} did not answer; if the app is closed, delete")),
+        "stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains(DISCOVERY_FILE),
+        "stderr names the file: {stderr}"
+    );
+    assert!(!stderr.contains(STALE_NOTE), "not stale: {stderr}");
+    assert!(
+        home.dir().join(DISCOVERY_FILE).exists(),
+        "the file is left alone"
+    );
+}
+
+#[test]
+fn a_port_that_accepts_and_closes_is_an_error_not_direct() {
+    assert_bridge_did_not_answer(drop);
+}
+
+#[test]
+fn a_port_that_answers_garbage_is_an_error_not_direct() {
+    assert_bridge_did_not_answer(|mut stream| {
+        let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+        let _ = stream.flush();
+        // Long enough for the client to read it before the close.
+        std::thread::sleep(Duration::from_millis(500));
+    });
+}
+
+/// RUNAWAY from the engine's SQL tests: billions of row pairs and no row
+/// out, so it runs for minutes unless stopped.
+const RUNAWAY: &str =
+    "select a.range from range(300000) a, range(300000) b where a.range * b.range = -1";
+
+#[test]
+fn a_held_query_is_stopped_by_the_app_cancel_flag() {
+    let work = tempfile::tempdir().unwrap();
+    let path = real_case(work.path());
+    let fake = Arc::new(FakeHeld {
+        path: std::fs::canonicalize(&path).unwrap(),
+        case: Mutex::new(Case::open(&path).unwrap()),
+        calls: Mutex::new(Vec::new()),
+        cancel_after: Some(Duration::from_millis(300)),
+    });
+    let p = fake.path.to_str().unwrap().to_string();
+    let (code, v, _) = run_held(
+        &fake,
+        &[
+            "--case",
+            &p,
+            "--as",
+            "analyst:tester",
+            "notebook",
+            "add",
+            "--title",
+            "slow",
+            "--sql",
+            RUNAWAY,
+        ],
+    );
+    assert_eq!(code, 0, "{v}");
+    let key = v["data"]["key"].as_str().unwrap().to_string();
+    for args in [
+        vec!["--case", p.as_str(), "query", RUNAWAY, "--timeout", "600"],
+        vec![
+            "--case",
+            p.as_str(),
+            "notebook",
+            "run",
+            key.as_str(),
+            "--timeout",
+            "600",
+        ],
+    ] {
+        let started = Instant::now();
+        let (code, v, calls) = run_held(&fake, &args);
+        assert!(started.elapsed() < Duration::from_secs(60), "not stopped");
+        assert_eq!(calls.last().map(String::as_str), Some("sql"), "{args:?}");
+        assert_eq!(
+            (code, &v["error"]["code"]),
+            (2, &Value::from("invalid")),
+            "{v}"
+        );
+        let message = common::inner(&v["error"]["untrusted"])["message"].to_string();
+        assert!(message.contains("cancelled"), "{message}");
+    }
 }

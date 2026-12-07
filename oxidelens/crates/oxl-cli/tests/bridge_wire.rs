@@ -283,3 +283,87 @@ fn a_damaged_discovery_file_is_an_error_not_a_discovery() {
     std::fs::write(tmp.path().join(DISCOVERY_FILE), b"{\"port\": 1").unwrap();
     assert!(read_discovery(tmp.path()).is_err());
 }
+
+/// A reader that keeps reading while the file is replaced many times sees
+/// either no file or one whole discovery that was written, never part of
+/// one: the replacement is a rename, not a rewrite in place.
+#[test]
+fn a_reader_never_sees_a_discovery_half_written() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("OxideLens");
+    // Long tokens of distinct values make a half-written file likely to be
+    // seen if the write were in place.
+    let written: Vec<Discovery> = (0..200u16)
+        .map(|i| {
+            let mut d = discovery(
+                &format!("{:064x}", u128::from(i) * 0x1234_5678_9abc),
+                1000 + i,
+            );
+            d.started = "x".repeat(4096 + usize::from(i));
+            d
+        })
+        .collect();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reader = {
+        let (dir, done, written) = (dir.clone(), done.clone(), written.clone());
+        std::thread::spawn(move || {
+            let mut seen = 0usize;
+            while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                match read_discovery(&dir) {
+                    Ok(None) => {}
+                    Ok(Some(d)) => {
+                        assert!(
+                            written.contains(&d),
+                            "a discovery nobody wrote: port {}",
+                            d.port
+                        );
+                        seen += 1;
+                    }
+                    Err(e) => panic!("a half-written or unreadable file: {e}"),
+                }
+            }
+            seen
+        })
+    };
+    for d in &written {
+        write_discovery(&dir, d).unwrap();
+    }
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
+    let seen = reader.join().expect("the reader saw only whole files");
+    assert!(seen > 0, "the reader read while the file was replaced");
+    assert_eq!(read_discovery(&dir).unwrap().as_ref(), written.last());
+}
+
+/// Removing another owner's file puts it back, byte for byte.
+#[test]
+fn removing_another_owners_file_leaves_it_as_it_was() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("OxideLens");
+    let theirs = discovery(TOKEN, 1111);
+    write_discovery(&dir, &theirs).unwrap();
+    let before = std::fs::read(dir.join(DISCOVERY_FILE)).unwrap();
+    remove_discovery(&dir, &discovery(&new_token().unwrap(), 2222)).unwrap();
+    assert_eq!(std::fs::read(dir.join(DISCOVERY_FILE)).unwrap(), before);
+    let names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        vec![DISCOVERY_FILE.to_string()],
+        "nothing set aside is left"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_existing_wide_directory_is_narrowed_to_0700() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("OxideLens");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_discovery(&dir, &discovery(TOKEN, 1)).unwrap();
+    let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+}

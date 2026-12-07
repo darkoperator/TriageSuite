@@ -393,7 +393,11 @@ pub fn write_discovery(dir: &Path, d: &Discovery) -> io::Result<()> {
 /// The discovery file in `dir`: `None` when there is none, an error when
 /// it cannot be read or is not a discovery.
 pub fn read_discovery(dir: &Path) -> io::Result<Option<Discovery>> {
-    let file = match std::fs::File::open(dir.join(DISCOVERY_FILE)) {
+    read_discovery_file(&dir.join(DISCOVERY_FILE))
+}
+
+fn read_discovery_file(path: &Path) -> io::Result<Option<Discovery>> {
+    let file = match std::fs::File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
@@ -413,26 +417,64 @@ pub fn read_discovery(dir: &Path) -> io::Result<Option<Discovery>> {
 
 /// Delete `dir/bridge.json` when it still holds `d`'s token: another app
 /// may have replaced it since, and its file is not this one's to remove.
+///
+/// The file is first renamed to a name of this call's own, so that the
+/// file whose token is checked is the very file deleted: a replacement
+/// written meanwhile lands at `bridge.json` and is never touched. A file
+/// that is not this one's is put back, unless a newer one has taken its
+/// place since, which then stands and the old one is dropped.
 pub fn remove_discovery(dir: &Path, d: &Discovery) -> io::Result<()> {
-    match read_discovery(dir) {
-        Ok(Some(found)) if same_bytes(found.token.as_bytes(), d.token.as_bytes()) => {
-            match std::fs::remove_file(dir.join(DISCOVERY_FILE)) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            }
-        }
-        Ok(_) => Ok(()),
-        // A damaged file is nobody's; it is left for the next writer to
-        // replace.
-        Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(()),
-        Err(e) => Err(e),
+    remove_discovery_between(dir, d, &mut || {})
+}
+
+/// `remove_discovery`, calling `between` once the file is set aside, for a
+/// test to write a newer file there.
+fn remove_discovery_between(
+    dir: &Path,
+    d: &Discovery,
+    between: &mut dyn FnMut(),
+) -> io::Result<()> {
+    let live = dir.join(DISCOVERY_FILE);
+    let mut suffix = [0u8; 8];
+    fill_random(&mut suffix)?;
+    let aside = dir.join(format!(
+        ".{DISCOVERY_FILE}.removing.{}.{}",
+        std::process::id(),
+        hex(&suffix)
+    ));
+    match std::fs::rename(&live, &aside) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        other => other?,
+    }
+    between();
+    let ours = read_discovery_file(&aside)
+        .ok()
+        .flatten()
+        .is_some_and(|found| same_bytes(found.token.as_bytes(), d.token.as_bytes()));
+    if ours {
+        return std::fs::remove_file(&aside);
+    }
+    // Another owner's file (or a damaged one, which is nobody's to remove):
+    // back in place, unless a newer file is there now. A hard link is made
+    // only where nothing is, so it never covers that newer file.
+    match std::fs::hard_link(&aside, &live) {
+        Ok(()) => std::fs::remove_file(&aside),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => std::fs::remove_file(&aside),
+        Err(_) if !live.exists() => std::fs::rename(&aside, &live),
+        Err(_) => std::fs::remove_file(&aside),
     }
 }
 
 #[cfg(unix)]
 fn create_private_dir(dir: &Path) -> io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     if dir.is_dir() {
+        // A directory made earlier, by anyone, with wider permissions is
+        // narrowed: the token file must sit where only this user can list it.
+        let mode = std::fs::metadata(dir)?.permissions().mode() & 0o777;
+        if mode != 0o700 {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        }
         return Ok(());
     }
     std::fs::DirBuilder::new()
@@ -485,7 +527,9 @@ pub fn answer_timeout(env: &BTreeMap<String, String>) -> Duration {
 /// A connection that cannot be made within [`CONNECT_WAIT`] is
 /// `NotConnected`, and only that: the app is gone and the command may run
 /// direct. Every error after the connection is made is some other kind,
-/// since the app may have run the command by then.
+/// since the app may have run the command by then. A failure to write the
+/// answer to `out` or `err` is an error too ([`LocalWrite::is`]), never a
+/// success code.
 pub fn forward(
     d: &Discovery,
     req: &Request,
@@ -494,13 +538,37 @@ pub fn forward(
 ) -> io::Result<u8> {
     let stream = connect(d)?;
     exchange(stream, &d.token, req, out, err).map_err(|e| {
-        if e.kind() == io::ErrorKind::NotConnected {
+        if e.kind() == io::ErrorKind::NotConnected && !LocalWrite::is(&e) {
             io::Error::new(io::ErrorKind::ConnectionAborted, e)
         } else {
             e
         }
     })
 }
+
+/// The error of a write to this process's own stdout or stderr while it
+/// passes the app's answer on, told apart from a failure of the bridge.
+#[derive(Debug)]
+pub struct LocalWrite(pub io::Error);
+
+impl LocalWrite {
+    fn wrap(e: io::Error) -> io::Error {
+        io::Error::new(e.kind(), LocalWrite(e))
+    }
+
+    /// Whether `e`, from `forward`, is a failed local write.
+    pub fn is(e: &io::Error) -> bool {
+        e.get_ref().is_some_and(|inner| inner.is::<LocalWrite>())
+    }
+}
+
+impl std::fmt::Display for LocalWrite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the app's answer could not be written here: {}", self.0)
+    }
+}
+
+impl std::error::Error for LocalWrite {}
 
 /// A connection to the app's port on this machine, or `NotConnected`.
 fn connect(d: &Discovery) -> io::Result<TcpStream> {
@@ -525,14 +593,16 @@ fn exchange(
     let mut r = io::BufReader::new(&stream);
     loop {
         match read_frame(&mut r)? {
-            // A local stdout or stderr that is closed is the reader's
-            // choice, as it is when the command runs direct.
-            Some((OUT, bytes)) => {
-                let _ = out.write_all(&bytes).and_then(|()| out.flush());
-            }
-            Some((ERR, bytes)) => {
-                let _ = err.write_all(&bytes).and_then(|()| err.flush());
-            }
+            // An answer that could not be passed on is not delivered, whatever
+            // code the app ends it with.
+            Some((OUT, bytes)) => out
+                .write_all(&bytes)
+                .and_then(|()| out.flush())
+                .map_err(LocalWrite::wrap)?,
+            Some((ERR, bytes)) => err
+                .write_all(&bytes)
+                .and_then(|()| err.flush())
+                .map_err(LocalWrite::wrap)?,
             Some((EXIT, bytes)) if bytes.len() == 1 => return Ok(bytes[0]),
             Some(_) => {
                 return Err(io::Error::new(
@@ -957,6 +1027,137 @@ mod tests {
         assert_eq!(
             answer_timeout(&env("86400")),
             Duration::from_secs(86_400) + extra
+        );
+    }
+
+    fn sample(token: &str, port: u16) -> Discovery {
+        Discovery {
+            port,
+            token: token.to_string(),
+            case: std::env::temp_dir(),
+            pid: 1,
+            version: VERSION.into(),
+            started: String::new(),
+        }
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut n: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        n.sort();
+        n
+    }
+
+    /// Another owner's file, set aside, and a newer file written meanwhile:
+    /// the newer file stands and the old one is dropped, never put over it.
+    #[test]
+    fn a_newer_file_written_during_a_removal_stands() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let (old, newer, mine) = (
+            sample(&"a".repeat(64), 1),
+            sample(&"b".repeat(64), 2),
+            sample(&"c".repeat(64), 3),
+        );
+        write_discovery(dir, &old).unwrap();
+        remove_discovery_between(dir, &mine, &mut || write_discovery(dir, &newer).unwrap())
+            .unwrap();
+        assert_eq!(read_discovery(dir).unwrap(), Some(newer.clone()));
+        assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
+
+        // This owner's own file, with a newer one written meanwhile: its own
+        // file is removed, the newer one is untouched.
+        remove_discovery_between(dir, &newer, &mut || write_discovery(dir, &old).unwrap()).unwrap();
+        assert_eq!(read_discovery(dir).unwrap(), Some(old.clone()));
+        assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
+
+        // Nothing written meanwhile: another owner's file is put back.
+        remove_discovery_between(dir, &mine, &mut || {}).unwrap();
+        assert_eq!(read_discovery(dir).unwrap(), Some(old));
+        assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
+    }
+
+    struct Broken;
+    impl Write for Broken {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// An app that answers `frames` to one request.
+    fn answering(frames: Vec<(u8, Vec<u8>)>) -> Discovery {
+        let token = "d".repeat(64);
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let t = token.clone();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut r = io::BufReader::new(stream.try_clone().unwrap());
+            read_request(&mut r, &t).unwrap();
+            let mut w = stream;
+            for (kind, bytes) in frames {
+                let _ = write_frame(&mut w, kind, &bytes);
+            }
+        });
+        sample(&token, port)
+    }
+
+    /// An answer this process could not pass on is not a success, whatever
+    /// code the app gave it (review F5).
+    #[test]
+    fn a_failed_local_write_is_an_error_not_the_apps_code() {
+        let req = Request {
+            version: VERSION.into(),
+            args: vec![],
+            cwd: std::env::temp_dir(),
+            env: BTreeMap::new(),
+        };
+        let d = answering(vec![
+            (
+                OUT,
+                b"answer
+"
+                .to_vec(),
+            ),
+            (EXIT, vec![0]),
+        ]);
+        let e = forward(&d, &req, &mut Broken, &mut Vec::new()).unwrap_err();
+        assert!(LocalWrite::is(&e), "{e}");
+        assert_ne!(e.kind(), io::ErrorKind::NotConnected);
+
+        let d = answering(vec![
+            (
+                ERR,
+                b"note
+"
+                .to_vec(),
+            ),
+            (EXIT, vec![0]),
+        ]);
+        let e = forward(&d, &req, &mut Vec::new(), &mut Broken).unwrap_err();
+        assert!(LocalWrite::is(&e), "{e}");
+
+        // The same answer to writers that work is the app's code.
+        let d = answering(vec![
+            (
+                OUT,
+                b"answer
+"
+                .to_vec(),
+            ),
+            (EXIT, vec![3]),
+        ]);
+        let mut out = Vec::new();
+        assert_eq!(forward(&d, &req, &mut out, &mut Vec::new()).unwrap(), 3);
+        assert_eq!(
+            out,
+            b"answer
+"
         );
     }
 

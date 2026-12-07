@@ -21,6 +21,7 @@ use crate::args::{
 use oxl_engine::{Actor, Case, EngineError, Result};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 /// What a command returns on success.
@@ -54,7 +55,13 @@ pub trait HeldCase: Send + Sync {
         kinds: &[&str],
         work: &mut dyn FnMut(&mut Case) -> oxl_engine::Result<()>,
     ) -> oxl_engine::Result<()>;
-    fn sql(&self, work: &mut dyn FnMut(&Case) -> oxl_engine::Result<()>) -> oxl_engine::Result<()>;
+    /// `work` is given the owner's cancel flag for the query: the query runs
+    /// on a connection of its own (`query_sql_on`), so setting the flag is
+    /// what stops it (ruling R7-2).
+    fn sql(
+        &self,
+        work: &mut dyn FnMut(&Case, &Arc<AtomicBool>) -> oxl_engine::Result<()>,
+    ) -> oxl_engine::Result<()>;
 }
 
 /// How a command reaches its case.
@@ -127,15 +134,25 @@ impl Ctx {
 
     /// One SELECT over the case: direct, `direct` is given the case file
     /// to take its own locked connection to; held, `held` runs where the
-    /// app runs a query (ruling S3, `query_sql_on`).
+    /// app runs a query (ruling S3, `query_sql_on`), with the app's cancel
+    /// flag for it.
     pub fn sql<T>(
         &self,
         direct: impl FnOnce(&Path) -> Result<T>,
-        held: impl FnOnce(&Case) -> Result<T>,
+        held: impl FnOnce(&Case, &AtomicBool) -> Result<T>,
     ) -> Result<T> {
         match &self.access {
             CaseAccess::Path(_) => direct(self.case_path()?),
-            CaseAccess::Held(h) => once(held, |w| h.sql(w)),
+            CaseAccess::Held(h) => {
+                let mut held = Some(held);
+                let mut value = None;
+                h.sql(&mut |case, cancel| {
+                    let held = held.take().ok_or_else(ran_twice)?;
+                    value = Some(held(case, cancel)?);
+                    Ok(())
+                })?;
+                value.ok_or_else(never_ran)
+            }
         }
     }
 

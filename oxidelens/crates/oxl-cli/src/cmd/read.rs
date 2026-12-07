@@ -11,7 +11,6 @@ use oxl_engine::{
     MergedSource, Result, SearchMode, SearchState, SortKey, StackOrder, TimeSemantics,
 };
 use serde_json::{json, Value};
-use std::sync::atomic::AtomicBool;
 
 /// The longest `around` window: a day, in seconds.
 pub(super) const MAX_WINDOW_SECONDS: u64 = 24 * 3600;
@@ -513,8 +512,8 @@ pub fn row(ctx: &Ctx, id: i64) -> Result<Reply> {
 /// `time_limit`. Direct, no `Case` is opened here: `query_sql_within` takes
 /// its own locked connection to the file, and a second open handle would
 /// defeat the lock. Held, the query runs where the app runs one, on a
-/// connection of its own (`query_sql_on`, ruling S3); nothing here sets its
-/// cancel flag, so `time_limit` and the app's interrupt are what stop it.
+/// connection of its own (`query_sql_on`, ruling S3), stopped by `time_limit`
+/// or by the app setting the cancel flag it gives the query.
 pub(super) fn select(
     ctx: &Ctx,
     sql: &str,
@@ -523,9 +522,8 @@ pub(super) fn select(
 ) -> Result<oxl_engine::SqlResult> {
     ctx.sql(
         |path| oxl_engine::query_sql_within(path, sql, page.limit, page.offset, time_limit),
-        |case| {
-            let never = AtomicBool::new(false);
-            oxl_engine::query_sql_on(case, sql, page.limit, page.offset, time_limit, &never)
+        |case, cancel| {
+            oxl_engine::query_sql_on(case, sql, page.limit, page.offset, time_limit, cancel)
         },
     )
 }

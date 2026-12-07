@@ -131,16 +131,37 @@ pub fn run_or_forward(
     match sent {
         Ok(code) => i32::from(code),
         Err(e) if e.kind() == io::ErrorKind::NotConnected => direct(args, out, err, true),
+        // The answer reached this process and could not be written out: the
+        // app ran the command, and its stdout or stderr is what failed, so
+        // there is nowhere better to say so than stderr.
+        Err(e) if bridge::LocalWrite::is(&e) => {
+            let _ = writeln!(
+                err,
+                "error: {}",
+                e.get_ref().map_or(e.to_string(), |i| i.to_string())
+            );
+            envelope::exit_code(&EngineError::Io(e))
+        }
+        // The port took the connection and gave no whole answer: the app
+        // failed mid-request, or another program holds the port now. The
+        // app may have run the command, so it is never run again here
+        // (ruling R7-1). Exit 10, the code of `io`.
         Err(e) => {
+            let file = bridge::discovery_dir()
+                .map(|d| d.join(bridge::DISCOVERY_FILE).display().to_string())
+                .unwrap_or_else(|| bridge::DISCOVERY_FILE.to_string());
             let e = EngineError::Io(io::Error::new(
                 e.kind(),
-                format!("the app that holds the case did not answer in full: {e}"),
+                format!(
+                    "the app's bridge at 127.0.0.1:{port} did not answer; if the app is closed, \
+                     delete {file} ({e})",
+                    port = discovery.port
+                ),
             ));
-            if answered {
-                // Part of an answer is on stdout already; a second envelope
-                // after it would leave the reader a document it cannot parse.
-                let _ = writeln!(err, "error: {e}");
-            } else {
+            let _ = writeln!(err, "error: {e}");
+            if !answered {
+                // After part of an answer, a second document on stdout would
+                // leave the reader one it cannot parse.
                 emit(out, &envelope::err(&command, &e), compact);
             }
             envelope::exit_code(&e)
