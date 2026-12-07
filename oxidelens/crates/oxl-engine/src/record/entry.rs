@@ -943,7 +943,7 @@ pub fn delete_entry(
 pub(crate) fn delete_entry_in(conn: &Connection, id: i64, act: &Act<'_>) -> Result<Outcome<()>> {
     let (before, access) = entry_access(conn, id, act)?;
     if access == Access::Propose {
-        let change = deleted_change(&before.modified_at);
+        let change = deleted_change(entry_version(conn, id)?.unwrap_or_default());
         let p = propose(conn, act, ProposalKind::EntryDelete, "entry", id, change)?;
         return Ok(Outcome::Proposed(p));
     }
@@ -992,28 +992,42 @@ pub(crate) fn delete_entry_in(conn: &Connection, id: i64, act: &Act<'_>) -> Resu
     Ok(Outcome::Applied(()))
 }
 
-/// A delete proposal's change of a target last changed at `modified_at`:
-/// `{"deleted": false, "modified_at"}` to `{"deleted": true}`. The time is
-/// the target's version: any change to it since (an edit, a status) makes
-/// the proposal stale, so a delete is never applied to an item the analyst
-/// revised after the agent saw it.
-pub(crate) fn deleted_change(modified_at: &str) -> (Map<String, Value>, Map<String, Value>) {
+/// A delete proposal's change of a target at `version` (`entry_version`,
+/// `record_version`): `{"deleted": false, "version"}` to
+/// `{"deleted": true}`. Any write to the target since makes the proposal
+/// stale, so a delete is never applied to an item changed after the agent
+/// saw it.
+pub(crate) fn deleted_change(version: i64) -> (Map<String, Value>, Map<String, Value>) {
     let before = Map::from_iter([
         ("deleted".to_string(), Value::Bool(false)),
-        ("modified_at".to_string(), Value::from(modified_at)),
+        ("version".to_string(), Value::from(version)),
     ]);
     let after = Map::from_iter([("deleted".to_string(), Value::Bool(true))]);
     (before, after)
 }
 
-/// Entry `id`'s version, the time it was last changed; `None` once it is
-/// deleted or when there is none.
-pub(crate) fn entry_version(conn: &Connection, id: i64) -> Result<Option<String>> {
+/// Entry `id`'s version: the id of the latest history row of a write to
+/// it, its evidence (`<entry>:<row>`) or its links (`entry_<kind>:<entry>:
+/// <record>`). Every write to an entry writes such a row in its own
+/// transaction and history ids only rise, so the version changes with every
+/// write, whatever the clock says. `None` once it is deleted or when there
+/// is none.
+pub(crate) fn entry_version(conn: &Connection, id: i64) -> Result<Option<i64>> {
     match read_stored(conn, id) {
-        Ok(stored) if !stored.deleted => Ok(Some(stored.modified_at)),
-        Ok(_) | Err(EngineError::NotFound(_)) => Ok(None),
-        Err(e) => Err(e),
+        Ok(stored) if !stored.deleted => {}
+        Ok(_) | Err(EngineError::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(e),
     }
+    let id = id.to_string();
+    let version: i64 = conn.query_row(
+        "SELECT coalesce(max(id), 0) FROM ox.history WHERE \
+         (target_kind = 'entry' AND target_id = ?) \
+         OR (target_kind = 'evidence' AND split_part(target_id, ':', 1) = ?) \
+         OR (target_kind = 'link' AND split_part(target_id, ':', 2) = ?)",
+        params![id, id, id],
+        |r| r.get(0),
+    )?;
+    Ok(Some(version))
 }
 
 /// The history of a change to entry `id`.

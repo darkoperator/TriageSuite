@@ -274,9 +274,9 @@ fn an_entry_delete_is_a_proposal() {
     let mut s = setup();
     let p = proposed(delete_entry(&mut s.case, s.e1, &agent(), Some(REASON)));
     check_fresh(&s.case, &p, ProposalKind::EntryDelete, "entry", s.e1);
-    // The entry's version (when it last changed) rides in `before`.
-    let version = entry(&s.case, s.e1).unwrap().modified_at;
-    assert_eq!(p.before, json!({"deleted": false, "modified_at": version}));
+    // The entry's version, its latest history row, rides in `before`.
+    let version = last_write(&s.case, "entry", s.e1);
+    assert_eq!(p.before, json!({"deleted": false, "version": version}));
     assert_eq!(p.after, json!({"deleted": true}));
     assert_eq!(entry(&s.case, s.e1).unwrap().title, OLD_TITLE);
 }
@@ -320,8 +320,8 @@ fn a_record_delete_is_a_proposal() {
         "ioc",
         s.analyst_ioc,
     );
-    let version = ioc_record(&s.case, s.analyst_ioc).unwrap().modified_at;
-    assert_eq!(p.before, json!({"deleted": false, "modified_at": version}));
+    let version = last_write(&s.case, "ioc", s.analyst_ioc);
+    assert_eq!(p.before, json!({"deleted": false, "version": version}));
     assert_eq!(p.after, json!({"deleted": true}));
     assert!(!ioc_record(&s.case, s.analyst_ioc).unwrap().deleted);
 }
@@ -340,13 +340,13 @@ fn a_record_merge_is_a_proposal() {
         Some(REASON),
     ));
     check_fresh(&s.case, &p, ProposalKind::RecordMerge, "ioc", s.agent_ioc);
-    let version = |id| ioc_record(&s.case, id).unwrap().modified_at;
+    let version = |id| last_write(&s.case, "ioc", id);
     assert_eq!(
         p.before,
         json!({
             "merged_into": null,
-            "modified_at": version(s.agent_ioc),
-            "into_modified_at": version(s.analyst_ioc),
+            "version": version(s.agent_ioc),
+            "into_version": version(s.analyst_ioc),
         })
     );
     assert_eq!(p.after, json!({"merged_into": s.analyst_ioc}));
@@ -954,4 +954,61 @@ fn ioc_record_spec(case: &Case, id: i64) -> IocSpec {
         attack_ids: r.attack_ids,
         note: r.note,
     }
+}
+
+/// The id of the latest history row of `target_kind` `id` itself.
+fn last_write(case: &Case, target_kind: &str, id: i64) -> i64 {
+    n(
+        case,
+        &format!(
+            "select max(id) from ox.history where target_kind = '{target_kind}' \
+             and target_id = '{id}'"
+        ),
+    )
+}
+
+/// Review fix F2 (second pass): the version is the target's latest history
+/// row, so a write that leaves the entry's own fields alone (a link added,
+/// evidence attached) also makes a delete proposal stale.
+#[test]
+fn a_link_or_evidence_added_makes_a_delete_proposal_stale() {
+    let mut s = setup();
+    let p = proposed(delete_entry(&mut s.case, s.e1, &agent(), None));
+    link(
+        &mut s.case,
+        s.e1,
+        RecordKind::Ioc,
+        s.analyst_ioc,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
+    assert_stale(&mut s.case, &p, "E-1", ("entry", "1"));
+    assert_eq!(entry(&s.case, s.e1).unwrap().links.len(), 1);
+
+    let mut s = setup();
+    let p = proposed(delete_entry(&mut s.case, s.e1, &agent(), None));
+    attach_rows(&mut s.case, s.e1, &[s.row], &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    assert_stale(&mut s.case, &p, "E-1", ("entry", "1"));
+    assert_eq!(entry(&s.case, s.e1).unwrap().evidence_rows, 1);
+
+    // A record linked to an entry since its delete was proposed.
+    let mut s = setup();
+    let id = s.analyst_ioc;
+    let p = proposed(delete_record(
+        &mut s.case,
+        RecordKind::Ioc,
+        id,
+        &agent(),
+        None,
+    ));
+    link(&mut s.case, s.e1, RecordKind::Ioc, id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let target = id.to_string();
+    assert_stale(&mut s.case, &p, &format!("I-{id}"), ("ioc", &target));
+    assert!(!ioc_record(&s.case, id).unwrap().deleted);
 }

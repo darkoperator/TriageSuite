@@ -342,42 +342,40 @@ fn owner_refusal(kind: RecordKind, id: i64, head: &Head, actor: &Actor) -> Optio
     )))
 }
 
-/// A merge proposal's change into record `into`, with the versions (the
-/// times they were last changed) of the record merged away and of `into`:
-/// `{"merged_into": null, "modified_at", "into_modified_at"}` to
-/// `{"merged_into": into}`. A change to either since makes the proposal
+/// A merge proposal's change into record `into`, with the versions
+/// (`record_version`) of the record merged away and of `into`:
+/// `{"merged_into": null, "version", "into_version"}` to
+/// `{"merged_into": into}`. A write to either since makes the proposal
 /// stale.
 pub(crate) fn merge_change(
     into: i64,
-    (from_version, into_version): (String, String),
+    (from_version, into_version): (i64, i64),
 ) -> (Map<String, Value>, Map<String, Value>) {
     let before = Map::from_iter([
         ("merged_into".to_string(), Value::Null),
-        ("modified_at".to_string(), Value::from(from_version)),
-        ("into_modified_at".to_string(), Value::from(into_version)),
+        ("version".to_string(), Value::from(from_version)),
+        ("into_version".to_string(), Value::from(into_version)),
     ]);
     let after = Map::from_iter([("merged_into".to_string(), Value::from(into))]);
     (before, after)
 }
 
-/// Record `id` of `kind`'s version, the time it was last changed; `None`
-/// once it is deleted or when there is none.
-pub(crate) fn record_version(
-    conn: &Connection,
-    kind: RecordKind,
-    id: i64,
-) -> Result<Option<String>> {
-    let row: Option<(String, bool)> = conn
-        .query_row(
-            &format!(
-                "SELECT modified_at, deleted FROM {} WHERE id = ?",
-                kind.table()
-            ),
-            params![id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?;
-    Ok(row.filter(|(_, deleted)| !deleted).map(|(at, _)| at))
+/// Record `id` of `kind`'s version: the id of the latest history row of a
+/// write to it or to its links (`entry_<kind>:<entry>:<record>`). Every
+/// write to a record writes such a row in its own transaction and history
+/// ids only rise, so the version changes with every write, whatever the
+/// clock says. `None` once it is deleted or when there is none.
+pub(crate) fn record_version(conn: &Connection, kind: RecordKind, id: i64) -> Result<Option<i64>> {
+    if !record_live(conn, kind, id)? {
+        return Ok(None);
+    }
+    let text = id.to_string();
+    let version: i64 = conn.query_row(
+        "SELECT coalesce(max(id), 0) FROM ox.history WHERE          (target_kind = ? AND target_id = ?)          OR (target_kind = 'link' AND split_part(target_id, ':', 1) = ?              AND split_part(target_id, ':', 3) = ?)",
+        params![kind.as_str(), text, format!("entry_{}", kind.as_str()), text],
+        |r| r.get(0),
+    )?;
+    Ok(Some(version))
 }
 
 /// Whether record `id` of `kind` exists and is not deleted.
@@ -699,8 +697,7 @@ pub(crate) fn delete_record_in(
     act: &Act<'_>,
 ) -> Result<Outcome<()>> {
     if record_access(conn, kind, id, act)? == Access::Propose {
-        let version = record_version(conn, kind, id)?.unwrap_or_default();
-        let change = deleted_change(&version);
+        let change = deleted_change(record_version(conn, kind, id)?.unwrap_or_default());
         let p = propose(
             conn,
             act,

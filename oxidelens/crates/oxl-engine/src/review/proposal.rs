@@ -551,7 +551,7 @@ fn changed_item(conn: &Connection, p: &Stored) -> Result<Option<String>> {
     let now: Option<Map<String, Value>> = match p.kind {
         ProposalKind::EntryEdit => entry_now(conn, target_id)?.map(|now| pick(&now, before)),
         ProposalKind::EntryDelete => {
-            entry_version(conn, target_id)?.map(|version| deleted_change(&version).0)
+            entry_version(conn, target_id)?.map(|version| deleted_change(version).0)
         }
         ProposalKind::EvidenceAttach | ProposalKind::EvidenceDetach => {
             match entry_now(conn, target_id)? {
@@ -595,14 +595,12 @@ fn changed_item(conn: &Connection, p: &Stored) -> Result<Option<String>> {
             record_now(conn, p.record_kind()?, target_id)?.map(|now| pick(&now, before))
         }
         ProposalKind::RecordDelete => record_version(conn, p.record_kind()?, target_id)?
-            .map(|version| deleted_change(&version).0),
+            .map(|version| deleted_change(version).0),
         ProposalKind::RecordMerge => {
             let kind = p.record_kind()?;
             let into = field_i64(after, "merged_into")?;
             let into_now = record_version(conn, kind, into)?;
-            if into_now.as_ref().map(|v| Value::from(v.as_str())).as_ref()
-                != before.get("into_modified_at")
-            {
+            if into_now.map(Value::from).as_ref() != before.get("into_version") {
                 // `into` changed or is gone: name it.
                 return Ok(Some(format!("{}-{into}", kind.prefix())));
             }
