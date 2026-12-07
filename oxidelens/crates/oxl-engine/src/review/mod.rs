@@ -28,7 +28,7 @@ pub use proposal::{
 };
 pub use queue::{
     review_accept, review_counts, review_queue, review_reject, LinkPreview, ReviewCounts,
-    ReviewItem, ReviewKind, ReviewRef,
+    ReviewItem, ReviewKind, ReviewRef, MAX_LINK_PREVIEWS,
 };
 
 use crate::actor::Actor;

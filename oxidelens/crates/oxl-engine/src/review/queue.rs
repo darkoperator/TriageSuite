@@ -10,7 +10,7 @@
 
 use super::{
     batch_accept, batch_reject, batch_show, proposal_accept, proposal_reject, proposal_show,
-    refuse_agent_decision, target_shown, ProposalKind, REVIEW_FORMAT,
+    refuse_agent_decision, target_shown, ProposalKind, ProposalState, REVIEW_FORMAT,
 };
 use crate::actor::Actor;
 use crate::case::{stored_zone, Case};
@@ -98,11 +98,20 @@ pub struct ReviewItem {
     /// `deleted`; a batch `open`, `accepted` or `rejected`; a proposal as
     /// its state is spelled.
     pub state: String,
-    /// What accepting it links: an entry's live links, the live entries a
-    /// record is linked to, a `link_add` proposal's link. None for the
-    /// rest.
+    /// What accepting it links, while accepting it is possible: an entry's
+    /// live links (once it has a time), the live entries a record is linked
+    /// to, an open `link_add` proposal's link to a live record. At most
+    /// `MAX_LINK_PREVIEWS`; none for a batch, another proposal, a stale
+    /// one, or an item no longer waiting.
     pub links_on_accept: Vec<LinkPreview>,
+    /// How many more links accepting it makes than `links_on_accept` shows.
+    pub links_more: u64,
 }
+
+/// The most links one review item previews (`links_on_accept`); the rest
+/// are counted in `links_more`, so an item's read stays bounded however
+/// many links it has.
+pub const MAX_LINK_PREVIEWS: u32 = 20;
 
 /// How many items of each kind the queue holds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
@@ -533,15 +542,18 @@ fn item_of(case: &Case, zone: &str, target: &Target) -> Result<ReviewItem> {
                 reason: b.reason,
                 state: b.state.as_str().to_string(),
                 links_on_accept: Vec::new(),
+                links_more: 0,
             })
         }
         Target::Proposal(id) => {
             let p = proposal_show(case, id)?;
-            let links_on_accept = if p.kind == ProposalKind::LinkAdd {
-                proposed_link(conn, &p.target_id, &p.after)?
-            } else {
-                Vec::new()
-            };
+            // A stale or decided proposal cannot be accepted: it previews nothing.
+            let links_on_accept =
+                if p.kind == ProposalKind::LinkAdd && p.state == ProposalState::Open {
+                    proposed_link(conn, &p.target_id, &p.after)?
+                } else {
+                    Vec::new()
+                };
             Ok(ReviewItem {
                 item: ReviewRef {
                     kind: ReviewKind::Proposal,
@@ -558,6 +570,7 @@ fn item_of(case: &Case, zone: &str, target: &Target) -> Result<ReviewItem> {
                 reason: p.reason,
                 state: p.state.as_str().to_string(),
                 links_on_accept,
+                links_more: 0,
             })
         }
     }
@@ -565,11 +578,12 @@ fn item_of(case: &Case, zone: &str, target: &Target) -> Result<ReviewItem> {
 
 /// Entry `id` as a review item, deleted or not.
 fn entry_item(conn: &Connection, zone: &str, id: i64) -> Result<ReviewItem> {
-    let row: Option<(String, String, String, String, bool, Option<String>)> = conn
+    type Row = (String, String, String, String, bool, Option<String>, bool);
+    let row: Option<Row> = conn
         .query_row(
             &format!(
-                "SELECT e.title, e.created_by, e.created_at, e.status, e.deleted, {} \
-                 FROM ox.entry e WHERE e.id = ?",
+                "SELECT e.title, e.created_by, e.created_at, e.status, e.deleted, {}, \
+                 e.\"time\" IS NOT NULL FROM ox.entry e WHERE e.id = ?",
                 agent_reason_sql("e")
             ),
             params![id],
@@ -581,30 +595,18 @@ fn entry_item(conn: &Connection, zone: &str, id: i64) -> Result<ReviewItem> {
                     r.get(3)?,
                     r.get(4)?,
                     r.get(5)?,
+                    r.get(6)?,
                 ))
             },
         )
         .optional()?;
-    let (title, created_by, created_at, status, deleted, reason) =
+    let (title, created_by, created_at, status, deleted, reason, dated) =
         row.ok_or_else(|| EngineError::NotFound(format!("no entry E-{id}")))?;
-    let mut links_on_accept = Vec::new();
-    for kind in RecordKind::ALL {
-        let linked: Vec<(i64, String)> = conn
-            .prepare(&format!(
-                "SELECT r.id, {name} FROM {links} l JOIN {table} r ON r.id = l.record_id \
-                 WHERE l.entry_id = ? AND NOT r.deleted ORDER BY l.linked_at, r.id",
-                name = record_name_sql(kind),
-                links = kind.link_table(),
-                table = kind.table(),
-            ))?
-            .query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<std::result::Result<_, _>>()?;
-        links_on_accept.extend(
-            linked
-                .into_iter()
-                .map(|(record, name)| preview(kind, record, &name, id)),
-        );
-    }
+    let (links_on_accept, links_more) = if !deleted && status == "unreviewed" && dated {
+        entry_links(conn, id)?
+    } else {
+        (Vec::new(), 0)
+    };
     Ok(ReviewItem {
         item: ReviewRef {
             kind: ReviewKind::Entry,
@@ -621,7 +623,56 @@ fn entry_item(conn: &Connection, zone: &str, id: i64) -> Result<ReviewItem> {
             status
         },
         links_on_accept,
+        links_more,
     })
+}
+
+/// The first `MAX_LINK_PREVIEWS` live links of entry `id` (hosts, then
+/// accounts, then IOCs, each in the order linked) as previews, and how
+/// many more it has: read with a limit and a count, never all of them.
+fn entry_links(conn: &Connection, id: i64) -> Result<(Vec<LinkPreview>, u64)> {
+    let parts: Vec<String> = RecordKind::ALL
+        .iter()
+        .enumerate()
+        .map(|(ord, kind)| {
+            format!(
+                "SELECT {ord} AS ord, '{tag}' AS kind, r.id AS id, {name} AS name, \
+                 l.linked_at AS linked_at FROM {links} l JOIN {table} r ON r.id = l.record_id \
+                 WHERE l.entry_id = ? AND NOT r.deleted",
+                tag = kind.as_str(),
+                name = record_name_sql(*kind),
+                links = kind.link_table(),
+                table = kind.table(),
+            )
+        })
+        .collect();
+    let all = parts.join(" UNION ALL ");
+    let shown: Vec<(String, i64, String)> = conn
+        .prepare(&format!(
+            "SELECT kind, id, name FROM ({all}) ORDER BY ord, linked_at, id LIMIT ?"
+        ))?
+        .query_map(params![id, id, id, MAX_LINK_PREVIEWS], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    let total: i64 = conn.query_row(
+        &format!("SELECT count(*) FROM ({all})"),
+        params![id, id, id],
+        |r| r.get(0),
+    )?;
+    let previews = shown
+        .into_iter()
+        .map(|(kind, record, name)| Ok(preview(RecordKind::parse(&kind)?, record, &name, id)))
+        .collect::<Result<Vec<_>>>()?;
+    let rest = more(total, previews.len());
+    Ok((previews, rest))
+}
+
+/// How many of `total` links are past the `shown` previewed.
+fn more(total: i64, shown: usize) -> u64 {
+    u64::try_from(total)
+        .unwrap_or_default()
+        .saturating_sub(u64::try_from(shown).unwrap_or(u64::MAX))
 }
 
 /// Record `id` of `kind` as a review item, deleted or not.
@@ -651,14 +702,26 @@ fn record_item(conn: &Connection, zone: &str, kind: RecordKind, id: i64) -> Resu
         .optional()?;
     let (name, created_by, created_at, status, deleted, reason) =
         row.ok_or_else(|| EngineError::NotFound(format!("no {shown}")))?;
-    let entries: Vec<i64> = conn
-        .prepare(&format!(
-            "SELECT l.entry_id FROM {} l JOIN ox.entry e ON e.id = l.entry_id \
-             WHERE l.record_id = ? AND NOT e.deleted ORDER BY l.entry_id",
-            kind.link_table()
-        ))?
-        .query_map(params![id], |r| r.get(0))?
-        .collect::<std::result::Result<_, _>>()?;
+    let linked = format!(
+        "FROM {} l JOIN ox.entry e ON e.id = l.entry_id \
+         WHERE l.record_id = ? AND NOT e.deleted",
+        kind.link_table()
+    );
+    let (entries, total): (Vec<i64>, i64) = if !deleted && status == "unreviewed" {
+        let entries = conn
+            .prepare(&format!(
+                "SELECT l.entry_id {linked} ORDER BY l.entry_id LIMIT ?"
+            ))?
+            .query_map(params![id, MAX_LINK_PREVIEWS], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        let total = conn.query_row(&format!("SELECT count(*) {linked}"), params![id], |r| {
+            r.get(0)
+        })?;
+        (entries, total)
+    } else {
+        (Vec::new(), 0)
+    };
+    let links_more = more(total, entries.len());
     Ok(ReviewItem {
         item: ReviewRef {
             kind: ReviewKind::Record,
@@ -671,6 +734,7 @@ fn record_item(conn: &Connection, zone: &str, kind: RecordKind, id: i64) -> Resu
             .into_iter()
             .map(|entry| preview(kind, id, &name, entry))
             .collect(),
+        links_more,
         title: name,
         reason,
         state: if deleted {
@@ -683,7 +747,8 @@ fn record_item(conn: &Connection, zone: &str, kind: RecordKind, id: i64) -> Resu
 
 /// The link a `link_add` proposal on entry `entry` (its target id) would
 /// make, from its `after` (`{"kind", "record_id", "linked": true}`), named
-/// as the record is now named; none when the record is gone from the case.
+/// as the record is now named; none when the record is deleted or gone, as
+/// accepting it would then be refused.
 fn proposed_link(
     conn: &Connection,
     entry: &str,
@@ -703,7 +768,7 @@ fn proposed_link(
     let name: Option<String> = conn
         .query_row(
             &format!(
-                "SELECT {} FROM {} r WHERE r.id = ?",
+                "SELECT {} FROM {} r WHERE r.id = ? AND NOT r.deleted",
                 record_name_sql(kind),
                 kind.table()
             ),

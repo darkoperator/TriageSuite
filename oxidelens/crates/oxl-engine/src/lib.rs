@@ -106,6 +106,7 @@ pub use review::{
     proposal_list, proposal_reject, proposal_show, proposal_withdraw, review_accept, review_counts,
     review_queue, review_reject, AgentBatch, BatchState, LinkPreview, Outcome, Proposal,
     ProposalKind, ProposalState, ReviewCounts, ReviewItem, ReviewKind, ReviewRef,
+    MAX_LINK_PREVIEWS,
 };
 pub use search::{compile_search, parse_search, Search, SearchExpr, SearchOptions, Term};
 pub use time::{now_iso, parse_utc_text};

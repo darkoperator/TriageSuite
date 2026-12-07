@@ -492,3 +492,143 @@ fn a_reason_is_kept_only_as_an_agents_words() {
         .and_then(|r| r.as_str());
     assert_eq!(reason, Some(AGENT_IOC_REASON));
 }
+
+/// A new IOC of `actor`'s, `198.51.100.<k>`.
+fn ioc_of(case: &mut Case, k: u32, actor: &oxl_engine::Actor) -> i64 {
+    let spec = oxl_engine::IocSpec {
+        id: None,
+        ioc_type: oxl_engine::IocType::Ip,
+        value: format!("198.51.100.{k}"),
+        tool: None,
+        attack_ids: Vec::new(),
+        note: String::new(),
+    };
+    oxl_engine::upsert_ioc(case, &spec, actor, None)
+        .and_then(oxl_engine::Outcome::applied)
+        .unwrap()
+        .id
+}
+
+#[test]
+fn link_previews_are_capped_and_the_rest_counted() {
+    use oxl_engine::{link, RecordKind, MAX_LINK_PREVIEWS};
+    let (_d, mut case) = fixture();
+    let cap = MAX_LINK_PREVIEWS;
+    // E-2 links H-1 already; give it `cap` IOCs more, so it has one link
+    // past the cap.
+    for k in 1..=cap {
+        let ioc = ioc_of(&mut case, k, &agent());
+        link(&mut case, 2, RecordKind::Ioc, ioc, &agent(), None)
+            .and_then(oxl_engine::Outcome::applied)
+            .unwrap();
+    }
+    // I-1 linked to `cap + 1` dated agent entries.
+    for k in 0..=cap {
+        let e = new_entry(
+            &mut case,
+            &EntryEdit {
+                title: Some(format!("Linked {k}")),
+                time: Some(Some("2026-01-05T02:20:00Z".to_string())),
+                ..EntryEdit::default()
+            },
+            &agent(),
+            None,
+        )
+        .unwrap()
+        .id;
+        link(&mut case, e, RecordKind::Ioc, 1, &agent(), None)
+            .and_then(oxl_engine::Outcome::applied)
+            .unwrap();
+    }
+    let items = queue(&case);
+    let e2 = items
+        .iter()
+        .find(|i| i.item == item(ReviewKind::Entry, "E-2"))
+        .unwrap();
+    assert_eq!(e2.links_on_accept.len(), cap as usize);
+    assert_eq!(e2.links_more, 1);
+    assert_eq!(e2.links_on_accept[0].text, "Host WS01 ↔ E-2");
+    let i1 = items
+        .iter()
+        .find(|i| i.item == item(ReviewKind::Record, "I-1"))
+        .unwrap();
+    assert_eq!(i1.links_on_accept.len(), cap as usize);
+    assert_eq!(i1.links_more, 1);
+    // Under the cap nothing more is counted.
+    assert_eq!(fixture_links_more(), [0, 0, 0, 0, 0]);
+}
+
+fn fixture_links_more() -> Vec<u64> {
+    let (_d, case) = fixture();
+    queue(&case).iter().map(|i| i.links_more).collect()
+}
+
+#[test]
+fn a_link_that_cannot_be_accepted_previews_nothing() {
+    let (_d, mut case) = fixture();
+    // The analyst takes the IOC as reviewed and then deletes it: the open
+    // link_add proposal now names a tombstone and previews nothing.
+    review_accept(
+        &mut case,
+        &item(ReviewKind::Record, "I-1"),
+        None,
+        &analyst(),
+    )
+    .unwrap();
+    oxl_engine::delete_record(&mut case, oxl_engine::RecordKind::Ioc, 1, &analyst(), None)
+        .and_then(oxl_engine::Outcome::applied)
+        .unwrap();
+    let link_add = |case: &Case| {
+        queue(case)
+            .into_iter()
+            .find(|i| i.item == item(ReviewKind::Proposal, "2"))
+            .unwrap()
+    };
+    let open = link_add(&case);
+    assert_eq!(open.state, "open");
+    assert!(open.links_on_accept.is_empty(), "{open:?}");
+
+    // Accepting finds it stale; a stale proposal stays, previewing nothing.
+    let refused = code(review_accept(
+        &mut case,
+        &item(ReviewKind::Proposal, "2"),
+        None,
+        &analyst(),
+    ));
+    assert_eq!(refused.0, "refused", "{}", refused.1);
+    let stale = link_add(&case);
+    assert_eq!(stale.state, "stale");
+    assert!(stale.links_on_accept.is_empty(), "{stale:?}");
+    assert_eq!(stale.links_more, 0);
+}
+
+#[test]
+fn a_stale_link_add_to_a_live_record_previews_nothing() {
+    let (_d, mut case) = fixture();
+    // The analyst makes the proposed link themselves: the agent's link_add
+    // goes stale on accept, while I-1 stays live.
+    oxl_engine::link(
+        &mut case,
+        1,
+        oxl_engine::RecordKind::Ioc,
+        1,
+        &analyst(),
+        None,
+    )
+    .and_then(oxl_engine::Outcome::applied)
+    .unwrap();
+    let refused = code(review_accept(
+        &mut case,
+        &item(ReviewKind::Proposal, "2"),
+        None,
+        &analyst(),
+    ));
+    assert_eq!(refused.0, "refused", "{}", refused.1);
+    assert!(oxl_engine::ioc_record(&case, 1).is_ok_and(|i| !i.deleted));
+    let stale = queue(&case)
+        .into_iter()
+        .find(|i| i.item == item(ReviewKind::Proposal, "2"))
+        .unwrap();
+    assert_eq!(stale.state, "stale");
+    assert!(stale.links_on_accept.is_empty(), "{stale:?}");
+}
