@@ -12,8 +12,9 @@
 // The agent's name is the agent's words (a label it chose): drawn through `displaySafe` and cut at `CHIP_NAME_CHARS`
 // with an ellipsis, the whole as a tooltip. The agent colour is the chip's own (`.agent-chip`).
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { bridgeStatus, onAgentActivity } from "../api";
+import { bridgeStatus, isCmdError, onAgentActivity } from "../api";
 import type { BridgeStatus } from "../contract/generated/BridgeStatus";
+import { isStale } from "../records/outcomes";
 import { movesQueue, useReviewCounts } from "../review/useReview";
 import { clipSafe } from "../text";
 import { useCaseChanged } from "./useCaseChanged";
@@ -34,7 +35,8 @@ function useBridgeStatus(onError: (e: unknown) => void): BridgeStatus | null {
     let live = true;
     let asked = 0;
     // Only the newest question's answer counts, whether it answers or fails: an older one that comes back late says
-    // less than what is shown.
+    // less than what is shown. A stopped question (`superseded`, `interrupted`) is no error and leaves the last answer
+    // up; `no_case` is no error either, and leaves nothing: no case, no bridge.
     const read = () => {
       const n = ++asked;
       bridgeStatus().then(
@@ -42,7 +44,9 @@ function useBridgeStatus(onError: (e: unknown) => void): BridgeStatus | null {
           if (live && n === asked) setStatus(s);
         },
         (e: unknown) => {
-          if (live && n === asked) errorRef.current(e);
+          if (!live || n !== asked) return;
+          if (isCmdError(e) && e.code === "no_case") setStatus(null);
+          else if (!isStale(e)) errorRef.current(e);
         },
       );
     };

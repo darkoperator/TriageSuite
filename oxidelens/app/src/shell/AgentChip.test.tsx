@@ -168,6 +168,28 @@ describe("the agent chip", () => {
     expect(onError).toHaveBeenCalledWith({ code: "internal", message: "the newest failed" });
   });
 
+  it.each(["superseded", "interrupted", "no_case"])("a_%s_answer_is_not_an_error", async (code) => {
+    vi.useFakeTimers();
+    overrideCommand("review_counts", () => counts(0));
+    overrideCommand("bridge_status", () => status("claude", "claude"));
+    const { onError } = mountChip();
+    await flush();
+    expect(chip()).toHaveTextContent(/^agent: claude · working$/);
+    // The newest question ends with a late-answer outcome: never the analyst's error.
+    overrideCommand("bridge_status", () => Promise.reject({ code, message: `the read ended: ${code}` }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(onError).not.toHaveBeenCalled();
+    if (code === "no_case") {
+      // No case: no bridge and nothing waiting, so no chip (ruling S11).
+      expect(chip()).toBeNull();
+    } else {
+      // Stopped: the last answer stays up.
+      expect(chip()).toHaveTextContent(/^agent: claude · working$/);
+    }
+  });
+
   it("a_failed_listen_is_reported", async () => {
     vi.useFakeTimers();
     failListen("agent-activity", { code: "internal", message: "the event bus is gone" });
