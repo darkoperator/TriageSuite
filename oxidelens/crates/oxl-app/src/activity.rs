@@ -27,7 +27,8 @@ pub const WORKING_FOR: Duration = Duration::from_secs(10);
 pub struct ActivityRow {
     /// When it was answered, UTC (`YYYY-MM-DDTHH:MM:SS.ffffffZ`).
     pub at: String,
-    /// `at` on the case's display zone's clock, to the second.
+    /// `at` on the open case's display zone's clock, to the second: the
+    /// zone when it was announced, and the zone now when it is listed.
     pub at_shown: String,
     /// Who the request ran as (`agent:claude`, `analyst:tester`); `unknown`
     /// when its `--as` names no actor.
@@ -116,11 +117,28 @@ impl ActivityLog {
 }
 
 /// The newest `limit` requests the bridge answered this session (at most
-/// `MAX_ACTIVITY`), newest last.
+/// `MAX_ACTIVITY`), newest last, each `at_shown` on the clock of the open
+/// case's display zone now, whatever zone it was logged under. With no case
+/// open the rows keep the times they were logged with.
 pub fn activity_list(state: &AppState, limit: u32) -> Vec<ActivityRow> {
-    state
+    let mut rows = state
         .activity()
-        .list(usize::try_from(limit).unwrap_or(MAX_ACTIVITY))
+        .list(usize::try_from(limit).unwrap_or(MAX_ACTIVITY));
+    if let Ok(open) = state.current() {
+        let zone = open.zone();
+        for row in &mut rows {
+            row.at_shown = shown(&row.at, &zone);
+        }
+    }
+    rows
+}
+
+/// `at` (UTC, from `now_iso`) on `zone`'s clock, to the second; `at` itself,
+/// to the second, for a zone the engine does not know.
+pub(crate) fn shown(at: &str, zone: &str) -> String {
+    let second = at.get(..19).unwrap_or(at);
+    triage_core::timestamp::zone::render_utc_text(&format!("{second}Z"), zone)
+        .map_or_else(|| second.replace('T', " "), |r| r.local)
 }
 
 pub mod commands {

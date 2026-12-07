@@ -164,6 +164,9 @@ pub struct OpenCase {
     /// the readers go first.
     readers: ReaderPool,
     writer: Mutex<Option<Case>>,
+    /// The case's display zone, read when it opened and again after every
+    /// write: the activity log's times are shown on its clock.
+    zone: Arc<Mutex<String>>,
 }
 
 impl OpenCase {
@@ -177,6 +180,25 @@ impl OpenCase {
     /// writer): `None` once the case is closed.
     pub(crate) fn clone_connection(&self) -> oxl_engine::Result<Option<Case>> {
         lock(&self.writer).as_ref().map(Case::try_clone).transpose()
+    }
+
+    /// The case's display zone now (`UTC` when it could not be read).
+    pub fn zone(&self) -> String {
+        lock(&self.zone).clone()
+    }
+
+    /// The display zone, shared with the bridge, which shows the times it
+    /// logs on its clock.
+    pub(crate) fn zone_handle(&self) -> Arc<Mutex<String>> {
+        self.zone.clone()
+    }
+
+    /// Read the display zone again on `case`, this case's writer, after a
+    /// write that may have moved it. A failed read keeps the last zone.
+    fn reread_zone(&self, case: &Case) {
+        if let Ok(zone) = oxl_engine::display_zone(case) {
+            *lock(&self.zone) = zone;
+        }
     }
 }
 
@@ -256,6 +278,7 @@ impl Writes {
         let mut writer = lock(&open.writer);
         let case = writer.as_mut().ok_or(WriteStop::Closed)?;
         let value = work(case).map_err(WriteStop::Failed)?;
+        open.reread_zone(case);
         if !kinds.is_empty() {
             let generation = self.next_generation();
             self.changed(kinds, generation);
@@ -613,6 +636,7 @@ impl AppState {
         let mut writer = lock(&open.writer);
         let case = writer.as_mut().ok_or_else(CmdError::no_case)?;
         let value = work(case)?;
+        open.reread_zone(case);
         Ok((value, self.next_generation()))
     }
 
@@ -634,6 +658,7 @@ impl AppState {
         let writer = make()?;
         let answer = then(&writer)?;
         let case_id = writer.case_id()?;
+        let zone = oxl_engine::display_zone(&writer).unwrap_or_else(|_| "UTC".to_string());
         let readers = ReaderPool::open(&writer)?;
         let open = OpenCase {
             path: writer.path().to_path_buf(),
@@ -641,6 +666,7 @@ impl AppState {
             generation: self.next_generation(),
             readers,
             writer: Mutex::new(Some(writer)),
+            zone: Arc::new(Mutex::new(zone)),
         };
         // The registry knows the case before any read can find it.
         self.queries.open_case(open.generation);

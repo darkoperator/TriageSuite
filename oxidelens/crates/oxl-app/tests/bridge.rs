@@ -1059,6 +1059,50 @@ fn activity_records_each_request() {
     assert_eq!(all[499].command, "case info");
 }
 
+/// `at` on `zone`'s clock, to the second, as the engine renders a UTC time.
+fn on_clock(at: &str, zone: &str) -> String {
+    let second = &at[..19];
+    triage_core::timestamp::zone::render_utc_text(&format!("{second}Z"), zone)
+        .expect("a known zone")
+        .local
+}
+
+#[test]
+fn activity_times_follow_the_display_zone() {
+    const NY: &str = "America/New_York";
+    let _serial = serial();
+    let d = tempfile::tempdir().unwrap();
+    let case = fixture(d.path());
+    let (events, state) = app();
+    open(&state, &case);
+    oxl_app::cmd::case::display_zone_set(&state, "UTC").unwrap();
+    events.clear();
+    assert_eq!(on(&case, &["--as", "agent:claude", "case", "info"]).code, 0);
+    let before = activity(&state);
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].at_shown, on_clock(&before[0].at, "UTC"));
+
+    // The analyst moves the display zone: rows listed since are shown on its
+    // clock, though they were logged before it moved.
+    oxl_app::cmd::case::display_zone_set(&state, NY).unwrap();
+    let listed = activity(&state);
+    assert_eq!(listed[0].at, before[0].at);
+    assert_eq!(listed[0].at_shown, on_clock(&listed[0].at, NY));
+    assert_ne!(listed[0].at_shown, before[0].at_shown);
+
+    // The first request after the move is announced on the new clock too.
+    assert_eq!(on(&case, &["--as", "agent:claude", "case", "info"]).code, 0);
+    let announced: Vec<ActivityRow> = events
+        .named("agent-activity")
+        .into_iter()
+        .map(|v| serde_json::from_value(v).unwrap())
+        .collect();
+    assert_eq!(announced.len(), 2);
+    assert_eq!(announced[0].at_shown, on_clock(&announced[0].at, "UTC"));
+    assert_eq!(announced[1].at_shown, on_clock(&announced[1].at, NY));
+    assert_eq!(activity(&state)[1], announced[1]);
+}
+
 /// The `oxidelens` executable cargo builds from oxl-cli, built now (cargo
 /// builds no other package's binary for this crate's tests), once per test
 /// binary, in this test's profile.

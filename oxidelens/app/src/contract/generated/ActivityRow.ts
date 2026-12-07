@@ -9,7 +9,8 @@ export type ActivityRow = {
  */
 at: string, 
 /**
- * `at` on the case's display zone's clock, to the second.
+ * `at` on the open case's display zone's clock, to the second: the
+ * zone when it was announced, and the zone now when it is listed.
  */
 at_shown: string, 
 /**

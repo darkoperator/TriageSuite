@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityRow } from "../contract/generated/ActivityRow";
 import type { BridgeStatus } from "../contract/generated/BridgeStatus";
 import type { ReviewCounts } from "../contract/generated/ReviewCounts";
-import { callsOf, emitEvent, overrideCommand } from "../test/backend";
+import { callsOf, emitEvent, failListen, overrideCommand } from "../test/backend";
 import AgentChip, { CHIP_NAME_CHARS } from "./AgentChip";
 import Shell from "./Shell";
 
@@ -135,6 +135,49 @@ describe("the agent chip", () => {
     expect(chip()).toHaveTextContent(/^1,234 to review$/);
     // The agent colour is the chip's: a class, never a colour from data.
     expect(chip()).toHaveClass("agent-chip");
+  });
+
+  it("only_the_newest_status_answer_counts", async () => {
+    vi.useFakeTimers();
+    overrideCommand("review_counts", () => counts(0));
+    // The first question is held; the poll's second is answered; then the first fails, late.
+    let failFirst!: (e: unknown) => void;
+    const answers: (() => Promise<BridgeStatus>)[] = [
+      () => new Promise<BridgeStatus>((_, reject) => (failFirst = reject)),
+      () => Promise.resolve(status("claude", "claude")),
+    ];
+    overrideCommand("bridge_status", () => (answers.shift() ?? (() => Promise.resolve(status("claude", "claude"))))());
+    const { onError } = mountChip();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(chip()).toHaveTextContent(/^agent: claude · working$/);
+    await act(async () => {
+      failFirst({ code: "internal", message: "an old question failed" });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    // Its answer is older than what is shown: neither drawn nor reported.
+    expect(onError).not.toHaveBeenCalled();
+    expect(chip()).toHaveTextContent(/^agent: claude · working$/);
+
+    // The newest question failing is reported.
+    overrideCommand("bridge_status", () => Promise.reject({ code: "internal", message: "the newest failed" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(onError).toHaveBeenCalledWith({ code: "internal", message: "the newest failed" });
+  });
+
+  it("a_failed_listen_is_reported", async () => {
+    vi.useFakeTimers();
+    failListen("agent-activity", { code: "internal", message: "the event bus is gone" });
+    overrideCommand("bridge_status", () => status(null, "claude"));
+    overrideCommand("review_counts", () => counts(0));
+    const { onError } = mountChip();
+    await flush();
+    expect(onError).toHaveBeenCalledWith({ code: "internal", message: "the event bus is gone" });
+    // The chip still follows the app by its poll.
+    expect(chip()).toHaveTextContent(/^agent: claude · idle$/);
   });
 
   it("the_chip_opens_the_review_tab_in_the_shell", async () => {

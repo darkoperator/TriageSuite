@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityRow } from "../contract/generated/ActivityRow";
 import Shell from "../shell/Shell";
-import { callsOf, emitEvent, overrideCommand } from "../test/backend";
+import { callsOf, emitEvent, failListen, overrideCommand } from "../test/backend";
 
 vi.mock("../grid/measure", () => ({ measureText: vi.fn(() => 50) }));
 vi.mock("../dialogs", () => ({ pickNewCasePath: vi.fn(), pickCaseFile: vi.fn(), pickRunFolder: vi.fn(), pickCsvFile: vi.fn() }));
@@ -105,6 +105,33 @@ describe("the activity panel", () => {
     act(() => emitEvent("agent-activity", row(3, { actor: "unknown", agent: false, command: "usage" })));
     await waitFor(() => expect(rows()).toHaveLength(3));
     expect(rows()[2].querySelector(".agent-words")).toBeNull();
+  });
+
+  it("the_times_follow_the_display_zone", async () => {
+    // The app renders `at_shown` on the zone current when it lists (ruling R12-1): the panel lists again when the zone moves.
+    let shown = "2026-12-07 10:00:01";
+    overrideCommand("activity_list", () => [row(1, { at_shown: shown })]);
+    await openReview();
+    await waitFor(() => expect(rows()[0]).toHaveTextContent("2026-12-07 10:00:01"));
+    expect(callsOf("activity_list")).toHaveLength(1);
+    // Another change lists nothing again.
+    act(() => emitEvent("case-changed", { kinds: ["marks"], generation: 50 }));
+    shown = "2026-12-07 05:00:01";
+    act(() => emitEvent("case-changed", { kinds: ["display_zone"], generation: 51 }));
+    await waitFor(() => expect(rows()[0]).toHaveTextContent("2026-12-07 05:00:01"));
+    expect(callsOf("activity_list")).toHaveLength(2);
+    // Still streaming after the re-read.
+    act(() => emitEvent("agent-activity", row(2, { command: "mark set" })));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+  });
+
+  it("a_failed_listen_is_reported_and_the_log_still_read", async () => {
+    failListen("agent-activity", { code: "internal", message: "the event bus is gone" });
+    overrideCommand("activity_list", () => [row(1)]);
+    await openReview();
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    // The failure is the shell's error, in its words.
+    await waitFor(() => expect(screen.getAllByText(/the event bus is gone/).length).toBeGreaterThan(0));
   });
 
   it("an_empty_session_says_so", async () => {

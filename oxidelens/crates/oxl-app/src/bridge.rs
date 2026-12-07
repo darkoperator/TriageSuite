@@ -33,7 +33,7 @@
 //! **A second app** that finds the discovery file of a live bridge (its port
 //! answers) leaves it alone and serves nothing.
 
-use crate::activity::{ActivityLog, ActivityRow};
+use crate::activity::{shown, ActivityLog, ActivityRow};
 use crate::events::AGENT_ACTIVITY;
 use crate::queries::Interrupter;
 use crate::state::{AppState, OpenCase, WriteStop, Writes};
@@ -438,8 +438,10 @@ struct Shared {
     cut: Arc<AtomicBool>,
     log: Arc<ActivityLog>,
     writes: Writes,
-    /// The case's display zone, as last read: the log's times are shown in it.
-    zone: Mutex<String>,
+    /// The open case's display zone as the app last read it (after its
+    /// open and every write, the window's or the bridge's): the log's times
+    /// are shown on its clock.
+    zone: Arc<Mutex<String>>,
 }
 
 impl Shared {
@@ -521,7 +523,6 @@ impl Bridge {
             return Ok(None);
         };
         let case_path = std::fs::canonicalize(&open.path)?;
-        let zone = oxl_engine::display_zone(&read).unwrap_or_else(|_| "UTC".to_string());
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         listener.set_nonblocking(true)?;
         let discovery = Discovery {
@@ -542,7 +543,7 @@ impl Bridge {
             cut: Arc::new(AtomicBool::new(false)),
             log,
             writes: writes.clone(),
-            zone: Mutex::new(zone),
+            zone: open.zone_handle(),
         });
         let served = Arc::new(Served {
             case_path,
@@ -823,9 +824,6 @@ impl Worker {
             let Some(job) = job else { break };
             self.shared.waiting.fetch_sub(1, Ordering::SeqCst);
             self.serve(job);
-            if let Ok(zone) = oxl_engine::display_zone(&lock(&self.served.read)) {
-                *lock(&self.shared.zone) = zone;
-            }
         }
     }
 
@@ -983,13 +981,6 @@ fn args_text(args: &[String]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-/// `at` (UTC, from `now_iso`) on `zone`'s clock, to the second.
-fn shown(at: &str, zone: &str) -> String {
-    let second = at.get(..19).unwrap_or(at);
-    triage_core::timestamp::zone::render_utc_text(&format!("{second}Z"), zone)
-        .map_or_else(|| second.replace('T', " "), |r| r.local)
 }
 
 /// The read time limit `env` sets (`OXIDELENS_BRIDGE_TIMEOUT`), and the

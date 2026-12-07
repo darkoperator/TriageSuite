@@ -33,7 +33,8 @@ function useBridgeStatus(onError: (e: unknown) => void): BridgeStatus | null {
   useEffect(() => {
     let live = true;
     let asked = 0;
-    // Only the newest question's answer is drawn: an older one that comes back late says less.
+    // Only the newest question's answer counts, whether it answers or fails: an older one that comes back late says
+    // less than what is shown.
     const read = () => {
       const n = ++asked;
       bridgeStatus().then(
@@ -41,17 +42,23 @@ function useBridgeStatus(onError: (e: unknown) => void): BridgeStatus | null {
           if (live && n === asked) setStatus(s);
         },
         (e: unknown) => {
-          if (live) errorRef.current(e);
+          if (live && n === asked) errorRef.current(e);
         },
       );
     };
     read();
     const timer = setInterval(read, POLL_MS);
     let stop: (() => void) | null = null;
-    void onAgentActivity(() => read()).then((s) => {
-      if (live) stop = s;
-      else s();
-    });
+    // Not listening is reported; the poll still follows the app.
+    onAgentActivity(() => read()).then(
+      (s) => {
+        if (live) stop = s;
+        else s();
+      },
+      (e: unknown) => {
+        if (live) errorRef.current(e);
+      },
+    );
     return () => {
       live = false;
       clearInterval(timer);

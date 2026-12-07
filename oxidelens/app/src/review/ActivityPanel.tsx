@@ -2,6 +2,8 @@
 // session, newest at the bottom, live. The app keeps the last `MAX_ACTIVITY` (500) in memory; the panel reads them when
 // it is shown, then adds each row `agent-activity` announces. An announcement that comes while the log is being read
 // may or may not be in that read, so the log is read again; after that, a row the read already held is not added twice.
+// The app shows each time on the display zone's clock as it is now, so a `case-changed` naming `display_zone` reads the
+// log again (the rows read last stay up meanwhile). Failing to listen is reported, and the log is still read.
 //
 // Each row: the time the app showed it at (`at_shown`, on the display zone's clock: the front end converts nothing), who
 // ran it, the command, the exit code and the ms, then the arguments. The arguments can hold evidence text, so they are
@@ -12,6 +14,7 @@ import { activityList, onAgentActivity } from "../api";
 import type { ActivityRow } from "../contract/generated/ActivityRow";
 import { isStale } from "../records/outcomes";
 import { useShell } from "../shell/context";
+import { useCaseChanged } from "../shell/useCaseChanged";
 import { displaySafe } from "../text";
 import { Clipped } from "./ProposalDiff";
 
@@ -22,8 +25,11 @@ type Shown = { seq: number; row: ActivityRow };
 
 const same = (a: ActivityRow, b: ActivityRow): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** The app's log, then each announced row; newest last, at most `MAX_ACTIVITY`. Null until the log is read. */
-function useActivity(onError: (e: unknown) => void): Shown[] | null {
+/**
+ * The app's log, then each announced row; newest last, at most `MAX_ACTIVITY`. Read again at each `version`. Null until
+ * the log is first read.
+ */
+function useActivity(version: number, onError: (e: unknown) => void): Shown[] | null {
   const [rows, setRows] = useState<Shown[] | null>(null);
   const errorRef = useRef(onError);
   useEffect(() => {
@@ -66,25 +72,36 @@ function useActivity(onError: (e: unknown) => void): Shown[] | null {
         if (now.slice(-8).some((s) => same(s.row, row))) return now;
         return [...now, number(row)].slice(-MAX_ACTIVITY);
       });
-    }).then((s) => {
-      if (!live) {
-        s();
-        return;
-      }
-      stop = s;
-      readLog();
-    });
+    }).then(
+      (s) => {
+        if (!live) {
+          s();
+          return;
+        }
+        stop = s;
+        readLog();
+      },
+      (e: unknown) => {
+        if (!live) return;
+        errorRef.current(e);
+        readLog();
+      },
+    );
     return () => {
       live = false;
       stop?.();
     };
-  }, []);
+  }, [version]);
   return rows;
 }
 
 export default function ActivityPanel(): ReactNode {
   const { reportError } = useShell();
-  const rows = useActivity(reportError);
+  const [zoneMoves, setZoneMoves] = useState(0);
+  useCaseChanged((e) => {
+    if (e.kinds.includes("display_zone")) setZoneMoves((n) => n + 1);
+  });
+  const rows = useActivity(zoneMoves, reportError);
   // The newest row is at the bottom: the list follows it as rows arrive.
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
