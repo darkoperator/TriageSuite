@@ -82,12 +82,19 @@ gap, and what to collect to close it.
   `--mode subnet24` for an address's /24, `--from` and `--to` for a window, `--rows`
   for the rows themselves and their ids.
 - **Read every kind of hit.** One relation can hold many kinds of record, such as an
-  event log's channels and event ids. Group an anchor's hits by kind,
-  `oxidelens groups <relation> --by <kind columns> --search <anchor>`, and read every
-  group, not only the one you expected.
+  event log's channels and event ids. Group an anchor's hits by the first kind column,
+  `oxidelens groups <relation> --by Channel,EventId --search <anchor>`, which answers
+  one level: a count per channel. Then open each channel's next level with
+  `--parent`, the keys above as a JSON array:
+  `oxidelens groups <relation> --by Channel,EventId --parent '["Security"]' --search <anchor>`.
+  Read every group, not only the one you expected.
 - **Look before the main source starts.** Activity can begin before the first record
   of the log that shows most of it. Search every source for the anchor before that
-  first record (`--to` with that time), not only inside the span you expected.
+  first record. For relations with a typed primary time, bound the search:
+  `oxidelens find <anchor> --to <first record's time>`. A time bound cannot see a
+  relation without a typed primary time (`schema` shows its `primary_time` as null),
+  so `find` leaves it out of `searched`; search those again with no `--from` or
+  `--to`, and read each hit's row for its own dates.
 - **Stack for the rare.** `oxidelens stack <relation> --by <columns>` counts each
   distinct combination and how many hosts it is on, rarest first. A program, service
   or path on one host out of many is worth a look.

@@ -446,12 +446,12 @@ const EVAL_LESSONS: &[(&str, &str, &str)] = &[
     (
         "read every kind of an anchor's hits",
         "references/workflow.md",
-        "and read every group, not only the one you expected",
+        "then open each channel's next level with --parent",
     ),
     (
         "search before the main source starts",
         "references/workflow.md",
-        "search every source for the anchor before that first record",
+        "a time bound cannot see a relation without a typed primary time",
     ),
     (
         "an attention finding is a lead",
@@ -487,6 +487,11 @@ const EVAL_LESSONS: &[(&str, &str, &str)] = &[
         "a span is dated, never a placeholder",
         "references/report-template.md",
         "\"the host's span\", \"all\" or \"as above\" is not a span",
+    ),
+    (
+        "an untimed relation is named as having no span",
+        "references/report-template.md",
+        "untimed: no span, presence only",
     ),
 ];
 

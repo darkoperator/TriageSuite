@@ -48,11 +48,12 @@ column, and its `time_semantics`, for each.
 
 | What | Searched | Hosts | Span | Integrity |
 |---|---|---|---|---|
-| The hash on DC01 | `oxidelens find <sha1> --host DC01`: searched evtxtriage_events, petriage_timeline, amcachetriage_unassociated_file_entries; no_hit in each | DC01 | 2026-01-02T00:00:00Z to 2026-01-09T13:00:00Z (evtxtriage_events, `histogram --host DC01`); 2026-01-04T08:12:00Z to 2026-01-09T12:58:00Z (petriage_timeline) | no gaps reported |
+| The hash on DC01 | `oxidelens find <sha1> --host DC01`: searched evtxtriage_events, petriage_timeline, amcachetriage_unassociated_file_entries; no_hit in each | DC01 | 2026-01-02T00:00:00Z to 2026-01-09T13:00:00Z (evtxtriage_events, `histogram --host DC01`); 2026-01-04T08:12:00Z to 2026-01-09T12:58:00Z (petriage_timeline); amcachetriage_unassociated_file_entries untimed: no span, presence only | no gaps reported |
 
 A row here is a negative with its coverage, never a bare "did not happen". Write the
 first and last time per host and relation, and name the relations searched; "the
-host's span", "all" or "as above" is not a span. A lead inside the question's scope
+host's span", "all" or "as above" is not a span. A relation with no typed time has no
+span: write "untimed: no span, presence only" for it. A lead inside the question's scope
 that you did not resolve makes the answer unknown, not a row here.
 
 ## Leads not followed
