@@ -205,7 +205,7 @@ fn every_starter_query_passes_the_check() {
 /// without `Z` (ruling R-F1); the Overview's checks read them as UTC.
 fn expected_check_rows(check: &str) -> Vec<&'static str> {
     match check {
-        "log_cleared" => vec!["WS01|2026-01-03T02:33:20.000000|Security|1102|1"],
+        "log_cleared" => vec!["WS01|2026-01-03T02:33:20.000000|Security|1102|∅|1"],
         // Security spans 4 days, under 25 % of Application's 95.
         "channel_window" => vec![
             "WS01|Security|12|2026-01-01T00:00:00.000000|2026-01-05T00:00:00.000000|345600|Application|8208000",

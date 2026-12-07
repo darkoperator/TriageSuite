@@ -1276,6 +1276,26 @@ pub fn rerun_ws01_events(dir: &Path) -> PathBuf {
     )
 }
 
+/// A run of WS01 whose `evtxtriage_events` holds two System 104 events,
+/// both logged in System: at 02:00 one whose map read the cleared log
+/// (`PayloadData1` "The Application log file was cleared"), and at 03:00
+/// one with no `PayloadData1`. Run id `20260109000000-iiii`.
+pub fn system_104_run(dir: &Path) -> PathBuf {
+    write_run(
+        &dir.join("run-20260109000000-iiii"),
+        "20260109000000-iiii",
+        vec![evtx_events(vec![FileSpec {
+            host: "WS01",
+            path: "Processed-WS01-20260109000000/EventLogs/evtx.csv",
+            header: EVTX_HEADER,
+            rows: &[
+                r"2026-01-05T02:00:00.0000000Z,104,System,WS01,ACME\svc_backup,,Event log cleared,The Application log file was cleared,C:\Windows\System32\winevt\Logs\System.evtx",
+                r"2026-01-05T03:00:00.0000000Z,104,System,WS01,ACME\svc_backup,,Event log cleared,,C:\Windows\System32\winevt\Logs\System.evtx",
+            ],
+        }])],
+    )
+}
+
 /// An older run of WS01 whose `evtxtriage_events` has none of the columns the
 /// relation's summary lists (`Channel`, `EventId`, `MapDescription`,
 /// `UserName`): header `TimeCreated,Computer,PayloadData1`, one row. Run id

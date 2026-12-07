@@ -419,6 +419,33 @@ fn srv01_has_no_findings_and_no_sysmon_is_not_an_error() {
     }
 }
 
+/// System 104 is logged in System whichever log was cleared: the finding
+/// names the log the map read (`PayloadData1`), and with none, names no log.
+/// Neither calls it the System log.
+#[test]
+fn a_system_104_names_the_log_that_was_cleared() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(
+        &mut case,
+        &oxl_fixtures::system_104_run(d.path()),
+        &analyst(),
+    )
+    .unwrap();
+    let runs = run_all(&case, "UTC");
+    let texts: Vec<&str> = findings(&runs, "log_cleared")
+        .iter()
+        .map(|f| f.text.as_str())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "Application log cleared on WS01 at 2026-01-05 02:00:00 (System event 104)",
+            "An event log was cleared on WS01 at 2026-01-05 03:00:00 (System event 104)",
+        ]
+    );
+}
+
 #[test]
 fn every_check_says_why_it_did_not_run() {
     // Loose files only: no event log, no run, so no manifest or inventory.

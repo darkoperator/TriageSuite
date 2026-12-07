@@ -103,7 +103,16 @@ const TIMED: Reads = evtx(TIME, Kind::Timestamp);
 static CHECKS: [Check; 9] = [
     Check {
         id: "log_cleared",
-        columns: &["host", "time", "channel", "event_id", "total"],
+        columns: &[
+            "host",
+            "time",
+            "channel",
+            "event_id",
+            "cleared_log",
+            "total",
+        ],
+        // `PayloadData1` is read when the relation has it, and is not
+        // required: the query reads it from the row as JSON.
         reads: &[HOST, CHANNEL, TIMED, evtx("EventId", Kind::Integer)],
         also: Also::Nothing,
         limit: FOLD_PAGE,
@@ -501,6 +510,9 @@ fn plural<'a>(n: u64, one: &'a str, many: &'a str) -> &'a str {
     }
 }
 
+/// The longest cleared-log name a finding shows, an ellipsis marking a cut.
+const CLEARED_LOG_MAX: usize = 80;
+
 /// `text` cut to `QUOTE_MAX` characters, an ellipsis marking a cut.
 fn quote(text: &str) -> String {
     cut(text, QUOTE_MAX)
@@ -518,26 +530,43 @@ fn cut(text: &str, max: usize) -> String {
 
 /// `log_cleared` (red): one finding per event, opening the host's event log
 /// on its channel and event id. Columns: host, time, channel, event_id,
-/// total (`map` folds past 20).
+/// cleared_log, total (`map` folds past 20).
+///
+/// System 104 is logged in System whatever log was cleared, so its channel
+/// is never named as the cleared log: the finding names `cleared_log` when
+/// the row carries it, and otherwise says an event log was cleared.
+/// Security 1102 is the Security log's own clearing.
 fn log_cleared(ctx: &Ctx<'_>, rows: &[Row<'_>]) -> Result<Vec<Finding>> {
     rows.iter()
         .map(|r| {
             let host = r.text("host")?;
             let channel = r.text("channel")?;
             let event_id = r.text("event_id")?;
-            let what = if event_id == "1100" {
-                "event logging stopped"
-            } else {
-                "log cleared"
-            };
             let at = r
                 .get("time")
                 .map_or_else(|| "an unknown time".to_string(), |t| shown(ctx, t));
+            let text = match event_id {
+                "1100" => format!("{channel} event logging stopped on {host} at {at} (event 1100)"),
+                "104" => match r
+                    .get("cleared_log")
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                {
+                    Some(log) => format!(
+                        "{} log cleared on {host} at {at} ({channel} event 104)",
+                        cut(log, CLEARED_LOG_MAX)
+                    ),
+                    None => {
+                        format!("An event log was cleared on {host} at {at} ({channel} event 104)")
+                    }
+                },
+                _ => format!("{channel} log cleared on {host} at {at} (event {event_id})"),
+            };
             Ok(finding(
                 ctx,
                 Severity::Red,
                 Some(host),
-                format!("{channel} {what} on {host} at {at} (event {event_id})"),
+                text,
                 dataset(
                     Some(host),
                     vec![
@@ -916,13 +945,10 @@ mod tests {
     fn over_twenty_clearings_fold_into_one_count() {
         let check = find("log_cleared").unwrap();
         let row = |total: &str| {
-            cells(&[
-                "WS01",
-                "2026-01-03T02:33:20.000000Z",
-                "Security",
-                "1102",
-                total,
-            ])
+            let mut row = cells(&["WS01", "2026-01-03T02:33:20.000000Z", "Security", "1102"]);
+            row.push(None);
+            row.extend(cells(&[total]));
+            row
         };
         // Twenty are each a finding.
         let twenty = map(
@@ -950,6 +976,41 @@ mod tests {
             panic!("{:?}", f.open);
         };
         assert_eq!(chips, &[clearing_chip()]);
+    }
+
+    /// System 104 is logged in System whichever log was cleared: the
+    /// finding names the cleared log from the row's `cleared_log` (the map's
+    /// "The Application log file was cleared"), never the System channel
+    /// that logged it, and with none says an event log was cleared. Security
+    /// 1102 is the Security log's own clearing and names it.
+    #[test]
+    fn a_104_names_the_cleared_log_and_never_the_channel_that_logged_it() {
+        let check = find("log_cleared").unwrap();
+        let row = |channel: &str, id: &str, cleared: Option<&str>| {
+            let mut row = cells(&["WS01", "2026-01-03T02:33:20.000000Z", channel, id]);
+            row.push(cleared.map(str::to_string));
+            row.extend(cells(&["3"]));
+            row
+        };
+        let rows = vec![
+            row("System", "104", Some("Application")),
+            row("System", "104", None),
+            row("Security", "1102", None),
+        ];
+        let out = map(check, &ctx(check.id), &result(check, rows, false)).unwrap();
+        let texts: Vec<&str> = out.findings.iter().map(|f| f.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Application log cleared on WS01 at 2026-01-03 02:33:20 (System event 104)",
+                "An event log was cleared on WS01 at 2026-01-03 02:33:20 (System event 104)",
+                "Security log cleared on WS01 at 2026-01-03 02:33:20 (event 1102)",
+            ]
+        );
+        assert!(
+            texts[..2].iter().all(|t| !t.contains("System log")),
+            "{texts:?}"
+        );
     }
 
     #[test]
