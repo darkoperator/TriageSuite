@@ -24,7 +24,7 @@ describe("recorded fixtures", () => {
 
   it("holds what the screen tests rely on", () => {
     const summary = fx.caseSummary();
-    expect(summary.format).toBe(4);
+    expect(summary.format).toBe(5);
     expect(summary.mark_counts.by_relation.map((r) => [r.relation, r.suspicious])).toEqual([["evtxtriage_events", 1]]);
     expect(summary.hosts).toEqual(["SRV01", "WS01"]);
     const page = fx.gridPageEvents();
@@ -74,6 +74,19 @@ describe("recorded fixtures", () => {
       ["mixed", 18, [[100, 14, false], [5, 5, true], [5, 5, true], [5, 4, false], [7, 7, true], [7, 7, false]]],
       ["many", 120, [[100, 100, true], [100, 20, false]]],
     ]);
+    // The agent's case's review queue: five items oldest first, each decided both ways, the batch's rows rows the mock
+    // has, and each proposal's change before and after.
+    const review = fx.reviewQueue();
+    expect(review.queue.items.map((i) => [i.item.kind, i.item.id, i.state])).toEqual([
+      ["entry", "E-2", "unreviewed"], ["record", "I-1", "unreviewed"], ["batch", "1", "open"],
+      ["proposal", "1", "open"], ["proposal", "2", "open"],
+    ]);
+    expect(review.counts).toEqual({ entries: 1, records: 1, batches: 1, proposals: 2, total: 5 });
+    expect(review.proposals.map((p) => [p.id, p.kind, p.state])).toEqual([[1, "entry_edit", "open"], [2, "link_add", "open"]]);
+    expect(review.batches.map((b) => [b.id, b.rows.length])).toEqual([[1, 3]]);
+    expect(review.accepted.map((d) => d.answer.state)).toEqual(["reviewed", "reviewed", "accepted", "accepted", "accepted"]);
+    expect(review.rejected.map((d) => d.answer.state)).toEqual(["deleted", "deleted", "rejected", "rejected", "rejected"]);
+    expect(review.rejected.find((d) => d.item.kind === "batch")!.batch_rows).toEqual([]);
     expect(fx.sqlCheckOk().ok).toBe(true);
     expect(fx.sqlCheckRefused().ok).toBe(false);
   });

@@ -43,9 +43,9 @@ use oxl_engine::{
     FindResult, GridCounts, GridPage, GridState, GroupView, Histogram, HistoryRow, HostCards,
     HostZone, ImportReport, IocType, IocTypeCount, Listing, LoadReport, LogonSummary, MatchPos,
     MatchingView, MergedSource, MergedView, Note, NotebookQuery, PageOptions, PromoteOutcome,
-    RecordKind, RecordStatus, RowOutcome, RowView, SavedView, Session, Sightings, SqlCheck,
-    SqlResult, Stack, StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc, ViewKind, ViewListing,
-    WindowTotal,
+    Proposal, RecordKind, RecordStatus, ReviewCounts, ReviewItem, ReviewKind, ReviewRef,
+    RowOutcome, RowView, SavedView, Session, Sightings, SqlCheck, SqlResult, Stack, StackOrder,
+    TagInfo, ValueCount, ValueOrder, ViewDoc, ViewKind, ViewListing, WindowTotal,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -156,6 +156,12 @@ pub const COMMANDS: &[&str] = &[
     "recent_clear",
     "recent_remove",
     "query_cancel",
+    "review_queue",
+    "review_counts",
+    "review_accept",
+    "review_reject",
+    "proposal_show",
+    "batch_rows",
     "activity_list",
     "bridge_status",
 ];
@@ -575,6 +581,26 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         cmd!(c, recent_clear() -> SettingsReply),
         cmd!(c, recent_remove(path: String) -> SettingsReply),
         cmd!(c, query_cancel(queryIds: Vec<String>) -> ()),
+        read!(
+            c,
+            review_queue(
+                kind: Option<ReviewKind>,
+                agent: Option<String>,
+                limit: u32,
+                offset: u64,
+            ) -> Listing<ReviewItem>
+        ),
+        read!(c, review_counts() -> ReviewCounts),
+        cmd!(
+            c,
+            review_accept(item: ReviewRef, editedAfter: Option<serde_json::Value>) -> ReviewItem
+        ),
+        cmd!(c, review_reject(item: ReviewRef) -> ReviewItem),
+        read!(c, proposal_show(id: i64) -> Proposal),
+        read!(
+            c,
+            batch_rows(id: i64, limit: u32, offset: u64) -> Listing<i64>
+        ),
         cmd!(c, activity_list(limit: u32) -> Vec<ActivityRow>),
         cmd!(c, bridge_status() -> BridgeStatus),
     ]

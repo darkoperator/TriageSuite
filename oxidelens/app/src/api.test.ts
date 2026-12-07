@@ -109,6 +109,24 @@ describe("the typed wrappers", () => {
     expect(callLog[7].args).toEqual({ queryIds: ["q1", "q2"] });
   });
 
+  it("send the review commands the contract's arguments", async () => {
+    await api.caseOpen("/cases/acme.case.duckdb");
+    await api.reviewQueue("proposal", "claude", 50, 0, "review", "r1");
+    await api.reviewCounts("review:counts", "r2");
+    await api.proposalShow(1, "review:proposal", "r3");
+    await api.batchRows(1, 10, 0, "review:batch", "r4");
+    await api.reviewAccept({ kind: "proposal", id: "1" }, { title: "x" });
+    await api.reviewReject({ kind: "proposal", id: "2" });
+    expect(callLog.slice(1).map((c) => [c.cmd, c.args])).toEqual([
+      ["review_queue", { queryId: "r1", slot: "review", kind: "proposal", agent: "claude", limit: 50, offset: 0 }],
+      ["review_counts", { queryId: "r2", slot: "review:counts" }],
+      ["proposal_show", { queryId: "r3", slot: "review:proposal", id: 1 }],
+      ["batch_rows", { queryId: "r4", slot: "review:batch", id: 1, limit: 10, offset: 0 }],
+      ["review_accept", { item: { kind: "proposal", id: "1" }, editedAfter: { title: "x" } }],
+      ["review_reject", { item: { kind: "proposal", id: "2" } }],
+    ]);
+  });
+
   it("make a query id when the caller gives none", async () => {
     await api.caseOpen("/cases/acme.case.duckdb");
     await api.caseSummary("status");

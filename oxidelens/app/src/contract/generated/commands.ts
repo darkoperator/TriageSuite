@@ -39,6 +39,7 @@ import type { IocType } from "./IocType";
 import type { IocTypeCount } from "./IocTypeCount";
 import type { JobFinished } from "./JobFinished";
 import type { JobStarted } from "./JobStarted";
+import type { JsonValue } from "./serde_json/JsonValue";
 import type { Listing } from "./Listing";
 import type { LoadReport } from "./LoadReport";
 import type { LogonSummary } from "./LogonSummary";
@@ -50,10 +51,15 @@ import type { Note } from "./Note";
 import type { NotebookQuery } from "./NotebookQuery";
 import type { PageOptions } from "./PageOptions";
 import type { PromoteOutcome } from "./PromoteOutcome";
+import type { Proposal } from "./Proposal";
 import type { RecordKind } from "./RecordKind";
 import type { RecordQuery } from "./RecordQuery";
 import type { RecordSpec } from "./RecordSpec";
 import type { RecordStatus } from "./RecordStatus";
+import type { ReviewCounts } from "./ReviewCounts";
+import type { ReviewItem } from "./ReviewItem";
+import type { ReviewKind } from "./ReviewKind";
+import type { ReviewRef } from "./ReviewRef";
 import type { RowOutcome } from "./RowOutcome";
 import type { RowView } from "./RowView";
 import type { SavedView } from "./SavedView";
@@ -179,6 +185,12 @@ export const COMMANDS = [
   "recent_clear",
   "recent_remove",
   "query_cancel",
+  "review_queue",
+  "review_counts",
+  "review_accept",
+  "review_reject",
+  "proposal_show",
+  "batch_rows",
   "activity_list",
   "bridge_status",
 ] as const;
@@ -293,6 +305,12 @@ export type CommandArgs = {
   recent_clear: Record<string, never>;
   recent_remove: { path: string };
   query_cancel: { queryIds: Array<string> };
+  review_queue: { queryId: string; slot: string; kind?: ReviewKind | null; agent?: string | null; limit: number; offset: number };
+  review_counts: { queryId: string; slot: string };
+  review_accept: { item: ReviewRef; editedAfter?: JsonValue | null };
+  review_reject: { item: ReviewRef };
+  proposal_show: { queryId: string; slot: string; id: number };
+  batch_rows: { queryId: string; slot: string; id: number; limit: number; offset: number };
   activity_list: { limit: number };
   bridge_status: Record<string, never>;
 };
@@ -404,6 +422,12 @@ export type CommandResult = {
   recent_clear: SettingsReply;
   recent_remove: SettingsReply;
   query_cancel: null;
+  review_queue: Listing<ReviewItem>;
+  review_counts: ReviewCounts;
+  review_accept: ReviewItem;
+  review_reject: ReviewItem;
+  proposal_show: Proposal;
+  batch_rows: Listing<number>;
   activity_list: Array<ActivityRow>;
   bridge_status: BridgeStatus;
 };

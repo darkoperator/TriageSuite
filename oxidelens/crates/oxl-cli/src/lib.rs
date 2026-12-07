@@ -18,6 +18,14 @@ use std::io::{self, Write};
 
 pub use cmd::{CaseAccess, HeldCase};
 
+/// The `case-changed` kinds write command `command` tells the window it
+/// touched (`cmd/kinds.rs`); `None` for a command that is not a write. The
+/// app's own write of the same change names the same kinds, which its tests
+/// hold to this.
+pub fn write_kinds(command: &str) -> Option<&'static [&'static str]> {
+    cmd::kinds::of_write(command)
+}
+
 /// The commands the app refuses over the bridge (ruling S3, exit 4,
 /// `refused`): each needs the case to itself, or makes another.
 pub const BRIDGE_REFUSED: &[&str] = &[

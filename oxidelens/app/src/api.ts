@@ -16,6 +16,9 @@ import type { RecordKind } from "./contract/generated/RecordKind";
 import type { RecordQuery } from "./contract/generated/RecordQuery";
 import type { RecordSpec } from "./contract/generated/RecordSpec";
 import type { RecordStatus } from "./contract/generated/RecordStatus";
+import type { ReviewKind } from "./contract/generated/ReviewKind";
+import type { ReviewRef } from "./contract/generated/ReviewRef";
+import type { JsonValue } from "./contract/generated/serde_json/JsonValue";
 import type { JobFinished } from "./contract/generated/JobFinished";
 import type { JobStarted } from "./contract/generated/JobStarted";
 import type { FileOptions } from "./contract/generated/FileOptions";
@@ -465,6 +468,31 @@ export const recentRemove = (path: string) =>
 // cancelling
 export const queryCancel = (queryIds: string[]) =>
   call<CommandResult["query_cancel"]>("query_cancel", { queryIds } satisfies Args<"query_cancel">);
+
+// the review queue (rulings S6–S8): what an agent added or proposed, waiting for the analyst. *Open rows* on an entry or
+// a batch is `mergedPage` with `{ entry: { id } }` or `{ batch: { id } }`.
+/** A page of the queue, oldest first: only items of `kind`, and only those `agent` made (`claude` or `agent:claude`), when given. */
+export const reviewQueue = (
+  kind: ReviewKind | null, agent: string | null, limit: number, offset: number, slot: string, queryId = newQueryId(),
+) => call<CommandResult["review_queue"]>("review_queue", { queryId, slot, kind, agent, limit, offset } satisfies Args<"review_queue">);
+/** How many items of each kind the queue holds. */
+export const reviewCounts = (slot: string, queryId = newQueryId()) =>
+  call<CommandResult["review_counts"]>("review_counts", { queryId, slot } satisfies Args<"review_counts">);
+/**
+ * Accepts an item as the analyst; for an edit's proposal, `editedAfter` is the analyst's own values (Accept and edit).
+ * The item as it now is. A write: `case-changed` names `entries`, `marks`, `records` and `review`.
+ */
+export const reviewAccept = (item: ReviewRef, editedAfter: JsonValue | null = null) =>
+  call<CommandResult["review_accept"]>("review_accept", { item, editedAfter } satisfies Args<"review_accept">);
+/** Rejects an item as the analyst: an entry or record deleted, a batch's marks cleared, a proposal not applied. */
+export const reviewReject = (item: ReviewRef) =>
+  call<CommandResult["review_reject"]>("review_reject", { item } satisfies Args<"review_reject">);
+/** A proposal: the change it asks for, before and after; `after` is the agent's words. */
+export const proposalShow = (id: number, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["proposal_show"]>("proposal_show", { queryId, slot, id } satisfies Args<"proposal_show">);
+/** A page of the rows a mark batch still marks for its agent, by row id. */
+export const batchRows = (id: number, limit: number, offset: number, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["batch_rows"]>("batch_rows", { queryId, slot, id, limit, offset } satisfies Args<"batch_rows">);
 
 // the agent bridge
 /** The newest `limit` requests the bridge answered this session (at most 500), newest last. */

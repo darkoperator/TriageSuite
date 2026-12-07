@@ -229,7 +229,10 @@ rather than queueing; after every successful write the backend sends
 `display_zone`, `catalog` for a column's declared type and zone or a
 relation's primary time (`column_declare`, `primary_time_set`); for the case record `marks`, `tags`, `notes`, `entries` and
 `records`, as `src/cmd/record.rs` lists per command; `notebook` for every
-notebook write), and the front end reads again what that affects. `views` and `notebook` move no row, so a grid keeps its rows and its
+notebook write; `review`, the review queue, for an accept or reject of a
+review item, which names `entries`, `marks` and `records` too, since the
+decided item can be any of them (`src/cmd/review.rs`)), and the front end
+reads again what that affects. `views` and `notebook` move no row, so a grid keeps its rows and its
 selection through them.
 
 **A CSV export is a read and a job.** `grid_export` runs on a reader under its

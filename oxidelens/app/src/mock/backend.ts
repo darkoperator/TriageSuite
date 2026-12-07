@@ -23,6 +23,8 @@
 // import of a file of the same name (`notebook_import_answers.json`). An entry's candidates are the engine's recorded
 // pages of one recorded entry (`entry_candidates.json`: `mixed` unless `setMockCandidates` names another), looked up by
 // the `limit` and `after` asked, whatever the mock's entry holds; a page the recorder did not ask is refused, saying so.
+// The review queue is the engine's recording of an agent's case (`review_queue.json`), replayed by `review.ts`: its
+// items, proposals and decisions are that case's, and its batch's rows are rows of the recorded relations.
 // The recorded relations' rows carry
 // what the engine's merged list says of each (`overview_relations.json`: its summary, and its primary time in
 // microseconds), which the mock repeats in its merged lists, the detail pane and the case record, and does not work out.
@@ -62,6 +64,7 @@ import { MAX_HIGHLIGHTS } from "../contract/generated/limits";
 import * as fx from "../test/fixtures";
 import { EVENT_COLUMNS, EVENT_ROWS, HAYABUSA_COLUMNS, HAYABUSA_FIRST_ID, HAYABUSA_ROWS, eventRows, hayabusaRows } from "./generated";
 import * as rec from "./records";
+import * as rev from "./review";
 
 type CmdCode = "not_found" | "invalid" | "refused" | "no_case" | "busy" | "superseded" | "interrupted" | "internal";
 const fail = (code: CmdCode, message: string): never => {
@@ -187,6 +190,8 @@ interface MockCase {
   nextViewId: number;
   marks: Map<number, MarkState>;
   records: rec.MockRecords;
+  /** The review queue: the recorded agent's case's, replayed (`review.ts`). */
+  review: rev.MockReview;
   /** The case's own notebook queries, by position (the starter set is the recorded one, read-only). */
   notebook: NotebookQuery[];
   nextNotebookId: number;
@@ -298,6 +303,7 @@ function openMock(path: string, name: string): CaseSummary {
     views: fx.viewsList().items.map((v) => ({ ...v, pattern: "mock_*" })), nextViewId: 100,
     marks: new Map<number, MarkState>(suspicious.map((id) => [id, "suspicious"])),
     records: rec.seedRecords(mockRows, analyst(), suspicious),
+    review: rev.seedReview(),
     notebook: fx.notebookList().filter((q) => q.set === "case"),
     nextNotebookId: 100,
     catalog: new Map(),
@@ -656,6 +662,15 @@ const REVIEW = ["entries", "marks"];
 const EVIDENCE = ["entries", "marks", "records"];
 const RECORD = ["records", "entries"];
 const LINK = ["entries", "records"];
+
+// What deciding a review item touches (`cmd/review.rs`).
+const DECIDE = ["entries", "marks", "records", "review"];
+
+/** The mock's id of a row of the recorded relations, by its relation and its place among that relation's rows. */
+const recordedRowId = (row: fx.RecordedRowRef): number => {
+  const rel = relations().find((r) => r.info.name === row.relation && r.engine !== undefined);
+  return rel ? rowIdOf(rel, row.index) : fail("not_found", `${row.relation} is not a recorded relation`);
+};
 
 // What every notebook write touches (`cmd/notebook.rs`).
 const NOTEBOOK = ["notebook"];
@@ -1158,6 +1173,8 @@ const handlers: Handlers = {
   merged_page: (a) =>
     read(a.slot, a.queryId, () => {
       const marks = theCase().marks;
+      // A batch's rows: the ones the engine recorded it still marks.
+      const batchIds = new Set("batch" in a.source ? rev.batchRowIds(theCase().review, a.source.batch.id, recordedRowId, fail) : []);
       // A find over a time range: the engine's recorded merged list of it, paged; the mock filters no range itself.
       const ranged = "find" in a.source ? recordedFindOf(a.source.find) : null;
       if (ranged !== null) {
@@ -1188,8 +1205,7 @@ const handlers: Handlers = {
           } else if ("entry" in a.source) {
             const held = theCase().records.evidence.get(a.source.entry.id) ?? [];
             if (!held.some((e) => e.row_id === id)) continue;
-          } else {
-            // The mock keeps no mark batches.
+          } else if (!batchIds.has(id)) {
             continue;
           }
           const time = timeOf(rel, i);
@@ -1530,6 +1546,16 @@ const handlers: Handlers = {
     for (const id of a.queryIds) if ([...slotQuery.values()].includes(id)) cancelled.add(id);
     return null;
   },
+
+  // the review queue: the recorded agent's case's, replayed
+  review_queue: (a) =>
+    read(a.slot, a.queryId, () => rev.reviewQueue(theCase().review, a.kind ?? null, a.agent ?? null, a.limit, a.offset)),
+  review_counts: (a) => read(a.slot, a.queryId, () => rev.reviewCounts(theCase().review)),
+  review_accept: (a) => write(DECIDE, () => rev.reviewDecide(theCase().review, a.item, true, fail)),
+  review_reject: (a) => write(DECIDE, () => rev.reviewDecide(theCase().review, a.item, false, fail)),
+  proposal_show: (a) => read(a.slot, a.queryId, () => rev.proposalShow(theCase().review, a.id, fail)),
+  batch_rows: (a) =>
+    read(a.slot, a.queryId, () => rev.batchRows(theCase().review, a.id, a.limit, a.offset, recordedRowId, fail)),
 
   // the agent bridge: the mock serves none, and no request ever reached it
   activity_list: () => [],

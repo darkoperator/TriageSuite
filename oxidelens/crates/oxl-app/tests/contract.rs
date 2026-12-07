@@ -120,6 +120,10 @@ fn the_signatures_are_the_commands() {
         ("schema_describe", &[]),
         ("notebook_list", &[]),
         ("notebook_export", &["path"]),
+        ("review_queue", &["kind", "agent", "limit", "offset"]),
+        ("review_counts", &[]),
+        ("proposal_show", &["id"]),
+        ("batch_rows", &["id", "limit", "offset"]),
     ] {
         let mut want = vec!["queryId", "slot"];
         want.extend_from_slice(own);
@@ -131,9 +135,24 @@ fn the_signatures_are_the_commands() {
         ("notebook_move", &["id", "position"]),
         ("notebook_remove", &["id"]),
         ("notebook_import", &["path"]),
+        ("review_accept", &["item", "editedAfter"]),
+        ("review_reject", &["item"]),
+        ("activity_list", &["limit"]),
+        ("bridge_status", &[]),
     ] {
         assert_eq!(args(name), own, "{name}");
     }
+    // A review item's kind and its agent filter may be left out, as may an
+    // accept's edited values.
+    let optional = |name: &str, arg: &str| {
+        sigs.iter()
+            .find(|s| s.name == name)
+            .and_then(|s| s.args.iter().find(|a| a.name == arg))
+            .unwrap_or_else(|| panic!("no argument {arg} of {name}"))
+            .optional
+    };
+    assert!(optional("review_queue", "kind") && optional("review_queue", "agent"));
+    assert!(optional("review_accept", "editedAfter"));
     assert!(contract::EVENTS.contains(&"find-progress"));
 }
 
@@ -186,6 +205,10 @@ fn the_old_candidates_command_is_gone() {
 fn sample(cmd: &str, arg: &str, dir: &Path) -> Value {
     let record = cmd.starts_with("record") || cmd == "records_list";
     match arg {
+        "kind" if cmd == "review_queue" => json!("proposal"),
+        "agent" => json!("claude"),
+        "item" => json!({ "kind": "entry", "id": "E-1" }),
+        "editedAfter" => json!({ "title": "sample" }),
         "kind" if record => json!("host"),
         "query" if record => json!({ "kind": "ioc", "ioc_type": null, "tool": null, "text": null }),
         "query" => {

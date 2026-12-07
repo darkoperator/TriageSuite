@@ -16,6 +16,9 @@ import type { CaseRecord } from "../contract/generated/CaseRecord";
 import type { Entry } from "../contract/generated/Entry";
 import type { Evidence } from "../contract/generated/Evidence";
 import type { PromoteOutcome } from "../contract/generated/PromoteOutcome";
+import type { Proposal } from "../contract/generated/Proposal";
+import type { ReviewCounts } from "../contract/generated/ReviewCounts";
+import type { ReviewItem } from "../contract/generated/ReviewItem";
 import {
   MOCK_COMMANDS, mockCall, mockOn, moreCodePointsThan, resetMock, setMockFindDelay, setMockLatency, setMockMarks,
   setMockRecorded, utcMicros,
@@ -645,6 +648,12 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   recent_clear: {},
   recent_remove: { path: "/cases/acme.case.duckdb" },
   query_cancel: { queryIds: ["nothing"] },
+  review_queue: { ...q("review"), kind: null, agent: null, limit: 50, offset: 0 },
+  review_counts: q("review:counts"),
+  review_accept: { item: { kind: "batch", id: "1" }, editedAfter: null },
+  review_reject: { item: { kind: "proposal", id: "2" } },
+  proposal_show: { ...q("review:proposal"), id: 1 },
+  batch_rows: { ...q("review:batch"), id: 1, limit: 10, offset: 0 },
   activity_list: { limit: 500 },
   bridge_status: {},
 };
@@ -1047,5 +1056,74 @@ describe("the step 4 commands", () => {
 
   it("opens a case of format 4", async () => {
     expect((await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" })).format).toBe(4);
+  });
+});
+
+describe("the review queue", () => {
+  // The mock replays the engine's recording of `oxl_fixtures::agent_case` (`review_queue.json`): these show it replays
+  // it faithfully, not that the engine is right, which is `cargo test`'s.
+  const recorded = FIXTURES.review_queue();
+  async function open() {
+    resetMock();
+    setMockLatency(0);
+    await mockCall("case_open", { path: "/cases/acme.case.duckdb" });
+  }
+  const queue = (over: Partial<CommandArgs["review_queue"]> = {}) =>
+    mockCall<Listing<ReviewItem>>("review_queue", { ...q("review"), kind: null, agent: null, limit: 50, offset: 0, ...over });
+  const counts = () => mockCall<ReviewCounts>("review_counts", q("review:counts"));
+  const batchRows = (limit = 50, offset = 0) => mockCall<Listing<number>>("batch_rows", { ...q("review:batch"), id: 1, limit, offset });
+
+  it("lists the recorded queue, filtered and paged, with its counts", async () => {
+    await open();
+    expect(await queue()).toEqual(recorded.queue);
+    expect(await counts()).toEqual(recorded.counts);
+    expect((await queue({ kind: "proposal" })).items.map((i) => i.item.id)).toEqual(["1", "2"]);
+    for (const agent of ["claude", "agent:claude"]) expect((await queue({ agent })).items, agent).toHaveLength(5);
+    expect((await queue({ agent: "other" })).items).toEqual([]);
+    const page = await queue({ limit: 2, offset: 2 });
+    expect([page.items.map((i) => i.item.kind), page.truncated]).toEqual([["batch", "proposal"], true]);
+    expect(await mockCall<Proposal>("proposal_show", { ...q("p"), id: 2 })).toEqual(recorded.proposals[1]);
+    expect(await rejection(mockCall("proposal_show", { ...q("p"), id: 9 }))).toMatchObject({ code: "not_found" });
+  });
+
+  it("names a batch's rows as rows the mock has, in a merged list too", async () => {
+    await open();
+    const rows = await batchRows();
+    expect(rows.items).toHaveLength(3);
+    expect([...rows.items].sort((a, b) => a - b)).toEqual(rows.items);
+    expect(await batchRows(2, 1)).toEqual({ items: rows.items.slice(1, 3), truncated: false });
+    const merged = await mockCall<Listing<MergedView>>("merged_page", {
+      ...q("m"), source: { batch: { id: 1 } }, limit: 50, offset: 0, zone: "UTC",
+    });
+    expect(merged.items.map((v) => v.row.row_id).sort((a, b) => a - b)).toEqual(rows.items);
+    // The rows the engine marked: WS01's Sysmon rows.
+    expect(merged.items.every((v) => v.row.relation === "evtxtriage_events" && v.row.host === "WS01")).toBe(true);
+  });
+
+  it("decides an item as the engine did, emitting what a decision touches, and refuses deciding it again", async () => {
+    await open();
+    const changed: string[][] = [];
+    mockOn("case-changed", (p) => changed.push(p.kinds));
+    const batch = { kind: "batch" as const, id: "1" };
+    expect(await mockCall<ReviewItem>("review_reject", { item: batch })).toEqual(
+      recorded.rejected.find((d) => d.item.kind === "batch")!.answer,
+    );
+    expect(changed).toEqual([["entries", "marks", "records", "review"]]);
+    expect((await batchRows()).items).toEqual([]);
+    expect(await counts()).toMatchObject({ batches: 0, total: 4 });
+    expect((await queue()).items.map((i) => i.item.kind)).not.toContain("batch");
+
+    const again = recorded.rejected.find((d) => d.item.kind === "batch")!.again;
+    expect(await rejection(mockCall("review_accept", { item: batch, editedAfter: null }))).toEqual(again.accept);
+    expect(await rejection(mockCall("review_reject", { item: batch }))).toEqual(again.reject);
+    expect(changed).toHaveLength(1);
+
+    const proposal = { kind: "proposal" as const, id: "1" };
+    const accepted = await mockCall<ReviewItem>("review_accept", { item: proposal, editedAfter: { title: "x" } });
+    expect(accepted.state).toBe("accepted");
+    expect((await mockCall<Proposal>("proposal_show", { ...q("p"), id: 1 })).state).toBe("accepted");
+    expect(await rejection(mockCall("review_accept", { item: { kind: "entry", id: "E-9" }, editedAfter: null }))).toMatchObject({
+      code: "not_found",
+    });
   });
 });

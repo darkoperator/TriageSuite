@@ -144,6 +144,12 @@ handlers![
     [cmd::settings::commands] recent_clear,
     [cmd::settings::commands] recent_remove,
     [cmd::commands] query_cancel,
+    [cmd::review::commands] review_queue,
+    [cmd::review::commands] review_counts,
+    [cmd::review::commands] review_accept,
+    [cmd::review::commands] review_reject,
+    [cmd::review::commands] proposal_show,
+    [cmd::review::commands] batch_rows,
     [activity::commands] activity_list,
     [bridge::commands] bridge_status,
 ];

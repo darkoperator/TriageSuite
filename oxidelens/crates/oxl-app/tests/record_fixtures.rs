@@ -666,6 +666,179 @@ fn record_fixtures() {
     cmd::case::case_close(&state).unwrap();
 
     record_entry_candidates(&state, &scrub, &dir);
+
+    record_review_queue(&state, &scrub, &dir, &relations);
+}
+
+/// A row of the recorded relations (`overview_relations.json`): its
+/// relation, and its place among that relation's rows, which is how the
+/// mock names it.
+#[derive(serde::Serialize)]
+struct RecordedRow {
+    relation: String,
+    index: usize,
+}
+
+/// `review_queue.json`: the review queue of `oxl_fixtures::agent_case` and
+/// every answer the Review tab asks of it, which the mock replays and holds
+/// no rule for (ruling R2-2):
+///
+/// - `queue`, `counts`: the queue whole, oldest first, and its counts;
+/// - `proposals`: each proposal of the queue, open, as `proposal_show`
+///   answers it;
+/// - `batches`: each batch's rows (`batch_rows`), as the recorded relations'
+///   rows the mock has: the agent's case loads the same two-host run, so
+///   each is the row with the same cells;
+/// - `accepted` and `rejected`: each item decided in a case of its own
+///   where every item, in the queue's order, is accepted (or rejected): the
+///   item as the decision answers it, the proposal and the batch's rows as
+///   they read after it, and the engine's refusal of accepting and of
+///   rejecting it again.
+fn record_review_queue(
+    state: &oxl_app::state::AppState,
+    scrub: &Scrub,
+    dir: &Path,
+    relations: &[Value],
+) {
+    use oxl_app::cmd::review as rv;
+    use oxl_engine::{ReviewItem, ReviewKind};
+
+    // The agent's case, made by the engine, then opened in the app.
+    let open = |name: &str| {
+        let at_dir = dir.join(name);
+        drop(oxl_fixtures::agent_case(&at_dir));
+        case::case_open(state, &at_dir.join("t.case.duckdb")).unwrap();
+    };
+    let error = |e: oxl_app::CmdError| json!({ "code": e.code, "message": e.message });
+    // The mock's name for each of a batch's rows: the recorded row with the
+    // same cells in the same relation, once the path of the agent's case's
+    // run (`<dir>/<name>/run`) reads as the recorded case's (`<dir>`).
+    let rows_of = |id: i64, name: &str| -> Vec<RecordedRow> {
+        let run = dir.join(name).join("run").display().to_string();
+        let here = dir.display().to_string();
+        let listed = rv::batch_rows(state, at("batch"), id, 1000, 0).unwrap();
+        assert!(!listed.truncated);
+        // Each row's relation, from the merged list of the batch's rows.
+        let merged = row::merged_page(
+            state,
+            at("merged"),
+            &MergedSource::Batch { id },
+            1000,
+            0,
+            "UTC",
+        )
+        .unwrap();
+        listed
+            .items
+            .iter()
+            .map(|row_id| {
+                let relation = merged
+                    .items
+                    .iter()
+                    .find(|v| v.row.row_id == *row_id)
+                    .map(|v| v.row.relation.clone())
+                    .unwrap_or_else(|| panic!("row {row_id} is not in batch {id}'s merged list"));
+                let page =
+                    g::grid_page(state, at("rel"), &grid(&relation), 1000, 0, &utc_page()).unwrap();
+                let at_row = page.row_ids.iter().position(|r| r == row_id).unwrap();
+                let cells: Vec<Option<String>> = page.cells[at_row]
+                    .iter()
+                    .map(|c| c.text.as_ref().map(|t| t.replace(&run, &here)))
+                    .collect();
+                let recorded = relations
+                    .iter()
+                    .find(|r| r["info"]["name"] == relation.as_str())
+                    .unwrap_or_else(|| panic!("{relation} is not recorded"));
+                let same: Vec<usize> = recorded["rows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| **r == json!(cells))
+                    .map(|(i, _)| i)
+                    .collect();
+                assert_eq!(same.len(), 1, "row {row_id} of {relation}: {cells:?}");
+                RecordedRow {
+                    relation,
+                    index: same[0],
+                }
+            })
+            .collect()
+    };
+
+    open("agent");
+    let queue = rv::review_queue(state, at("review"), None, None, 1000, 0).unwrap();
+    assert!(!queue.truncated);
+    let items: Vec<ReviewItem> = queue.items.clone();
+    // What the review tests pin of `agent_case`: five items, one of each kind
+    // but two proposals.
+    let kinds: Vec<ReviewKind> = items.iter().map(|i| i.item.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            ReviewKind::Entry,
+            ReviewKind::Record,
+            ReviewKind::Batch,
+            ReviewKind::Proposal,
+            ReviewKind::Proposal,
+        ]
+    );
+    let counts = rv::review_counts(state, at("review:counts")).unwrap();
+    let id_of = |i: &ReviewItem| i.item.id.parse::<i64>().unwrap();
+    let proposals: Vec<_> = items
+        .iter()
+        .filter(|i| i.item.kind == ReviewKind::Proposal)
+        .map(|i| rv::proposal_show(state, at("proposal"), id_of(i)).unwrap())
+        .collect();
+    let batches: Vec<Value> = items
+        .iter()
+        .filter(|i| i.item.kind == ReviewKind::Batch)
+        .map(|i| json!({ "id": id_of(i), "rows": rows_of(id_of(i), "agent") }))
+        .collect();
+    cmd::case::case_close(state).unwrap();
+
+    let decided = |name: &str, accept: bool| -> Vec<Value> {
+        open(name);
+        let out = items
+            .iter()
+            .map(|i| {
+                let answer = if accept {
+                    rv::review_accept(state, &i.item, None)
+                } else {
+                    rv::review_reject(state, &i.item)
+                }
+                .unwrap();
+                let proposal = (i.item.kind == ReviewKind::Proposal)
+                    .then(|| rv::proposal_show(state, at("proposal"), id_of(i)).unwrap());
+                let rows = (i.item.kind == ReviewKind::Batch).then(|| rows_of(id_of(i), name));
+                json!({ "item": i.item, "answer": answer, "proposal": proposal, "batch_rows": rows })
+            })
+            .collect::<Vec<_>>();
+        // Deciding again, once every item is decided.
+        let out = out
+            .into_iter()
+            .zip(&items)
+            .map(|(mut v, i)| {
+                let accept = rv::review_accept(state, &i.item, None).unwrap_err();
+                let reject = rv::review_reject(state, &i.item).unwrap_err();
+                v["again"] = json!({ "accept": error(accept), "reject": error(reject) });
+                v
+            })
+            .collect();
+        cmd::case::case_close(state).unwrap();
+        out
+    };
+    let accepted = decided("agent-accepted", true);
+    let rejected = decided("agent-rejected", false);
+
+    write(
+        scrub,
+        "review_queue",
+        &json!({
+            "queue": queue, "counts": counts, "proposals": proposals, "batches": batches,
+            "accepted": accepted, "rejected": rejected,
+        }),
+    );
 }
 
 /// The entries whose candidates the mock replays (`entry_candidates`),

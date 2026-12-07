@@ -163,6 +163,10 @@ const OTHER_NON_READS: &[&str] = &[
     // (tests/bridge.rs).
     "activity_list",
     "bridge_status",
+    // The analyst's review decisions: their writes and `case-changed` are
+    // pinned in review.rs, over the agent's case they decide.
+    "review_accept",
+    "review_reject",
 ];
 
 /// Every write of the case record, in the order this test calls them,

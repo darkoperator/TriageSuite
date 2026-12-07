@@ -16,6 +16,7 @@ pub mod load;
 pub mod notebook;
 pub mod overview;
 pub mod record;
+pub mod review;
 pub mod row;
 pub mod settings;
 pub mod sql;

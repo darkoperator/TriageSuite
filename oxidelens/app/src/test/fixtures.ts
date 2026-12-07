@@ -37,6 +37,11 @@ import type { Session } from "../contract/generated/Session";
 import type { ValueCount } from "../contract/generated/ValueCount";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
 import type { RelationInfo } from "../contract/generated/RelationInfo";
+import type { Proposal } from "../contract/generated/Proposal";
+import type { ReviewCounts } from "../contract/generated/ReviewCounts";
+import type { ReviewItem } from "../contract/generated/ReviewItem";
+import type { ReviewRef } from "../contract/generated/ReviewRef";
+import type { JsonValue } from "../contract/generated/serde_json/JsonValue";
 import type { ViewListing } from "../contract/generated/ViewListing";
 import attentionJson from "./fixtures/attention.json";
 import coverageJson from "./fixtures/coverage.json";
@@ -72,14 +77,22 @@ import gridPageEventsNyJson from "./fixtures/grid_page_events_ny.json";
 import gridValuesChannelJson from "./fixtures/grid_values_channel.json";
 import hostZonesJson from "./fixtures/host_zones.json";
 import hostileRecordValuesJson from "./fixtures/hostile_record_values.json";
+import reviewQueueJson from "./fixtures/review_queue.json";
 import rowViewFirstJson from "./fixtures/row_view_first.json";
 import sessionsJson from "./fixtures/sessions.json";
 import viewsListJson from "./fixtures/views_list.json";
 import overviewRelationsJson from "./fixtures/overview_relations.json";
 import zoneToUtcJson from "./fixtures/zone_to_utc.json";
 
-/** `T` with string literals widened to `string`, number and boolean literals likewise, and tuples as arrays: what JSON infers. */
-type Widen<T> = T extends string
+/**
+ * `T` with string literals widened to `string`, number and boolean literals likewise, and tuples as arrays: what JSON
+ * infers. A free JSON value (`JsonValue`: a proposal's `before` and `after`) is any JSON the engine wrote, taken as it
+ * comes: the module's inference of objects of different keys (each key missing from one optional, as `undefined`)
+ * fits no index signature.
+ */
+type Widen<T> = [JsonValue] extends [T]
+  ? unknown
+  : T extends string
   ? string
   : T extends number
     ? number
@@ -211,6 +224,45 @@ export interface RecordedCandidates {
   pages: RecordedCandidatePage[];
 }
 
+/** A row of the recorded relations (`overview_relations`), as the mock names it: its relation and its place among its rows. */
+export interface RecordedRowRef {
+  relation: string;
+  index: number;
+}
+
+/** A command's refusal, as the engine worded it. */
+export interface RecordedError {
+  code: string;
+  message: string;
+}
+
+/**
+ * One review item decided (`review_accept` or `review_reject`) in a case where every item of the queue, in order, was
+ * decided the same way: the item as the decision answered it, its proposal and its batch's rows as they read after it
+ * (null for another kind), and the engine's refusal of accepting and of rejecting it again.
+ */
+export interface RecordedDecision {
+  item: ReviewRef;
+  answer: ReviewItem;
+  proposal: Proposal | null;
+  batch_rows: RecordedRowRef[] | null;
+  again: { accept: RecordedError; reject: RecordedError };
+}
+
+/**
+ * The review queue of `oxl_fixtures::agent_case` (an agent's entry, IOC, mark batch and two proposals on the analyst's
+ * entry) and every answer the Review tab asks of it: the queue whole and its counts, each proposal open, each batch's
+ * rows (as rows of the recorded relations), and each item accepted and rejected.
+ */
+export interface RecordedReview {
+  queue: Listing<ReviewItem>;
+  counts: ReviewCounts;
+  proposals: Proposal[];
+  batches: Array<{ id: number; rows: RecordedRowRef[] }>;
+  accepted: RecordedDecision[];
+  rejected: RecordedDecision[];
+}
+
 /** One loader per recorded file (by its name without `.json`). */
 export const FIXTURES = {
   attention: () => copy<CheckRun[]>(attentionJson),
@@ -265,6 +317,8 @@ export const FIXTURES = {
   overview_relations: () => copy<RecordedRelation[]>(overviewRelationsJson),
   /** Not an answer: `oxl_fixtures::hostile_record_values()`, the values the mock's `HOSTILE_RECORD` must be. */
   hostile_record_values: () => copy<string[]>(hostileRecordValuesJson),
+  /** The agent's case's review queue and the engine's answers to everything the Review tab asks of it. */
+  review_queue: () => copy<RecordedReview>(reviewQueueJson),
   row_view_first: () => copy<RowView>(rowViewFirstJson),
   sessions: () => copy<Session[]>(sessionsJson),
   views_list: () => copy<ViewListing<SavedView>>(viewsListJson),
@@ -306,6 +360,7 @@ export const gridPageEventsNy = FIXTURES.grid_page_events_ny;
 export const gridValuesChannel = FIXTURES.grid_values_channel;
 export const hostZones = FIXTURES.host_zones;
 export const hostileRecordValues = FIXTURES.hostile_record_values;
+export const reviewQueue = FIXTURES.review_queue;
 export const rowViewFirst = FIXTURES.row_view_first;
 export const sessions = FIXTURES.sessions;
 export const viewsList = FIXTURES.views_list;

@@ -774,6 +774,75 @@
           "sql_type": "BOOLEAN",
           "comment": "True once deleted.",
           "time_semantics": null
+        },
+        {
+          "name": "agent_reason",
+          "sql_type": "VARCHAR",
+          "comment": "The reason given with --reason when the record was created (account add): an agent's is its own words, shown labelled as the agent's; NULL when none was given.",
+          "time_semantics": null
+        }
+      ]
+    },
+    {
+      "schema": "ox",
+      "name": "agent_batch",
+      "kind": "table",
+      "comment": "One agent mark call: its marks in ox.row_mark carry the batch's id. An analyst accepts it, keeping the marks (still the agent's), or rejects it, clearing every mark of it the agent still holds. A row is never deleted.",
+      "rows": 0,
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "BIGINT",
+          "comment": "Batch id, from ox.batch_seq.",
+          "time_semantics": null
+        },
+        {
+          "name": "kind",
+          "sql_type": "VARCHAR",
+          "comment": "What the call set: mark.",
+          "time_semantics": null
+        },
+        {
+          "name": "created_by",
+          "sql_type": "VARCHAR",
+          "comment": "The agent that made the call (actor label).",
+          "time_semantics": null
+        },
+        {
+          "name": "created_at",
+          "sql_type": "VARCHAR",
+          "comment": "When the call was made (UTC text).",
+          "time_semantics": null
+        },
+        {
+          "name": "reason",
+          "sql_type": "VARCHAR",
+          "comment": "The reason the agent gave (--reason), its own words; NULL when none was given.",
+          "time_semantics": null
+        },
+        {
+          "name": "rows",
+          "sql_type": "BIGINT",
+          "comment": "How many rows the call marked. The marks still live are those in ox.row_mark with this batch_id.",
+          "time_semantics": null
+        },
+        {
+          "name": "state",
+          "sql_type": "VARCHAR",
+          "comment": "open (to decide), accepted or rejected.",
+          "time_semantics": null
+        },
+        {
+          "name": "decided_by",
+          "sql_type": "VARCHAR",
+          "comment": "The analyst who accepted or rejected it (actor label); NULL while open.",
+          "time_semantics": null
+        },
+        {
+          "name": "decided_at",
+          "sql_type": "VARCHAR",
+          "comment": "When it was decided (UTC text); NULL while open.",
+          "time_semantics": null
         }
       ]
     },
@@ -975,6 +1044,12 @@
           "sql_type": "BOOLEAN",
           "comment": "True once deleted.",
           "time_semantics": null
+        },
+        {
+          "name": "agent_reason",
+          "sql_type": "VARCHAR",
+          "comment": "The reason given with --reason when the entry was created (entry add, entry promote): an agent's is its own words, shown labelled as the agent's; NULL when none was given.",
+          "time_semantics": null
         }
       ]
     },
@@ -1162,7 +1237,7 @@
         {
           "name": "target_kind",
           "sql_type": "VARCHAR",
-          "comment": "source, relation, row_mark, row_tag, note, case, saved_view, entry, evidence, host, account, ioc, link or notebook_query.",
+          "comment": "source, relation, row_mark, row_tag, note, case, saved_view, entry, evidence, host, account, ioc, link, notebook_query, agent_batch or proposal.",
           "time_semantics": null
         },
         {
@@ -1256,6 +1331,12 @@
           "name": "deleted",
           "sql_type": "BOOLEAN",
           "comment": "True once deleted.",
+          "time_semantics": null
+        },
+        {
+          "name": "agent_reason",
+          "sql_type": "VARCHAR",
+          "comment": "The reason given with --reason when the record was created (host add): an agent's is its own words, shown labelled as the agent's; NULL when none was given.",
           "time_semantics": null
         }
       ]
@@ -1515,6 +1596,12 @@
           "sql_type": "BOOLEAN",
           "comment": "True once deleted.",
           "time_semantics": null
+        },
+        {
+          "name": "agent_reason",
+          "sql_type": "VARCHAR",
+          "comment": "The reason given with --reason when the record was created (ioc add): an agent's is its own words, shown labelled as the agent's; NULL when none was given.",
+          "time_semantics": null
         }
       ]
     },
@@ -1649,6 +1736,87 @@
     },
     {
       "schema": "ox",
+      "name": "proposal",
+      "kind": "table",
+      "comment": "An agent's change to an item it may not change (an analyst's entry, a reviewed record), stored instead of applied, for an analyst to accept or reject. Proposals never merge: each is decided on its own. A row is never deleted.",
+      "rows": 0,
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "BIGINT",
+          "comment": "Proposal id, from ox.proposal_seq.",
+          "time_semantics": null
+        },
+        {
+          "name": "kind",
+          "sql_type": "VARCHAR",
+          "comment": "entry_edit, entry_delete, evidence_attach, evidence_detach, link_add, link_remove, record_edit, record_delete or record_merge.",
+          "time_semantics": null
+        },
+        {
+          "name": "target_kind",
+          "sql_type": "VARCHAR",
+          "comment": "What the change is to: entry, host, account or ioc.",
+          "time_semantics": null
+        },
+        {
+          "name": "target_id",
+          "sql_type": "VARCHAR",
+          "comment": "The target's id, as text.",
+          "time_semantics": null
+        },
+        {
+          "name": "before_json",
+          "sql_type": "VARCHAR",
+          "comment": "The changed fields as they were when proposed, as a JSON object; an accept finding them changed makes the proposal stale.",
+          "time_semantics": null
+        },
+        {
+          "name": "after_json",
+          "sql_type": "VARCHAR",
+          "comment": "The requested values, or the operation's arguments, as a JSON object: the agent's words.",
+          "time_semantics": null
+        },
+        {
+          "name": "reason",
+          "sql_type": "VARCHAR",
+          "comment": "The reason the agent gave (--reason), its own words; NULL when none was given.",
+          "time_semantics": null
+        },
+        {
+          "name": "created_by",
+          "sql_type": "VARCHAR",
+          "comment": "The agent that proposed it (actor label).",
+          "time_semantics": null
+        },
+        {
+          "name": "created_at",
+          "sql_type": "VARCHAR",
+          "comment": "When it was proposed (UTC text).",
+          "time_semantics": null
+        },
+        {
+          "name": "state",
+          "sql_type": "VARCHAR",
+          "comment": "open (to decide), accepted (applied as the deciding analyst), rejected (nothing applied), withdrawn (by the agent that proposed it) or stale (the target changed or is gone; it can only be rejected).",
+          "time_semantics": null
+        },
+        {
+          "name": "decided_by",
+          "sql_type": "VARCHAR",
+          "comment": "Who decided it (actor label): the analyst who accepted or rejected it, or the agent that withdrew it; NULL until then.",
+          "time_semantics": null
+        },
+        {
+          "name": "decided_at",
+          "sql_type": "VARCHAR",
+          "comment": "When it was decided (UTC text); NULL until then.",
+          "time_semantics": null
+        }
+      ]
+    },
+    {
+      "schema": "ox",
       "name": "relation",
       "kind": "table",
       "comment": "One row per queryable relation: a view in main unioning every active source table.",
@@ -1727,6 +1895,12 @@
           "name": "marked_at",
           "sql_type": "VARCHAR",
           "comment": "When the mark was set (UTC text).",
+          "time_semantics": null
+        },
+        {
+          "name": "batch_id",
+          "sql_type": "BIGINT",
+          "comment": "The ox.agent_batch the mark was set in: every agent mark call is one batch. NULL for an analyst's mark, which has no batch, and for every mark set before format 5.",
           "time_semantics": null
         }
       ]

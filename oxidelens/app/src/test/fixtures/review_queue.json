@@ -1,0 +1,578 @@
+{
+  "queue": {
+    "items": [
+      {
+        "item": {
+          "kind": "entry",
+          "id": "E-2"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "Security · 4624 · Successful logon · svc_backup",
+        "reason": "4624 type 10 from 203.0.113.7",
+        "state": "unreviewed",
+        "links_on_accept": [
+          {
+            "kind": "host",
+            "record_id": 1,
+            "entry_id": 2,
+            "text": "Host WS01 ↔ E-2"
+          }
+        ],
+        "links_more": 0
+      },
+      {
+        "item": {
+          "kind": "record",
+          "id": "I-1"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "203.0.113.7",
+        "reason": "the source address of the type 10 logon",
+        "state": "unreviewed",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      {
+        "item": {
+          "kind": "batch",
+          "id": "1"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "Marked 3 rows Suspicious",
+        "reason": "svc_backup started svch0st.exe and connected out",
+        "state": "open",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      {
+        "item": {
+          "kind": "proposal",
+          "id": "1"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "entry_edit on E-1",
+        "reason": "the logon came from 203.0.113.7, not from inside",
+        "state": "open",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      {
+        "item": {
+          "kind": "proposal",
+          "id": "2"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "link_add on E-1",
+        "reason": "E-1's logon came from this address",
+        "state": "open",
+        "links_on_accept": [
+          {
+            "kind": "ioc",
+            "record_id": 1,
+            "entry_id": 1,
+            "text": "IOC 203.0.113.7 ↔ E-1"
+          }
+        ],
+        "links_more": 0
+      }
+    ],
+    "truncated": false
+  },
+  "counts": {
+    "entries": 1,
+    "records": 1,
+    "batches": 1,
+    "proposals": 2,
+    "total": 5
+  },
+  "proposals": [
+    {
+      "id": 1,
+      "kind": "entry_edit",
+      "target_kind": "entry",
+      "target_id": "1",
+      "before": {
+        "title": "RDP logon on WS01"
+      },
+      "after": {
+        "title": "RDP logon on WS01 from 203.0.113.7"
+      },
+      "reason": "the logon came from 203.0.113.7, not from inside",
+      "created_by": "agent:claude",
+      "created_at": "2026-01-10T12:00:00.000000Z",
+      "created_at_shown": "2026-01-10 12:00:00",
+      "state": "open",
+      "decided_by": null,
+      "decided_at": null
+    },
+    {
+      "id": 2,
+      "kind": "link_add",
+      "target_kind": "entry",
+      "target_id": "1",
+      "before": {
+        "kind": "ioc",
+        "record_id": 1,
+        "linked": false
+      },
+      "after": {
+        "kind": "ioc",
+        "record_id": 1,
+        "linked": true
+      },
+      "reason": "E-1's logon came from this address",
+      "created_by": "agent:claude",
+      "created_at": "2026-01-10T12:00:00.000000Z",
+      "created_at_shown": "2026-01-10 12:00:00",
+      "state": "open",
+      "decided_by": null,
+      "decided_at": null
+    }
+  ],
+  "batches": [
+    {
+      "id": 1,
+      "rows": [
+        {
+          "relation": "evtxtriage_events",
+          "index": 2
+        },
+        {
+          "relation": "evtxtriage_events",
+          "index": 3
+        },
+        {
+          "relation": "evtxtriage_events",
+          "index": 4
+        }
+      ]
+    }
+  ],
+  "accepted": [
+    {
+      "item": {
+        "kind": "entry",
+        "id": "E-2"
+      },
+      "answer": {
+        "item": {
+          "kind": "entry",
+          "id": "E-2"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "Security · 4624 · Successful logon · svc_backup",
+        "reason": "4624 type 10 from 203.0.113.7",
+        "state": "reviewed",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      "proposal": null,
+      "batch_rows": null,
+      "again": {
+        "accept": {
+          "code": "invalid",
+          "message": "invalid: E-2 is already reviewed; it is not in the review queue"
+        },
+        "reject": {
+          "code": "invalid",
+          "message": "invalid: E-2 is already reviewed; it is not in the review queue"
+        }
+      }
+    },
+    {
+      "item": {
+        "kind": "record",
+        "id": "I-1"
+      },
+      "answer": {
+        "item": {
+          "kind": "record",
+          "id": "I-1"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "203.0.113.7",
+        "reason": "the source address of the type 10 logon",
+        "state": "reviewed",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      "proposal": null,
+      "batch_rows": null,
+      "again": {
+        "accept": {
+          "code": "invalid",
+          "message": "invalid: I-1 is already reviewed; it is not in the review queue"
+        },
+        "reject": {
+          "code": "invalid",
+          "message": "invalid: I-1 is already reviewed; it is not in the review queue"
+        }
+      }
+    },
+    {
+      "item": {
+        "kind": "batch",
+        "id": "1"
+      },
+      "answer": {
+        "item": {
+          "kind": "batch",
+          "id": "1"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "Marked 3 rows Suspicious",
+        "reason": "svc_backup started svch0st.exe and connected out",
+        "state": "accepted",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      "proposal": null,
+      "batch_rows": [
+        {
+          "relation": "evtxtriage_events",
+          "index": 2
+        },
+        {
+          "relation": "evtxtriage_events",
+          "index": 3
+        },
+        {
+          "relation": "evtxtriage_events",
+          "index": 4
+        }
+      ],
+      "again": {
+        "accept": {
+          "code": "invalid",
+          "message": "invalid: batch 1 is already accepted"
+        },
+        "reject": {
+          "code": "invalid",
+          "message": "invalid: batch 1 is already accepted"
+        }
+      }
+    },
+    {
+      "item": {
+        "kind": "proposal",
+        "id": "1"
+      },
+      "answer": {
+        "item": {
+          "kind": "proposal",
+          "id": "1"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "entry_edit on E-1",
+        "reason": "the logon came from 203.0.113.7, not from inside",
+        "state": "accepted",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      "proposal": {
+        "id": 1,
+        "kind": "entry_edit",
+        "target_kind": "entry",
+        "target_id": "1",
+        "before": {
+          "title": "RDP logon on WS01"
+        },
+        "after": {
+          "title": "RDP logon on WS01 from 203.0.113.7"
+        },
+        "reason": "the logon came from 203.0.113.7, not from inside",
+        "created_by": "agent:claude",
+        "created_at": "2026-01-10T12:00:00.000000Z",
+        "created_at_shown": "2026-01-10 12:00:00",
+        "state": "accepted",
+        "decided_by": "analyst:analyst01",
+        "decided_at": "2026-01-10T12:00:00.000000Z"
+      },
+      "batch_rows": null,
+      "again": {
+        "accept": {
+          "code": "invalid",
+          "message": "invalid: proposal 1 is already accepted"
+        },
+        "reject": {
+          "code": "invalid",
+          "message": "invalid: proposal 1 is already accepted"
+        }
+      }
+    },
+    {
+      "item": {
+        "kind": "proposal",
+        "id": "2"
+      },
+      "answer": {
+        "item": {
+          "kind": "proposal",
+          "id": "2"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "link_add on E-1",
+        "reason": "E-1's logon came from this address",
+        "state": "accepted",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      "proposal": {
+        "id": 2,
+        "kind": "link_add",
+        "target_kind": "entry",
+        "target_id": "1",
+        "before": {
+          "kind": "ioc",
+          "record_id": 1,
+          "linked": false
+        },
+        "after": {
+          "kind": "ioc",
+          "record_id": 1,
+          "linked": true
+        },
+        "reason": "E-1's logon came from this address",
+        "created_by": "agent:claude",
+        "created_at": "2026-01-10T12:00:00.000000Z",
+        "created_at_shown": "2026-01-10 12:00:00",
+        "state": "accepted",
+        "decided_by": "analyst:analyst01",
+        "decided_at": "2026-01-10T12:00:00.000000Z"
+      },
+      "batch_rows": null,
+      "again": {
+        "accept": {
+          "code": "invalid",
+          "message": "invalid: proposal 2 is already accepted"
+        },
+        "reject": {
+          "code": "invalid",
+          "message": "invalid: proposal 2 is already accepted"
+        }
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "item": {
+        "kind": "entry",
+        "id": "E-2"
+      },
+      "answer": {
+        "item": {
+          "kind": "entry",
+          "id": "E-2"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "Security · 4624 · Successful logon · svc_backup",
+        "reason": "4624 type 10 from 203.0.113.7",
+        "state": "deleted",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      "proposal": null,
+      "batch_rows": null,
+      "again": {
+        "accept": {
+          "code": "invalid",
+          "message": "invalid: E-2 was deleted; it is not in the review queue"
+        },
+        "reject": {
+          "code": "invalid",
+          "message": "invalid: E-2 was deleted; it is not in the review queue"
+        }
+      }
+    },
+    {
+      "item": {
+        "kind": "record",
+        "id": "I-1"
+      },
+      "answer": {
+        "item": {
+          "kind": "record",
+          "id": "I-1"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "203.0.113.7",
+        "reason": "the source address of the type 10 logon",
+        "state": "deleted",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      "proposal": null,
+      "batch_rows": null,
+      "again": {
+        "accept": {
+          "code": "invalid",
+          "message": "invalid: I-1 was deleted; it is not in the review queue"
+        },
+        "reject": {
+          "code": "invalid",
+          "message": "invalid: I-1 was deleted; it is not in the review queue"
+        }
+      }
+    },
+    {
+      "item": {
+        "kind": "batch",
+        "id": "1"
+      },
+      "answer": {
+        "item": {
+          "kind": "batch",
+          "id": "1"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "Marked 3 rows Suspicious",
+        "reason": "svc_backup started svch0st.exe and connected out",
+        "state": "rejected",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      "proposal": null,
+      "batch_rows": [],
+      "again": {
+        "accept": {
+          "code": "invalid",
+          "message": "invalid: batch 1 is already rejected"
+        },
+        "reject": {
+          "code": "invalid",
+          "message": "invalid: batch 1 is already rejected"
+        }
+      }
+    },
+    {
+      "item": {
+        "kind": "proposal",
+        "id": "1"
+      },
+      "answer": {
+        "item": {
+          "kind": "proposal",
+          "id": "1"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "entry_edit on E-1",
+        "reason": "the logon came from 203.0.113.7, not from inside",
+        "state": "rejected",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      "proposal": {
+        "id": 1,
+        "kind": "entry_edit",
+        "target_kind": "entry",
+        "target_id": "1",
+        "before": {
+          "title": "RDP logon on WS01"
+        },
+        "after": {
+          "title": "RDP logon on WS01 from 203.0.113.7"
+        },
+        "reason": "the logon came from 203.0.113.7, not from inside",
+        "created_by": "agent:claude",
+        "created_at": "2026-01-10T12:00:00.000000Z",
+        "created_at_shown": "2026-01-10 12:00:00",
+        "state": "rejected",
+        "decided_by": "analyst:analyst01",
+        "decided_at": "2026-01-10T12:00:00.000000Z"
+      },
+      "batch_rows": null,
+      "again": {
+        "accept": {
+          "code": "invalid",
+          "message": "invalid: proposal 1 is already rejected"
+        },
+        "reject": {
+          "code": "invalid",
+          "message": "invalid: proposal 1 is already rejected"
+        }
+      }
+    },
+    {
+      "item": {
+        "kind": "proposal",
+        "id": "2"
+      },
+      "answer": {
+        "item": {
+          "kind": "proposal",
+          "id": "2"
+        },
+        "agent": "agent:claude",
+        "at": "2026-01-10T12:00:00.000000Z",
+        "at_shown": "2026-01-10 12:00:00",
+        "title": "link_add on E-1",
+        "reason": "E-1's logon came from this address",
+        "state": "rejected",
+        "links_on_accept": [],
+        "links_more": 0
+      },
+      "proposal": {
+        "id": 2,
+        "kind": "link_add",
+        "target_kind": "entry",
+        "target_id": "1",
+        "before": {
+          "kind": "ioc",
+          "record_id": 1,
+          "linked": false
+        },
+        "after": {
+          "kind": "ioc",
+          "record_id": 1,
+          "linked": true
+        },
+        "reason": "E-1's logon came from this address",
+        "created_by": "agent:claude",
+        "created_at": "2026-01-10T12:00:00.000000Z",
+        "created_at_shown": "2026-01-10 12:00:00",
+        "state": "rejected",
+        "decided_by": "analyst:analyst01",
+        "decided_at": "2026-01-10T12:00:00.000000Z"
+      },
+      "batch_rows": null,
+      "again": {
+        "accept": {
+          "code": "invalid",
+          "message": "invalid: proposal 2 is already rejected"
+        },
+        "reject": {
+          "code": "invalid",
+          "message": "invalid: proposal 2 is already rejected"
+        }
+      }
+    }
+  ]
+}
