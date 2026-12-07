@@ -668,11 +668,14 @@ held:
 |---|---|
 | ↑ ↓ | Select |
 | A | Accept; the next item is selected |
-| E | Accept and edit: an entry or record is accepted and its editor opens in the right pane, focused; a proposal's editor opens pre-filled with the agent's values, and saving accepts it with the analyst's (`review_accept` with `editedAfter`, JSON text of at most 128 KiB) |
+| E | Accept and edit: an entry or record is accepted and its editor opens in the right pane, focused; a proposal's editor opens pre-filled with the agent's values, and saving accepts it with the analyst's (`review_accept` with `editedAfter`, JSON text of at most 128 KiB). A mark batch has no editor, so it offers no Accept and edit |
 | R | Reject |
 
 No dialog. A refusal is shown under its item in the engine's words; a stale
-proposal ("E-1 changed since this was proposed") offers only *Reject*. The
+proposal ("E-1 changed since this was proposed") offers only *Reject*, and
+one already stale when the queue is read shows that reason, the queue item's
+`stale_reason`. The refused accept of a proposal it finds stale keeps the
+stale state it wrote, so the window hears `case-changed`. The
 tab's whole run is the machine in `review/lifecycle.ts`. The queue is read
 while the tab is shown, again each time it is shown, and on every
 `case-changed` naming `review`, `entries`, `records` or `marks` (ruling
