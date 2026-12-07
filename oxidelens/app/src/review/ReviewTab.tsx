@@ -12,6 +12,7 @@
 // decisions, refusals, the editor) is the machine in `lifecycle.ts`; this screen sends it events and draws its state.
 // The queue is read while the tab is shown, again each time it is shown, and on every `case-changed` that can move it
 // (`REVIEW_KINDS`, ruling R10-1). Its counts, for the title and the kind filter, are read whether it is shown or not.
+// The side panel holds the editor E opens and, under it, the session's agent activity (`ActivityPanel`).
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { newQueryId } from "../api";
 import type { RecordKind } from "../contract/generated/RecordKind";
@@ -26,6 +27,7 @@ import { isTypingTarget } from "../shell/keys";
 import type { TabBodyProps } from "../shell/slots";
 import { useCaseChanged } from "../shell/useCaseChanged";
 import { displaySafe } from "../text";
+import ActivityPanel from "./ActivityPanel";
 import { acceptLive, actionsLive, drawnIsCurrent, drawnItem, drawnOf, keyOf, type Filters } from "./lifecycle";
 import { Clipped, ProposalEditor } from "./ProposalDiff";
 import ReviewItem, { agentName, itemName, rowsSource } from "./ReviewItem";
@@ -169,9 +171,16 @@ export default function ReviewTab({ tab, active }: TabBodyProps): ReactNode {
       />
     );
   }, [editing, editingAcceptable, editingRefusal, closeEditor, send]);
+  // Under the editor, the agent activity of this session (ruling S10): it stays mounted while the editor changes.
   useEffect(() => {
     if (!active) return;
-    setRightPane(paneNode, PANE_TITLE);
+    setRightPane(
+      <>
+        {paneNode}
+        <ActivityPanel />
+      </>,
+      PANE_TITLE,
+    );
     return () => setRightPane(null);
   }, [active, paneNode, setRightPane]);
 

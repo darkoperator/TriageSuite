@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { AppEvent, Command, CommandArgs, CommandResult, EventPayload } from "./contract/generated/commands";
+import type { ActivityRow } from "./contract/generated/ActivityRow";
 import type { CandidateKey } from "./contract/generated/CandidateKey";
 import type { CaseChanged } from "./contract/generated/CaseChanged";
 import type { DamagedSettings } from "./contract/generated/DamagedSettings";
@@ -127,6 +128,14 @@ export async function onJob(f: (e: JobEvent) => void): Promise<() => void> {
  */
 export function onFindProgress(f: (p: FindProgress) => void): Promise<() => void> {
   return on("find-progress", f);
+}
+
+/**
+ * The bridge answered a request (ruling S10): its activity row, the row `activityList` would now list last. Its `args`
+ * are untrusted. Resolves to the function that stops listening.
+ */
+export function onAgentActivity(f: (p: ActivityRow) => void): Promise<() => void> {
+  return on("agent-activity", f);
 }
 
 /** The settings file was unreadable and the defaults are in use. */

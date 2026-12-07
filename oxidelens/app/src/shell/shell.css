@@ -11,7 +11,13 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .icon-button { padding: 0 6px; border-color: transparent; background: none; color: var(--muted); }
 kbd { font: var(--cell-font); color: var(--text-2); background: var(--raised); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
 
-.top-bar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-bar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; white-space: nowrap; background: var(--surface); border-bottom: 1px solid var(--line); }
+/* One line at 1277 px: the case's own text gives way, cut with an ellipsis; the chip and the buttons keep their size. */
+.top-bar .case-name, .top-bar .case-counts, .top-bar .analyst { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.top-bar > button { flex: none; }
+/* The agent chip (ruling S11): the agent colour, which only it and agent items use. */
+.agent-chip { color: var(--agent); background: var(--agent-bg); border-color: var(--agent); }
+.agent-chip:hover:not(:disabled) { background: var(--agent-bg); border-color: var(--agent); }
 .app-name { color: var(--accent-text); }
 .case-name { color: var(--text); }
 .case-counts, .analyst { color: var(--muted); }

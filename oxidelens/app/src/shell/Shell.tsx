@@ -34,7 +34,7 @@ import TabPanel from "./TabPanel";
 import StatusBar from "./StatusBar";
 import TabStrip from "./TabStrip";
 import {
-  activate, closeTab, datasetTabId, findTitle, sqlTitle, stackTitle, initialTabs, loadTabs, SHEETS, openDataset, openScoped, retitle, saveTabs, sheetTabId, OVERVIEW_ID, ScrollStore, type SheetKind, type SqlOpening, type Tab,
+  activate, closeTab, datasetTabId, findTitle, sqlTitle, stackTitle, initialTabs, loadTabs, SHEETS, openDataset, openScoped, retitle, saveTabs, sheetTabId, OVERVIEW_ID, REVIEW_ID, ScrollStore, type SheetKind, type SqlOpening, type Tab,
   type TabsState,
 } from "./tabs";
 import TopBar from "./TopBar";
@@ -597,6 +597,8 @@ export default function Shell() {
           onFind={() => openFind("")}
           onSql={() => openSql()}
           onSettings={setSettingsOpen}
+          onReview={() => setTabs((t) => activate(t, REVIEW_ID))}
+          onError={reportError}
         />
         {settingsOpen !== null && (
           <Settings

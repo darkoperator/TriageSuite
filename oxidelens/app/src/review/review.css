@@ -39,3 +39,16 @@
 .review-editor { display: flex; flex-direction: column; gap: 8px; }
 .review-edit-field { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 11px; }
 .review-edit-field textarea { background: var(--card); color: var(--text); border: 1px solid var(--line-strong); border-radius: 4px; padding: 3px 6px; font: var(--cell-font); resize: vertical; }
+/* The activity panel (ruling S10), under the editor in the side panel: newest at the bottom, the list scrolls. */
+.activity { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+.activity-list { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow: auto; font: var(--cell-font); }
+.activity-row { display: flex; flex-direction: column; gap: 1px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.activity-head { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.activity-time, .activity-ms { color: var(--faint); }
+.activity-actor { color: var(--text-2); overflow-wrap: anywhere; }
+.activity-actor.agent-words, .activity-args.agent-words { color: var(--agent); }
+.activity-command { color: var(--text); }
+.activity-exit { color: var(--muted); }
+.activity-failed { color: var(--danger); }
+.activity-wrote { color: var(--accent-text); }
+.activity-args { color: var(--text-2); overflow-wrap: anywhere; }
