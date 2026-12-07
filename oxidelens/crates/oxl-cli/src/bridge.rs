@@ -421,27 +421,23 @@ fn read_discovery_file(path: &Path) -> io::Result<Option<Discovery>> {
 /// The file is first renamed to a name of this call's own, so that the
 /// file whose token is checked is the very file deleted: a replacement
 /// written meanwhile lands at `bridge.json` and is never touched. A file
-/// that is not this one's is put back, unless a newer one has taken its
-/// place since, which then stands and the old one is dropped.
+/// that is not this one's is put back by a hard link, which is refused
+/// where a newer file has taken its place since; that newer file then
+/// stands and the old one is dropped. When the link cannot be made, the
+/// old file stays set aside, whole, and the error is returned: the next
+/// app to open a case writes a fresh one.
 pub fn remove_discovery(dir: &Path, d: &Discovery) -> io::Result<()> {
-    remove_discovery_between(
-        dir,
-        d,
-        &mut || {},
-        |from, to| std::fs::hard_link(from, to),
-        copy_new,
-    )
+    remove_discovery_between(dir, d, &mut || {}, |from, to| std::fs::hard_link(from, to))
 }
 
 /// `remove_discovery`, calling `between` once the file is set aside (for a
 /// test to write a newer file there), and putting another owner's file back
-/// with `link`, else `copy`: neither may ever replace an existing file.
+/// with `link`, which must never replace an existing file.
 fn remove_discovery_between(
     dir: &Path,
     d: &Discovery,
     between: &mut dyn FnMut(),
     link: fn(&Path, &Path) -> io::Result<()>,
-    copy: fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
     let live = dir.join(DISCOVERY_FILE);
     let mut suffix = [0u8; 8];
@@ -456,6 +452,7 @@ fn remove_discovery_between(
         other => other?,
     }
     between();
+    // Read with the discovery reader's bound, as any discovery is.
     let ours = read_discovery_file(&aside)
         .ok()
         .flatten()
@@ -464,34 +461,16 @@ fn remove_discovery_between(
         return std::fs::remove_file(&aside);
     }
     // Another owner's file (or a damaged one, which is nobody's to remove)
-    // goes back only where nothing is: never over a newer file published
-    // meanwhile, which then stands. Both ways of putting it back refuse an
-    // existing target in the same step that creates it.
-    let restored = match link(&aside, &live) {
-        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => copy(&aside, &live),
-        other => other,
-    };
-    match restored {
+    // goes back only where nothing is: a hard link is refused over an
+    // existing file in the same step that would make it.
+    match link(&aside, &live) {
         Ok(()) => std::fs::remove_file(&aside),
         // A newer file stands; the old one it replaced is dropped.
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => std::fs::remove_file(&aside),
-        // Neither way could put it back: it is left set aside, whole, and
-        // the caller hears why. Nothing at `bridge.json` is touched.
+        // It could not be put back: it is left set aside, whole, and the
+        // caller hears why. Nothing at `bridge.json` is touched.
         Err(e) => Err(e),
     }
-}
-
-/// `from`'s bytes to `to`, which is created here and must not exist.
-fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
-    let bytes = std::fs::read(from)?;
-    let mut f = private_file(to)?;
-    let written = f.write_all(&bytes).and_then(|()| f.sync_all());
-    if written.is_err() {
-        drop(f);
-        // The file made here is only part of the copy: nobody else's.
-        let _ = std::fs::remove_file(to);
-    }
-    written
 }
 
 #[cfg(unix)]
@@ -1081,58 +1060,47 @@ mod tests {
         std::fs::hard_link(from, to)
     }
 
-    /// A filesystem without hard links: the restore falls back to a copy.
-    fn no_link(_: &Path, _: &Path) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "no hard links here",
-        ))
-    }
-
     /// Another owner's file, set aside, and a newer file written meanwhile:
     /// the newer file stands and the old one is dropped, never put over it.
-    /// Run with the hard link and with the copy that stands in for it.
     #[test]
     fn a_newer_file_written_during_a_removal_stands() {
-        for link in [hard_link as fn(&Path, &Path) -> io::Result<()>, no_link] {
-            let tmp = tempfile::tempdir().unwrap();
-            let dir = tmp.path();
-            let (old, newer, mine) = (
-                sample(&"a".repeat(64), 1),
-                sample(&"b".repeat(64), 2),
-                sample(&"c".repeat(64), 3),
-            );
-            write_discovery(dir, &old).unwrap();
-            let mut publish = || write_discovery(dir, &newer).unwrap();
-            remove_discovery_between(dir, &mine, &mut publish, link, copy_new).unwrap();
-            assert_eq!(read_discovery(dir).unwrap(), Some(newer.clone()));
-            assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let (old, newer, mine) = (
+            sample(&"a".repeat(64), 1),
+            sample(&"b".repeat(64), 2),
+            sample(&"c".repeat(64), 3),
+        );
+        write_discovery(dir, &old).unwrap();
+        let mut publish = || write_discovery(dir, &newer).unwrap();
+        remove_discovery_between(dir, &mine, &mut publish, hard_link).unwrap();
+        assert_eq!(read_discovery(dir).unwrap(), Some(newer.clone()));
+        assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
 
-            // This owner's own file, with a newer one written meanwhile: its
-            // own file is removed, the newer one is untouched.
-            let mut publish = || write_discovery(dir, &old).unwrap();
-            remove_discovery_between(dir, &newer, &mut publish, link, copy_new).unwrap();
-            assert_eq!(read_discovery(dir).unwrap(), Some(old.clone()));
-            assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
+        // This owner's own file, with a newer one written meanwhile: its own
+        // file is removed, the newer one is untouched.
+        let mut publish = || write_discovery(dir, &old).unwrap();
+        remove_discovery_between(dir, &newer, &mut publish, hard_link).unwrap();
+        assert_eq!(read_discovery(dir).unwrap(), Some(old.clone()));
+        assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
 
-            // Nothing written meanwhile: another owner's file is put back,
-            // byte for byte.
-            let before = std::fs::read(dir.join(DISCOVERY_FILE)).unwrap();
-            remove_discovery_between(dir, &mine, &mut || {}, link, copy_new).unwrap();
-            assert_eq!(std::fs::read(dir.join(DISCOVERY_FILE)).unwrap(), before);
-            assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
-        }
+        // Nothing written meanwhile: another owner's file is put back, byte
+        // for byte.
+        let before = std::fs::read(dir.join(DISCOVERY_FILE)).unwrap();
+        remove_discovery_between(dir, &mine, &mut || {}, hard_link).unwrap();
+        assert_eq!(std::fs::read(dir.join(DISCOVERY_FILE)).unwrap(), before);
+        assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
     }
 
-    /// When neither way can put another owner's file back, nothing is
-    /// replaced and nothing is lost: the file stays set aside, whole, no
-    /// `bridge.json` is made, and the error is returned.
+    /// When the hard link cannot be made, nothing is replaced and nothing is
+    /// lost: the file stays set aside, whole, no `bridge.json` is made, and
+    /// the error is returned.
     #[test]
     fn a_file_that_cannot_be_put_back_is_left_aside_and_reported() {
-        fn no_copy(_: &Path, _: &Path) -> io::Result<()> {
+        fn no_link(_: &Path, _: &Path) -> io::Result<()> {
             Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "no copy here",
+                io::ErrorKind::Unsupported,
+                "no hard links here",
             ))
         }
         let tmp = tempfile::tempdir().unwrap();
@@ -1140,8 +1108,8 @@ mod tests {
         write_discovery(dir, &sample(&"a".repeat(64), 1)).unwrap();
         let before = std::fs::read(dir.join(DISCOVERY_FILE)).unwrap();
         let mine = sample(&"c".repeat(64), 3);
-        let e = remove_discovery_between(dir, &mine, &mut || {}, no_link, no_copy).unwrap_err();
-        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        let e = remove_discovery_between(dir, &mine, &mut || {}, no_link).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::Unsupported);
         assert!(!dir.join(DISCOVERY_FILE).exists());
         let aside = names(dir);
         assert_eq!(aside.len(), 1, "{aside:?}");
