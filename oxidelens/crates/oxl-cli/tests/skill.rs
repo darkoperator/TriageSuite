@@ -454,6 +454,11 @@ const EVAL_LESSONS: &[(&str, &str, &str)] = &[
         "a time bound cannot see a relation without a typed primary time",
     ),
     (
+        "untimed relations are searched again unbounded",
+        "references/workflow.md",
+        "search those again with no --from or --to, and read each hit's row for its own dates",
+    ),
+    (
         "an attention finding is a lead",
         "references/workflow.md",
         "a finding is a lead, like a severity: open its rows",
