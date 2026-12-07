@@ -71,11 +71,13 @@ pub use validate::{
 
 pub(crate) use state::{detach_there, holders, marks_relation, Holder, CURRENT_MARKS};
 
-pub(crate) use entry::{delete_entry_in, edit_entry_in, entry_edit_from, entry_now};
-pub(crate) use evidence::{attach_rows_in, detach_row_in, evidence_present};
+pub(crate) use entry::{
+    delete_entry_in, deleted_change, edit_entry_in, entry_edit_from, entry_now, entry_version,
+};
+pub(crate) use evidence::{attach_rows_in, detach_row_in, evidence_present, first_unattachable};
 pub(crate) use records::{
-    delete_record_in, link_in, linked, merge_records_in, record_live, record_now, unlink_in,
-    upsert_record_in,
+    delete_record_in, link_in, linked, merge_change, merge_records_in, record_live, record_now,
+    record_version, unlink_in, upsert_record_in,
 };
 
 use crate::actor::Actor;

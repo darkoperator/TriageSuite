@@ -342,6 +342,44 @@ fn owner_refusal(kind: RecordKind, id: i64, head: &Head, actor: &Actor) -> Optio
     )))
 }
 
+/// A merge proposal's change into record `into`, with the versions (the
+/// times they were last changed) of the record merged away and of `into`:
+/// `{"merged_into": null, "modified_at", "into_modified_at"}` to
+/// `{"merged_into": into}`. A change to either since makes the proposal
+/// stale.
+pub(crate) fn merge_change(
+    into: i64,
+    (from_version, into_version): (String, String),
+) -> (Map<String, Value>, Map<String, Value>) {
+    let before = Map::from_iter([
+        ("merged_into".to_string(), Value::Null),
+        ("modified_at".to_string(), Value::from(from_version)),
+        ("into_modified_at".to_string(), Value::from(into_version)),
+    ]);
+    let after = Map::from_iter([("merged_into".to_string(), Value::from(into))]);
+    (before, after)
+}
+
+/// Record `id` of `kind`'s version, the time it was last changed; `None`
+/// once it is deleted or when there is none.
+pub(crate) fn record_version(
+    conn: &Connection,
+    kind: RecordKind,
+    id: i64,
+) -> Result<Option<String>> {
+    let row: Option<(String, bool)> = conn
+        .query_row(
+            &format!(
+                "SELECT modified_at, deleted FROM {} WHERE id = ?",
+                kind.table()
+            ),
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(row.filter(|(_, deleted)| !deleted).map(|(at, _)| at))
+}
+
 /// Whether record `id` of `kind` exists and is not deleted.
 pub(crate) fn record_live(conn: &Connection, kind: RecordKind, id: i64) -> Result<bool> {
     match read_head(conn, kind, id) {
@@ -661,7 +699,8 @@ pub(crate) fn delete_record_in(
     act: &Act<'_>,
 ) -> Result<Outcome<()>> {
     if record_access(conn, kind, id, act)? == Access::Propose {
-        let change = deleted_change();
+        let version = record_version(conn, kind, id)?.unwrap_or_default();
+        let change = deleted_change(&version);
         let p = propose(
             conn,
             act,
@@ -750,8 +789,11 @@ pub(crate) fn merge_records_in(
         }
     }
     if from_access == Access::Propose || into_access == Access::Propose {
-        let side = |into: Value| Map::from_iter([("merged_into".to_string(), into)]);
-        let change = (side(Value::Null), side(Value::from(into)));
+        let versions = (
+            record_version(conn, kind, from)?.unwrap_or_default(),
+            record_version(conn, kind, into)?.unwrap_or_default(),
+        );
+        let change = merge_change(into, versions);
         let p = propose(
             conn,
             act,

@@ -943,7 +943,7 @@ pub fn delete_entry(
 pub(crate) fn delete_entry_in(conn: &Connection, id: i64, act: &Act<'_>) -> Result<Outcome<()>> {
     let (before, access) = entry_access(conn, id, act)?;
     if access == Access::Propose {
-        let change = deleted_change();
+        let change = deleted_change(&before.modified_at);
         let p = propose(conn, act, ProposalKind::EntryDelete, "entry", id, change)?;
         return Ok(Outcome::Proposed(p));
     }
@@ -992,10 +992,28 @@ pub(crate) fn delete_entry_in(conn: &Connection, id: i64, act: &Act<'_>) -> Resu
     Ok(Outcome::Applied(()))
 }
 
-/// A delete proposal's change: `{"deleted": false}` to `{"deleted": true}`.
-pub(super) fn deleted_change() -> (Map<String, Value>, Map<String, Value>) {
-    let side = |deleted: bool| Map::from_iter([("deleted".to_string(), Value::Bool(deleted))]);
-    (side(false), side(true))
+/// A delete proposal's change of a target last changed at `modified_at`:
+/// `{"deleted": false, "modified_at"}` to `{"deleted": true}`. The time is
+/// the target's version: any change to it since (an edit, a status) makes
+/// the proposal stale, so a delete is never applied to an item the analyst
+/// revised after the agent saw it.
+pub(crate) fn deleted_change(modified_at: &str) -> (Map<String, Value>, Map<String, Value>) {
+    let before = Map::from_iter([
+        ("deleted".to_string(), Value::Bool(false)),
+        ("modified_at".to_string(), Value::from(modified_at)),
+    ]);
+    let after = Map::from_iter([("deleted".to_string(), Value::Bool(true))]);
+    (before, after)
+}
+
+/// Entry `id`'s version, the time it was last changed; `None` once it is
+/// deleted or when there is none.
+pub(crate) fn entry_version(conn: &Connection, id: i64) -> Result<Option<String>> {
+    match read_stored(conn, id) {
+        Ok(stored) if !stored.deleted => Ok(Some(stored.modified_at)),
+        Ok(_) | Err(EngineError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// The history of a change to entry `id`.

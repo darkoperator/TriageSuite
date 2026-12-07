@@ -10,9 +10,9 @@ use common::{agent, analyst, loaded, n};
 use oxl_engine::{
     attach_rows, delete_entry, delete_record, detach_row, edit_entry, entry, evidence, ioc_record,
     link, merge_records, new_entry, proposal_accept, proposal_list, proposal_reject, proposal_show,
-    proposal_withdraw, set_entry_status, set_record_status, unlink, upsert_ioc, Actor, Case,
-    EntryEdit, EntryStatus, IocSpec, IocType, Outcome, Proposal, ProposalKind, ProposalState,
-    RecordKind, RecordStatus,
+    proposal_withdraw, remove_source, set_entry_status, set_record_status, unlink, upsert_ioc,
+    Actor, Case, EntryEdit, EntryStatus, IocSpec, IocType, Outcome, Proposal, ProposalKind,
+    ProposalState, RecordKind, RecordStatus,
 };
 use serde_json::json;
 
@@ -274,7 +274,9 @@ fn an_entry_delete_is_a_proposal() {
     let mut s = setup();
     let p = proposed(delete_entry(&mut s.case, s.e1, &agent(), Some(REASON)));
     check_fresh(&s.case, &p, ProposalKind::EntryDelete, "entry", s.e1);
-    assert_eq!(p.before, json!({"deleted": false}));
+    // The entry's version (when it last changed) rides in `before`.
+    let version = entry(&s.case, s.e1).unwrap().modified_at;
+    assert_eq!(p.before, json!({"deleted": false, "modified_at": version}));
     assert_eq!(p.after, json!({"deleted": true}));
     assert_eq!(entry(&s.case, s.e1).unwrap().title, OLD_TITLE);
 }
@@ -318,7 +320,8 @@ fn a_record_delete_is_a_proposal() {
         "ioc",
         s.analyst_ioc,
     );
-    assert_eq!(p.before, json!({"deleted": false}));
+    let version = ioc_record(&s.case, s.analyst_ioc).unwrap().modified_at;
+    assert_eq!(p.before, json!({"deleted": false, "modified_at": version}));
     assert_eq!(p.after, json!({"deleted": true}));
     assert!(!ioc_record(&s.case, s.analyst_ioc).unwrap().deleted);
 }
@@ -337,7 +340,15 @@ fn a_record_merge_is_a_proposal() {
         Some(REASON),
     ));
     check_fresh(&s.case, &p, ProposalKind::RecordMerge, "ioc", s.agent_ioc);
-    assert_eq!(p.before, json!({"merged_into": null}));
+    let version = |id| ioc_record(&s.case, id).unwrap().modified_at;
+    assert_eq!(
+        p.before,
+        json!({
+            "merged_into": null,
+            "modified_at": version(s.agent_ioc),
+            "into_modified_at": version(s.analyst_ioc),
+        })
+    );
     assert_eq!(p.after, json!({"merged_into": s.analyst_ioc}));
     assert!(!ioc_record(&s.case, s.agent_ioc).unwrap().deleted);
 }
@@ -847,4 +858,100 @@ fn accepting_applies_every_kind() {
     let p = proposed(delete_entry(&mut s.case, s.e1, &agent(), None));
     accept(&mut s.case, p);
     assert_eq!(code(entry(&s.case, s.e1)).0, "not_found");
+}
+
+/// Review fix F1: a row that left the case after an `evidence_attach`
+/// proposal (its source removed) makes the proposal stale; the accept
+/// attaches nothing and is never recorded as accepted.
+#[test]
+fn an_attach_whose_row_left_the_case_is_stale() {
+    let mut s = setup();
+    let p = proposed(attach_rows(&mut s.case, s.e1, &[s.row], &agent(), None));
+    remove_source(&mut s.case, 1, true, &analyst()).unwrap();
+    assert_stale(&mut s.case, &p, &format!("row {}", s.row), ("entry", "1"));
+    assert!(evidence(&s.case, s.e1, 10, 0).unwrap().items.is_empty());
+    assert_eq!(n(&s.case, "select count(*) from ox.evidence"), 0);
+}
+
+/// Review fix F2: a delete or a merge carries its targets' versions, so an
+/// analyst's edit between the proposal and the accept makes it stale and
+/// the revised item is never deleted or merged away.
+#[test]
+fn an_edited_target_makes_a_delete_or_merge_proposal_stale() {
+    let note = |case: &mut Case, id: i64, text: &str| {
+        let mut spec = ioc_record_spec(case, id);
+        spec.note = text.to_string();
+        upsert_ioc(case, &spec, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
+    };
+
+    // An entry delete, then the analyst retitles E-1.
+    let mut s = setup();
+    let p = proposed(delete_entry(&mut s.case, s.e1, &agent(), None));
+    edit_entry(&mut s.case, s.e1, &titled("Revised"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    assert_stale(&mut s.case, &p, "E-1", ("entry", "1"));
+    assert_eq!(entry(&s.case, s.e1).unwrap().title, "Revised");
+
+    // A record delete, then the analyst edits the record's note.
+    let mut s = setup();
+    let id = s.analyst_ioc;
+    let p = proposed(delete_record(
+        &mut s.case,
+        RecordKind::Ioc,
+        id,
+        &agent(),
+        None,
+    ));
+    note(&mut s.case, id, "revised");
+    let target = id.to_string();
+    assert_stale(&mut s.case, &p, &format!("I-{id}"), ("ioc", &target));
+    assert!(!ioc_record(&s.case, id).unwrap().deleted);
+
+    // A merge, then the analyst edits the record merged into.
+    let mut s = setup();
+    let (from, into) = (s.agent_ioc, s.analyst_ioc);
+    let p = proposed(merge_records(
+        &mut s.case,
+        RecordKind::Ioc,
+        from,
+        into,
+        &agent(),
+        None,
+    ));
+    note(&mut s.case, into, "revised");
+    let target = from.to_string();
+    assert_stale(&mut s.case, &p, &format!("I-{into}"), ("ioc", &target));
+    assert!(!ioc_record(&s.case, from).unwrap().deleted);
+
+    // A merge, then the analyst edits the record merged away.
+    let mut s = setup();
+    let (from, into) = (s.agent_ioc, s.analyst_ioc);
+    let p = proposed(merge_records(
+        &mut s.case,
+        RecordKind::Ioc,
+        from,
+        into,
+        &agent(),
+        None,
+    ));
+    note(&mut s.case, from, "revised");
+    let target = from.to_string();
+    assert_stale(&mut s.case, &p, &format!("I-{from}"), ("ioc", &target));
+    assert!(!ioc_record(&s.case, from).unwrap().deleted);
+}
+
+/// IOC `id`'s fields, as a spec that changes nothing.
+fn ioc_record_spec(case: &Case, id: i64) -> IocSpec {
+    let r = ioc_record(case, id).unwrap();
+    IocSpec {
+        id: Some(id),
+        ioc_type: r.ioc_type,
+        value: r.value,
+        tool: r.tool,
+        attack_ids: r.attack_ids,
+        note: r.note,
+    }
 }

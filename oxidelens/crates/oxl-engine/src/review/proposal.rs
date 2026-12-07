@@ -19,9 +19,10 @@ use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
 use crate::query::check_offset;
 use crate::record::{
-    attach_rows_in, delete_entry_in, delete_record_in, detach_row_in, edit_entry_in,
-    entry_edit_from, entry_now, evidence_present, link_in, linked, merge_records_in, record_live,
-    record_now, unlink_in, upsert_record_in, Act, RecordKind,
+    attach_rows_in, delete_entry_in, delete_record_in, deleted_change, detach_row_in,
+    edit_entry_in, entry_edit_from, entry_now, entry_version, evidence_present, first_unattachable,
+    link_in, linked, merge_change, merge_records_in, record_live, record_now, record_version,
+    unlink_in, upsert_record_in, Act, RecordKind,
 };
 use crate::time::now_iso;
 use crate::view::instant_shown;
@@ -549,11 +550,20 @@ fn changed_item(conn: &Connection, p: &Stored) -> Result<Option<String>> {
     let after = p.after_object()?;
     let now: Option<Map<String, Value>> = match p.kind {
         ProposalKind::EntryEdit => entry_now(conn, target_id)?.map(|now| pick(&now, before)),
-        ProposalKind::EntryDelete => entry_now(conn, target_id)?.map(|_| not_deleted()),
+        ProposalKind::EntryDelete => {
+            entry_version(conn, target_id)?.map(|version| deleted_change(&version).0)
+        }
         ProposalKind::EvidenceAttach | ProposalKind::EvidenceDetach => {
             match entry_now(conn, target_id)? {
                 None => None,
                 Some(_) => {
+                    if p.kind == ProposalKind::EvidenceAttach {
+                        // A row whose run was superseded or whose source was
+                        // removed since can no longer be attached.
+                        if let Some(row) = first_unattachable(conn, &rows_of(after)?)? {
+                            return Ok(Some(format!("row {row}")));
+                        }
+                    }
                     let mut rows = rows_of(before)?;
                     rows.extend(rows_of(after)?);
                     rows.sort_unstable();
@@ -584,17 +594,21 @@ fn changed_item(conn: &Connection, p: &Stored) -> Result<Option<String>> {
         ProposalKind::RecordEdit => {
             record_now(conn, p.record_kind()?, target_id)?.map(|now| pick(&now, before))
         }
-        ProposalKind::RecordDelete => {
-            record_live(conn, p.record_kind()?, target_id)?.then(not_deleted)
-        }
+        ProposalKind::RecordDelete => record_version(conn, p.record_kind()?, target_id)?
+            .map(|version| deleted_change(&version).0),
         ProposalKind::RecordMerge => {
             let kind = p.record_kind()?;
             let into = field_i64(after, "merged_into")?;
-            if !record_live(conn, kind, into)? {
+            let into_now = record_version(conn, kind, into)?;
+            if into_now.as_ref().map(|v| Value::from(v.as_str())).as_ref()
+                != before.get("into_modified_at")
+            {
+                // `into` changed or is gone: name it.
                 return Ok(Some(format!("{}-{into}", kind.prefix())));
             }
-            record_live(conn, kind, target_id)?
-                .then(|| Map::from_iter([("merged_into".to_string(), Value::Null)]))
+            record_version(conn, kind, target_id)?
+                .zip(into_now)
+                .map(|versions| merge_change(into, versions).0)
         }
     };
     Ok(match now {
@@ -623,7 +637,21 @@ fn apply(conn: &Connection, p: &Stored, after: &Value, act: &Act<'_>) -> Result<
         ProposalKind::EntryDelete => applied(delete_entry_in(conn, target, act)?),
         ProposalKind::EvidenceAttach => {
             let rows = check_batch(&rows_of(fields()?)?, act.actor)?;
-            applied(attach_rows_in(conn, target, &rows, act)?)
+            match attach_rows_in(conn, target, &rows, act)? {
+                Outcome::Applied(outcomes) => match outcomes.iter().find(|o| !o.done) {
+                    // The staleness check found every row attachable; one
+                    // that is not is a broken invariant, and nothing is
+                    // committed.
+                    Some(o) => Err(EngineError::Internal(format!(
+                        "accepting proposal {} could not attach row {}: {}",
+                        p.id,
+                        o.row_id,
+                        o.reason.as_deref().unwrap_or("not done")
+                    ))),
+                    None => Ok(()),
+                },
+                proposed => applied(proposed),
+            }
         }
         ProposalKind::EvidenceDetach => {
             let keep = rows_of(fields()?)?;
@@ -676,11 +704,6 @@ fn pick(now: &Map<String, Value>, before: &Map<String, Value>) -> Map<String, Va
         .keys()
         .map(|k| (k.clone(), now.get(k).cloned().unwrap_or(Value::Null)))
         .collect()
-}
-
-/// A delete proposal's `before`, as a live target reads now.
-fn not_deleted() -> Map<String, Value> {
-    Map::from_iter([("deleted".to_string(), Value::Bool(false))])
 }
 
 /// The row ids of an evidence proposal's side (`{"evidence": [...]}`).

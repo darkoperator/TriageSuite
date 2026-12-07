@@ -567,6 +567,16 @@ pub(crate) fn evidence_present(conn: &Connection, entry_id: i64, rows: &[i64]) -
     Ok(present)
 }
 
+/// The first of `rows` that cannot be attached now: unknown, or its run
+/// superseded or its source removed. `None` when every one can be.
+pub(crate) fn first_unattachable(conn: &Connection, rows: &[i64]) -> Result<Option<i64>> {
+    let located = locate_rows(conn, rows)?;
+    Ok(rows
+        .iter()
+        .copied()
+        .find(|r| located.get(r).is_none_or(|row| inactive(row).is_some())))
+}
+
 /// One side of an evidence proposal: `{"evidence": [row ids]}`.
 fn evidence_side(rows: &[i64]) -> Map<String, Value> {
     Map::from_iter([("evidence".to_string(), Value::from(rows.to_vec()))])
