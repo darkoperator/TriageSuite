@@ -880,6 +880,12 @@ pub(crate) fn edit_entry_in(
             id
         ],
     )?;
+    // An agent's edit of its own unreviewed entry: the reason it gives now
+    // explains the entry under review, and the history row carries it.
+    if let Some(reason) = act.agent_reason() {
+        store_agent_reason(conn, "ox.entry", &[id], reason)?;
+        after.agent_reason = Some(reason.to_string());
+    }
     record(conn, actor, at, change(id, "entry_edit", &before, &after))?;
     read_entry(conn, id).map(Outcome::Applied)
 }

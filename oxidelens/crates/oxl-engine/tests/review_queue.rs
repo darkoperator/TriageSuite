@@ -632,3 +632,140 @@ fn a_stale_link_add_to_a_live_record_previews_nothing() {
     assert_eq!(stale.state, "stale");
     assert!(stale.links_on_accept.is_empty(), "{stale:?}");
 }
+
+/// The reason on `kind`'s queue item `id`, and on its newest history row's
+/// `after`.
+fn reasons_of(case: &Case, kind: ReviewKind, id: &str, target: (&str, &str)) -> (String, String) {
+    let listed = queue(case);
+    let on_item = listed
+        .iter()
+        .find(|i| i.item == item(kind, id))
+        .unwrap_or_else(|| panic!("{id} is not in the queue"))
+        .reason
+        .clone()
+        .unwrap_or_default();
+    let rows = history(case, Some(target.0), Some(target.1), 100, 0)
+        .unwrap()
+        .items;
+    let in_history = rows[0]
+        .after
+        .as_ref()
+        .and_then(|a| a.get("agent_reason"))
+        .and_then(|r| r.as_str())
+        .unwrap_or_default()
+        .to_string();
+    (on_item, in_history)
+}
+
+/// An agent's direct edit of its own unreviewed entry or record, with
+/// `--reason`, replaces the reason its review item shows, and the edit's
+/// history row carries it: the analyst reviews the changed content under
+/// the agent's newest explanation. For an entry, an account, a host and an
+/// IOC.
+#[test]
+fn an_agents_edit_of_its_own_item_keeps_its_new_reason() {
+    use oxl_engine::{
+        edit_entry, upsert_account, upsert_ioc, AccountSpec, IocSpec, IocType, Outcome, Privilege,
+    };
+    const EDITED: &str = "re-read the logon: it came from the jump host";
+    let (_d, mut case) = fixture();
+
+    // The entry E-2 the agent made.
+    let edit = EntryEdit {
+        title: Some("Logon from the jump host".to_string()),
+        ..EntryEdit::default()
+    };
+    edit_entry(&mut case, 2, &edit, &agent(), Some(EDITED))
+        .and_then(Outcome::applied)
+        .unwrap();
+    assert_eq!(
+        reasons_of(&case, ReviewKind::Entry, "E-2", ("entry", "2")),
+        (EDITED.to_string(), EDITED.to_string())
+    );
+
+    // The IOC I-1 the agent made.
+    let ioc = |value: &str| IocSpec {
+        id: Some(1),
+        ioc_type: IocType::Ip,
+        value: value.to_string(),
+        tool: None,
+        attack_ids: Vec::new(),
+        note: String::new(),
+    };
+    upsert_ioc(&mut case, &ioc("203.0.113.8"), &agent(), Some(EDITED))
+        .and_then(Outcome::applied)
+        .unwrap();
+    assert_eq!(
+        reasons_of(&case, ReviewKind::Record, "I-1", ("ioc", "1")),
+        (EDITED.to_string(), EDITED.to_string())
+    );
+
+    // A host and an account the agent makes, then edits.
+    let host = |id: Option<i64>, role: &str| HostSpec {
+        id,
+        name: "WS02".to_string(),
+        role: role.to_string(),
+        note: String::new(),
+    };
+    let h = upsert_host(
+        &mut case,
+        &host(None, ""),
+        &agent(),
+        Some("seen in the logons"),
+    )
+    .and_then(Outcome::applied)
+    .unwrap()
+    .id;
+    upsert_host(
+        &mut case,
+        &host(Some(h), "Workstation"),
+        &agent(),
+        Some(EDITED),
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
+    assert_eq!(
+        reasons_of(
+            &case,
+            ReviewKind::Record,
+            &format!("H-{h}"),
+            ("host", &h.to_string())
+        ),
+        (EDITED.to_string(), EDITED.to_string())
+    );
+    let account = |id: Option<i64>, description: &str| AccountSpec {
+        id,
+        name: "svc_backup".to_string(),
+        domain: Some("ACME".to_string()),
+        sid: None,
+        description: description.to_string(),
+        privilege: Privilege::default(),
+        note: String::new(),
+    };
+    let a = upsert_account(
+        &mut case,
+        &account(None, ""),
+        &agent(),
+        Some("seen in the logons"),
+    )
+    .and_then(Outcome::applied)
+    .unwrap()
+    .id;
+    upsert_account(
+        &mut case,
+        &account(Some(a), "Backup service"),
+        &agent(),
+        Some(EDITED),
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
+    assert_eq!(
+        reasons_of(
+            &case,
+            ReviewKind::Record,
+            &format!("A-{a}"),
+            ("account", &a.to_string())
+        ),
+        (EDITED.to_string(), EDITED.to_string())
+    );
+}

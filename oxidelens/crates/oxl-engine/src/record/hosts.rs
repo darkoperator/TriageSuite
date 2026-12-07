@@ -273,6 +273,12 @@ pub(super) fn upsert_host_in(
                  modified_at = ? WHERE id = ?",
                 params![spec.name, spec.role, spec.note, actor.label(), at, id],
             )?;
+            // An agent's edit of its own unreviewed record: the reason it
+            // gives now explains the record under review, and the history
+            // row's `after` carries it.
+            if let Some(reason) = act.agent_reason() {
+                store_agent_reason(conn, kind.table(), &[id], reason)?;
+            }
             let after = row_json(conn, kind, id)?;
             let action = kind.action("edit");
             record(
