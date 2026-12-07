@@ -21,7 +21,7 @@ pub use batch::{
     batch_accept, batch_list, batch_reject, batch_rows, mark_set_with_reason, AgentBatch,
     BatchState,
 };
-pub(crate) use proposal::{changed_fields, check_reason_opt, propose, target_shown};
+pub(crate) use proposal::{changed_fields, check_reason_opt, propose, stale_reason, target_shown};
 pub use proposal::{
     proposal_accept, proposal_list, proposal_reject, proposal_show, proposal_withdraw, Outcome,
     Proposal, ProposalKind, ProposalState,

@@ -545,6 +545,18 @@ fn decide(
     })
 }
 
+/// Why stale proposal `id` cannot be accepted, read again from the case:
+/// `<item> changed since this was proposed`, naming the item of its target
+/// that changed (`E-1`, `row 12`, `I-4`). `None` for a proposal that is not
+/// stale, or whose target now reads as it did when it was proposed.
+pub(crate) fn stale_reason(conn: &Connection, format: u32, id: i64) -> Result<Option<String>> {
+    let p = find(conn, format, id)?;
+    if p.state != ProposalState::Stale {
+        return Ok(None);
+    }
+    Ok(changed_item(conn, &p)?.map(|item| format!("{item} changed since this was proposed")))
+}
+
 /// The item of `p`'s target that is not as `before` says, shown (`E-1`,
 /// `I-4`): gone, or one of the fields `before` names changed. `None` when
 /// every one is as it was.

@@ -10,7 +10,7 @@
 
 use super::{
     batch_accept, batch_reject, batch_show, proposal_accept, proposal_reject, proposal_show,
-    refuse_agent_decision, target_shown, ProposalKind, ProposalState, REVIEW_FORMAT,
+    refuse_agent_decision, stale_reason, target_shown, ProposalKind, ProposalState, REVIEW_FORMAT,
 };
 use crate::actor::Actor;
 use crate::case::{stored_zone, Case};
@@ -94,6 +94,13 @@ pub struct ReviewItem {
     pub title: String,
     /// The agent's own words (`--reason`); `None` when it gave none.
     pub reason: Option<String>,
+    /// A stale proposal's reason, read again from the case: which item of
+    /// its target changed since it was proposed (`E-1 changed since this was
+    /// proposed`, `row 12 changed…`). `None` for any other item, and for a
+    /// stale proposal whose target now reads as it did.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stale_reason: Option<String>,
     /// Where it is: an entry or record `unreviewed`, `reviewed` or
     /// `deleted`; a batch `open`, `accepted` or `rejected`; a proposal as
     /// its state is spelled.
@@ -540,6 +547,7 @@ fn item_of(case: &Case, zone: &str, target: &Target) -> Result<ReviewItem> {
                 at: b.created_at,
                 title: format!("Marked {} {rows} Suspicious", b.rows),
                 reason: b.reason,
+                stale_reason: None,
                 state: b.state.as_str().to_string(),
                 links_on_accept: Vec::new(),
                 links_more: 0,
@@ -547,6 +555,11 @@ fn item_of(case: &Case, zone: &str, target: &Target) -> Result<ReviewItem> {
         }
         Target::Proposal(id) => {
             let p = proposal_show(case, id)?;
+            let stale_reason = if p.state == ProposalState::Stale {
+                stale_reason(conn, case.format(), id)?
+            } else {
+                None
+            };
             // A stale or decided proposal cannot be accepted: it previews nothing.
             let links_on_accept =
                 if p.kind == ProposalKind::LinkAdd && p.state == ProposalState::Open {
@@ -568,6 +581,7 @@ fn item_of(case: &Case, zone: &str, target: &Target) -> Result<ReviewItem> {
                 at_shown: p.created_at_shown,
                 at: p.created_at,
                 reason: p.reason,
+                stale_reason,
                 state: p.state.as_str().to_string(),
                 links_on_accept,
                 links_more: 0,
@@ -617,6 +631,7 @@ fn entry_item(conn: &Connection, zone: &str, id: i64) -> Result<ReviewItem> {
         at: created_at,
         title,
         reason,
+        stale_reason: None,
         state: if deleted {
             "deleted".to_string()
         } else {
@@ -737,6 +752,7 @@ fn record_item(conn: &Connection, zone: &str, kind: RecordKind, id: i64) -> Resu
         links_more,
         title: name,
         reason,
+        stale_reason: None,
         state: if deleted {
             "deleted".to_string()
         } else {

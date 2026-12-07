@@ -769,3 +769,50 @@ fn an_agents_edit_of_its_own_item_keeps_its_new_reason() {
         (EDITED.to_string(), EDITED.to_string())
     );
 }
+
+/// A proposal already stale when the queue is read carries the engine's
+/// specific reason, read again from the case: which item of its target
+/// changed. No other item has one.
+#[test]
+fn a_stale_proposal_says_which_item_changed() {
+    use oxl_engine::{edit_entry, Outcome};
+    let (_d, mut case) = fixture();
+    assert!(queue(&case).iter().all(|i| i.stale_reason.is_none()));
+    // The analyst retitles E-1 after the agent proposed its own title; the
+    // accept finds it, and the proposal is stale.
+    let edit = EntryEdit {
+        title: Some("The analyst's own title".to_string()),
+        ..EntryEdit::default()
+    };
+    edit_entry(&mut case, 1, &edit, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let refused = code(review_accept(
+        &mut case,
+        &item(ReviewKind::Proposal, "1"),
+        None,
+        &analyst(),
+    ));
+    assert_eq!(refused.0, "refused", "{}", refused.1);
+    let listed = queue(&case);
+    let reasons: Vec<(&str, &str, Option<&str>)> = listed
+        .iter()
+        .map(|i| {
+            (
+                i.item.id.as_str(),
+                i.state.as_str(),
+                i.stale_reason.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            ("E-2", "unreviewed", None),
+            ("I-1", "unreviewed", None),
+            ("1", "open", None),
+            ("1", "stale", Some("E-1 changed since this was proposed")),
+            ("2", "open", None),
+        ]
+    );
+}

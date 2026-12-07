@@ -30,6 +30,13 @@ title: string,
  */
 reason: string | null, 
 /**
+ * A stale proposal's reason, read again from the case: which item of
+ * its target changed since it was proposed (`E-1 changed since this was
+ * proposed`, `row 12 changed…`). `None` for any other item, and for a
+ * stale proposal whose target now reads as it did.
+ */
+stale_reason?: string, 
+/**
  * Where it is: an entry or record `unreviewed`, `reviewed` or
  * `deleted`; a batch `open`, `accepted` or `rejected`; a proposal as
  * its state is spelled.
