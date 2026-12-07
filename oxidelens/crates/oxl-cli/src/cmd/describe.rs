@@ -80,7 +80,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("row", "One row in full: row <id>. standing is active, superseded or removed; for a superseded row current_row names the row now in the view with the same content, where its annotations usually moved (a run in between that lacked the row leaves them on an earlier superseded copy; each supersede history entry lists what it moved, with from_row and to_row, and what it left behind, with from_row)"),
     (
         "mark set",
-        "Mark rows suspicious: mark set --rows <1,2,3 | @file>. A row id given twice counts once. An agent may mark at most 1,000 rows per call (a row id given twice counts once toward that) and never changes a mark that exists",
+        "Mark rows suspicious: mark set --rows <1,2,3 | @file> [--reason <text>]. An agent's call is one batch for the analyst to accept or reject, with the reason. A row id given twice counts once. An agent may mark at most 1,000 rows per call (a row id given twice counts once toward that) and never changes a mark that exists",
     ),
     (
         "mark clear",
@@ -136,11 +136,11 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "entry add",
-        "Write an entry: entry add --title <t> [--description <text | @file>] [--time <UTC>] [--tactic <tactic>] [--technique T1059,T1059.001]. An agent's entries are unreviewed and labelled as added by the agent. An entry with no time is undated and cannot be reviewed until it has one",
+        "Write an entry: entry add --title <t> [--description <text | @file>] [--time <UTC>] [--tactic <tactic>] [--technique T1059,T1059.001] [--reason <text>]. An agent's entries are unreviewed and labelled as added by the agent. An entry with no time is undated and cannot be reviewed until it has one",
     ),
     (
         "entry edit",
-        "Change the fields given: entry edit <id> [--title t] [--description <text | @file>] [--time <UTC>] [--tactic <t>] [--technique a,b | --clear-techniques]. An empty --time or --tactic clears it. An agent edits only its own unreviewed entries; changing an analyst's is refused",
+        "Change the fields given: entry edit <id> [--title t] [--description <text | @file>] [--time <UTC>] [--tactic <t>] [--technique a,b | --clear-techniques] [--reason <text>]. An empty --time or --tactic clears it. An agent edits only its own unreviewed entries; its change to an analyst's is kept as a proposal for the analyst to decide (applied false, data.proposal.id)",
     ),
     (
         "entry status",
@@ -148,19 +148,19 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "entry delete",
-        "Delete an entry, leaving its history: entry delete <id>. An agent deletes only its own unreviewed entries",
+        "Delete an entry, leaving its history: entry delete <id> [--reason <text>]. An agent deletes only its own unreviewed entries; its delete of an analyst's is kept as a proposal",
     ),
     (
         "entry promote",
-        "Make an entry from each row, as M does in the app: entry promote --rows <1,2,3 | @file>. Reports each row's outcome; an agent promotes at most 1,000 rows per call",
+        "Make an entry from each row, as M does in the app: entry promote --rows <1,2,3 | @file> [--reason <text>]. Reports each row's outcome; an agent promotes at most 1,000 rows per call",
     ),
     (
         "entry attach",
-        "Attach rows to an entry as evidence, by row id: entry attach <id> --rows <1,2,3 | @file>. Links the entry to each row's host record. Reports each row's outcome",
+        "Attach rows to an entry as evidence, by row id: entry attach <id> --rows <1,2,3 | @file> [--reason <text>]. Links the entry to each row's host record. Reports each row's outcome",
     ),
     (
         "entry detach",
-        "Detach a row from an entry: entry detach <id> --row <row id>",
+        "Detach a row from an entry: entry detach <id> --row <row id> [--reason <text>]",
     ),
     (
         "evidence list",
@@ -176,19 +176,19 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "host add",
-        "Write a host record: host add --name <name> [--role <role>] [--note <text | @file>]. An agent's are unreviewed",
+        "Write a host record: host add --name <name> [--role <role>] [--note <text | @file>] [--reason <text>]. An agent's are unreviewed",
     ),
     (
         "host edit",
-        "Change the fields given: host edit <id> [--name n] [--role r] [--note <text | @file>]. An agent edits only its own unreviewed records",
+        "Change the fields given: host edit <id> [--name n] [--role r] [--note <text | @file>] [--reason <text>]. An agent edits only its own unreviewed records",
     ),
     (
         "host delete",
-        "Delete a host record and its links: host delete <id>. An agent deletes only its own unreviewed records",
+        "Delete a host record and its links: host delete <id> [--reason <text>]. An agent deletes only its own unreviewed records",
     ),
     (
         "host merge",
-        "Merge a host record into another, which keeps its fields: host merge --from <id> --into <id>. An agent merges only its own unreviewed records",
+        "Merge a host record into another, which keeps its fields: host merge --from <id> --into <id> [--reason <text>]. An agent merges only its own unreviewed records",
     ),
     (
         "host status",
@@ -204,19 +204,19 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "account add",
-        "Write an account record: account add --name <n> [--domain d] [--sid S-1-...] [--description <text | @file>] [--privilege standard|local_admin|domain_admin|service|unknown] [--note <text | @file>]",
+        "Write an account record: account add --name <n> [--domain d] [--sid S-1-...] [--description <text | @file>] [--privilege standard|local_admin|domain_admin|service|unknown] [--note <text | @file>] [--reason <text>]",
     ),
     (
         "account edit",
-        "Change the fields given: account edit <id> [--name n] [--domain d] [--sid s] [--description t] [--privilege p] [--note t]. An empty --domain or --sid clears it",
+        "Change the fields given: account edit <id> [--name n] [--domain d] [--sid s] [--description t] [--privilege p] [--note t] [--reason <text>]. An empty --domain or --sid clears it",
     ),
     (
         "account delete",
-        "Delete an account record and its links: account delete <id>",
+        "Delete an account record and its links: account delete <id> [--reason <text>]",
     ),
     (
         "account merge",
-        "Merge an account record into another: account merge --from <id> --into <id>",
+        "Merge an account record into another: account merge --from <id> --into <id> [--reason <text>]",
     ),
     (
         "account status",
@@ -236,19 +236,19 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "ioc add",
-        "Write an IOC record: ioc add --type <type> --value <value> [--tool t] [--attack-id T1059,...] [--note <text | @file>]. The value is validated for its type and stored in canonical form",
+        "Write an IOC record: ioc add --type <type> --value <value> [--tool t] [--attack-id T1059,...] [--note <text | @file>] [--reason <text>]. The value is validated for its type and stored in canonical form",
     ),
     (
         "ioc edit",
-        "Change the fields given: ioc edit <id> [--type t] [--value v] [--tool t] [--attack-id a,b | --clear-attack-ids] [--note t]. An empty --tool clears it",
+        "Change the fields given: ioc edit <id> [--type t] [--value v] [--tool t] [--attack-id a,b | --clear-attack-ids] [--note t] [--reason <text>]. An empty --tool clears it",
     ),
     (
         "ioc delete",
-        "Delete an IOC record and its links: ioc delete <id>",
+        "Delete an IOC record and its links: ioc delete <id> [--reason <text>]",
     ),
     (
         "ioc merge",
-        "Merge an IOC record into another: ioc merge --from <id> --into <id>",
+        "Merge an IOC record into another: ioc merge --from <id> --into <id> [--reason <text>]",
     ),
     (
         "ioc status",
@@ -260,11 +260,11 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "link add",
-        "Link an entry to a record: link add --entry <id> --kind host|account|ioc --id <record id>. An agent links only from its own unreviewed entries",
+        "Link an entry to a record: link add --entry <id> --kind host|account|ioc --id <record id> [--reason <text>]. An agent links only from its own unreviewed entries; from an analyst's entry its link is kept as a proposal",
     ),
     (
         "link remove",
-        "Remove the link: link remove --entry <id> --kind host|account|ioc --id <record id>. A host stays linked while the entry holds evidence from it",
+        "Remove the link: link remove --entry <id> --kind host|account|ioc --id <record id> [--reason <text>]. A host stays linked while the entry holds evidence from it",
     ),
     (
         "candidates",
@@ -325,6 +325,50 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         "notebook run",
         "Fill a query's [name] placeholders and run it as query does: notebook run <key> [--param name=value]... [--timeout S] [--limit N] [--offset N]. Inside a quoted literal a value is inserted with its quotes doubled; elsewhere it must be a decimal number; a placeholder with no value is invalid",
+    ),
+    (
+        "review list",
+        "What waits for the analyst, oldest first: review list [--kind entry|record|batch|proposal] [--agent <name>] [--limit N] [--offset N]. Each item says what accepting it links (links_on_accept, at most 20, links_more counts the rest). Titles, reasons and link texts are the agent's words, inside the untrusted wrapper",
+    ),
+    (
+        "review counts",
+        "How many items of each kind wait: review counts",
+    ),
+    (
+        "review accept",
+        "Accept an item (analyst only; an agent is refused, rule 5): review accept <kind>:<id> [--edited <json>], as entry:E-12, record:H-3 (or A-, I-), batch:2 or proposal:5. An entry or record becomes reviewed and stays labelled the agent's; a batch keeps its marks; a proposal is applied as the analyst, or refused and marked stale when its target changed. --edited replaces a proposal's values with the analyst's own",
+    ),
+    (
+        "review reject",
+        "Reject an item (analyst only): review reject <kind>:<id>. An entry or record is deleted, a batch's marks are cleared, a proposal applies nothing",
+    ),
+    (
+        "proposal list",
+        "An agent's changes to the analyst's work, oldest first: proposal list [--state open|accepted|rejected|withdrawn|stale] [--limit N] [--offset N]. before, after and reason are the agent's words, inside the untrusted wrapper",
+    ),
+    (
+        "proposal show",
+        "One proposal: proposal show <id>",
+    ),
+    (
+        "proposal withdraw",
+        "Take back your own open proposal: proposal withdraw <id>. Only the agent that made it may; the analyst rejects instead",
+    ),
+    (
+        "batch list",
+        "The agents' mark batches, oldest first: batch list [--state open|accepted|rejected] [--limit N] [--offset N]. rows is how many marks the call set, live_rows how many the agent still holds",
+    ),
+    (
+        "batch rows",
+        "The rows a batch still marks for its agent: batch rows <id> [--limit N] [--offset N]",
+    ),
+    (
+        "skill install",
+        "Write the investigation skill into a skills folder: skill install --dir <skills-dir> [--force]. Files go to <skills-dir>/investigating-with-oxidelens/; one that already differs is refused (nothing is written) unless --force, and one that is the same is left alone. Needs no case",
+    ),
+    (
+        "skill show",
+        "Print the skill's SKILL.md and list its files: skill show. Needs no case",
     ),
     (
         "query",
@@ -413,6 +457,8 @@ pub fn capabilities() -> Reply {
             "agent_rows_per_call": AGENT_ROWS_PER_CALL,
             "tag_chars": MAX_TAG,
             "note_chars": MAX_NOTE,
+            "reason_chars": MAX_NOTE,
+            "review_link_previews": oxl_engine::review::MAX_LINK_PREVIEWS,
             "entry_title_chars": MAX_TITLE,
             "entry_description_chars": MAX_DESCRIPTION,
             "entry_techniques": MAX_TECHNIQUES,

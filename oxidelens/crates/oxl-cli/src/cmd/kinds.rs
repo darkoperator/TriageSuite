@@ -29,6 +29,13 @@ const LINK: &[&str] = &["entries", "records"];
 const CATALOG: &[&str] = &["catalog"];
 /// The notebook's commands (`NOTEBOOK`).
 const NOTEBOOK: &[&str] = &["notebook"];
+/// What the analyst's decision on a review item touches (ruling R-P3): the
+/// item may be an entry or a record, a mark batch, or a proposal whose
+/// change is to any of them, so the kinds of all of those, and the review
+/// queue itself.
+const DECIDE: &[&str] = &["entries", "marks", "records", "review"];
+/// An agent's withdrawal of its own proposal changes only the queue.
+const QUEUE: &[&str] = &["review"];
 /// A load (`load.rs` `KINDS`); a source removal changes the same lists.
 const SOURCES: &[&str] = &["sources"];
 /// Nothing in the case: `case compact` opens it as for a change only to
@@ -78,10 +85,14 @@ pub const WRITES: &[(&str, &[&str])] = &[
     ("ioc status", RECORD_STATUS),
     ("link add", LINK),    // record_link
     ("link remove", LINK), // record_unlink
+    ("review accept", DECIDE),
+    ("review reject", DECIDE),
+    ("proposal withdraw", QUEUE),
 ];
 
 /// Every command that changes nothing in the case. `case new` makes a new
-/// case and `capabilities` reads none; the exports write files beside it.
+/// case and `capabilities` reads none; the exports write files beside it, and
+/// `skill install` writes the skill's folder, never the case.
 pub const READS: &[&str] = &[
     "case new",
     "case info",
@@ -122,6 +133,14 @@ pub const READS: &[&str] = &[
     "export timeline",
     "export workbook",
     "export report",
+    "review list",
+    "review counts",
+    "proposal list",
+    "proposal show",
+    "batch list",
+    "batch rows",
+    "skill install",
+    "skill show",
 ];
 
 /// The reads that write a file beside the case: run under the app's write
@@ -184,6 +203,7 @@ mod tests {
     fn every_kind_is_one_the_app_emits() {
         let app = [
             "marks", "tags", "notes", "entries", "records", "catalog", "notebook", "sources",
+            "review",
         ];
         for (path, kinds) in WRITES {
             for kind in *kinds {

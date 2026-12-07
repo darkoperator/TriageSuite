@@ -175,6 +175,18 @@ pub enum Command {
         #[command(flatten)]
         page: PageArgs,
     },
+    /// What an agent wrote that waits for the analyst: list it, count it, accept or reject it.
+    #[command(subcommand)]
+    Review(ReviewCmd),
+    /// An agent's changes to the analyst's work, kept for the analyst to decide.
+    #[command(subcommand)]
+    Proposal(ProposalCmd),
+    /// An agent's mark calls, each kept as one batch for the analyst to decide.
+    #[command(subcommand)]
+    Batch(BatchCmd),
+    /// The investigation skill that ships with this tool: install it or print it.
+    #[command(subcommand)]
+    Skill(SkillCmd),
     /// Run one SELECT over the case.
     Query {
         /// The SQL, or @file to read it from a file.
@@ -387,10 +399,25 @@ pub struct RowsArg {
     pub rows: String,
 }
 
+/// Why the caller made a change (ruling S9). An agent's reason is its own
+/// words, shown to the analyst who reviews the item; an analyst's is kept
+/// and shown nowhere else.
+#[derive(Args, Debug, Default)]
+pub struct ReasonArg {
+    /// Why: 1 to 10,000 characters, no control character but line feed and tab.
+    #[arg(long)]
+    pub reason: Option<String>,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum MarkCmd {
-    /// Mark rows suspicious.
-    Set(RowsArg),
+    /// Mark rows suspicious. An agent's call is one batch for the analyst to review.
+    Set {
+        #[command(flatten)]
+        rows: RowsArg,
+        #[command(flatten)]
+        reason: ReasonArg,
+    },
     /// Clear the mark on rows.
     Clear(RowsArg),
     /// List marked rows.
@@ -524,7 +551,7 @@ impl Command {
             Command::Around(_) => "around",
             Command::Row { .. } => "row",
             Command::Query { .. } => "query",
-            Command::Mark(MarkCmd::Set(_)) => "mark set",
+            Command::Mark(MarkCmd::Set { .. }) => "mark set",
             Command::Mark(MarkCmd::Clear(_)) => "mark clear",
             Command::Mark(MarkCmd::List { .. }) => "mark list",
             Command::Tag(TagCmd::Add { .. }) => "tag add",
@@ -543,7 +570,7 @@ impl Command {
                 EntryCmd::Edit { .. } => "entry edit",
                 EntryCmd::Status { .. } => "entry status",
                 EntryCmd::Delete { .. } => "entry delete",
-                EntryCmd::Promote(_) => "entry promote",
+                EntryCmd::Promote { .. } => "entry promote",
                 EntryCmd::Attach { .. } => "entry attach",
                 EntryCmd::Detach { .. } => "entry detach",
             },
@@ -576,6 +603,25 @@ impl Command {
                 IocCmd::Merge { .. } => "ioc merge",
                 IocCmd::Status { .. } => "ioc status",
                 IocCmd::Sightings { .. } => "ioc sightings",
+            },
+            Command::Review(c) => match c {
+                ReviewCmd::List { .. } => "review list",
+                ReviewCmd::Counts => "review counts",
+                ReviewCmd::Accept { .. } => "review accept",
+                ReviewCmd::Reject { .. } => "review reject",
+            },
+            Command::Proposal(c) => match c {
+                ProposalCmd::List { .. } => "proposal list",
+                ProposalCmd::Show { .. } => "proposal show",
+                ProposalCmd::Withdraw { .. } => "proposal withdraw",
+            },
+            Command::Batch(c) => match c {
+                BatchCmd::List { .. } => "batch list",
+                BatchCmd::Rows { .. } => "batch rows",
+            },
+            Command::Skill(c) => match c {
+                SkillCmd::Install { .. } => "skill install",
+                SkillCmd::Show => "skill show",
             },
             Command::Link(LinkCmd::Add(_)) => "link add",
             Command::Link(LinkCmd::Remove(_)) => "link remove",
@@ -694,6 +740,8 @@ pub enum EntryCmd {
         /// ATT&CK technique ids, comma-separated (T1059 or T1059.001).
         #[arg(long = "technique", value_delimiter = ',')]
         techniques: Vec<String>,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Change the fields given; the others stay as they are.
     Edit {
@@ -716,6 +764,8 @@ pub enum EntryCmd {
         /// Remove every technique id.
         #[arg(long, conflicts_with = "techniques")]
         clear_techniques: bool,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Set an entry's status (analyst only).
     Status {
@@ -728,15 +778,24 @@ pub enum EntryCmd {
     Delete {
         #[arg(value_parser = entry_id)]
         id: i64,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Make an entry from each row, as M does in the app.
-    Promote(RowsArg),
+    Promote {
+        #[command(flatten)]
+        rows: RowsArg,
+        #[command(flatten)]
+        reason: ReasonArg,
+    },
     /// Attach rows to an entry as evidence.
     Attach {
         #[arg(value_parser = entry_id)]
         id: i64,
         #[command(flatten)]
         rows: RowsArg,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Detach a row from an entry.
     Detach {
@@ -744,6 +803,8 @@ pub enum EntryCmd {
         id: i64,
         #[arg(long)]
         row: i64,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
 }
 
@@ -781,6 +842,8 @@ pub enum HostCmd {
         /// The note, or @file to read it from a file.
         #[arg(long)]
         note: Option<String>,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Change the fields given; the others stay as they are.
     Edit {
@@ -793,11 +856,15 @@ pub enum HostCmd {
         /// The note, or @file to read it from a file.
         #[arg(long)]
         note: Option<String>,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Delete a host record; its links to entries are removed.
     Delete {
         #[arg(value_parser = host_id)]
         id: i64,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Merge one host record into another; the first is deleted.
     Merge {
@@ -805,6 +872,8 @@ pub enum HostCmd {
         from: i64,
         #[arg(long, value_parser = host_id)]
         into: i64,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Set a host record's status (analyst only).
     Status {
@@ -846,6 +915,8 @@ pub enum AccountCmd {
         /// The note, or @file to read it from a file.
         #[arg(long)]
         note: Option<String>,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Change the fields given; the others stay as they are. An empty
     /// --domain or --sid clears it.
@@ -866,11 +937,15 @@ pub enum AccountCmd {
         /// The note, or @file to read it from a file.
         #[arg(long)]
         note: Option<String>,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Delete an account record; its links to entries are removed.
     Delete {
         #[arg(value_parser = account_id)]
         id: i64,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Merge one account record into another; the first is deleted.
     Merge {
@@ -878,6 +953,8 @@ pub enum AccountCmd {
         from: i64,
         #[arg(long, value_parser = account_id)]
         into: i64,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Set an account record's status (analyst only).
     Status {
@@ -931,6 +1008,8 @@ pub enum IocCmd {
         /// The note, or @file to read it from a file.
         #[arg(long)]
         note: Option<String>,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Change the fields given; the others stay as they are. An empty --tool clears it.
     Edit {
@@ -951,11 +1030,15 @@ pub enum IocCmd {
         /// The note, or @file to read it from a file.
         #[arg(long)]
         note: Option<String>,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Delete an IOC record; its links to entries are removed.
     Delete {
         #[arg(value_parser = ioc_id)]
         id: i64,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Merge one IOC record into another; the first is deleted.
     Merge {
@@ -963,6 +1046,8 @@ pub enum IocCmd {
         from: i64,
         #[arg(long, value_parser = ioc_id)]
         into: i64,
+        #[command(flatten)]
+        reason: ReasonArg,
     },
     /// Set an IOC record's status (analyst only).
     Status {
@@ -989,6 +1074,8 @@ pub struct LinkArgs {
     /// The record's id, as the case shows it (12 or H-12, A-12, I-12).
     #[arg(long)]
     pub id: String,
+    #[command(flatten)]
+    pub reason: ReasonArg,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1077,4 +1164,290 @@ pub enum NotebookCmd {
         #[command(flatten)]
         page: PageArgs,
     },
+}
+
+/// What a review list may be narrowed to.
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum ReviewKindArg {
+    Entry,
+    Record,
+    Batch,
+    Proposal,
+}
+
+impl ReviewKindArg {
+    pub fn kind(self) -> oxl_engine::ReviewKind {
+        match self {
+            ReviewKindArg::Entry => oxl_engine::ReviewKind::Entry,
+            ReviewKindArg::Record => oxl_engine::ReviewKind::Record,
+            ReviewKindArg::Batch => oxl_engine::ReviewKind::Batch,
+            ReviewKindArg::Proposal => oxl_engine::ReviewKind::Proposal,
+        }
+    }
+}
+
+/// The longest id a review item is named by (`record:H-` and nineteen
+/// digits is the longest the engine accepts); anything longer is refused
+/// before it is looked at, and never echoed whole.
+const MAX_REVIEW_ID: usize = 40;
+
+/// `<kind>:<id>` as a review item: `entry:E-12`, `record:H-3` (or `A-`,
+/// `I-`), `batch:2`, `proposal:5`. Total: any text is an item or an
+/// explanation, never a panic. An entry's id may be given as `12` or `e-12`
+/// and a record's prefix in lower case, as the other commands take them;
+/// whether the item exists is the engine's to say.
+pub fn review_ref(text: &str) -> Result<oxl_engine::ReviewRef, String> {
+    use oxl_engine::ReviewKind;
+    let shown: String = text.chars().take(MAX_REVIEW_ID).collect();
+    let form = || {
+        format!(
+            "an item is <kind>:<id>: entry:E-12, record:H-3 (or A-, I-), batch:2 or \
+             proposal:5; not {shown:?}"
+        )
+    };
+    let (kind, id) = text.split_once(':').ok_or_else(form)?;
+    if id.is_empty() || id.chars().count() > MAX_REVIEW_ID {
+        return Err(form());
+    }
+    let kind = match kind.to_ascii_lowercase().as_str() {
+        "entry" => ReviewKind::Entry,
+        "record" => ReviewKind::Record,
+        "batch" => ReviewKind::Batch,
+        "proposal" => ReviewKind::Proposal,
+        _ => return Err(form()),
+    };
+    let id = match kind {
+        ReviewKind::Entry => format!("E-{}", shown_id(id, 'E').map_err(|_| form())?),
+        ReviewKind::Record => {
+            let prefix = id
+                .chars()
+                .next()
+                .map(|c| c.to_ascii_uppercase())
+                .filter(|c| matches!(c, 'H' | 'A' | 'I'))
+                .ok_or_else(form)?;
+            // A record's prefix is one ASCII letter; any other second byte
+            // ends here, before `shown_id` reads on.
+            if id.as_bytes().get(1) != Some(&b'-') {
+                return Err(form());
+            }
+            format!("{prefix}-{}", shown_id(id, prefix).map_err(|_| form())?)
+        }
+        ReviewKind::Batch | ReviewKind::Proposal => {
+            let digits = id.bytes().all(|b| b.is_ascii_digit());
+            match id.parse::<i64>() {
+                Ok(n) if digits => n.to_string(),
+                _ => return Err(form()),
+            }
+        }
+    };
+    Ok(oxl_engine::ReviewRef { kind, id })
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ReviewCmd {
+    /// List what waits for the analyst, oldest first: agent entries and records
+    /// not yet reviewed, open mark batches, open and stale proposals.
+    List {
+        /// Only this kind of item.
+        #[arg(long, value_enum)]
+        kind: Option<ReviewKindArg>,
+        /// Only what this agent made (claude or agent:claude).
+        #[arg(long)]
+        agent: Option<String>,
+        #[command(flatten)]
+        page: PageArgs,
+    },
+    /// How many items of each kind wait.
+    Counts,
+    /// Accept an item (analyst only): entry:E-12, record:H-3, batch:2 or proposal:5.
+    Accept {
+        #[arg(value_parser = review_ref)]
+        item: oxl_engine::ReviewRef,
+        /// For a proposal: the analyst's own values, as a JSON object, applied
+        /// in place of the agent's.
+        #[arg(long)]
+        edited: Option<String>,
+    },
+    /// Reject an item (analyst only): entry:E-12, record:H-3, batch:2 or proposal:5.
+    Reject {
+        #[arg(value_parser = review_ref)]
+        item: oxl_engine::ReviewRef,
+    },
+}
+
+/// A proposal's state, for a filter.
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum ProposalStateArg {
+    Open,
+    Accepted,
+    Rejected,
+    Withdrawn,
+    Stale,
+}
+
+impl ProposalStateArg {
+    pub fn state(self) -> oxl_engine::ProposalState {
+        match self {
+            ProposalStateArg::Open => oxl_engine::ProposalState::Open,
+            ProposalStateArg::Accepted => oxl_engine::ProposalState::Accepted,
+            ProposalStateArg::Rejected => oxl_engine::ProposalState::Rejected,
+            ProposalStateArg::Withdrawn => oxl_engine::ProposalState::Withdrawn,
+            ProposalStateArg::Stale => oxl_engine::ProposalState::Stale,
+        }
+    }
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ProposalCmd {
+    /// List proposals, oldest first.
+    List {
+        /// Only proposals in this state.
+        #[arg(long, value_enum)]
+        state: Option<ProposalStateArg>,
+        #[command(flatten)]
+        page: PageArgs,
+    },
+    /// Show one proposal: what it changes, as it was and as asked.
+    Show { id: i64 },
+    /// Take back your own open proposal (the agent that made it only).
+    Withdraw { id: i64 },
+}
+
+/// A mark batch's state, for a filter.
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum BatchStateArg {
+    Open,
+    Accepted,
+    Rejected,
+}
+
+impl BatchStateArg {
+    pub fn state(self) -> oxl_engine::BatchState {
+        match self {
+            BatchStateArg::Open => oxl_engine::BatchState::Open,
+            BatchStateArg::Accepted => oxl_engine::BatchState::Accepted,
+            BatchStateArg::Rejected => oxl_engine::BatchState::Rejected,
+        }
+    }
+}
+
+#[derive(Subcommand, Debug)]
+pub enum BatchCmd {
+    /// List the agents' mark batches, oldest first.
+    List {
+        /// Only batches in this state.
+        #[arg(long, value_enum)]
+        state: Option<BatchStateArg>,
+        #[command(flatten)]
+        page: PageArgs,
+    },
+    /// The rows a batch still marks for its agent.
+    Rows {
+        id: i64,
+        #[command(flatten)]
+        page: PageArgs,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SkillCmd {
+    /// Write the investigation skill into a skills folder, as <dir>/investigating-with-oxidelens/.
+    Install {
+        /// The skills folder to write into.
+        #[arg(long)]
+        dir: PathBuf,
+        /// Replace files that differ from the skill's; without it they are refused.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print the skill's SKILL.md.
+    Show,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxl_engine::ReviewKind;
+    use triage_testkit::boundary::{assert_total, EXTREME_I64, EXTREME_U64};
+
+    fn parsed(text: &str) -> (ReviewKind, String) {
+        let r = review_ref(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+        (r.kind, r.id)
+    }
+
+    #[test]
+    fn a_review_item_is_a_kind_and_an_id() {
+        assert_eq!(parsed("entry:E-12"), (ReviewKind::Entry, "E-12".into()));
+        assert_eq!(parsed("entry:12"), (ReviewKind::Entry, "E-12".into()));
+        assert_eq!(parsed("Entry:e-12"), (ReviewKind::Entry, "E-12".into()));
+        assert_eq!(parsed("record:H-3"), (ReviewKind::Record, "H-3".into()));
+        assert_eq!(parsed("record:i-40"), (ReviewKind::Record, "I-40".into()));
+        assert_eq!(parsed("batch:2"), (ReviewKind::Batch, "2".into()));
+        assert_eq!(parsed("proposal:5"), (ReviewKind::Proposal, "5".into()));
+    }
+
+    #[test]
+    fn text_that_is_no_item_is_explained() {
+        for bad in [
+            "",
+            ":",
+            "entry",
+            "entry:",
+            ":E-1",
+            "thing:1",
+            "entry:E-",
+            "entry:E-x",
+            "entry:H-1",
+            "entry:E-1:2",
+            "entry:\u{202e}",
+            "record:3",
+            "record:X-3",
+            "record:H3",
+            "record:\u{e9}-3",
+            "batch:\0",
+            "batch:-1",
+            "batch:1x",
+            "proposal: 5",
+        ] {
+            let got = review_ref(bad);
+            assert!(got.is_err(), "{bad:?} -> {got:?}");
+        }
+        let long = format!("proposal:{}", "9".repeat(10_000));
+        let e = review_ref(&long).unwrap_err();
+        assert!(
+            e.len() < 400,
+            "an error repeats the whole text: {}",
+            e.len()
+        );
+        assert!(review_ref("thing:1").unwrap_err().contains("<kind>:<id>"));
+    }
+
+    /// A decoder is total: every integer, in every position of the text,
+    /// gives an item or an explanation.
+    #[test]
+    fn the_review_item_decoder_is_total() {
+        for kind in ["entry", "record", "batch", "proposal", "", "x"] {
+            assert_total("args::review_ref", EXTREME_I64, |n| {
+                review_ref(&format!("{kind}:{n}"))
+            });
+            assert_total("args::review_ref", EXTREME_U64, |n| {
+                review_ref(&format!("{kind}:E-{n}"))
+            });
+            assert_total("args::review_ref", EXTREME_I64, |n| {
+                review_ref(&format!("{kind}:H-{n}:{n}"))
+            });
+        }
+        let texts = [
+            "\u{0}",
+            "\u{202e}",
+            "é",
+            "::",
+            "entry:\u{1F600}",
+            "entry:E-\u{FFFF}",
+            " ",
+        ];
+        for t in texts {
+            assert_total("args::review_ref", &[t], review_ref);
+        }
+    }
 }

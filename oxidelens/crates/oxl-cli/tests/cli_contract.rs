@@ -63,34 +63,82 @@ const ACCOUNT_ID: &str = "{account id}";
 const ACCOUNT2_ID: &str = "{account2 id}";
 const IOC_ID: &str = "{ioc id}";
 const IOC2_ID: &str = "{ioc2 id}";
+/// Stand-ins for what the agent's items got: its proposals (the first,
+/// second and third it made), its mark batch, and the review items named as
+/// `<kind>:<id>` that `review accept` and `review reject` take.
+const PROPOSAL_ID: &str = "{proposal id}";
+const PROPOSAL3_ID: &str = "{proposal3 id}";
+const BATCH_ID: &str = "{batch id}";
+const REVIEW_PROPOSAL: &str = "{review proposal}";
+const REVIEW_PROPOSAL2: &str = "{review proposal2}";
+const REVIEW_BATCH: &str = "{review batch}";
+const REVIEW_ENTRY: &str = "{review entry}";
+const REVIEW_IOC: &str = "{review ioc}";
 
 /// The ids replies gave, by kind: `entry`, `host`, `account`, `ioc`, in the
 /// order they were made, and `promoted`.
 type Ids = std::collections::HashMap<&'static str, Vec<String>>;
 
 fn stand_in(token: &str, ids: &Ids) -> Option<String> {
-    let (kind, at) = match token {
-        ENTRY_ID => ("entry", 0),
-        PROMOTED_ID => ("promoted", 0),
-        HOST_ID => ("host", 0),
-        HOST2_ID => ("host", 1),
-        ACCOUNT_ID => ("account", 0),
-        ACCOUNT2_ID => ("account", 1),
-        IOC_ID => ("ioc", 0),
-        IOC2_ID => ("ioc", 1),
-        _ => return None,
-    };
-    Some(
+    let id = |kind: &str, at: usize| {
         ids.get(kind)
             .and_then(|v| v.get(at))
             .unwrap_or_else(|| panic!("no id for {token}: the call that makes it did not run"))
-            .clone(),
-    )
+            .clone()
+    };
+    Some(match token {
+        ENTRY_ID => id("entry", 0),
+        PROMOTED_ID => id("promoted", 0),
+        HOST_ID => id("host", 0),
+        HOST2_ID => id("host", 1),
+        ACCOUNT_ID => id("account", 0),
+        ACCOUNT2_ID => id("account", 1),
+        IOC_ID => id("ioc", 0),
+        IOC2_ID => id("ioc", 1),
+        PROPOSAL_ID => id("proposal", 0),
+        PROPOSAL3_ID => id("proposal", 2),
+        BATCH_ID => id("batch", 0),
+        REVIEW_PROPOSAL => format!("proposal:{}", id("proposal", 0)),
+        REVIEW_PROPOSAL2 => format!("proposal:{}", id("proposal", 1)),
+        REVIEW_BATCH => format!("batch:{}", id("batch", 0)),
+        // The second entry and the third IOC are the agent's: the analyst's
+        // come first, in the order the calls made them.
+        REVIEW_ENTRY => format!("entry:E-{}", id("entry", 1)),
+        REVIEW_IOC => format!("record:I-{}", id("ioc", 2)),
+        _ => return None,
+    })
+}
+
+/// The words of `args` that name the command: a leading `--as <actor>`
+/// (an agent's call) is not one.
+fn command_words(args: &[String]) -> Vec<&str> {
+    let skip = if args.first().map(String::as_str) == Some("--as") {
+        2
+    } else {
+        0
+    };
+    args.iter().skip(skip).map(String::as_str).collect()
 }
 
 /// Remember the id a successful `entry add`, `host add`, ... reply gave.
 fn capture(args: &[String], reply: &Value, ids: &mut Ids) {
-    let word = |i: usize| args.get(i).map(String::as_str);
+    let words = command_words(args);
+    let word = |i: usize| words.get(i).copied();
+    // A change an agent made to the analyst's work is a proposal; its reply
+    // names it.
+    if let Some(proposal) = reply["data"]["proposal"]["id"].as_i64() {
+        ids.entry("proposal")
+            .or_default()
+            .push(proposal.to_string());
+        return;
+    }
+    // The first batch `batch list` shows.
+    if let (Some("batch"), Some("list")) = (word(0), word(1)) {
+        if let Some(batch) = reply["data"]["batches"][0]["id"].as_i64() {
+            ids.entry("batch").or_default().push(batch.to_string());
+        }
+        return;
+    }
     let kind = match (word(0), word(1)) {
         (Some("entry"), Some("add")) => "entry",
         (Some("host"), Some("add")) => "host",
@@ -150,7 +198,12 @@ fn run_calls_with(
 /// Make the records `calls` reads, as the analyst, and return their ids.
 fn seed(p: &str) -> Ids {
     let mut ids = Ids::new();
-    for args in record_setup(p) {
+    for mut args in record_setup(p).into_iter().chain(step5_setup(p)) {
+        for a in args.iter_mut() {
+            if let Some(id) = stand_in(a, &ids) {
+                *a = id;
+            }
+        }
         let mut full = vec!["--case", p];
         full.extend(args.iter().map(String::as_str));
         let (code, raw) = ox_raw(&full);
@@ -253,6 +306,110 @@ fn record_setup(p: &str) -> Vec<Vec<String>> {
             "evil.acme.local",
         ]),
         s(&["entry", "promote", "--rows", &r]),
+    ]
+}
+
+/// What an agent makes for the analyst to review: an entry, an IOC, a mark
+/// batch, and three proposals to change the analyst's first entry. The
+/// batch and the proposals are listed after, so their ids are known.
+fn step5_setup(p: &str) -> Vec<Vec<String>> {
+    let (r, r2) = (first_row(p, "svch0st"), first_row(p, "rclone"));
+    // A row nothing else in the call list marks, promotes or attaches.
+    let (_, all) = ox(&["--case", p, "rows", "evtxtriage_events", "--limit", "20"]);
+    let spare = all["data"]["row_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_i64().unwrap().to_string())
+        .find(|id| *id != r && *id != r2)
+        .unwrap();
+    let s = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    let agent = |rest: &[&str]| {
+        let mut call = s(&["--as", "agent:claude"]);
+        call.extend(s(rest));
+        call
+    };
+    vec![
+        agent(&[
+            "entry",
+            "add",
+            "--title",
+            "svc_backup logon from 203.0.113.7",
+            "--time",
+            "2026-01-05T02:15:00Z",
+            "--reason",
+            "svc_backup logged on to WS01 from 203.0.113.7",
+        ]),
+        agent(&[
+            "ioc",
+            "add",
+            "--type",
+            "ip",
+            "--value",
+            "198.51.100.9",
+            "--reason",
+            "the address svc_backup connected out to",
+        ]),
+        agent(&[
+            "mark",
+            "set",
+            "--rows",
+            &spare,
+            "--reason",
+            "svch0st started by svc_backup",
+        ]),
+        agent(&[
+            "entry",
+            "edit",
+            ENTRY_ID,
+            "--title",
+            "svc_backup logon from 203.0.113.7 on WS01",
+            "--reason",
+            "the logon names WS01",
+        ]),
+        agent(&[
+            "entry",
+            "edit",
+            ENTRY_ID,
+            "--description",
+            "svc_backup, type 10",
+            "--reason",
+            "the logon type is 10",
+        ]),
+        agent(&[
+            "entry",
+            "edit",
+            ENTRY_ID,
+            "--tactic",
+            "Execution",
+            "--reason",
+            "svch0st ran after it",
+        ]),
+        s(&["batch", "list"]),
+    ]
+}
+
+/// The review, proposal, batch and skill commands, after `step5_setup`: the
+/// reads, then one decision of each kind.
+fn step5_calls(dir: &std::path::Path) -> Vec<Vec<String>> {
+    let s = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    let skills = dir.join("skills").to_string_lossy().into_owned();
+    vec![
+        s(&["review", "list"]),
+        s(&["review", "list", "--kind", "proposal", "--limit", "5"]),
+        s(&["review", "counts"]),
+        s(&["proposal", "list"]),
+        s(&["proposal", "show", PROPOSAL_ID]),
+        s(&["batch", "list"]),
+        s(&["batch", "rows", BATCH_ID]),
+        s(&["--as", "agent:claude", "proposal", "withdraw", PROPOSAL3_ID]),
+        s(&["review", "accept", REVIEW_PROPOSAL]),
+        s(&["review", "reject", REVIEW_PROPOSAL2]),
+        s(&["review", "accept", REVIEW_BATCH]),
+        s(&["review", "accept", REVIEW_ENTRY]),
+        s(&["review", "reject", REVIEW_IOC]),
+        s(&["skill", "show"]),
+        s(&["skill", "install", "--dir", &skills]),
     ]
 }
 
@@ -404,6 +561,7 @@ fn calls(p: &str, dir: &std::path::Path) -> Vec<Vec<String>> {
         ]),
         s(&["column", "primary-time", "fw_csv", "--none"]),
         s(&["history"]),
+        s(&["STEP5"]),
         s(&["mark", "clear", "--rows", &r]),
     ];
     // The record commands go in where RECORDS stands: their setup, then every
@@ -412,6 +570,10 @@ fn calls(p: &str, dir: &std::path::Path) -> Vec<Vec<String>> {
         .flat_map(|call| {
             if call == ["NOTEBOOK"] {
                 notebook_calls(dir)
+            } else if call == ["STEP5"] {
+                let mut step5 = step5_setup(p);
+                step5.extend(step5_calls(dir));
+                step5
             } else if call == ["RECORDS"] {
                 let mut records = record_setup(p);
                 records.extend(record_reads(p, dir));
@@ -519,6 +681,9 @@ const CHANGES_THE_CASE: &[&str] = &[
     "notebook move",
     "notebook remove",
     "notebook import",
+    "review accept",
+    "review reject",
+    "proposal withdraw",
 ];
 
 /// Found on the first real run: every command opened the case for writing,
@@ -555,11 +720,12 @@ fn a_command_that_only_reads_runs_while_the_case_is_read_elsewhere() {
 
 /// The command path an argument list runs: the known path its leading words spell.
 fn path_of(args: &[String], known: &[String]) -> String {
+    let given = command_words(args);
     known
         .iter()
         .find(|k| {
             let words: Vec<&str> = k.split(' ').collect();
-            args.len() >= words.len() && words.iter().zip(args).all(|(w, a)| w == a)
+            given.len() >= words.len() && words.iter().zip(&given).all(|(w, a)| w == a)
         })
         .unwrap_or_else(|| panic!("{args:?} is no known command"))
         .clone()
@@ -610,7 +776,11 @@ fn no_evidence_text_escapes_the_wrapper() {
     let mut checked = 0;
     run_calls(&p, d.path(), |args, code, raw| {
         assert_eq!(code, 0, "{args:?}: {raw}");
-        assert_clean(&args.join(" "), raw);
+        // The skill's own text is the tool's, shipped with it, and its
+        // examples use the same synthetic host names the fixtures do.
+        if command_words(args).get(..2) != Some(&["skill", "show"][..]) {
+            assert_clean(&args.join(" "), raw);
+        }
         checked += 1;
     });
     assert!(checked > 20);

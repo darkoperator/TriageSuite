@@ -14,9 +14,12 @@ mod notebook;
 mod overview;
 mod read;
 mod record;
+mod review;
+mod skill;
 
 use crate::args::{
-    CaseCmd, Cli, ColumnCmd, Command, LoadCmd, MarkCmd, NoteCmd, NotebookCmd, SourceCmd, TagCmd,
+    BatchCmd, CaseCmd, Cli, ColumnCmd, Command, LoadCmd, MarkCmd, NoteCmd, NotebookCmd,
+    ProposalCmd, ReviewCmd, SkillCmd, SourceCmd, TagCmd,
 };
 use oxl_engine::{Actor, Case, EngineError, Result};
 use serde_json::Value;
@@ -362,7 +365,9 @@ pub fn execute(cli: &Cli, command: &str, access: CaseAccess) -> Result<Reply> {
         Command::Around(args) => read::around(&ctx, args),
         Command::Row { id } => read::row(&ctx, *id),
         Command::Query { sql, timeout, page } => read::query(&ctx, sql, *timeout, page),
-        Command::Mark(MarkCmd::Set(a)) => annot::mark_set(&ctx, &a.rows),
+        Command::Mark(MarkCmd::Set { rows, reason }) => {
+            annot::mark_set(&ctx, &rows.rows, reason.reason.as_deref())
+        }
         Command::Mark(MarkCmd::Clear(a)) => annot::mark_clear(&ctx, &a.rows),
         Command::Mark(MarkCmd::List { by, page }) => annot::mark_list(&ctx, by.as_deref(), page),
         Command::Tag(TagCmd::Add { rows, tag }) => annot::tag_add(&ctx, &rows.rows, tag),
@@ -391,6 +396,31 @@ pub fn execute(cli: &Cli, command: &str, access: CaseAccess) -> Result<Reply> {
         Command::Account(c) => record::account(&ctx, c),
         Command::Ioc(c) => record::ioc(&ctx, c),
         Command::Link(c) => record::link(&ctx, c),
+        Command::Review(c) => match c {
+            ReviewCmd::List { kind, agent, page } => {
+                review::list(&ctx, kind.map(|k| k.kind()), agent.as_deref(), page)
+            }
+            ReviewCmd::Counts => review::counts(&ctx),
+            ReviewCmd::Accept { item, edited } => review::accept(&ctx, item, edited.as_deref()),
+            ReviewCmd::Reject { item } => review::reject(&ctx, item),
+        },
+        Command::Proposal(c) => match c {
+            ProposalCmd::List { state, page } => {
+                review::proposal_list(&ctx, state.map(|s| s.state()), page)
+            }
+            ProposalCmd::Show { id } => review::proposal_show(&ctx, *id),
+            ProposalCmd::Withdraw { id } => review::proposal_withdraw(&ctx, *id),
+        },
+        Command::Batch(c) => match c {
+            BatchCmd::List { state, page } => {
+                review::batch_list(&ctx, state.map(|s| s.state()), page)
+            }
+            BatchCmd::Rows { id, page } => review::batch_rows(&ctx, *id, page),
+        },
+        Command::Skill(c) => match c {
+            SkillCmd::Install { dir, force } => skill::install(dir, *force),
+            SkillCmd::Show => Ok(skill::show()),
+        },
         Command::Candidates { row } => record::candidates(&ctx, *row),
         Command::Export(c) => record::export(&ctx, c),
     }

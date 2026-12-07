@@ -68,11 +68,11 @@ pub(super) fn outcomes_reply(outcomes: Vec<RowOutcome>) -> Reply {
     }))
 }
 
-pub fn mark_set(ctx: &Ctx, rows: &str) -> Result<Reply> {
+pub fn mark_set(ctx: &Ctx, rows: &str, reason: Option<&str>) -> Result<Reply> {
     let rows = parse_rows(rows)?;
     ctx.write(|case| {
-        Ok(outcomes_reply(oxl_engine::mark_suspicious(
-            case, &rows, &ctx.actor,
+        Ok(outcomes_reply(oxl_engine::mark_set_with_reason(
+            case, &rows, reason, &ctx.actor,
         )?))
     })
 }

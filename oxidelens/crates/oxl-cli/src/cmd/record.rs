@@ -19,7 +19,7 @@ use super::read::text_arg;
 use super::{Ctx, Reply};
 use crate::args::{
     record_id_of, AccountCmd, EntryCmd, EntryStatusArg, EvidenceCmd, ExportCmd, HostCmd, IocCmd,
-    LinkArgs, LinkCmd, PageArgs, RecordStatusArg,
+    LinkArgs, LinkCmd, PageArgs, ReasonArg, RecordStatusArg,
 };
 use crate::envelope::wrap;
 use oxl_engine::{
@@ -46,16 +46,16 @@ const IOC_TEXT: &[&str] = &["value", "tool", "note", "hosts_seen", "agent_reason
 const EVIDENCE_TEXT: &[&str] = &["relation", "host", "summary"];
 const CANDIDATE_TEXT: &[&str] = &["value", "domain", "sid", "column"];
 /// A proposal's agent words: what it changes and why.
-const PROPOSAL_TEXT: &[&str] = &["before", "after", "reason"];
+pub(super) const PROPOSAL_TEXT: &[&str] = &["before", "after", "reason"];
 
 /// An item split in two: what the tool produced, and the text that may not
 /// be trusted. Both carry `key`'s value to join them.
-struct Parts {
-    safe: Map<String, Value>,
-    text: Map<String, Value>,
+pub(super) struct Parts {
+    pub(super) safe: Map<String, Value>,
+    pub(super) text: Map<String, Value>,
 }
 
-fn parts(item: &impl Serialize, key: &str, texts: &[&str]) -> Parts {
+pub(super) fn parts(item: &impl Serialize, key: &str, texts: &[&str]) -> Parts {
     let Ok(Value::Object(mut all)) = serde_json::to_value(item) else {
         // Every item here is a struct of named fields.
         unreachable!("a record item serializes to an object");
@@ -89,27 +89,38 @@ fn record_parts(item: &impl Serialize, kind: RecordKind, texts: &[&str]) -> Part
     with_shown(parts(item, "id", texts), kind.prefix())
 }
 
-fn one_reply(p: Parts) -> Reply {
+pub(super) fn one_reply(p: Parts) -> Reply {
     let mut data = p.safe;
     data.insert("untrusted".to_string(), json!(wrap(&Value::Object(p.text))));
     Reply::new(Value::Object(data))
 }
 
-/// The answer to a change stored as a proposal (ruling S6): not applied,
-/// and the proposal, its agent words (before, after, reason) in the
-/// wrapper. The exit code is 0: the request was taken.
-fn proposed_reply(p: &Proposal) -> Reply {
+/// A proposal as it is shown (`proposal show`, `proposal withdraw`, and
+/// what a change stored as one answers): the engine's own values, and its
+/// agent words (before, after, reason) in the wrapper.
+pub(super) fn proposal_reply(p: &Proposal, applied: Option<bool>) -> Reply {
     let p = parts(p, "id", PROPOSAL_TEXT);
-    Reply::new(json!({
-        "applied": false,
-        "proposal": Value::Object(p.safe),
-        "untrusted": wrap(&json!({ "proposal": Value::Object(p.text) })),
-    }))
+    let mut data = Map::new();
+    if let Some(applied) = applied {
+        data.insert("applied".to_string(), json!(applied));
+    }
+    data.insert("proposal".to_string(), Value::Object(p.safe));
+    data.insert(
+        "untrusted".to_string(),
+        json!(wrap(&json!({ "proposal": Value::Object(p.text) }))),
+    );
+    Reply::new(Value::Object(data))
+}
+
+/// The answer to a change stored as a proposal (ruling S6): not applied,
+/// and the proposal. The exit code is 0: the request was taken.
+fn proposed_reply(p: &Proposal) -> Reply {
+    proposal_reply(p, Some(false))
 }
 
 /// A list: the safe halves under `name`, the text halves in the wrapper
 /// under the same name.
-fn list_reply(name: &str, items: Vec<Parts>, truncated: bool) -> Reply {
+pub(super) fn list_reply(name: &str, items: Vec<Parts>, truncated: bool) -> Reply {
     let count = items.len();
     let (safe, text): (Vec<Value>, Vec<Value>) = items
         .into_iter()
@@ -183,6 +194,7 @@ pub fn entry(ctx: &Ctx, cmd: &EntryCmd) -> Result<Reply> {
             time,
             tactic,
             techniques,
+            reason,
         } => {
             let edit = EntryEdit {
                 title: Some(title.clone()),
@@ -192,7 +204,7 @@ pub fn entry(ctx: &Ctx, cmd: &EntryCmd) -> Result<Reply> {
                 technique_ids: (!techniques.is_empty()).then(|| techniques.clone()),
             };
             ctx.write(|case| {
-                let e = oxl_engine::new_entry(case, &edit, &ctx.actor, None)?;
+                let e = oxl_engine::new_entry(case, &edit, &ctx.actor, reason.reason.as_deref())?;
                 Ok(one_reply(entry_parts(&e)))
             })
         }
@@ -204,6 +216,7 @@ pub fn entry(ctx: &Ctx, cmd: &EntryCmd) -> Result<Reply> {
             tactic,
             techniques,
             clear_techniques,
+            reason,
         } => {
             let edit = EntryEdit {
                 title: title.clone(),
@@ -216,31 +229,36 @@ pub fn entry(ctx: &Ctx, cmd: &EntryCmd) -> Result<Reply> {
                     (!techniques.is_empty()).then(|| techniques.clone())
                 },
             };
-            ctx.write(
-                |case| match oxl_engine::edit_entry(case, *id, &edit, &ctx.actor, None)? {
+            ctx.write(|case| {
+                match oxl_engine::edit_entry(
+                    case,
+                    *id,
+                    &edit,
+                    &ctx.actor,
+                    reason.reason.as_deref(),
+                )? {
                     Outcome::Applied(e) => Ok(one_reply(entry_parts(&e))),
                     Outcome::Proposed(p) => Ok(proposed_reply(&p)),
-                },
-            )
+                }
+            })
         }
         EntryCmd::Status { id, status } => ctx.write(|case| {
             let e = oxl_engine::set_entry_status(case, *id, entry_status(*status), &ctx.actor)?;
             Ok(one_reply(entry_parts(&e)))
         }),
-        EntryCmd::Delete { id } => {
-            ctx.write(
-                |case| match oxl_engine::delete_entry(case, *id, &ctx.actor, None)? {
-                    Outcome::Applied(()) => {
-                        Ok(Reply::new(json!({"id": id, "shown": format!("E-{id}")})))
-                    }
-                    Outcome::Proposed(p) => Ok(proposed_reply(&p)),
-                },
-            )
-        }
-        EntryCmd::Promote(rows) => {
+        EntryCmd::Delete { id, reason } => ctx.write(|case| {
+            match oxl_engine::delete_entry(case, *id, &ctx.actor, reason.reason.as_deref())? {
+                Outcome::Applied(()) => {
+                    Ok(Reply::new(json!({"id": id, "shown": format!("E-{id}")})))
+                }
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
+        }),
+        EntryCmd::Promote { rows, reason } => {
             let rows = parse_rows(&rows.rows)?;
             ctx.write(|case| {
-                let outcomes = oxl_engine::promote_rows(case, &rows, &ctx.actor, None)?;
+                let outcomes =
+                    oxl_engine::promote_rows(case, &rows, &ctx.actor, reason.reason.as_deref())?;
                 let made = outcomes.iter().filter(|o| o.created).count();
                 let done = outcomes.iter().filter(|o| o.entry_id.is_some()).count();
                 Ok(Reply::new(json!({
@@ -251,23 +269,27 @@ pub fn entry(ctx: &Ctx, cmd: &EntryCmd) -> Result<Reply> {
                 })))
             })
         }
-        EntryCmd::Attach { id, rows } => {
+        EntryCmd::Attach { id, rows, reason } => {
             let rows = parse_rows(&rows.rows)?;
-            ctx.write(
-                |case| match oxl_engine::attach_rows(case, *id, &rows, &ctx.actor, None)? {
+            ctx.write(|case| {
+                match oxl_engine::attach_rows(
+                    case,
+                    *id,
+                    &rows,
+                    &ctx.actor,
+                    reason.reason.as_deref(),
+                )? {
                     Outcome::Applied(outcomes) => Ok(outcomes_reply(outcomes)),
                     Outcome::Proposed(p) => Ok(proposed_reply(&p)),
-                },
-            )
+                }
+            })
         }
-        EntryCmd::Detach { id, row } => {
-            ctx.write(
-                |case| match oxl_engine::detach_row(case, *id, *row, &ctx.actor, None)? {
-                    Outcome::Applied(()) => Ok(Reply::new(json!({"entry": id, "row_id": row}))),
-                    Outcome::Proposed(p) => Ok(proposed_reply(&p)),
-                },
-            )
-        }
+        EntryCmd::Detach { id, row, reason } => ctx.write(|case| {
+            match oxl_engine::detach_row(case, *id, *row, &ctx.actor, reason.reason.as_deref())? {
+                Outcome::Applied(()) => Ok(Reply::new(json!({"entry": id, "row_id": row}))),
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
+        }),
     }
 }
 
@@ -347,24 +369,36 @@ fn show_record(ctx: &Ctx, kind: RecordKind, id: i64, page: &PageArgs) -> Result<
     })
 }
 
-fn delete_record(ctx: &Ctx, kind: RecordKind, id: i64) -> Result<Reply> {
-    ctx.write(
-        |case| match oxl_engine::delete_record(case, kind, id, &ctx.actor, None)? {
+fn delete_record(ctx: &Ctx, kind: RecordKind, id: i64, reason: &ReasonArg) -> Result<Reply> {
+    ctx.write(|case| {
+        match oxl_engine::delete_record(case, kind, id, &ctx.actor, reason.reason.as_deref())? {
             Outcome::Applied(()) => Ok(Reply::new(
                 json!({"id": id, "shown": kind.prefix().to_string() + "-" + &id.to_string()}),
             )),
             Outcome::Proposed(p) => Ok(proposed_reply(&p)),
-        },
-    )
+        }
+    })
 }
 
-fn merge_records(ctx: &Ctx, kind: RecordKind, from: i64, into: i64) -> Result<Reply> {
-    ctx.write(
-        |case| match oxl_engine::merge_records(case, kind, from, into, &ctx.actor, None)? {
+fn merge_records(
+    ctx: &Ctx,
+    kind: RecordKind,
+    (from, into): (i64, i64),
+    reason: &ReasonArg,
+) -> Result<Reply> {
+    ctx.write(|case| {
+        match oxl_engine::merge_records(
+            case,
+            kind,
+            from,
+            into,
+            &ctx.actor,
+            reason.reason.as_deref(),
+        )? {
             Outcome::Applied(()) => Ok(Reply::new(json!({"from": from, "into": into}))),
             Outcome::Proposed(p) => Ok(proposed_reply(&p)),
-        },
-    )
+        }
+    })
 }
 
 fn status_record(ctx: &Ctx, kind: RecordKind, id: i64, status: RecordStatusArg) -> Result<Reply> {
@@ -390,25 +424,31 @@ pub fn host(ctx: &Ctx, cmd: &HostCmd) -> Result<Reply> {
             Ok(list_reply("hosts", items, list.truncated))
         }),
         HostCmd::Show { id, page } => show_record(ctx, kind, *id, page),
-        HostCmd::Add { name, role, note } => {
+        HostCmd::Add {
+            name,
+            role,
+            note,
+            reason,
+        } => {
             let spec = HostSpec {
                 id: None,
                 name: name.clone(),
                 role: role.clone().unwrap_or_default(),
                 note: text_opt(note.as_ref())?.unwrap_or_default(),
             };
-            ctx.write(
-                |case| match oxl_engine::upsert_host(case, &spec, &ctx.actor, None)? {
+            ctx.write(|case| {
+                match oxl_engine::upsert_host(case, &spec, &ctx.actor, reason.reason.as_deref())? {
                     Outcome::Applied(h) => Ok(one_reply(record_parts(&h, kind, HOST_TEXT))),
                     Outcome::Proposed(p) => Ok(proposed_reply(&p)),
-                },
-            )
+                }
+            })
         }
         HostCmd::Edit {
             id,
             name,
             role,
             note,
+            reason,
         } => {
             let note = text_opt(note.as_ref())?;
             ctx.write(|case| {
@@ -419,14 +459,14 @@ pub fn host(ctx: &Ctx, cmd: &HostCmd) -> Result<Reply> {
                     role: role.clone().unwrap_or(old.role),
                     note: note.unwrap_or(old.note),
                 };
-                match oxl_engine::upsert_host(case, &spec, &ctx.actor, None)? {
+                match oxl_engine::upsert_host(case, &spec, &ctx.actor, reason.reason.as_deref())? {
                     Outcome::Applied(h) => Ok(one_reply(record_parts(&h, kind, HOST_TEXT))),
                     Outcome::Proposed(p) => Ok(proposed_reply(&p)),
                 }
             })
         }
-        HostCmd::Delete { id } => delete_record(ctx, kind, *id),
-        HostCmd::Merge { from, into } => merge_records(ctx, kind, *from, *into),
+        HostCmd::Delete { id, reason } => delete_record(ctx, kind, *id, reason),
+        HostCmd::Merge { from, into, reason } => merge_records(ctx, kind, (*from, *into), reason),
         HostCmd::Status { id, status } => status_record(ctx, kind, *id, *status),
     }
 }
@@ -451,6 +491,7 @@ pub fn account(ctx: &Ctx, cmd: &AccountCmd) -> Result<Reply> {
             description,
             privilege,
             note,
+            reason,
         } => {
             let spec = AccountSpec {
                 id: None,
@@ -465,12 +506,13 @@ pub fn account(ctx: &Ctx, cmd: &AccountCmd) -> Result<Reply> {
                     .unwrap_or_default(),
                 note: text_opt(note.as_ref())?.unwrap_or_default(),
             };
-            ctx.write(
-                |case| match oxl_engine::upsert_account(case, &spec, &ctx.actor, None)? {
+            ctx.write(|case| {
+                match oxl_engine::upsert_account(case, &spec, &ctx.actor, reason.reason.as_deref())?
+                {
                     Outcome::Applied(a) => Ok(one_reply(record_parts(&a, kind, ACCOUNT_TEXT))),
                     Outcome::Proposed(p) => Ok(proposed_reply(&p)),
-                },
-            )
+                }
+            })
         }
         AccountCmd::Edit {
             id,
@@ -480,6 +522,7 @@ pub fn account(ctx: &Ctx, cmd: &AccountCmd) -> Result<Reply> {
             description,
             privilege,
             note,
+            reason,
         } => {
             let description = text_opt(description.as_ref())?;
             let note = text_opt(note.as_ref())?;
@@ -495,14 +538,17 @@ pub fn account(ctx: &Ctx, cmd: &AccountCmd) -> Result<Reply> {
                     privilege: privilege.unwrap_or(old.privilege),
                     note: note.unwrap_or(old.note),
                 };
-                match oxl_engine::upsert_account(case, &spec, &ctx.actor, None)? {
+                match oxl_engine::upsert_account(case, &spec, &ctx.actor, reason.reason.as_deref())?
+                {
                     Outcome::Applied(a) => Ok(one_reply(record_parts(&a, kind, ACCOUNT_TEXT))),
                     Outcome::Proposed(p) => Ok(proposed_reply(&p)),
                 }
             })
         }
-        AccountCmd::Delete { id } => delete_record(ctx, kind, *id),
-        AccountCmd::Merge { from, into } => merge_records(ctx, kind, *from, *into),
+        AccountCmd::Delete { id, reason } => delete_record(ctx, kind, *id, reason),
+        AccountCmd::Merge { from, into, reason } => {
+            merge_records(ctx, kind, (*from, *into), reason)
+        }
         AccountCmd::Status { id, status } => status_record(ctx, kind, *id, *status),
         AccountCmd::Logons { id } => logons(ctx, *id),
     }
@@ -540,6 +586,7 @@ pub fn ioc(ctx: &Ctx, cmd: &IocCmd) -> Result<Reply> {
             tool,
             attack_ids,
             note,
+            reason,
         } => {
             let spec = IocSpec {
                 id: None,
@@ -549,12 +596,12 @@ pub fn ioc(ctx: &Ctx, cmd: &IocCmd) -> Result<Reply> {
                 attack_ids: attack_ids.clone(),
                 note: text_opt(note.as_ref())?.unwrap_or_default(),
             };
-            ctx.write(
-                |case| match oxl_engine::upsert_ioc(case, &spec, &ctx.actor, None)? {
+            ctx.write(|case| {
+                match oxl_engine::upsert_ioc(case, &spec, &ctx.actor, reason.reason.as_deref())? {
                     Outcome::Applied(i) => Ok(one_reply(record_parts(&i, kind, IOC_TEXT))),
                     Outcome::Proposed(p) => Ok(proposed_reply(&p)),
-                },
-            )
+                }
+            })
         }
         IocCmd::Edit {
             id,
@@ -564,6 +611,7 @@ pub fn ioc(ctx: &Ctx, cmd: &IocCmd) -> Result<Reply> {
             attack_ids,
             clear_attack_ids,
             note,
+            reason,
         } => {
             let note = text_opt(note.as_ref())?;
             let ioc_type = ioc_type.as_deref().map(IocType::parse).transpose()?;
@@ -583,14 +631,14 @@ pub fn ioc(ctx: &Ctx, cmd: &IocCmd) -> Result<Reply> {
                     },
                     note: note.unwrap_or(old.note),
                 };
-                match oxl_engine::upsert_ioc(case, &spec, &ctx.actor, None)? {
+                match oxl_engine::upsert_ioc(case, &spec, &ctx.actor, reason.reason.as_deref())? {
                     Outcome::Applied(i) => Ok(one_reply(record_parts(&i, kind, IOC_TEXT))),
                     Outcome::Proposed(p) => Ok(proposed_reply(&p)),
                 }
             })
         }
-        IocCmd::Delete { id } => delete_record(ctx, kind, *id),
-        IocCmd::Merge { from, into } => merge_records(ctx, kind, *from, *into),
+        IocCmd::Delete { id, reason } => delete_record(ctx, kind, *id, reason),
+        IocCmd::Merge { from, into, reason } => merge_records(ctx, kind, (*from, *into), reason),
         IocCmd::Status { id, status } => status_record(ctx, kind, *id, *status),
         IocCmd::Sightings { id } => sightings(ctx, *id),
     }
@@ -603,14 +651,33 @@ pub fn link(ctx: &Ctx, cmd: &LinkCmd) -> Result<Reply> {
         LinkCmd::Add(a) => (a, true),
         LinkCmd::Remove(a) => (a, false),
     };
-    let LinkArgs { entry, kind, id } = args;
+    let LinkArgs {
+        entry,
+        kind,
+        id,
+        reason,
+    } = args;
     let kind = RecordKind::parse(kind)?;
     let record = record_id_of(kind, id)?;
     ctx.write(|case| {
         let outcome = if adding {
-            oxl_engine::link(case, *entry, kind, record, &ctx.actor, None)?
+            oxl_engine::link(
+                case,
+                *entry,
+                kind,
+                record,
+                &ctx.actor,
+                reason.reason.as_deref(),
+            )?
         } else {
-            oxl_engine::unlink(case, *entry, kind, record, &ctx.actor, None)?
+            oxl_engine::unlink(
+                case,
+                *entry,
+                kind,
+                record,
+                &ctx.actor,
+                reason.reason.as_deref(),
+            )?
         };
         if let Outcome::Proposed(p) = outcome {
             return Ok(proposed_reply(&p));

@@ -4,3 +4,7 @@
 # The starter notebook queries are compiled in with include_str!, so their
 # bytes must not depend on the checkout's line-ending settings.
 oxidelens/crates/oxl-engine/src/notebook/starter/*.sql text eol=lf
+
+# The skill is compiled in with include_str! and installed byte for byte, so
+# its bytes must not depend on the checkout's line-ending settings.
+oxidelens/skills/**/*.md text eol=lf

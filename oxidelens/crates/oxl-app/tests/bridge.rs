@@ -363,6 +363,9 @@ fn every_ownership_outcome_matches() {
         ),
         // The analyst's notebook query cannot be renamed.
         (vec!["notebook", "edit", "case:1", "--title", "x"], 4),
+        // Deciding a review item is the analyst's, and the same refusal
+        // either way (ruling R-P4, rule 5).
+        (vec!["review", "accept", "entry:E-2"], 4),
     ];
     // Every S6 change to what the analyst owns whose command exists: a
     // proposal, exit 0, of its kind.
