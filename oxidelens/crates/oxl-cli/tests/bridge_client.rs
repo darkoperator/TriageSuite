@@ -85,12 +85,16 @@ fn fake_bridge(answer: Vec<(u8, Vec<u8>)>) -> (u16, mpsc::Receiver<Request>) {
         let (stream, _) = listener.accept().unwrap();
         let mut r = BufReader::new(stream.try_clone().unwrap());
         let req = read_request(&mut r, TOKEN).unwrap();
+        tx.send(req).unwrap();
+        // A client that stopped reading (its own write failed) closes the
+        // connection; the rest of the answer then has nobody to go to.
         let mut w = stream;
         for (kind, bytes) in answer {
-            write_frame(&mut w, kind, &bytes).unwrap();
+            if write_frame(&mut w, kind, &bytes).is_err() {
+                return;
+            }
         }
-        w.flush().unwrap();
-        tx.send(req).unwrap();
+        let _ = w.flush();
     });
     (port, rx)
 }
@@ -729,4 +733,70 @@ fn a_held_query_is_stopped_by_the_app_cancel_flag() {
         let message = common::inner(&v["error"]["untrusted"])["message"].to_string();
         assert!(message.contains("cancelled"), "{message}");
     }
+}
+
+/// A stdout that fails with `NotConnected`, the error kind a refused connect
+/// also has.
+struct NotConnectedOut;
+impl Write for NotConnectedOut {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::NotConnected.into())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The app answered and this process could not write the answer out: an
+/// error, and never a second, direct run of the command, whatever error
+/// kind the local writer gave (review F5). Run in process, with this test
+/// binary's own discovery home: the other tests here pass theirs to the
+/// binary they start, or never read one.
+#[test]
+fn a_local_write_failure_never_runs_the_command_again() {
+    let home = Home::new();
+    let work = tempfile::tempdir().unwrap();
+    let case = real_case(work.path());
+    let (port, rx) = fake_bridge(ok_answer());
+    home.publish(&case, port, std::process::id());
+    let saved = std::env::var_os("LOCALAPPDATA");
+    std::env::set_var("LOCALAPPDATA", home.root.path());
+    std::env::set_var("OXIDELENS_BRIDGE_DIR", home.dir());
+
+    let argv = [
+        "oxidelens",
+        "--json",
+        "--case",
+        case.to_str().unwrap(),
+        "--as",
+        "analyst:tester",
+        "entry",
+        "add",
+        "--title",
+        "forwarded once",
+    ];
+    let mut err = Vec::new();
+    let code = oxl_cli::run_or_forward(argv.iter().map(Into::into), &mut NotConnectedOut, &mut err);
+    std::env::remove_var("OXIDELENS_BRIDGE_DIR");
+    match saved {
+        Some(v) => std::env::set_var("LOCALAPPDATA", v),
+        None => std::env::remove_var("LOCALAPPDATA"),
+    }
+    let req = rx.recv().unwrap();
+    assert_eq!(
+        &req.args[req.args.len() - 4..],
+        ["entry", "add", "--title", "forwarded once"]
+    );
+    assert_eq!(code, 10, "exit 10, the code of io");
+    let err = String::from_utf8_lossy(&err);
+    assert!(
+        err.contains("the app's answer could not be written here"),
+        "{err}"
+    );
+    assert!(!err.contains(STALE_NOTE), "{err}");
+    // Had the command run direct after the app's answer, the entry would be
+    // in the case now.
+    let (code, v) = common::ox(&["--case", case.to_str().unwrap(), "entry", "list"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["count"], 0, "the command ran again: {v}");
 }

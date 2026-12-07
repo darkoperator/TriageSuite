@@ -8,7 +8,7 @@ mod cmd;
 pub mod envelope;
 
 use args::Cli;
-use bridge::Route;
+use bridge::{ForwardError, Route};
 use clap::error::ErrorKind;
 use clap::{ArgMatches, CommandFactory, FromArgMatches};
 use oxl_engine::EngineError;
@@ -130,23 +130,20 @@ pub fn run_or_forward(
     let answered = counted.written;
     match sent {
         Ok(code) => i32::from(code),
-        Err(e) if e.kind() == io::ErrorKind::NotConnected => direct(args, out, err, true),
+        // Nothing was sent: the app is gone, and the command runs here.
+        Err(ForwardError::NotConnected(_)) => direct(args, out, err, true),
         // The answer reached this process and could not be written out: the
         // app ran the command, and its stdout or stderr is what failed, so
         // there is nowhere better to say so than stderr.
-        Err(e) if bridge::LocalWrite::is(&e) => {
-            let _ = writeln!(
-                err,
-                "error: {}",
-                e.get_ref().map_or(e.to_string(), |i| i.to_string())
-            );
-            envelope::exit_code(&EngineError::Io(e))
+        Err(e @ ForwardError::LocalWrite(_)) => {
+            let _ = writeln!(err, "error: {e}");
+            envelope::exit_code(&EngineError::Io(io::Error::other(e.to_string())))
         }
         // The port took the connection and gave no whole answer: the app
         // failed mid-request, or another program holds the port now. The
         // app may have run the command, so it is never run again here
         // (ruling R7-1). Exit 10, the code of `io`.
-        Err(e) => {
+        Err(ForwardError::Bridge(e)) => {
             let file = bridge::discovery_dir()
                 .map(|d| d.join(bridge::DISCOVERY_FILE).display().to_string())
                 .unwrap_or_else(|| bridge::DISCOVERY_FILE.to_string());

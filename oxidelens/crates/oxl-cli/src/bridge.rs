@@ -424,15 +424,24 @@ fn read_discovery_file(path: &Path) -> io::Result<Option<Discovery>> {
 /// that is not this one's is put back, unless a newer one has taken its
 /// place since, which then stands and the old one is dropped.
 pub fn remove_discovery(dir: &Path, d: &Discovery) -> io::Result<()> {
-    remove_discovery_between(dir, d, &mut || {})
+    remove_discovery_between(
+        dir,
+        d,
+        &mut || {},
+        |from, to| std::fs::hard_link(from, to),
+        copy_new,
+    )
 }
 
-/// `remove_discovery`, calling `between` once the file is set aside, for a
-/// test to write a newer file there.
+/// `remove_discovery`, calling `between` once the file is set aside (for a
+/// test to write a newer file there), and putting another owner's file back
+/// with `link`, else `copy`: neither may ever replace an existing file.
 fn remove_discovery_between(
     dir: &Path,
     d: &Discovery,
     between: &mut dyn FnMut(),
+    link: fn(&Path, &Path) -> io::Result<()>,
+    copy: fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
     let live = dir.join(DISCOVERY_FILE);
     let mut suffix = [0u8; 8];
@@ -454,15 +463,35 @@ fn remove_discovery_between(
     if ours {
         return std::fs::remove_file(&aside);
     }
-    // Another owner's file (or a damaged one, which is nobody's to remove):
-    // back in place, unless a newer file is there now. A hard link is made
-    // only where nothing is, so it never covers that newer file.
-    match std::fs::hard_link(&aside, &live) {
+    // Another owner's file (or a damaged one, which is nobody's to remove)
+    // goes back only where nothing is: never over a newer file published
+    // meanwhile, which then stands. Both ways of putting it back refuse an
+    // existing target in the same step that creates it.
+    let restored = match link(&aside, &live) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => copy(&aside, &live),
+        other => other,
+    };
+    match restored {
         Ok(()) => std::fs::remove_file(&aside),
+        // A newer file stands; the old one it replaced is dropped.
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => std::fs::remove_file(&aside),
-        Err(_) if !live.exists() => std::fs::rename(&aside, &live),
-        Err(_) => std::fs::remove_file(&aside),
+        // Neither way could put it back: it is left set aside, whole, and
+        // the caller hears why. Nothing at `bridge.json` is touched.
+        Err(e) => Err(e),
     }
+}
+
+/// `from`'s bytes to `to`, which is created here and must not exist.
+fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+    let bytes = std::fs::read(from)?;
+    let mut f = private_file(to)?;
+    let written = f.write_all(&bytes).and_then(|()| f.sync_all());
+    if written.is_err() {
+        drop(f);
+        // The file made here is only part of the copy: nobody else's.
+        let _ = std::fs::remove_file(to);
+    }
+    written
 }
 
 #[cfg(unix)]
@@ -521,60 +550,55 @@ pub fn answer_timeout(env: &BTreeMap<String, String>) -> Duration {
     Duration::from_secs(read) + WRITE_WAIT + Duration::from_secs(30)
 }
 
+/// Why a forwarded command has no exit code from the app. Only
+/// `NotConnected` lets the command run direct: it is decided by the connect
+/// alone, before anything was sent, never by an error kind a later step
+/// could also produce.
+#[derive(Debug)]
+pub enum ForwardError {
+    /// No connection within [`CONNECT_WAIT`]: the app is gone, and nothing
+    /// was sent.
+    NotConnected(io::Error),
+    /// After the connection was made, the bridge failed: no whole answer.
+    /// The app may have run the command.
+    Bridge(io::Error),
+    /// The answer could not be written to this process's stdout or stderr.
+    /// The app ran the command.
+    LocalWrite(io::Error),
+}
+
+impl std::fmt::Display for ForwardError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ForwardError::NotConnected(e) => write!(f, "the app's bridge is not reachable: {e}"),
+            ForwardError::Bridge(e) => write!(f, "{e}"),
+            ForwardError::LocalWrite(e) => {
+                write!(f, "the app's answer could not be written here: {e}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ForwardError {}
+
 /// Send `req` to the bridge `d` names and copy its answer into `out` and
-/// `err`; the exit code it ends with.
-///
-/// A connection that cannot be made within [`CONNECT_WAIT`] is
-/// `NotConnected`, and only that: the app is gone and the command may run
-/// direct. Every error after the connection is made is some other kind,
-/// since the app may have run the command by then. A failure to write the
-/// answer to `out` or `err` is an error too ([`LocalWrite::is`]), never a
-/// success code.
+/// `err`; the exit code it ends with, or why there is none
+/// ([`ForwardError`]). A failure to write the answer to `out` or `err` is
+/// an error, never the app's code.
 pub fn forward(
     d: &Discovery,
     req: &Request,
     out: &mut dyn Write,
     err: &mut dyn Write,
-) -> io::Result<u8> {
-    let stream = connect(d)?;
-    exchange(stream, &d.token, req, out, err).map_err(|e| {
-        if e.kind() == io::ErrorKind::NotConnected && !LocalWrite::is(&e) {
-            io::Error::new(io::ErrorKind::ConnectionAborted, e)
-        } else {
-            e
-        }
-    })
+) -> Result<u8, ForwardError> {
+    let stream = connect(d).map_err(ForwardError::NotConnected)?;
+    exchange(stream, &d.token, req, out, err)
 }
 
-/// The error of a write to this process's own stdout or stderr while it
-/// passes the app's answer on, told apart from a failure of the bridge.
-#[derive(Debug)]
-pub struct LocalWrite(pub io::Error);
-
-impl LocalWrite {
-    fn wrap(e: io::Error) -> io::Error {
-        io::Error::new(e.kind(), LocalWrite(e))
-    }
-
-    /// Whether `e`, from `forward`, is a failed local write.
-    pub fn is(e: &io::Error) -> bool {
-        e.get_ref().is_some_and(|inner| inner.is::<LocalWrite>())
-    }
-}
-
-impl std::fmt::Display for LocalWrite {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "the app's answer could not be written here: {}", self.0)
-    }
-}
-
-impl std::error::Error for LocalWrite {}
-
-/// A connection to the app's port on this machine, or `NotConnected`.
+/// A connection to the app's port on this machine, within [`CONNECT_WAIT`].
 fn connect(d: &Discovery) -> io::Result<TcpStream> {
     let addr = SocketAddr::from(([127, 0, 0, 1], d.port));
     TcpStream::connect_timeout(&addr, CONNECT_WAIT)
-        .map_err(|e| io::Error::new(io::ErrorKind::NotConnected, e))
 }
 
 fn exchange(
@@ -583,38 +607,41 @@ fn exchange(
     req: &Request,
     out: &mut dyn Write,
     err: &mut dyn Write,
-) -> io::Result<u8> {
+) -> Result<u8, ForwardError> {
+    let bridge = ForwardError::Bridge;
     // Small writes either way; a failure to set it changes only latency.
     let _ = stream.set_nodelay(true);
-    stream.set_read_timeout(Some(answer_timeout(&req.env)))?;
-    stream.set_write_timeout(Some(WRITE_WAIT))?;
+    stream
+        .set_read_timeout(Some(answer_timeout(&req.env)))
+        .map_err(bridge)?;
+    stream.set_write_timeout(Some(WRITE_WAIT)).map_err(bridge)?;
     let mut w = &stream;
-    write_request(&mut w, token, req)?;
+    write_request(&mut w, token, req).map_err(bridge)?;
     let mut r = io::BufReader::new(&stream);
     loop {
-        match read_frame(&mut r)? {
+        match read_frame(&mut r).map_err(bridge)? {
             // An answer that could not be passed on is not delivered, whatever
             // code the app ends it with.
             Some((OUT, bytes)) => out
                 .write_all(&bytes)
                 .and_then(|()| out.flush())
-                .map_err(LocalWrite::wrap)?,
+                .map_err(ForwardError::LocalWrite)?,
             Some((ERR, bytes)) => err
                 .write_all(&bytes)
                 .and_then(|()| err.flush())
-                .map_err(LocalWrite::wrap)?,
+                .map_err(ForwardError::LocalWrite)?,
             Some((EXIT, bytes)) if bytes.len() == 1 => return Ok(bytes[0]),
             Some(_) => {
-                return Err(io::Error::new(
+                return Err(bridge(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "the app's answer holds a frame this client does not know",
-                ))
+                )))
             }
             None => {
-                return Err(io::Error::new(
+                return Err(bridge(io::Error::new(
                     io::ErrorKind::ConnectionAborted,
                     "the app closed the connection without an answer",
-                ))
+                )))
             }
         }
     }
@@ -1050,39 +1077,83 @@ mod tests {
         n
     }
 
-    /// Another owner's file, set aside, and a newer file written meanwhile:
-    /// the newer file stands and the old one is dropped, never put over it.
-    #[test]
-    fn a_newer_file_written_during_a_removal_stands() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        let (old, newer, mine) = (
-            sample(&"a".repeat(64), 1),
-            sample(&"b".repeat(64), 2),
-            sample(&"c".repeat(64), 3),
-        );
-        write_discovery(dir, &old).unwrap();
-        remove_discovery_between(dir, &mine, &mut || write_discovery(dir, &newer).unwrap())
-            .unwrap();
-        assert_eq!(read_discovery(dir).unwrap(), Some(newer.clone()));
-        assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
-
-        // This owner's own file, with a newer one written meanwhile: its own
-        // file is removed, the newer one is untouched.
-        remove_discovery_between(dir, &newer, &mut || write_discovery(dir, &old).unwrap()).unwrap();
-        assert_eq!(read_discovery(dir).unwrap(), Some(old.clone()));
-        assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
-
-        // Nothing written meanwhile: another owner's file is put back.
-        remove_discovery_between(dir, &mine, &mut || {}).unwrap();
-        assert_eq!(read_discovery(dir).unwrap(), Some(old));
-        assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
+    fn hard_link(from: &Path, to: &Path) -> io::Result<()> {
+        std::fs::hard_link(from, to)
     }
 
-    struct Broken;
-    impl Write for Broken {
+    /// A filesystem without hard links: the restore falls back to a copy.
+    fn no_link(_: &Path, _: &Path) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "no hard links here",
+        ))
+    }
+
+    /// Another owner's file, set aside, and a newer file written meanwhile:
+    /// the newer file stands and the old one is dropped, never put over it.
+    /// Run with the hard link and with the copy that stands in for it.
+    #[test]
+    fn a_newer_file_written_during_a_removal_stands() {
+        for link in [hard_link as fn(&Path, &Path) -> io::Result<()>, no_link] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path();
+            let (old, newer, mine) = (
+                sample(&"a".repeat(64), 1),
+                sample(&"b".repeat(64), 2),
+                sample(&"c".repeat(64), 3),
+            );
+            write_discovery(dir, &old).unwrap();
+            let mut publish = || write_discovery(dir, &newer).unwrap();
+            remove_discovery_between(dir, &mine, &mut publish, link, copy_new).unwrap();
+            assert_eq!(read_discovery(dir).unwrap(), Some(newer.clone()));
+            assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
+
+            // This owner's own file, with a newer one written meanwhile: its
+            // own file is removed, the newer one is untouched.
+            let mut publish = || write_discovery(dir, &old).unwrap();
+            remove_discovery_between(dir, &newer, &mut publish, link, copy_new).unwrap();
+            assert_eq!(read_discovery(dir).unwrap(), Some(old.clone()));
+            assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
+
+            // Nothing written meanwhile: another owner's file is put back,
+            // byte for byte.
+            let before = std::fs::read(dir.join(DISCOVERY_FILE)).unwrap();
+            remove_discovery_between(dir, &mine, &mut || {}, link, copy_new).unwrap();
+            assert_eq!(std::fs::read(dir.join(DISCOVERY_FILE)).unwrap(), before);
+            assert_eq!(names(dir), vec![DISCOVERY_FILE.to_string()]);
+        }
+    }
+
+    /// When neither way can put another owner's file back, nothing is
+    /// replaced and nothing is lost: the file stays set aside, whole, no
+    /// `bridge.json` is made, and the error is returned.
+    #[test]
+    fn a_file_that_cannot_be_put_back_is_left_aside_and_reported() {
+        fn no_copy(_: &Path, _: &Path) -> io::Result<()> {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "no copy here",
+            ))
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        write_discovery(dir, &sample(&"a".repeat(64), 1)).unwrap();
+        let before = std::fs::read(dir.join(DISCOVERY_FILE)).unwrap();
+        let mine = sample(&"c".repeat(64), 3);
+        let e = remove_discovery_between(dir, &mine, &mut || {}, no_link, no_copy).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert!(!dir.join(DISCOVERY_FILE).exists());
+        let aside = names(dir);
+        assert_eq!(aside.len(), 1, "{aside:?}");
+        assert!(aside[0].starts_with(".bridge.json.removing."), "{aside:?}");
+        assert_eq!(std::fs::read(dir.join(&aside[0])).unwrap(), before);
+    }
+
+    /// A writer that fails with `kind`.
+    struct Failing(io::ErrorKind);
+    impl Write for Failing {
         fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-            Err(io::ErrorKind::BrokenPipe.into())
+            Err(self.0.into())
         }
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
@@ -1108,7 +1179,8 @@ mod tests {
     }
 
     /// An answer this process could not pass on is not a success, whatever
-    /// code the app gave it (review F5).
+    /// code the app gave it, and never the connect's failure, whatever
+    /// error kind the local writer gave (review F5).
     #[test]
     fn a_failed_local_write_is_an_error_not_the_apps_code() {
         let req = Request {
@@ -1117,48 +1189,21 @@ mod tests {
             cwd: std::env::temp_dir(),
             env: BTreeMap::new(),
         };
-        let d = answering(vec![
-            (
-                OUT,
-                b"answer
-"
-                .to_vec(),
-            ),
-            (EXIT, vec![0]),
-        ]);
-        let e = forward(&d, &req, &mut Broken, &mut Vec::new()).unwrap_err();
-        assert!(LocalWrite::is(&e), "{e}");
-        assert_ne!(e.kind(), io::ErrorKind::NotConnected);
+        for kind in [io::ErrorKind::BrokenPipe, io::ErrorKind::NotConnected] {
+            let d = answering(vec![(OUT, b"answer\n".to_vec()), (EXIT, vec![0])]);
+            let e = forward(&d, &req, &mut Failing(kind), &mut Vec::new()).unwrap_err();
+            assert!(matches!(e, ForwardError::LocalWrite(_)), "{kind:?}: {e:?}");
 
-        let d = answering(vec![
-            (
-                ERR,
-                b"note
-"
-                .to_vec(),
-            ),
-            (EXIT, vec![0]),
-        ]);
-        let e = forward(&d, &req, &mut Vec::new(), &mut Broken).unwrap_err();
-        assert!(LocalWrite::is(&e), "{e}");
+            let d = answering(vec![(ERR, b"note\n".to_vec()), (EXIT, vec![0])]);
+            let e = forward(&d, &req, &mut Vec::new(), &mut Failing(kind)).unwrap_err();
+            assert!(matches!(e, ForwardError::LocalWrite(_)), "{kind:?}: {e:?}");
+        }
 
         // The same answer to writers that work is the app's code.
-        let d = answering(vec![
-            (
-                OUT,
-                b"answer
-"
-                .to_vec(),
-            ),
-            (EXIT, vec![3]),
-        ]);
+        let d = answering(vec![(OUT, b"answer\n".to_vec()), (EXIT, vec![3])]);
         let mut out = Vec::new();
         assert_eq!(forward(&d, &req, &mut out, &mut Vec::new()).unwrap(), 3);
-        assert_eq!(
-            out,
-            b"answer
-"
-        );
+        assert_eq!(out, b"answer\n");
     }
 
     #[test]
@@ -1184,6 +1229,6 @@ mod tests {
             env: BTreeMap::new(),
         };
         let e = forward(&d, &req, &mut Vec::new(), &mut Vec::new()).unwrap_err();
-        assert_eq!(e.kind(), io::ErrorKind::NotConnected);
+        assert!(matches!(e, ForwardError::NotConnected(_)), "{e:?}");
     }
 }
