@@ -124,6 +124,18 @@ describe("the Review tab", () => {
     // In the agent colour, which only agent items use.
     expect(words).toHaveClass("agent-words");
     expect(reviewCss).toMatch(/\.agent-words\s*\{[^}]*color:\s*var\(--agent\)/);
+    // The reason's own text is drawn in the agent colour, not just its block: the stylesheet applied, with the agent
+    // and text colours set apart.
+    const sheet = document.createElement("style");
+    sheet.textContent = `:root { --agent: rgb(167, 139, 250); --text: rgb(1, 2, 3); }
+${reviewCss}`;
+    document.head.appendChild(sheet);
+    try {
+      // jsdom cascades and inherits `color` but does not substitute custom properties: the agent token, by value or by name.
+      expect(getComputedStyle(within(words).getByTestId("agent-reason")).color).toMatch(/^(rgb\(167, 139, 250\)|var\(--agent\))$/);
+    } finally {
+      sheet.remove();
+    }
     // Each item its own words.
     await select(user, "proposal:2");
     expect(within(detail()).getByRole("region", { name: "Agent's reasoning" })).toHaveTextContent("E-1's logon came from this address");
@@ -210,7 +222,21 @@ describe("keys_decide_the_selected_item", () => {
     expect(callsOf("review_accept")[0].args).toEqual({ item: { kind: "entry", id: "E-2" }, editedAfter: null });
     // The entry's own editor, reading entry 2.
     await waitFor(() => expect(callsOf("entry_get").some((c) => (c.args as { id: number }).id === 2)).toBe(true));
-    expect(within(rightPane("Accept and edit")).getByRole("textbox", { name: "Title" })).toBeInTheDocument();
+    // Focus moves with the analyst into the editor that opened.
+    const title = within(rightPane("Accept and edit")).getByRole("textbox", { name: "Title" });
+    await waitFor(() => expect(title).toHaveFocus());
+  });
+
+  it("E on a record accepts it and moves focus into its editor", async () => {
+    const user = await openReview();
+    await select(user, "record:I-1");
+    await user.keyboard("e");
+    await waitFor(() => expect(callsOf("review_accept")).toHaveLength(1));
+    expect(callsOf("review_accept")[0].args).toEqual({ item: { kind: "record", id: "I-1" }, editedAfter: null });
+    // The IOC's own editor (I-1 is IOC 1), its first field focused.
+    await waitFor(() => expect(callsOf("record_get").some((c) => (c.args as { kind: string; id: number }).kind === "ioc")).toBe(true));
+    const pane = rightPane("Accept and edit");
+    await waitFor(() => expect(pane.contains(document.activeElement) && document.activeElement?.tagName === "INPUT").toBe(true));
   });
 
   it("E on a proposal opens its editor pre-filled with after, and saving accepts with editedAfter", async () => {
@@ -222,6 +248,8 @@ describe("keys_decide_the_selected_item", () => {
     expect(callsOf("review_accept")).toHaveLength(0);
     const title = within(form).getByRole("textbox", { name: "title" });
     await waitFor(() => expect(title).toHaveValue("RDP logon on WS01 from 203.0.113.7"));
+    // Focus moves with the analyst into the editor.
+    await waitFor(() => expect(title).toHaveFocus());
     await user.clear(title);
     await user.type(title, "RDP logon on WS01 from 203.0.113.7 (svc_backup)");
     await user.click(within(form).getByRole("button", { name: "Accept with these values" }));

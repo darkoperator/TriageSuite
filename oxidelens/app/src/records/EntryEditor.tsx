@@ -107,7 +107,7 @@ function changesOf(e: Entry, f: Fields): EntryChanges | null {
 
 // ---- the editor ---------------------------------------------------------------------------------------------------------
 export default function EntryEditor({
-  entryId, slot = "editor", candidates = false, review, focusSeq = 0, onBack, backLabel = "Back to the row",
+  entryId, slot = "editor", candidates = false, review, focusSeq = 0, focusOnOpen = false, onBack, backLabel = "Back to the row",
 }: {
   entryId: number;
   /** The slot prefix its reads run on. */
@@ -118,6 +118,8 @@ export default function EntryEditor({
   review?: Review;
   /** Rises when the sheet asks the editor to take focus (Enter): the title field is focused. */
   focusSeq?: number;
+  /** Take the focus once the entry is read, as if asked when it opened (the Review tab's E opens it so). */
+  focusOnOpen?: boolean;
   onBack?: (() => void) | null;
   /** What the back button says: where it goes back to. */
   backLabel?: string;
@@ -190,7 +192,7 @@ export default function EntryEditor({
   // Enter on the sheet focuses the title: only a request made while this editor is shown (an editor opened on another
   // entry after an earlier Enter does not take the focus), served once the entry is there.
   const titleRef = useRef<HTMLInputElement>(null);
-  const servedSeq = useRef(focusSeq);
+  const servedSeq = useRef(focusOnOpen ? focusSeq - 1 : focusSeq);
   const loaded = entry !== null;
   useEffect(() => {
     if (!loaded || focusSeq === servedSeq.current) return;

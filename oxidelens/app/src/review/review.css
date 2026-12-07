@@ -23,7 +23,8 @@
 .review-meta { margin: 0; color: var(--muted); }
 .agent-words { color: var(--agent); }
 .review-reason { padding: 8px 10px; background: var(--agent-bg); border-left: 2px solid var(--agent); border-radius: 4px; }
-.review-words { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+/* The reason takes the agent colour of its block. */
+.review-words { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .review-none { color: var(--muted); }
 .review-reason .review-none { margin: 0; }
 .review-evidence, .review-diff { width: 100%; border-collapse: collapse; font: var(--cell-font); }

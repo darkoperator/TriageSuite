@@ -106,7 +106,7 @@ function TextField({ label, value, onChange, inputRef, multiline = false }: {
 
 // ---- the editor ---------------------------------------------------------------------------------------------------------
 export default function RecordEditor<R extends CaseRecord>({
-  kind, id, slot, focusSeq = 0, onDeleted, onMerged, extra,
+  kind, id, slot, focusSeq = 0, focusOnOpen = false, onDeleted, onMerged, extra,
 }: {
   kind: RecordKind;
   id: number;
@@ -114,6 +114,8 @@ export default function RecordEditor<R extends CaseRecord>({
   slot: string;
   /** Rises when the sheet asks the editor to take focus (Enter): the first field is focused. */
   focusSeq?: number;
+  /** Take the focus once the record is read, as if asked when it opened (the Review tab's E opens it so). */
+  focusOnOpen?: boolean;
   onDeleted(id: number): void;
   onMerged(into: number): void;
   extra?(record: R): ReactNode;
@@ -171,7 +173,7 @@ export default function RecordEditor<R extends CaseRecord>({
 
   // Enter on the sheet focuses the first field: only a request made while this editor is shown, once it is there.
   const firstRef = useRef<HTMLInputElement>(null);
-  const servedSeq = useRef(focusSeq);
+  const servedSeq = useRef(focusOnOpen ? focusSeq - 1 : focusSeq);
   const loaded = record !== null;
   useEffect(() => {
     if (!loaded || focusSeq === servedSeq.current) return;

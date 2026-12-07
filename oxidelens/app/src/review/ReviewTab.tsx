@@ -141,18 +141,19 @@ export default function ReviewTab({ tab, active }: TabBodyProps): ReactNode {
   const editingKey = editing === null ? null : keyOf(editing);
   const editingAcceptable = acceptLive(state, editingKey);
   const editingRefusal = state.refusal !== null && state.refusal.key === editingKey ? state.refusal.text : null;
+  // Focus moves with the analyst into the editor E opened: each editor takes it once its item is read.
   const paneNode = useMemo(() => {
     if (editing === null) {
       return <p className="pane-empty">E accepts the selected entry or record and edits it here; a proposal is edited here before it is accepted.</p>;
     }
     if (editing.kind === "entry") {
-      return <EntryEditor key={editing.id} entryId={Number(editing.id.slice(2))} slot={`${SLOT}:editor`} onBack={closeEditor} backLabel="Close" />;
+      return <EntryEditor key={editing.id} entryId={Number(editing.id.slice(2))} slot={`${SLOT}:editor`} focusOnOpen onBack={closeEditor} backLabel="Close" />;
     }
     if (editing.kind === "record") {
       const record = recordOf(editing);
       if (record === null) return null;
       return (
-        <RecordEditor key={editing.id} kind={record.kind} id={record.id} slot={`${SLOT}:editor`} onDeleted={closeEditor} onMerged={closeEditor} />
+        <RecordEditor key={editing.id} kind={record.kind} id={record.id} slot={`${SLOT}:editor`} focusOnOpen onDeleted={closeEditor} onMerged={closeEditor} />
       );
     }
     const key = keyOf(editing);
