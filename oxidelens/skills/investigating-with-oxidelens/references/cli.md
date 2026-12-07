@@ -61,10 +61,12 @@ oxidelens rows evtxtriage_events --host WS01 --filter '{"column":"EventId","op":
 oxidelens count evtxtriage_events --host SRV01 --filter '{"column":"EventId","op":"eq","value":"7045"}'
 ```
 
-`groups`: one level of grouping, with first and last time per group.
+`groups`: one level of grouping, with first and last time per group. Grouped by
+`_triage_host`, it gives each host's own span of a relation, the coverage a negative
+needs.
 
 ```
-oxidelens groups evtxtriage_events --by EventId --host WS01 --limit 50
+oxidelens groups evtxtriage_events --by _triage_host
 ```
 
 `histogram`: rows per time bucket; `untimed` counts rows whose time failed to convert.
@@ -193,7 +195,7 @@ oxidelens evidence list --entry E-4
 
 ```
 oxidelens host add --name SRV01 --role "file server" --reason "target of the RDP logon"
-oxidelens account add --name svc_backup --domain ACME --privilege service --reason "ran the renamed binary"
+oxidelens account add --name svc_backup --domain acme.local --privilege service --reason "ran the renamed binary"
 oxidelens ioc add --type sha1 --value da39a3ee5e6b4b0d3255bfef95601890afd80709 --reason "hash of the renamed binary on WS01 and SRV01"
 ```
 

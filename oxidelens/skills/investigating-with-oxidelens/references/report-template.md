@@ -14,7 +14,9 @@ Say "unknown" where the evidence cannot answer, and why.
 ## Case and coverage
 
 - Case: <case file>. Hosts: WS01, SRV01, DC01 (from `oxidelens overview`).
-- Per host: the datasets relied on, with their earliest and latest times.
+- Per host: the datasets relied on, with that host's first and last time in each,
+  from `oxidelens groups <relation> --by _triage_host` (not `overview`'s times, which
+  are across all hosts).
 - `oxidelens attention`: each check that found something, each check that did not run
   and why. State the effect on this question (for example, "the Security log on SRV01
   starts at 2026-01-05T02:30:00Z, after the window in question").
@@ -23,7 +25,8 @@ Say "unknown" where the evidence cannot answer, and why.
 
 | # | Claim | Kind | Confidence | Rows | Found by | Case items |
 |---|---|---|---|---|---|---|
-| 1 | svc_backup logged on to SRV01 over RDP from 203.0.113.7 | activity | high: event log and RDP artifacts | evtxtriage_events 5120 | `oxidelens find 203.0.113.7 --rows` | E-4, I-4 |
+| 1 | rclone ran on SRV01 at 2026-01-05T02:17:02Z | execution | high: Prefetch and a process-creation event agree | petriage_timeline 2210; evtxtriage_events 5133 | `oxidelens find rclone --mode contains --host SRV01 --rows` | E-4, I-4 |
+| 2 | svc_backup logged on to SRV01 over RDP from 203.0.113.7 | activity | single-source: event log | evtxtriage_events 5120 | `oxidelens find 203.0.113.7 --rows` | E-5 |
 
 - **Kind** is what the rows show: presence, execution, access, or activity.
 - **Confidence** is high only with two independent kinds of artifact; otherwise write
@@ -45,7 +48,7 @@ column, and its `time_semantics`, for each.
 
 | What | Searched | Hosts | Span | Integrity |
 |---|---|---|---|---|
-| The hash on DC01 | `oxidelens find <sha1>`: searched all, no_hit all | DC01 | per `overview` | no gaps reported |
+| The hash on DC01 | `oxidelens find <sha1>`: searched all, no_hit all | DC01 | DC01's own span per relation, from `groups --by _triage_host` | no gaps reported |
 
 A row here is a negative with its coverage, never a bare "did not happen".
 

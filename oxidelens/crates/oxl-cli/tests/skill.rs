@@ -364,6 +364,40 @@ const PROFILE_MARKS: &[&str] = &[
     "$home",
 ];
 
+/// The options whose value names a host or a domain. `--name` names one
+/// only in `host add` and `host edit`.
+const NAMING_OPTIONS: &[&str] = &["--host", "--domain"];
+
+/// Every value given to a host- or domain-naming option on `line` that is
+/// neither a synthetic name nor a `<placeholder>`.
+fn named_values_not_synthetic(line: &str) -> Vec<String> {
+    let names_a_host_record = line.contains("host add") || line.contains("host edit");
+    let tokens: Vec<&str> = line
+        .split(|c: char| c.is_whitespace() || c == '`')
+        .collect();
+    let mut out = Vec::new();
+    for pair in tokens.windows(2) {
+        let option = pair[0].split('=').next().unwrap_or(pair[0]);
+        let inline = pair[0].split_once('=').map(|(_, v)| v);
+        let names = NAMING_OPTIONS.contains(&option) || (names_a_host_record && option == "--name");
+        if !names {
+            continue;
+        }
+        let raw = inline.unwrap_or(pair[1]);
+        let value = raw.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';' | ')' | '('));
+        // An option named in prose (`--host`, then a comma or a code mark)
+        // carries no value.
+        if value.is_empty() || value.starts_with('-') {
+            continue;
+        }
+        let synthetic = HOSTS.contains(&value) || value == DOMAIN || value.starts_with('<');
+        if !synthetic {
+            out.push(format!("{option} {value}"));
+        }
+    }
+    out
+}
+
 #[test]
 fn the_skill_names_no_client_or_lab_identifier() {
     let mut found = Vec::new();
@@ -375,6 +409,9 @@ fn the_skill_names_no_client_or_lab_identifier() {
                 if lower.contains(mark) {
                     found.push(format!("{at}: a profile path ({mark})"));
                 }
+            }
+            for named in named_values_not_synthetic(line) {
+                found.push(format!("{at}: {named}"));
             }
             let tokens =
                 line.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')));
@@ -400,6 +437,39 @@ fn the_skill_names_no_client_or_lab_identifier() {
         }
     }
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The command that gives one host's own span of a relation. `overview`'s
+/// earliest and latest are across every host, so they never establish one
+/// host's coverage; every place the skill sets the bar for a negative names
+/// this instead.
+const PER_HOST_SPAN: &str = "oxidelens groups <relation> --by _triage_host";
+
+#[test]
+fn the_skill_takes_coverage_per_host() {
+    let texts = skill_texts();
+    let missing: Vec<&str> = [
+        "SKILL.md",
+        "references/workflow.md",
+        "references/rules.md",
+        "references/report-template.md",
+    ]
+    .into_iter()
+    .filter(|file| !normalised(&texts[*file]).contains(PER_HOST_SPAN))
+    .collect();
+    assert!(
+        missing.is_empty(),
+        "these do not name `{PER_HOST_SPAN}` for coverage: {missing:?}"
+    );
+    // The absence step itself names it, and says why overview's times do not do.
+    let workflow = normalised(&texts["references/workflow.md"]);
+    let step = workflow
+        .split("## 3. integrity before absence")
+        .nth(1)
+        .and_then(|rest| rest.split("## 4.").next())
+        .expect("workflow.md has its absence step");
+    assert!(step.contains(PER_HOST_SPAN), "{step}");
+    assert!(step.contains("across all hosts"), "{step}");
 }
 
 #[test]
@@ -446,4 +516,19 @@ fn the_scanners_catch_what_they_are_for() {
     assert!(host_like("WS01") && host_like("WIN-7F3K2Q") && host_like("FS02"));
     assert!(!host_like("T1059") && !host_like("E-12") && !host_like("UTC"));
     assert!(ipv4("10.0.0.5") && !ipv4("1.2.3"));
+    assert_eq!(
+        named_values_not_synthetic("`oxidelens account add --name x --domain CORP`"),
+        ["--domain CORP"]
+    );
+    assert_eq!(
+        named_values_not_synthetic("oxidelens host add --name FILESRV --reason r"),
+        ["--name FILESRV"]
+    );
+    assert_eq!(
+        named_values_not_synthetic("find x --host=LAB1 --host <host>"),
+        ["--host LAB1"]
+    );
+    assert!(named_values_not_synthetic("--domain acme.local --host WS01").is_empty());
+    assert!(named_values_not_synthetic("account add --name svc_backup").is_empty());
+    assert!(named_values_not_synthetic("`--host`, `--domain` and --host --rows").is_empty());
 }
