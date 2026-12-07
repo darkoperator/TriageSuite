@@ -4,6 +4,7 @@
 mod common;
 
 use common::{agent, analyst, loaded, n};
+use oxl_engine::Outcome;
 use oxl_engine::{
     attach_rows, delete_entry, detach_row, edit_entry, entries, evidence, history, load_file,
     mark_suspicious, new_entry, promote_rows, set_entry_status, set_primary_time, Case, Entry,
@@ -359,14 +360,16 @@ fn an_undated_entry_cannot_be_reviewed() {
         ..Default::default()
     };
     assert_eq!(
-        code(edit_entry(&mut case, id, &bad, &analyst())).0,
+        code(edit_entry(&mut case, id, &bad, &analyst(), None)).0,
         "invalid"
     );
     let typed = EntryEdit {
         time: Some(Some("2026-01-05T10:00:00Z".to_string())),
         ..Default::default()
     };
-    let e = edit_entry(&mut case, id, &typed, &analyst()).unwrap();
+    let e = edit_entry(&mut case, id, &typed, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(
         (e.time.as_deref(), e.time_source.as_deref(), e.needs_time),
         (Some("2026-01-05T10:00:00.000000Z"), Some("typed"), false)
@@ -388,7 +391,7 @@ fn an_undated_entry_cannot_be_reviewed() {
         ..Default::default()
     };
     assert_eq!(
-        code(edit_entry(&mut case, id, &clear, &analyst())).0,
+        code(edit_entry(&mut case, id, &clear, &analyst(), None)).0,
         "refused"
     );
     assert!(one(&case, id).time.is_some());
@@ -401,14 +404,20 @@ fn detaching_the_last_evidence_leaves_the_row_unmarked() {
     let rclone = n(&case, RCLONE_WS01);
     assert!(mark_suspicious(&mut case, &[failed], &analyst()).unwrap()[0].done);
     let id = promote(&mut case, failed, &analyst());
-    let out = attach_rows(&mut case, id, &[rclone], &analyst()).unwrap();
+    let out = attach_rows(&mut case, id, &[rclone], &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert!(out[0].done && out[0].reason.is_none(), "{out:?}");
     assert_eq!(one(&case, id).evidence_rows, 2);
 
-    detach_row(&mut case, id, rclone, &analyst()).unwrap();
+    detach_row(&mut case, id, rclone, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(state(&case, rclone), "");
     assert_eq!(state(&case, failed), "malicious");
-    detach_row(&mut case, id, failed, &analyst()).unwrap();
+    detach_row(&mut case, id, failed, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     // M removed the Suspicious mark, so nothing is left on the row.
     assert_eq!(state(&case, failed), "");
     assert!(evidence(&case, id, 1000, 0).unwrap().items.is_empty());
@@ -418,17 +427,17 @@ fn detaching_the_last_evidence_leaves_the_row_unmarked() {
     assert_eq!(e.hosts, ["WS01"]);
 
     assert_eq!(
-        code(detach_row(&mut case, id, failed, &analyst())).0,
+        code(detach_row(&mut case, id, failed, &analyst(), None)).0,
         "not_found"
     );
     assert_eq!(
-        code(detach_row(&mut case, 999_999, failed, &analyst())).0,
+        code(detach_row(&mut case, 999_999, failed, &analyst(), None)).0,
         "not_found"
     );
 }
 
 #[test]
-fn attach_links_the_host_and_refuses_an_agent_on_an_analysts_entry() {
+fn attach_links_the_host_and_an_agents_change_to_an_analysts_entry_is_a_proposal() {
     let (_d, mut case) = loaded();
     let e = new_entry(&mut case, &titled("Lateral movement"), &analyst()).unwrap();
     assert_eq!(
@@ -438,14 +447,24 @@ fn attach_links_the_host_and_refuses_an_agent_on_an_analysts_entry() {
     assert!(e.hosts.is_empty());
     let share = n(&case, SHARE_SRV01);
     let failed = n(&case, FAILED_LOGON_WS01);
-    let out = attach_rows(&mut case, e.id, &[share, failed, 999_999_999], &analyst()).unwrap();
+    let out = attach_rows(
+        &mut case,
+        e.id,
+        &[share, failed, 999_999_999],
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     assert_eq!(
         out.iter().map(|o| o.done).collect::<Vec<_>>(),
         [true, true, false]
     );
     assert_eq!(one(&case, e.id).hosts, ["SRV01", "WS01"]);
     // Attaching a row already there changes nothing.
-    let again = attach_rows(&mut case, e.id, &[share], &analyst()).unwrap();
+    let again = attach_rows(&mut case, e.id, &[share], &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert!(again[0].done, "{again:?}");
     assert!(
         again[0].reason.as_deref().unwrap().contains("already"),
@@ -454,33 +473,48 @@ fn attach_links_the_host_and_refuses_an_agent_on_an_analysts_entry() {
     assert_eq!(one(&case, e.id).evidence_rows, 2);
     assert_eq!(n(&case, "select count(*) from ox.entry_host"), 2);
 
-    // S3: an agent's change to an analyst's entry is refused naming the owner.
+    // S6: an agent's change to an analyst's entry is not applied: it is a
+    // proposal for the analyst (review_proposal.rs pins each kind).
+    let rclone = n(&case, RCLONE_WS01);
     for (what, result) in [
         (
             "attach",
-            code(attach_rows(&mut case, e.id, &[share], &agent())),
+            attach_rows(&mut case, e.id, &[rclone], &agent(), None).map(|o| o.map(|_| ())),
         ),
-        ("detach", code(detach_row(&mut case, e.id, share, &agent()))),
+        ("detach", detach_row(&mut case, e.id, share, &agent(), None)),
         (
             "edit",
-            code(edit_entry(&mut case, e.id, &titled("x"), &agent())),
+            edit_entry(&mut case, e.id, &titled("x"), &agent(), None).map(|o| o.map(|_| ())),
         ),
-        ("delete", code(delete_entry(&mut case, e.id, &agent()))),
+        ("delete", delete_entry(&mut case, e.id, &agent(), None)),
     ] {
-        assert_eq!(result.0, "refused", "{what}: {}", result.1);
-        assert!(result.1.contains("analyst:tester"), "{what}: {}", result.1);
-        assert!(result.1.contains("Review tab"), "{what}: {}", result.1);
+        assert!(
+            matches!(result, Ok(Outcome::Proposed(_))),
+            "{what}: {result:?}"
+        );
     }
+    let still = one(&case, e.id);
+    assert_eq!(
+        (still.title.as_str(), still.evidence_rows),
+        ("Lateral movement", 2)
+    );
     // An agent changes its own unreviewed entry.
     let mine = new_entry(&mut case, &titled("Agent's lead"), &agent()).unwrap();
     assert_eq!(mine.status, EntryStatus::Unreviewed);
-    assert!(attach_rows(&mut case, mine.id, &[share], &agent()).unwrap()[0].done);
+    assert!(
+        attach_rows(&mut case, mine.id, &[share], &agent(), None)
+            .and_then(Outcome::applied)
+            .unwrap()[0]
+            .done
+    );
     edit_entry(
         &mut case,
         mine.id,
         &titled("Agent's lead, edited"),
         &agent(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     // Once an analyst reviews it, it is no longer the agent's to change.
     let mine = edit_entry(
@@ -491,13 +525,15 @@ fn attach_links_the_host_and_refuses_an_agent_on_an_analysts_entry() {
             ..Default::default()
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     set_entry_status(&mut case, mine.id, EntryStatus::Reviewed, &analyst()).unwrap();
-    assert_eq!(
-        code(edit_entry(&mut case, mine.id, &titled("y"), &agent())).0,
-        "refused"
-    );
+    assert!(matches!(
+        edit_entry(&mut case, mine.id, &titled("y"), &agent(), None),
+        Ok(Outcome::Proposed(_))
+    ));
 }
 
 #[test]
@@ -508,7 +544,9 @@ fn delete_is_a_tombstone_that_drops_links() {
     let keep = promote_at(&mut case, RCLONE_WS01, &analyst());
     assert_eq!(n(&case, "select count(*) from ox.entry_host"), 2);
 
-    delete_entry(&mut case, id, &analyst()).unwrap();
+    delete_entry(&mut case, id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(all(&case).iter().map(|e| e.id).collect::<Vec<_>>(), [keep]);
     // Kept and flagged, its links gone, its evidence kept but marking nothing.
     assert_eq!(
@@ -556,13 +594,16 @@ fn delete_is_a_tombstone_that_drops_links() {
         1
     );
     // A deleted entry takes no further change, and M on its row makes a new one.
-    assert_eq!(code(delete_entry(&mut case, id, &analyst())).0, "refused");
     assert_eq!(
-        code(edit_entry(&mut case, id, &titled("x"), &analyst())).0,
+        code(delete_entry(&mut case, id, &analyst(), None)).0,
         "refused"
     );
     assert_eq!(
-        code(delete_entry(&mut case, 999_999, &analyst())).0,
+        code(edit_entry(&mut case, id, &titled("x"), &analyst(), None)).0,
+        "refused"
+    );
+    assert_eq!(
+        code(delete_entry(&mut case, 999_999, &analyst(), None)).0,
         "not_found"
     );
     let again = promote(&mut case, failed, &analyst());
@@ -605,7 +646,14 @@ fn technique_ids_are_validated() {
             technique_ids: Some(vec!["T1003".to_string(), value.to_string()]),
             ..Default::default()
         };
-        code(edit_entry(&mut case.borrow_mut(), id, &edit, &analyst())).0
+        code(edit_entry(
+            &mut case.borrow_mut(),
+            id,
+            &edit,
+            &analyst(),
+            None,
+        ))
+        .0
     };
     assert_total("record::technique_ids", &hostile, attempt);
     for value in &hostile {
@@ -618,7 +666,9 @@ fn technique_ids_are_validated() {
         technique_ids: Some(vec!["T1059".into(), "T1059.001".into(), "T1059".into()]),
         ..Default::default()
     };
-    let e = edit_entry(&mut case.borrow_mut(), id, &good, &analyst()).unwrap();
+    let e = edit_entry(&mut case.borrow_mut(), id, &good, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(e.technique_ids, ["T1059", "T1059.001"]);
 }
 
@@ -634,7 +684,7 @@ fn tactics_and_titles_are_validated() {
             ..Default::default()
         };
         assert_eq!(
-            code(edit_entry(&mut case, id, &edit, &analyst())).0,
+            code(edit_entry(&mut case, id, &edit, &analyst(), None)).0,
             "invalid",
             "{tactic:?}"
         );
@@ -661,7 +711,9 @@ fn tactics_and_titles_are_validated() {
             tactic: Some(Some(tactic.into())),
             ..Default::default()
         };
-        let e = edit_entry(&mut case, id, &edit, &analyst()).unwrap();
+        let e = edit_entry(&mut case, id, &edit, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
         assert_eq!(e.tactic.as_deref(), Some(tactic));
     }
     assert_eq!(oxl_engine::TACTICS.len(), 14);
@@ -696,16 +748,24 @@ fn every_change_writes_history() {
     assert_eq!(actions(&case, "host"), ["host_create"]);
     assert_eq!(actions(&case, "link"), ["link_add"]);
 
-    attach_rows(&mut case, id, &[rclone], &analyst()).unwrap();
-    detach_row(&mut case, id, rclone, &analyst()).unwrap();
+    attach_rows(&mut case, id, &[rclone], &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    detach_row(&mut case, id, rclone, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(
         actions(&case, "evidence"),
         ["evidence_attach", "evidence_attach", "evidence_detach"]
     );
-    edit_entry(&mut case, id, &titled("Brute force"), &analyst()).unwrap();
+    edit_entry(&mut case, id, &titled("Brute force"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     set_entry_status(&mut case, id, EntryStatus::Reviewed, &analyst()).unwrap();
     let other = new_entry(&mut case, &titled("Typed by hand"), &analyst()).unwrap();
-    delete_entry(&mut case, other.id, &analyst()).unwrap();
+    delete_entry(&mut case, other.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(
         actions(&case, "entry"),
         [
@@ -739,7 +799,7 @@ fn every_change_writes_history() {
     assert!(detach.before.is_some() && detach.after.is_none());
     // A refused change writes nothing.
     let before = n(&case, "select count(*) from ox.history");
-    let _ = edit_entry(&mut case, id, &titled(""), &analyst());
+    let _ = edit_entry(&mut case, id, &titled(""), &analyst(), None);
     let _ = set_entry_status(&mut case, id, EntryStatus::Draft, &agent());
     assert_eq!(n(&case, "select count(*) from ox.history"), before);
 }
@@ -752,7 +812,9 @@ fn evidence_is_read_a_page_at_a_time() {
     let share = n(&case, SHARE_SRV01);
     let id = promote(&mut case, failed, &analyst());
     // One attach: one attached_at, so the two rows follow by row id.
-    attach_rows(&mut case, id, &[share, rclone], &analyst()).unwrap();
+    attach_rows(&mut case, id, &[share, rclone], &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let mut later = [rclone, share];
     later.sort();
     let rows = |page: &oxl_engine::Listing<oxl_engine::Evidence>| -> Vec<i64> {
@@ -782,7 +844,9 @@ fn recheck_detects_a_changed_row() {
     let failed = n(&case, FAILED_LOGON_WS01);
     let rclone = n(&case, RCLONE_WS01);
     let id = promote(&mut case, failed, &analyst());
-    attach_rows(&mut case, id, &[rclone], &analyst()).unwrap();
+    attach_rows(&mut case, id, &[rclone], &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let standings = |case: &Case| -> Vec<(i64, EvidenceStanding)> {
         let mut out: Vec<_> = evidence(case, id, 1000, 0)
             .unwrap()
@@ -872,7 +936,9 @@ fn entries_filter_by_status_host_tactic_and_text() {
             ..Default::default()
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     let ids = |q: EntryQuery| -> Vec<i64> {
         entries(&case, &q, 100, 0)
@@ -941,7 +1007,9 @@ fn entries_filter_by_an_evidence_row() {
         .unwrap()
         .id;
     let unrelated = promote(&mut case, other, &analyst());
-    attach_rows(&mut case, second, &[row], &analyst()).unwrap();
+    attach_rows(&mut case, second, &[row], &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let ids = |case: &Case, row: i64| -> Vec<i64> {
         let q = EntryQuery {
             row: Some(row),
@@ -960,9 +1028,13 @@ fn entries_filter_by_an_evidence_row() {
     assert_eq!(both, [first, second]);
     assert_eq!(ids(&case, other), [unrelated]);
     // A detached row and a deleted entry drop out.
-    detach_row(&mut case, second, row, &analyst()).unwrap();
+    detach_row(&mut case, second, row, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(ids(&case, row), [first]);
-    delete_entry(&mut case, first, &analyst()).unwrap();
+    delete_entry(&mut case, first, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert!(ids(&case, row).is_empty());
 }
 
@@ -985,7 +1057,9 @@ fn an_undated_entry_quotes_the_written_time_whole() {
         );
         let id = promote(&mut case, row, &analyst());
         let description = one(&case, id).description;
-        delete_entry(&mut case, id, &analyst()).unwrap();
+        delete_entry(&mut case, id, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
         description
     };
     let long = "9".repeat(5_000);
@@ -1015,7 +1089,9 @@ fn entry_reads_one_live_entry_by_id() {
     assert_eq!((e.id, e.evidence_rows), (id, 1));
     assert_eq!(e, one(&case, id));
     assert_eq!(code(oxl_engine::entry(&case, id + 99)).0, "not_found");
-    delete_entry(&mut case, id, &analyst()).unwrap();
+    delete_entry(&mut case, id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(code(oxl_engine::entry(&case, id)).0, "not_found");
 }
 
@@ -1041,7 +1117,7 @@ fn a_batch_takes_at_most_max_action_rows_from_anyone() {
         ("promote ok", code(promote_rows(&mut case, &ok_rows, &a))),
         (
             "attach ok",
-            code(attach_rows(&mut case, entry_id, &ok_rows, &a)),
+            code(attach_rows(&mut case, entry_id, &ok_rows, &a, None)),
         ),
     ] {
         assert_eq!(result.0, "ok", "{what}: {}", result.1);
@@ -1055,7 +1131,7 @@ fn a_batch_takes_at_most_max_action_rows_from_anyone() {
         ("promote", code(promote_rows(&mut case, &too_many, &a))),
         (
             "attach",
-            code(attach_rows(&mut case, entry_id, &too_many, &a)),
+            code(attach_rows(&mut case, entry_id, &too_many, &a, None)),
         ),
         // Counted after de-duplication: repeats do not add to the count.
         (
@@ -1093,7 +1169,9 @@ fn entries_list_newest_first_on_request() {
         .id;
     std::thread::sleep(std::time::Duration::from_millis(5));
     // The first entry is changed last: it is the most recent.
-    edit_entry(&mut case, early, &titled("Changed last"), &analyst()).unwrap();
+    edit_entry(&mut case, early, &titled("Changed last"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     // `late` and `tied` are given one change time, older than every other: the tie goes to the newer id.
     let path = case.path().to_path_buf();
     drop(case);
@@ -1151,10 +1229,12 @@ fn entries_carry_their_links_and_the_time_in_the_case_zone() {
         privilege: Privilege::Unknown,
         note: String::new(),
     };
-    let jdoe = upsert_account(&mut case, &account("jdoe", Some("ACME")), &analyst())
+    let jdoe = upsert_account(&mut case, &account("jdoe", Some("ACME")), &analyst(), None)
+        .and_then(Outcome::applied)
         .unwrap()
         .id;
-    let svc = upsert_account(&mut case, &account("svc_backup", None), &analyst())
+    let svc = upsert_account(&mut case, &account("svc_backup", None), &analyst(), None)
+        .and_then(Outcome::applied)
         .unwrap()
         .id;
     let ip = upsert_ioc(
@@ -1168,15 +1248,37 @@ fn entries_carry_their_links_and_the_time_in_the_case_zone() {
             note: String::new(),
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap()
     .id;
     // Linked out of id order: svc_backup first, so it is the first linked account.
-    link(&mut case, failed, RecordKind::Ioc, ip, &analyst()).unwrap();
+    link(&mut case, failed, RecordKind::Ioc, ip, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(2));
-    link(&mut case, failed, RecordKind::Account, svc, &analyst()).unwrap();
+    link(
+        &mut case,
+        failed,
+        RecordKind::Account,
+        svc,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(2));
-    link(&mut case, failed, RecordKind::Account, jdoe, &analyst()).unwrap();
+    link(
+        &mut case,
+        failed,
+        RecordKind::Account,
+        jdoe,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
 
     let shown = one(&case, failed);
     let links: Vec<(RecordKind, &str)> = shown
@@ -1218,7 +1320,9 @@ fn entries_carry_their_links_and_the_time_in_the_case_zone() {
     assert_eq!(by_record.items[0].time_shown.as_deref(), Some(ny.as_str()));
     assert_eq!(by_record.items[0].links.len(), 4);
     // A write answers with the same shape.
-    let edited = edit_entry(&mut case, failed, &titled("Renamed"), &analyst()).unwrap();
+    let edited = edit_entry(&mut case, failed, &titled("Renamed"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(edited.time_shown.as_deref(), Some(ny.as_str()));
     assert_eq!(edited.links.len(), 4);
     drop(case);

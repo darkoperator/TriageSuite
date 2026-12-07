@@ -8,16 +8,18 @@
 
 use super::hosts::host_link_id;
 use super::RecordKind;
-use super::{check_tactic, clip, has_records, is_technique_id, require_records};
+use super::{check_tactic, clip, has_records, is_technique_id, require_records, Access, Act};
 use crate::actor::Actor;
 use crate::annot::{record, record_all, Change};
 use crate::case::{stored_zone, Case};
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
 use crate::query::{check_offset, MarkState};
+use crate::review::{changed_fields, check_reason_opt, propose, Outcome, ProposalKind};
 use crate::time::{now_iso, parse_utc_text};
 use duckdb::types::Value as SqlValue;
 use duckdb::{params, params_from_iter, Connection};
+use serde_json::{Map, Value};
 
 /// The most characters an entry's title holds. A title M takes from a row's
 /// summary is cut to it.
@@ -523,27 +525,135 @@ fn read_entry(conn: &Connection, id: i64) -> Result<Entry> {
 
 /// Entry `id`, which `actor` means to change: `Refused` once it is deleted,
 /// and for an agent unless it is the agent's own and still unreviewed
-/// (ruling S3: its changes to anything else arrive as proposals in step 5).
+/// (ruling S3). What the status setter checks: a status change is never a
+/// proposal (rule 5).
 pub(super) fn changeable(conn: &Connection, id: i64, actor: &Actor) -> Result<Stored> {
+    let stored = live(conn, id)?;
+    match owner_refusal(&stored, actor) {
+        Some(refusal) => Err(refusal),
+        None => Ok(stored),
+    }
+}
+
+/// Entry `id`, which `act`'s actor means to change, and how the change goes
+/// in: directly, or for an agent's change to an entry not its own unreviewed
+/// one, as a proposal (ruling S6). `Refused` once it is deleted.
+pub(super) fn entry_access(conn: &Connection, id: i64, act: &Act<'_>) -> Result<(Stored, Access)> {
+    let stored = live(conn, id)?;
+    let access = act.access(owner_refusal(&stored, act.actor))?;
+    Ok((stored, access))
+}
+
+/// Entry `id`, not deleted: `Refused` once it is, `NotFound` for none.
+fn live(conn: &Connection, id: i64) -> Result<Stored> {
     let stored = read_stored(conn, id)?;
     if stored.deleted {
         return Err(EngineError::Refused(format!("E-{id} was deleted")));
     }
-    if actor.is_agent()
-        && (stored.created_by != actor.label() || stored.status != EntryStatus::Unreviewed)
-    {
-        let owner = match &stored.reviewed_by {
-            Some(reviewer) if stored.status == EntryStatus::Reviewed => {
-                format!("{}, reviewed by {reviewer}", stored.created_by)
-            }
-            _ => stored.created_by.clone(),
-        };
-        return Err(EngineError::Refused(format!(
-            "E-{id} is {owner}'s; an agent changes only its own unreviewed entries, and \
-             its changes to others arrive as proposals with the Review tab"
-        )));
-    }
     Ok(stored)
+}
+
+/// Why `actor` may not change `stored` itself: an agent changes only its own
+/// unreviewed entries. `None` when it may.
+fn owner_refusal(stored: &Stored, actor: &Actor) -> Option<EngineError> {
+    let own = stored.created_by == actor.label() && stored.status == EntryStatus::Unreviewed;
+    if !actor.is_agent() || own {
+        return None;
+    }
+    let owner = match &stored.reviewed_by {
+        Some(reviewer) if stored.status == EntryStatus::Reviewed => {
+            format!("{}, reviewed by {reviewer}", stored.created_by)
+        }
+        _ => stored.created_by.clone(),
+    };
+    Some(EngineError::Refused(format!(
+        "E-{} is {owner}'s; an agent changes only its own unreviewed entries, and \
+         its changes to others arrive as proposals with the Review tab",
+        stored.id
+    )))
+}
+
+/// The fields an edit sets (`EntryEdit`'s), as an entry-edit proposal's
+/// `before` and `after` name them.
+const EDIT_FIELDS: [&str; 5] = ["title", "description", "time", "tactic", "technique_ids"];
+
+/// `stored`'s `EDIT_FIELDS`.
+fn edit_fields(stored: &Stored) -> Map<String, Value> {
+    let all = stored.json();
+    EDIT_FIELDS
+        .iter()
+        .map(|k| {
+            (
+                (*k).to_string(),
+                all.get(*k).cloned().unwrap_or(Value::Null),
+            )
+        })
+        .collect()
+}
+
+/// Entry `id`'s `EDIT_FIELDS` as stored now; `None` once it is deleted or
+/// when there is none: what a proposal's staleness check compares.
+pub(crate) fn entry_now(conn: &Connection, id: i64) -> Result<Option<Map<String, Value>>> {
+    match read_stored(conn, id) {
+        Ok(stored) if !stored.deleted => Ok(Some(edit_fields(&stored))),
+        Ok(_) | Err(EngineError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The edit an entry-edit proposal's `after` (or the analyst's edited
+/// values for it) names: an object of one or more `EDIT_FIELDS`, `title` and
+/// `description` text, `time` and `tactic` text or `null` (cleared),
+/// `technique_ids` a list of text. `Invalid` for anything else; the values
+/// themselves are checked as any edit's.
+pub(crate) fn entry_edit_from(after: &Value) -> Result<EntryEdit> {
+    let invalid = |why: String| EngineError::Invalid(format!("an entry edit {why}"));
+    let Value::Object(fields) = after else {
+        return Err(invalid("is an object of the fields it sets".to_string()));
+    };
+    if fields.is_empty() {
+        return Err(invalid("sets at least one field".to_string()));
+    }
+    let text = |k: &str, v: &Value| -> Result<String> {
+        v.as_str()
+            .map(str::to_string)
+            .ok_or_else(|| invalid(format!("gives {k} as text")))
+    };
+    let clearable = |k: &str, v: &Value| -> Result<Option<String>> {
+        match v {
+            Value::Null => Ok(None),
+            v => text(k, v).map(Some),
+        }
+    };
+    let mut edit = EntryEdit::default();
+    for (k, v) in fields {
+        match k.as_str() {
+            "title" => edit.title = Some(text(k, v)?),
+            "description" => edit.description = Some(text(k, v)?),
+            "time" => edit.time = Some(clearable(k, v)?),
+            "tactic" => edit.tactic = Some(clearable(k, v)?),
+            "technique_ids" => {
+                let ids = v
+                    .as_array()
+                    .ok_or_else(|| invalid("gives technique_ids as a list".to_string()))?;
+                if ids.len() > MAX_TECHNIQUES {
+                    return Err(invalid(format!(
+                        "carries at most {MAX_TECHNIQUES} technique ids, not {}",
+                        ids.len()
+                    )));
+                }
+                edit.technique_ids = Some(ids.iter().map(|id| text(k, id)).collect::<Result<_>>()?);
+            }
+            other => {
+                return Err(invalid(format!(
+                    "sets only {}, not {:?}",
+                    EDIT_FIELDS.join(", "),
+                    clip(other, 64)
+                )))
+            }
+        }
+    }
+    Ok(edit)
 }
 
 /// `title`, checked: not blank, at most `MAX_TITLE` characters.
@@ -649,26 +759,74 @@ pub fn new_entry(case: &mut Case, edit: &EntryEdit, actor: &Actor) -> Result<Ent
 }
 
 /// Change entry `id` as `edit` says. An edit that changes nothing writes
-/// nothing. `Refused` for an entry the actor may not change (`changeable`),
-/// and for clearing a reviewed entry's time; `Invalid` for a field that
-/// does not hold; `NotFound` for an unknown id.
-pub fn edit_entry(case: &mut Case, id: i64, edit: &EntryEdit, actor: &Actor) -> Result<Entry> {
+/// nothing. An agent's edit of an entry not its own unreviewed one is
+/// stored as an `entry_edit` proposal of the fields it changes, with
+/// `reason` (ruling S6), and the entry is left as it is. `Refused` for a
+/// deleted entry and for clearing a reviewed entry's time; `Invalid` for a
+/// field that does not hold or a reason that is not 1 to `MAX_NOTE`
+/// characters without a control character but line feed and tab;
+/// `NotFound` for an unknown id.
+pub fn edit_entry(
+    case: &mut Case,
+    id: i64,
+    edit: &EntryEdit,
+    actor: &Actor,
+    reason: Option<&str>,
+) -> Result<Outcome<Entry>> {
     require_records(case)?;
+    check_reason_opt(reason)?;
     let at = now_iso();
+    let format = case.format();
     let tx = case.conn_mut().transaction()?;
-    let before = changeable(&tx, id, actor)?;
+    let act = Act {
+        actor,
+        at: &at,
+        format,
+        reason,
+    };
+    let out = edit_entry_in(&tx, id, edit, &act)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// `edit_entry` in the caller's transaction.
+pub(crate) fn edit_entry_in(
+    conn: &Connection,
+    id: i64,
+    edit: &EntryEdit,
+    act: &Act<'_>,
+) -> Result<Outcome<Entry>> {
+    let (before, access) = entry_access(conn, id, act)?;
     let mut after = apply(&before, edit)?;
     if after == before {
-        return read_entry(&tx, id);
+        return read_entry(conn, id).map(Outcome::Applied);
     }
     if after.status == EntryStatus::Reviewed && after.time.is_none() {
         return Err(EngineError::Refused(format!(
             "E-{id} is reviewed and keeps a time; set it back to draft to clear it"
         )));
     }
+    if access == Access::Propose {
+        let (was, asked) = changed_fields(&edit_fields(&before), &edit_fields(&after));
+        if was.is_empty() {
+            // Only how the time was set would change; there is nothing to show.
+            return read_entry(conn, id).map(Outcome::Applied);
+        }
+        let p = propose(
+            conn,
+            act,
+            ProposalKind::EntryEdit,
+            "entry",
+            id,
+            (was, asked),
+        )?;
+        return Ok(Outcome::Proposed(p));
+    }
+    let actor = act.actor;
+    let at = act.at;
     after.modified_by = actor.label();
-    after.modified_at = at.clone();
-    tx.execute(
+    after.modified_at = at.to_string();
+    conn.execute(
         "UPDATE ox.entry SET \"time\" = ?, time_source = ?, title = ?, description = ?, \
          tactic = ?, technique_ids = ?, modified_by = ?, modified_at = ? WHERE id = ?",
         params![
@@ -683,10 +841,8 @@ pub fn edit_entry(case: &mut Case, id: i64, edit: &EntryEdit, actor: &Actor) -> 
             id
         ],
     )?;
-    record(&tx, actor, &at, change(id, "entry_edit", &before, &after))?;
-    let entry = read_entry(&tx, id)?;
-    tx.commit()?;
-    Ok(entry)
+    record(conn, actor, at, change(id, "entry_edit", &before, &after))?;
+    read_entry(conn, id).map(Outcome::Applied)
 }
 
 /// Set entry `id`'s status. Only an analyst does: an agent is `Refused`,
@@ -757,32 +913,60 @@ const LINK_TABLES: [(&str, &str); 3] = [
 /// Delete entry `id`: a tombstone. The entry is kept and flagged; its links
 /// to host, account and IOC records are removed, each with its history row;
 /// its evidence rows are kept with their snapshots, and a deleted entry
-/// marks no row. `Refused` for an entry already deleted or one the actor
-/// may not change (`changeable`); `NotFound` for an unknown id.
-pub fn delete_entry(case: &mut Case, id: i64, actor: &Actor) -> Result<()> {
+/// marks no row. An agent's delete of an entry not its own unreviewed one is
+/// stored as an `entry_delete` proposal with `reason` (ruling S6).
+/// `Refused` for an entry already deleted; `Invalid` for a reason as
+/// `edit_entry`'s; `NotFound` for an unknown id.
+pub fn delete_entry(
+    case: &mut Case,
+    id: i64,
+    actor: &Actor,
+    reason: Option<&str>,
+) -> Result<Outcome<()>> {
     require_records(case)?;
+    check_reason_opt(reason)?;
     let at = now_iso();
+    let format = case.format();
     let tx = case.conn_mut().transaction()?;
-    let before = changeable(&tx, id, actor)?;
+    let act = Act {
+        actor,
+        at: &at,
+        format,
+        reason,
+    };
+    let out = delete_entry_in(&tx, id, &act)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// `delete_entry` in the caller's transaction.
+pub(crate) fn delete_entry_in(conn: &Connection, id: i64, act: &Act<'_>) -> Result<Outcome<()>> {
+    let (before, access) = entry_access(conn, id, act)?;
+    if access == Access::Propose {
+        let change = deleted_change();
+        let p = propose(conn, act, ProposalKind::EntryDelete, "entry", id, change)?;
+        return Ok(Outcome::Proposed(p));
+    }
+    let (actor, at) = (act.actor, act.at);
     let mut history = Vec::new();
     let mut after = before.clone();
     after.deleted = true;
     after.modified_by = actor.label();
-    after.modified_at = at.clone();
-    tx.execute(
+    after.modified_at = at.to_string();
+    conn.execute(
         "UPDATE ox.entry SET deleted = true, modified_by = ?, modified_at = ? WHERE id = ?",
         params![after.modified_by, after.modified_at, id],
     )?;
     history.push(change(id, "entry_delete", &before, &after));
     for (kind, table) in LINK_TABLES {
-        let links: Vec<(i64, String, String)> = tx
+        let links: Vec<(i64, String, String)> = conn
             .prepare(&format!(
                 "SELECT record_id, linked_by, linked_at FROM {table} \
                  WHERE entry_id = ? ORDER BY record_id"
             ))?
             .query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<std::result::Result<_, _>>()?;
-        tx.execute(
+        conn.execute(
             &format!("DELETE FROM {table} WHERE entry_id = ?"),
             params![id],
         )?;
@@ -804,9 +988,14 @@ pub fn delete_entry(case: &mut Case, id: i64, actor: &Actor) -> Result<()> {
             });
         }
     }
-    record_all(&tx, actor, &at, history)?;
-    tx.commit()?;
-    Ok(())
+    record_all(conn, actor, at, history)?;
+    Ok(Outcome::Applied(()))
+}
+
+/// A delete proposal's change: `{"deleted": false}` to `{"deleted": true}`.
+pub(super) fn deleted_change() -> (Map<String, Value>, Map<String, Value>) {
+    let side = |deleted: bool| Map::from_iter([("deleted".to_string(), Value::Bool(deleted))]);
+    (side(false), side(true))
 }
 
 /// The history of a change to entry `id`.

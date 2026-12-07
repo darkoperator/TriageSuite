@@ -6,6 +6,7 @@ mod common;
 
 use common::{analyst, n};
 use duckdb::types::Value;
+use oxl_engine::Outcome;
 use oxl_engine::{
     count_view, coverage, coverage_tested, host_cards, host_cards_within,
     host_marks_relations_read, load_file, load_run, mark_suspicious, relation, set_primary_time,
@@ -95,7 +96,9 @@ fn cards_carry_the_manifest_and_the_hosts_sheet() {
             ..Default::default()
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     // Two of WS01's event rows and one of its MFT rows, suspicious.
     let host = relation(&case, "evtxtriage_events")
@@ -769,7 +772,9 @@ fn hosts_differing_beyond_ascii_case_stay_two() {
             ..Default::default()
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     let cards = cards_of(&case, "UTC");
     assert_eq!(

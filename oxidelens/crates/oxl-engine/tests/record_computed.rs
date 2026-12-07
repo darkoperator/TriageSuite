@@ -6,6 +6,7 @@
 mod common;
 
 use common::analyst;
+use oxl_engine::Outcome;
 use oxl_engine::{
     count, delete_record, find, ioc_sightings, load_file, load_run, logon_summary, parse_filter,
     set_display_zone, upsert_account, upsert_ioc, AccountSpec, Case, EngineError, FileOptions,
@@ -38,7 +39,9 @@ fn ioc(case: &mut Case, t: IocType, value: &str) -> i64 {
             note: String::new(),
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap()
     .id
 }
@@ -52,7 +55,9 @@ fn account(case: &mut Case, name: &str, domain: Option<&str>) -> i64 {
             ..Default::default()
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap()
     .id
 }
@@ -173,7 +178,9 @@ fn sightings_stop_when_cancelled() {
 fn sightings_of_a_deleted_or_unknown_ioc_are_not_found() {
     let (_d, mut case) = loaded();
     let id = ioc(&mut case, IocType::Ip, "203.0.113.7");
-    delete_record(&mut case, RecordKind::Ioc, id, &analyst()).unwrap();
+    delete_record(&mut case, RecordKind::Ioc, id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     for id in [id, 999] {
         let e = ioc_sightings(&case, id, &not_cancelled()).unwrap_err();
         assert!(matches!(e, EngineError::NotFound(_)), "{id}: {e:?}");
@@ -346,7 +353,9 @@ fn no_event_log_dataset_says_so() {
 fn logon_summary_of_a_deleted_or_unknown_account_is_not_found() {
     let (_d, mut case) = loaded();
     let jdoe = account(&mut case, "jdoe", Some("ACME"));
-    delete_record(&mut case, RecordKind::Account, jdoe, &analyst()).unwrap();
+    delete_record(&mut case, RecordKind::Account, jdoe, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     for id in [jdoe, 999] {
         let e = logon_summary(&case, id).unwrap_err();
         assert!(matches!(e, EngineError::NotFound(_)), "{id}: {e:?}");

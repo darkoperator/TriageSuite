@@ -737,8 +737,9 @@ fn history_of_one_target() {
 }
 
 /// Review focus 5 through the CLI: an agent's changes to an analyst's items
-/// are refused, naming the owner; the agent's own items it may change but not
-/// review; the label survives an analyst's review.
+/// are proposals, its status changes refused naming the owner; the agent's
+/// own items it may change but not review; the label survives an analyst's
+/// review.
 #[test]
 fn agent_ownership_outcomes() {
     let (_d, p) = case();
@@ -776,7 +777,8 @@ fn agent_ownership_outcomes() {
     );
     ok(&p, &["mark", "set", "--rows", &r.to_string()]);
 
-    // Each refusal is exit 4 `refused`, and its reason names the owner.
+    // A status change is exit 4 `refused`, and its reason names the owner
+    // (rule 5: a status is never proposed).
     let refused = |args: &[&str]| {
         let (c, v) = run(&p, AGENT, args);
         assert_eq!(
@@ -790,28 +792,94 @@ fn agent_ownership_outcomes() {
             .to_string();
         assert!(message.contains(ANALYST), "{args:?}: {message}");
     };
-    refused(&["entry", "edit", "1", "--title", "mine now"]);
-    refused(&["entry", "delete", "1"]);
-    refused(&["entry", "attach", "1", "--rows", &r.to_string()]);
-    refused(&["entry", "detach", "1", "--row", &r2]);
     refused(&["entry", "status", "1", "reviewed"]);
-    refused(&["host", "edit", "1", "--role", "x"]);
-    refused(&["host", "delete", "1"]);
-    refused(&["host", "merge", "--from", "2", "--into", "1"]);
     refused(&["host", "status", "1", "reviewed"]);
-    refused(&["account", "edit", "1", "--note", "x"]);
-    refused(&["account", "delete", "1"]);
-    refused(&["account", "merge", "--from", "2", "--into", "1"]);
     refused(&["account", "status", "1", "reviewed"]);
-    refused(&["ioc", "edit", "1", "--note", "x"]);
-    refused(&["ioc", "delete", "1"]);
-    refused(&["ioc", "merge", "--from", "2", "--into", "1"]);
     refused(&["ioc", "status", "1", "reviewed"]);
+    // Every other change to an analyst's item is taken as a proposal (ruling
+    // S6): exit 0, not applied, naming the proposal's kind and target, its
+    // agent words (before, after, reason) only inside the wrapper.
+    let proposed = |args: &[&str], kind: &str, target: (&str, &str)| {
+        let (c, v) = run(&p, AGENT, args);
+        assert_eq!(
+            (c, v["data"]["applied"].as_bool()),
+            (0, Some(false)),
+            "{args:?} -> {v}"
+        );
+        let proposal = &v["data"]["proposal"];
+        assert_eq!(
+            (
+                proposal["kind"].as_str(),
+                proposal["target_kind"].as_str(),
+                proposal["target_id"].as_str(),
+                proposal["state"].as_str(),
+                proposal["created_by"].as_str(),
+            ),
+            (
+                Some(kind),
+                Some(target.0),
+                Some(target.1),
+                Some("open"),
+                Some(AGENT)
+            ),
+            "{args:?} -> {v}"
+        );
+        assert!(proposal.get("after").is_none(), "{args:?} -> {v}");
+        let words = &inner(&v["data"]["untrusted"])["proposal"];
+        assert!(words["after"].is_object(), "{args:?} -> {v}");
+    };
+    let entry = ("entry", "1");
+    proposed(
+        &["entry", "edit", "1", "--title", "mine now"],
+        "entry_edit",
+        entry,
+    );
+    proposed(&["entry", "delete", "1"], "entry_delete", entry);
+    let attach = ["entry", "attach", "1", "--rows", &r.to_string()];
+    proposed(&attach, "evidence_attach", entry);
+    proposed(
+        &["entry", "detach", "1", "--row", &r2],
+        "evidence_detach",
+        entry,
+    );
+    proposed(
+        &["host", "edit", "1", "--role", "x"],
+        "record_edit",
+        ("host", "1"),
+    );
+    proposed(&["host", "delete", "1"], "record_delete", ("host", "1"));
+    let merge = ["host", "merge", "--from", "2", "--into", "1"];
+    proposed(&merge, "record_merge", ("host", "2"));
+    let edit = ["account", "edit", "1", "--note", "x"];
+    proposed(&edit, "record_edit", ("account", "1"));
+    proposed(
+        &["account", "delete", "1"],
+        "record_delete",
+        ("account", "1"),
+    );
+    let merge = ["account", "merge", "--from", "2", "--into", "1"];
+    proposed(&merge, "record_merge", ("account", "2"));
+    proposed(
+        &["ioc", "edit", "1", "--note", "x"],
+        "record_edit",
+        ("ioc", "1"),
+    );
+    proposed(&["ioc", "delete", "1"], "record_delete", ("ioc", "1"));
+    let merge = ["ioc", "merge", "--from", "2", "--into", "1"];
+    proposed(&merge, "record_merge", ("ioc", "2"));
     // Linking and unlinking from an analyst's entry.
-    refused(&["link", "add", "--entry", "1", "--kind", "host", "--id", "1"]);
-    refused(&[
+    let add = ["link", "add", "--entry", "1", "--kind", "ioc", "--id", "1"];
+    proposed(&add, "link_add", entry);
+    let remove = [
         "link", "remove", "--entry", "1", "--kind", "account", "--id", "1",
-    ]);
+    ];
+    proposed(&remove, "link_remove", entry);
+    // None of them was applied.
+    let shown = ok(&p, &["entry", "show", "1"]);
+    let words = inner(&shown["data"]["untrusted"]);
+    assert_eq!(words["title"], "analyst entry", "{shown}");
+    assert_eq!(shown["data"]["evidence_rows"], 1, "{shown}");
+    assert_eq!(ok(&p, &["host", "list"])["data"]["count"], 2);
 
     // An agent clearing an analyst's mark is an outcome, not an error, that
     // names the owner; the mark stays.
@@ -916,9 +984,9 @@ fn agent_ownership_outcomes() {
         ),
         (Some("reviewed"), Some(true), Some(ANALYST))
     );
-    // Reviewed, it is no longer the agent's to change.
-    let (c, _) = run(&p, AGENT, &["entry", "edit", &id, "--title", "again"]);
-    assert_eq!(c, 4);
+    // Reviewed, it is no longer the agent's to change: its edit is a proposal.
+    let (c, v) = run(&p, AGENT, &["entry", "edit", &id, "--title", "again"]);
+    assert_eq!((c, v["data"]["applied"].as_bool()), (0, Some(false)), "{v}");
 }
 
 /// Text from evidence never appears outside the wrapper in the record

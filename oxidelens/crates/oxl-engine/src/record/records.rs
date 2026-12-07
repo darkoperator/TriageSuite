@@ -6,18 +6,22 @@
 //! A record's history rows carry the record as stored (`row_json`), before
 //! and after; a link's carry the link, as `entry.rs` writes them.
 
-use super::entry::{changeable, list_entries, EntryOrder};
-use super::hosts::{evidence_holder, link_hosts, refuse_evidence_name};
-use super::{clip, has_records, require_records, Entry};
+use super::accounts::{read_account, upsert_account_in, AccountSpec};
+use super::entry::{deleted_change, entry_access, list_entries, EntryOrder};
+use super::hosts::{evidence_holder, link_hosts, read_host, refuse_evidence_name, upsert_host_in};
+use super::iocs::{read_ioc, upsert_ioc_in, IocSpec};
+use super::{clip, has_records, require_records, Access, Act, Entry, HostSpec};
 use crate::actor::Actor;
 use crate::annot::{record, record_all, Change};
 use crate::case::Case;
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, Listing};
 use crate::query::check_offset;
+use crate::review::{changed_fields, check_reason_opt, propose, Outcome, Proposal, ProposalKind};
 use crate::time::now_iso;
 use duckdb::types::Value as SqlValue;
 use duckdb::{params, Connection, OptionalExt};
+use serde_json::{Map, Value};
 
 /// What a record sheet orders by (a header click), before paging: one
 /// value per column a sheet shows, each allowed only for the kinds that
@@ -278,34 +282,202 @@ pub(super) fn read_head(conn: &Connection, kind: RecordKind, id: i64) -> Result<
 
 /// Record `id` of `kind`, which `actor` means to change: `Refused` once it
 /// is deleted, and for an agent unless it is the agent's own and still
-/// unreviewed (ruling S3: its changes to anything else arrive as proposals
-/// in step 5).
+/// unreviewed (ruling S3). What the status setter checks: a status change
+/// is never a proposal (rule 5).
 pub(super) fn changeable_record(
     conn: &Connection,
     kind: RecordKind,
     id: i64,
     actor: &Actor,
 ) -> Result<Head> {
-    let head = read_head(conn, kind, id)?;
-    let shown = kind.shown(id);
-    if head.deleted {
-        return Err(EngineError::Refused(format!("{shown} was deleted")));
+    let head = live_head(conn, kind, id)?;
+    match owner_refusal(kind, id, &head, actor) {
+        Some(refusal) => Err(refusal),
+        None => Ok(head),
     }
-    if actor.is_agent()
-        && (head.created_by != actor.label() || head.status != RecordStatus::Unreviewed)
-    {
-        let reviewed = if head.status == RecordStatus::Reviewed {
-            ", reviewed"
-        } else {
-            ""
-        };
+}
+
+/// How `act`'s change to record `id` of `kind` goes in: directly, or for an
+/// agent's change to a record not its own unreviewed one, as a proposal
+/// (ruling S6). `Refused` once it is deleted; `NotFound` for none.
+pub(super) fn record_access(
+    conn: &Connection,
+    kind: RecordKind,
+    id: i64,
+    act: &Act<'_>,
+) -> Result<Access> {
+    let head = live_head(conn, kind, id)?;
+    act.access(owner_refusal(kind, id, &head, act.actor))
+}
+
+/// Record `id` of `kind`'s head, not deleted: `Refused` once it is.
+fn live_head(conn: &Connection, kind: RecordKind, id: i64) -> Result<Head> {
+    let head = read_head(conn, kind, id)?;
+    if head.deleted {
         return Err(EngineError::Refused(format!(
-            "{shown} is {}'s{reviewed}; an agent changes only its own unreviewed records, \
-             and its changes to others arrive as proposals with the Review tab",
-            head.created_by
+            "{} was deleted",
+            kind.shown(id)
         )));
     }
     Ok(head)
+}
+
+/// Why `actor` may not change record `id` itself: an agent changes only its
+/// own unreviewed records. `None` when it may.
+fn owner_refusal(kind: RecordKind, id: i64, head: &Head, actor: &Actor) -> Option<EngineError> {
+    let own = head.created_by == actor.label() && head.status == RecordStatus::Unreviewed;
+    if !actor.is_agent() || own {
+        return None;
+    }
+    let reviewed = if head.status == RecordStatus::Reviewed {
+        ", reviewed"
+    } else {
+        ""
+    };
+    Some(EngineError::Refused(format!(
+        "{} is {}'s{reviewed}; an agent changes only its own unreviewed records, \
+         and its changes to others arrive as proposals with the Review tab",
+        kind.shown(id),
+        head.created_by
+    )))
+}
+
+/// Whether record `id` of `kind` exists and is not deleted.
+pub(crate) fn record_live(conn: &Connection, kind: RecordKind, id: i64) -> Result<bool> {
+    match read_head(conn, kind, id) {
+        Ok(head) => Ok(!head.deleted),
+        Err(EngineError::NotFound(_)) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// The fields an edit of a record of `kind` sets: its spec's (`HostSpec`,
+/// `AccountSpec`, `IocSpec`) but the id, as the record serializes them and
+/// as a record-edit proposal's `before` and `after` name them.
+fn edit_fields(kind: RecordKind) -> &'static [&'static str] {
+    match kind {
+        RecordKind::Host => &["name", "role", "note"],
+        RecordKind::Account => &["name", "domain", "sid", "description", "privilege", "note"],
+        RecordKind::Ioc => &["ioc_type", "value", "tool", "attack_ids", "note"],
+    }
+}
+
+/// `kind`'s `edit_fields` of `record` (a `HostRecord`, `AccountRecord` or
+/// `IocRecord`).
+fn pick_fields(kind: RecordKind, record: &impl serde::Serialize) -> Result<Map<String, Value>> {
+    let Value::Object(all) = serde_json::to_value(record)
+        .map_err(|e| EngineError::Internal(format!("a record does not serialize: {e}")))?
+    else {
+        return Err(EngineError::Internal(
+            "a record serializes to an object".to_string(),
+        ));
+    };
+    Ok(edit_fields(kind)
+        .iter()
+        .map(|k| {
+            (
+                (*k).to_string(),
+                all.get(*k).cloned().unwrap_or(Value::Null),
+            )
+        })
+        .collect())
+}
+
+/// Record `id` of `kind`'s `edit_fields` as stored now; `None` once it is
+/// deleted or when there is none: what a proposal's staleness check
+/// compares.
+pub(crate) fn record_now(
+    conn: &Connection,
+    kind: RecordKind,
+    id: i64,
+) -> Result<Option<Map<String, Value>>> {
+    let read = match kind {
+        RecordKind::Host => read_host(conn, id).map(|r| (r.deleted, pick_fields(kind, &r))),
+        RecordKind::Account => read_account(conn, id).map(|r| (r.deleted, pick_fields(kind, &r))),
+        RecordKind::Ioc => read_ioc(conn, id).map(|r| (r.deleted, pick_fields(kind, &r))),
+    };
+    match read {
+        Ok((false, fields)) => fields.map(Some),
+        Ok((true, _)) | Err(EngineError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// A `record_edit` proposal of the fields `next` (the edit's values, as
+/// the record would store them) changes in `current`, record `id` of
+/// `kind` as it is.
+pub(super) fn propose_edit(
+    conn: &Connection,
+    act: &Act<'_>,
+    kind: RecordKind,
+    id: i64,
+    current: &impl serde::Serialize,
+    next: Value,
+) -> Result<Proposal> {
+    let Value::Object(next) = next else {
+        return Err(EngineError::Internal(
+            "a record edit's values are an object".to_string(),
+        ));
+    };
+    let change = changed_fields(&pick_fields(kind, current)?, &next);
+    propose(
+        conn,
+        act,
+        ProposalKind::RecordEdit,
+        kind.as_str(),
+        id,
+        change,
+    )
+}
+
+/// Edit record `id` of `kind` as `after` says, in the caller's transaction:
+/// every field it names set to its value, every other kept. What accepting
+/// a `record_edit` proposal runs. `Invalid` for a field the kind's edit does
+/// not set or a value of the wrong shape; `Refused` for a deleted record;
+/// otherwise as `upsert_host`, `upsert_account` and `upsert_ioc`.
+pub(crate) fn upsert_record_in(
+    conn: &Connection,
+    kind: RecordKind,
+    id: i64,
+    after: &Value,
+    act: &Act<'_>,
+) -> Result<Outcome<()>> {
+    let invalid = |why: String| EngineError::Invalid(format!("a {} edit {why}", kind.as_str()));
+    let Value::Object(after) = after else {
+        return Err(invalid("is an object of the fields it sets".to_string()));
+    };
+    if after.is_empty() {
+        return Err(invalid("sets at least one field".to_string()));
+    }
+    let fields = edit_fields(kind);
+    if let Some(other) = after.keys().find(|k| !fields.contains(&k.as_str())) {
+        return Err(invalid(format!(
+            "sets only {}, not {:?}",
+            fields.join(", "),
+            clip(other, 64)
+        )));
+    }
+    let mut spec = record_now(conn, kind, id)?
+        .ok_or_else(|| EngineError::Refused(format!("{} was deleted", kind.shown(id))))?;
+    spec.extend(after.clone());
+    spec.insert("id".to_string(), Value::from(id));
+    let spec = Value::Object(spec);
+    let shape = |e: serde_json::Error| invalid(format!("does not hold: {e}"));
+    let out = match kind {
+        RecordKind::Host => {
+            let spec: HostSpec = serde_json::from_value(spec).map_err(shape)?;
+            upsert_host_in(conn, &spec, act)?.map(|_| ())
+        }
+        RecordKind::Account => {
+            let spec: AccountSpec = serde_json::from_value(spec).map_err(shape)?;
+            upsert_account_in(conn, &spec, act)?.map(|_| ())
+        }
+        RecordKind::Ioc => {
+            let spec: IocSpec = serde_json::from_value(spec).map_err(shape)?;
+            upsert_ioc_in(conn, &spec, act)?.map(|_| ())
+        }
+    };
+    Ok(out)
 }
 
 /// Record `id` of `kind` as stored, every column, as its history rows
@@ -453,57 +625,117 @@ fn tombstone(
 
 /// Delete record `id` of `kind`: a tombstone. The record is kept and
 /// flagged; its links to entries are removed, each with its history row.
-/// A deleted record's name is free for a new one. `Refused` for a record
-/// already deleted or one the actor may not change (S3); `NotFound` for an
+/// A deleted record's name is free for a new one. An agent's delete of a
+/// record not its own unreviewed one is stored as a `record_delete`
+/// proposal with `reason` (ruling S6). `Refused` for a record already
+/// deleted; `Invalid` for a reason as `edit_entry`'s; `NotFound` for an
 /// unknown id.
-pub fn delete_record(case: &mut Case, kind: RecordKind, id: i64, actor: &Actor) -> Result<()> {
+pub fn delete_record(
+    case: &mut Case,
+    kind: RecordKind,
+    id: i64,
+    actor: &Actor,
+    reason: Option<&str>,
+) -> Result<Outcome<()>> {
     require_records(case)?;
+    check_reason_opt(reason)?;
     let at = now_iso();
+    let format = case.format();
     let tx = case.conn_mut().transaction()?;
-    changeable_record(&tx, kind, id, actor)?;
-    tombstone(&tx, kind, id, Tombstone::Delete, actor, &at)?;
+    let act = Act {
+        actor,
+        at: &at,
+        format,
+        reason,
+    };
+    let out = delete_record_in(&tx, kind, id, &act)?;
     tx.commit()?;
-    Ok(())
+    Ok(out)
+}
+
+/// `delete_record` in the caller's transaction.
+pub(crate) fn delete_record_in(
+    conn: &Connection,
+    kind: RecordKind,
+    id: i64,
+    act: &Act<'_>,
+) -> Result<Outcome<()>> {
+    if record_access(conn, kind, id, act)? == Access::Propose {
+        let change = deleted_change();
+        let p = propose(
+            conn,
+            act,
+            ProposalKind::RecordDelete,
+            kind.as_str(),
+            id,
+            change,
+        )?;
+        return Ok(Outcome::Proposed(p));
+    }
+    tombstone(conn, kind, id, Tombstone::Delete, act.actor, act.at)?;
+    Ok(Outcome::Applied(()))
 }
 
 /// Merge record `from` into record `into`, both of `kind`: every entry
 /// linked to `from` ends linked to `into` once (a link `into` already has
 /// is kept, `from`'s dropped; any other is repointed, keeping who linked it
 /// and when), and `from` is tombstoned with `merged_into` in its history.
-/// `into`'s fields are left as they are. `Invalid` for a record merged
-/// into itself; `Refused` for a deleted record or one the actor may not
-/// change (S3: an agent merges only its own unreviewed records, either
-/// side); `NotFound` for an unknown id.
+/// `into`'s fields are left as they are. An agent's merge where either
+/// side is not its own unreviewed record is stored as a `record_merge`
+/// proposal on `from` with `reason` (ruling S6). `Invalid` for a record
+/// merged into itself or a reason as `edit_entry`'s; `Refused` for a
+/// deleted record; `NotFound` for an unknown id.
 pub fn merge_records(
     case: &mut Case,
     kind: RecordKind,
     from: i64,
     into: i64,
     actor: &Actor,
-) -> Result<()> {
+    reason: Option<&str>,
+) -> Result<Outcome<()>> {
     require_records(case)?;
+    check_reason_opt(reason)?;
+    let at = now_iso();
+    let format = case.format();
+    let tx = case.conn_mut().transaction()?;
+    let act = Act {
+        actor,
+        at: &at,
+        format,
+        reason,
+    };
+    let out = merge_records_in(&tx, kind, (from, into), &act)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// `merge_records` in the caller's transaction, `(from, into)`.
+pub(crate) fn merge_records_in(
+    conn: &Connection,
+    kind: RecordKind,
+    (from, into): (i64, i64),
+    act: &Act<'_>,
+) -> Result<Outcome<()>> {
     if from == into {
         return Err(EngineError::Invalid(format!(
             "{} cannot be merged into itself",
             kind.shown(from)
         )));
     }
-    let at = now_iso();
-    let tx = case.conn_mut().transaction()?;
-    changeable_record(&tx, kind, from, actor)?;
-    changeable_record(&tx, kind, into, actor)?;
+    let from_access = record_access(conn, kind, from, act)?;
+    let into_access = record_access(conn, kind, into, act)?;
     if kind == RecordKind::Host {
         // S7: evidence keeps a host's links on a record of its name.
         let name = |id: i64| -> Result<String> {
             Ok(
-                tx.query_row("SELECT name FROM ox.host WHERE id = ?", params![id], |r| {
+                conn.query_row("SELECT name FROM ox.host WHERE id = ?", params![id], |r| {
                     r.get(0)
                 })?,
             )
         };
         let (from_name, into_name) = (name(from)?, name(into)?);
         if !from_name.eq_ignore_ascii_case(&into_name) {
-            if let Some(entry) = evidence_holder(&tx, from, &from_name)? {
+            if let Some(entry) = evidence_holder(conn, from, &from_name)? {
                 return Err(refuse_evidence_name(
                     entry,
                     from,
@@ -517,16 +749,30 @@ pub fn merge_records(
             }
         }
     }
-    let kept: std::collections::HashSet<i64> = links_of(&tx, kind, into)?
+    if from_access == Access::Propose || into_access == Access::Propose {
+        let side = |into: Value| Map::from_iter([("merged_into".to_string(), into)]);
+        let change = (side(Value::Null), side(Value::from(into)));
+        let p = propose(
+            conn,
+            act,
+            ProposalKind::RecordMerge,
+            kind.as_str(),
+            from,
+            change,
+        )?;
+        return Ok(Outcome::Proposed(p));
+    }
+    let (actor, at) = (act.actor, act.at);
+    let kept: std::collections::HashSet<i64> = links_of(conn, kind, into)?
         .into_iter()
         .map(|(entry, _, _)| entry)
         .collect();
     let mut history: Vec<Change<'_>> = Vec::new();
-    for (entry_id, linked_by, linked_at) in links_of(&tx, kind, from)? {
+    for (entry_id, linked_by, linked_at) in links_of(conn, kind, from)? {
         let by_at = (linked_by.as_str(), linked_at.as_str());
         history.push(link_change(kind, entry_id, from, by_at, false));
         if kept.contains(&entry_id) {
-            tx.execute(
+            conn.execute(
                 &format!(
                     "DELETE FROM {} WHERE entry_id = ? AND record_id = ?",
                     kind.link_table()
@@ -534,7 +780,7 @@ pub fn merge_records(
                 params![entry_id, from],
             )?;
         } else {
-            tx.execute(
+            conn.execute(
                 &format!(
                     "UPDATE {} SET record_id = ? WHERE entry_id = ? AND record_id = ?",
                     kind.link_table()
@@ -544,10 +790,9 @@ pub fn merge_records(
             history.push(link_change(kind, entry_id, into, by_at, true));
         }
     }
-    record_all(&tx, actor, &at, history)?;
-    tombstone(&tx, kind, from, Tombstone::MergedInto(into), actor, &at)?;
-    tx.commit()?;
-    Ok(())
+    record_all(conn, actor, at, history)?;
+    tombstone(conn, kind, from, Tombstone::MergedInto(into), actor, at)?;
+    Ok(Outcome::Applied(()))
 }
 
 /// Set record `id`'s status. Only an analyst does: an agent is `Refused`,
@@ -596,33 +841,68 @@ pub fn set_record_status(
 }
 
 /// Link entry `entry_id` to record `record_id` of `kind`, with its history
-/// row; a link already there writes nothing. The entry must be one the
-/// actor may change (an agent links only from its own unreviewed entries,
-/// S3); the record may be anyone's, but not deleted (`Refused`). `NotFound`
-/// for an unknown entry or record.
+/// row; a link already there writes nothing. The record may be anyone's,
+/// but not deleted (`Refused`). An agent's link from an entry not its own
+/// unreviewed one is stored as a `link_add` proposal on the entry with
+/// `reason` (ruling S6). `Refused` for a deleted entry; `Invalid` for a
+/// reason as `edit_entry`'s; `NotFound` for an unknown entry or record.
 pub fn link(
     case: &mut Case,
     entry_id: i64,
     kind: RecordKind,
     record_id: i64,
     actor: &Actor,
-) -> Result<()> {
+    reason: Option<&str>,
+) -> Result<Outcome<()>> {
     require_records(case)?;
+    check_reason_opt(reason)?;
     let at = now_iso();
+    let format = case.format();
     let tx = case.conn_mut().transaction()?;
-    changeable(&tx, entry_id, actor)?;
-    if read_head(&tx, kind, record_id)?.deleted {
+    let act = Act {
+        actor,
+        at: &at,
+        format,
+        reason,
+    };
+    let out = link_in(&tx, entry_id, (kind, record_id), &act)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// `link` in the caller's transaction, to `(kind, record_id)`.
+pub(crate) fn link_in(
+    conn: &Connection,
+    entry_id: i64,
+    (kind, record_id): (RecordKind, i64),
+    act: &Act<'_>,
+) -> Result<Outcome<()>> {
+    let (_, access) = entry_access(conn, entry_id, act)?;
+    if read_head(conn, kind, record_id)?.deleted {
         return Err(EngineError::Refused(format!(
             "{} was deleted",
             kind.shown(record_id)
         )));
     }
+    let present = link_of(conn, kind, entry_id, record_id)?.is_some();
+    if access == Access::Propose {
+        if present {
+            return Ok(Outcome::Applied(()));
+        }
+        let change = (
+            link_side(kind, record_id, false),
+            link_side(kind, record_id, true),
+        );
+        let p = propose(conn, act, ProposalKind::LinkAdd, "entry", entry_id, change)?;
+        return Ok(Outcome::Proposed(p));
+    }
+    let (actor, at) = (act.actor, act.at);
     if kind == RecordKind::Host {
         // The same writer attaching evidence uses (S7).
-        link_hosts(&tx, &[(entry_id, record_id)], actor, &at)?;
-    } else if link_of(&tx, kind, entry_id, record_id)?.is_none() {
+        link_hosts(conn, &[(entry_id, record_id)], actor, at)?;
+    } else if !present {
         let label = actor.label();
-        tx.execute(
+        conn.execute(
             &format!(
                 "INSERT INTO {} (entry_id, record_id, linked_by, linked_at) VALUES (?, ?, ?, ?)",
                 kind.link_table()
@@ -630,14 +910,32 @@ pub fn link(
             params![entry_id, record_id, label, at],
         )?;
         record(
-            &tx,
+            conn,
             actor,
-            &at,
-            link_change(kind, entry_id, record_id, (&label, &at), true),
+            at,
+            link_change(kind, entry_id, record_id, (&label, at), true),
         )?;
     }
-    tx.commit()?;
-    Ok(())
+    Ok(Outcome::Applied(()))
+}
+
+/// One side of a link proposal: `{"kind", "record_id", "linked"}`.
+fn link_side(kind: RecordKind, record_id: i64, linked: bool) -> Map<String, Value> {
+    Map::from_iter([
+        ("kind".to_string(), Value::from(kind.as_str())),
+        ("record_id".to_string(), Value::from(record_id)),
+        ("linked".to_string(), Value::Bool(linked)),
+    ])
+}
+
+/// Whether entry `entry_id` links record `record_id` of `kind`.
+pub(crate) fn linked(
+    conn: &Connection,
+    entry_id: i64,
+    kind: RecordKind,
+    record_id: i64,
+) -> Result<bool> {
+    Ok(link_of(conn, kind, entry_id, record_id)?.is_some())
 }
 
 /// Who linked entry `entry_id` to record `record_id`, and when; `None`
@@ -662,34 +960,57 @@ fn link_of(
 }
 
 /// Remove the link from entry `entry_id` to record `record_id` of `kind`,
-/// with its history row. The entry must be one the actor may change (S3).
-/// A host is `Refused` while the entry holds evidence from it (ruling S7:
-/// the evidence keeps it linked). `NotFound` for an unknown entry, or a
-/// record the entry is not linked to.
+/// with its history row. A host is `Refused` while the entry holds
+/// evidence from it (ruling S7: the evidence keeps it linked). An agent's
+/// unlink from an entry not its own unreviewed one is stored as a
+/// `link_remove` proposal on the entry with `reason` (ruling S6). `Refused`
+/// for a deleted entry; `Invalid` for a reason as `edit_entry`'s;
+/// `NotFound` for an unknown entry, or a record the entry is not linked to.
 pub fn unlink(
     case: &mut Case,
     entry_id: i64,
     kind: RecordKind,
     record_id: i64,
     actor: &Actor,
-) -> Result<()> {
+    reason: Option<&str>,
+) -> Result<Outcome<()>> {
     require_records(case)?;
+    check_reason_opt(reason)?;
     let at = now_iso();
+    let format = case.format();
     let tx = case.conn_mut().transaction()?;
-    changeable(&tx, entry_id, actor)?;
-    let Some((linked_by, linked_at)) = link_of(&tx, kind, entry_id, record_id)? else {
+    let act = Act {
+        actor,
+        at: &at,
+        format,
+        reason,
+    };
+    let out = unlink_in(&tx, entry_id, (kind, record_id), &act)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// `unlink` in the caller's transaction, from `(kind, record_id)`.
+pub(crate) fn unlink_in(
+    conn: &Connection,
+    entry_id: i64,
+    (kind, record_id): (RecordKind, i64),
+    act: &Act<'_>,
+) -> Result<Outcome<()>> {
+    let (_, access) = entry_access(conn, entry_id, act)?;
+    let Some((linked_by, linked_at)) = link_of(conn, kind, entry_id, record_id)? else {
         return Err(EngineError::NotFound(format!(
             "E-{entry_id} is not linked to {}",
             kind.shown(record_id)
         )));
     };
     if kind == RecordKind::Host {
-        let name: String = tx.query_row(
+        let name: String = conn.query_row(
             "SELECT name FROM ox.host WHERE id = ?",
             params![record_id],
             |r| r.get(0),
         )?;
-        let hosts: Vec<String> = tx
+        let hosts: Vec<String> = conn
             .prepare(
                 "SELECT DISTINCT host FROM ox.evidence WHERE entry_id = ? AND host IS NOT NULL",
             )?
@@ -703,7 +1024,22 @@ pub fn unlink(
             )));
         }
     }
-    tx.execute(
+    if access == Access::Propose {
+        let change = (
+            link_side(kind, record_id, true),
+            link_side(kind, record_id, false),
+        );
+        let p = propose(
+            conn,
+            act,
+            ProposalKind::LinkRemove,
+            "entry",
+            entry_id,
+            change,
+        )?;
+        return Ok(Outcome::Proposed(p));
+    }
+    conn.execute(
         &format!(
             "DELETE FROM {} WHERE entry_id = ? AND record_id = ?",
             kind.link_table()
@@ -711,13 +1047,12 @@ pub fn unlink(
         params![entry_id, record_id],
     )?;
     record(
-        &tx,
-        actor,
-        &at,
+        conn,
+        act.actor,
+        act.at,
         link_change(kind, entry_id, record_id, (&linked_by, &linked_at), false),
     )?;
-    tx.commit()?;
-    Ok(())
+    Ok(Outcome::Applied(()))
 }
 
 /// Up to `limit` live entries from `offset` linked to record `id` of

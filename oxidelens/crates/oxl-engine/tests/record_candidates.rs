@@ -7,6 +7,7 @@ mod common;
 
 use common::{analyst, n};
 use duckdb::types::Value as SqlValue;
+use oxl_engine::Outcome;
 use oxl_engine::{
     candidates, delete_record, entry_candidates, load_run, upsert_account, upsert_ioc, AccountSpec,
     Candidate, CandidateKey, Case, IocSpec, IocType, Listing, RecordKind,
@@ -343,7 +344,9 @@ fn an_existing_record_is_named() {
             ..Default::default()
         },
         &me,
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap()
     .id;
     let ip = upsert_ioc(
@@ -357,7 +360,9 @@ fn an_existing_record_is_named() {
             note: String::new(),
         },
         &me,
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap()
     .id;
     let rows = of(&case, JDOE_LOGON);
@@ -370,7 +375,9 @@ fn an_existing_record_is_named() {
     assert_eq!(named("SourceFile"), None);
 
     // A deleted record is not named.
-    delete_record(&mut case, RecordKind::Ioc, ip, &me).unwrap();
+    delete_record(&mut case, RecordKind::Ioc, ip, &me, None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let rows = of(&case, JDOE_LOGON);
     assert_eq!(from(&rows, "RemoteHost")[0].existing_id, None);
 }
@@ -385,14 +392,17 @@ fn an_account_without_a_domain_matches_any_domain() {
         ..Default::default()
     };
     // No match: neither `ACME\jdoe` nor a domainless `jdoe` is recorded.
-    upsert_account(&mut case, &spec("someone", None), &me).unwrap();
+    upsert_account(&mut case, &spec("someone", None), &me, None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let rows = of(&case, JDOE_LOGON);
     assert_eq!(from(&rows, "PayloadData1")[0].existing_id, None);
     assert_eq!(from(&rows, "UserName")[0].existing_id, None);
 
     // Only a domainless `Jdoe`: S6 matches it for `ACME\jdoe` too, ASCII
     // case ignored.
-    let bare = upsert_account(&mut case, &spec("Jdoe", None), &me)
+    let bare = upsert_account(&mut case, &spec("Jdoe", None), &me, None)
+        .and_then(Outcome::applied)
         .unwrap()
         .id;
     let rows = of(&case, JDOE_LOGON);
@@ -401,7 +411,8 @@ fn an_account_without_a_domain_matches_any_domain() {
 
     // Both: the exact name and domain comes first; the domainless
     // candidate still names the domainless record.
-    let exact = upsert_account(&mut case, &spec("jdoe", Some("Acme")), &me)
+    let exact = upsert_account(&mut case, &spec("jdoe", Some("Acme")), &me, None)
+        .and_then(Outcome::applied)
         .unwrap()
         .id;
     let rows = of(&case, JDOE_LOGON);
@@ -409,9 +420,15 @@ fn an_account_without_a_domain_matches_any_domain() {
     assert_eq!(from(&rows, "UserName")[0].existing_id, Some(bare));
 
     // A record in another domain is not this account.
-    delete_record(&mut case, RecordKind::Account, exact, &me).unwrap();
-    delete_record(&mut case, RecordKind::Account, bare, &me).unwrap();
-    upsert_account(&mut case, &spec("jdoe", Some("OTHER")), &me).unwrap();
+    delete_record(&mut case, RecordKind::Account, exact, &me, None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    delete_record(&mut case, RecordKind::Account, bare, &me, None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    upsert_account(&mut case, &spec("jdoe", Some("OTHER")), &me, None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let rows = of(&case, JDOE_LOGON);
     assert_eq!(from(&rows, "PayloadData1")[0].existing_id, None);
     assert_eq!(from(&rows, "UserName")[0].existing_id, None);
@@ -493,7 +510,9 @@ fn entry_naming(dir: &std::path::Path, names: &[&str]) -> (Case, i64) {
     )
     .unwrap()
     .id;
-    oxl_engine::attach_rows(&mut case, entry, &rows, &analyst()).unwrap();
+    oxl_engine::attach_rows(&mut case, entry, &rows, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     (case, entry)
 }
 
@@ -626,7 +645,9 @@ fn entry_candidates_hold_a_page_and_one_more() {
             ..Default::default()
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap()
     .id;
     let held = || entry_candidates_held().expect("the call recorded what it held");

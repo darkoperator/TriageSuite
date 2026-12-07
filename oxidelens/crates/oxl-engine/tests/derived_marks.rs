@@ -6,6 +6,7 @@
 mod common;
 
 use common::{agent, analyst, loaded, n};
+use oxl_engine::Outcome;
 use oxl_engine::{
     clear_suspicious, count, detach_row, groups, histogram, load_run, mark_counts, mark_suspicious,
     marks, merged_rows, page, page_view, parse_filter, promote_rows, relations, row_detail,
@@ -594,7 +595,9 @@ fn an_analysts_s_on_an_agent_malicious_row_is_kept_under_it() {
     assert_eq!(detail.mark, Some(MarkState::AgentMalicious));
     assert_eq!(detail.marked_by.as_deref(), Some("agent:claude"));
 
-    detach_row(&mut case, entry, row, &agent()).unwrap();
+    detach_row(&mut case, entry, row, &agent(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let detail = row_detail(&case, row).unwrap();
     assert_eq!(detail.mark, Some(MarkState::Suspicious));
     assert_eq!(detail.marked_by.as_deref(), Some("analyst:tester"));

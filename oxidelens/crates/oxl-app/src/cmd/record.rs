@@ -30,8 +30,8 @@ use crate::state::{AppState, Point};
 use oxl_engine::{
     AccountRecord, AccountSpec, Candidate, CandidateKey, Case, Entry, EntryEdit, EntryQuery,
     EntryStatus, Evidence, ExportReport, HistoryRow, HostRecord, HostSpec, IocQuery, IocRecord,
-    IocSpec, IocTypeCount, Listing, LogonSummary, Note, PromoteOutcome, RecordKind, RecordStatus,
-    RowOutcome, Sightings, TagInfo,
+    IocSpec, IocTypeCount, Listing, LogonSummary, Note, Outcome, PromoteOutcome, RecordKind,
+    RecordStatus, RowOutcome, Sightings, TagInfo,
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -259,7 +259,9 @@ pub fn entry_new(state: &AppState, edit: &EntryChanges) -> Result<Entry, CmdErro
 pub fn entry_edit(state: &AppState, id: i64, edit: &EntryChanges) -> Result<Entry, CmdError> {
     let actor = state.actor();
     let edit = edit.edit();
-    state.write(ENTRY, |c| oxl_engine::edit_entry(c, id, &edit, &actor))
+    state.write(ENTRY, |c| {
+        oxl_engine::edit_entry(c, id, &edit, &actor, None).and_then(Outcome::applied)
+    })
 }
 
 /// Set entry `id`'s status (`set_entry_status`): reviewing an agent's entry
@@ -274,7 +276,9 @@ pub fn entry_status(state: &AppState, id: i64, status: EntryStatus) -> Result<En
 /// Delete entry `id`, leaving a tombstone (`delete_entry`).
 pub fn entry_delete(state: &AppState, id: i64) -> Result<(), CmdError> {
     let actor = state.actor();
-    state.write(EVIDENCE, |c| oxl_engine::delete_entry(c, id, &actor))
+    state.write(EVIDENCE, |c| {
+        oxl_engine::delete_entry(c, id, &actor, None).and_then(Outcome::applied)
+    })
 }
 
 /// M on `rows`: an entry for each, timed by the row when it can be
@@ -292,7 +296,7 @@ pub fn rows_attach(
 ) -> Result<Vec<RowOutcome>, CmdError> {
     let actor = state.actor();
     state.write(EVIDENCE, |c| {
-        oxl_engine::attach_rows(c, entry_id, rows, &actor)
+        oxl_engine::attach_rows(c, entry_id, rows, &actor, None).and_then(Outcome::applied)
     })
 }
 
@@ -301,7 +305,7 @@ pub fn rows_attach(
 pub fn evidence_detach(state: &AppState, entry_id: i64, row_id: i64) -> Result<(), CmdError> {
     let actor = state.actor();
     state.write(REVIEW, |c| {
-        oxl_engine::detach_row(c, entry_id, row_id, &actor)
+        oxl_engine::detach_row(c, entry_id, row_id, &actor, None).and_then(Outcome::applied)
     })
 }
 
@@ -363,11 +367,15 @@ pub fn record_upsert(state: &AppState, spec: &RecordSpec) -> Result<CaseRecord, 
     let actor = state.actor();
     state.write(RECORD, |c| {
         Ok(match spec {
-            RecordSpec::Host(s) => CaseRecord::Host(oxl_engine::upsert_host(c, s, &actor)?),
-            RecordSpec::Account(s) => {
-                CaseRecord::Account(oxl_engine::upsert_account(c, s, &actor)?)
+            RecordSpec::Host(s) => {
+                CaseRecord::Host(oxl_engine::upsert_host(c, s, &actor, None)?.applied()?)
             }
-            RecordSpec::Ioc(s) => CaseRecord::Ioc(oxl_engine::upsert_ioc(c, s, &actor)?),
+            RecordSpec::Account(s) => {
+                CaseRecord::Account(oxl_engine::upsert_account(c, s, &actor, None)?.applied()?)
+            }
+            RecordSpec::Ioc(s) => {
+                CaseRecord::Ioc(oxl_engine::upsert_ioc(c, s, &actor, None)?.applied()?)
+            }
         })
     })
 }
@@ -375,7 +383,9 @@ pub fn record_upsert(state: &AppState, spec: &RecordSpec) -> Result<CaseRecord, 
 /// Delete record `id` of `kind`, leaving a tombstone (`delete_record`).
 pub fn record_delete(state: &AppState, kind: RecordKind, id: i64) -> Result<(), CmdError> {
     let actor = state.actor();
-    state.write(RECORD, |c| oxl_engine::delete_record(c, kind, id, &actor))
+    state.write(RECORD, |c| {
+        oxl_engine::delete_record(c, kind, id, &actor, None).and_then(Outcome::applied)
+    })
 }
 
 /// Merge record `from` into record `into`, both of `kind`
@@ -388,7 +398,7 @@ pub fn record_merge(
 ) -> Result<(), CmdError> {
     let actor = state.actor();
     state.write(RECORD, |c| {
-        oxl_engine::merge_records(c, kind, from, into, &actor)
+        oxl_engine::merge_records(c, kind, from, into, &actor, None).and_then(Outcome::applied)
     })
 }
 
@@ -414,7 +424,7 @@ pub fn record_link(
 ) -> Result<(), CmdError> {
     let actor = state.actor();
     state.write(LINK, |c| {
-        oxl_engine::link(c, entry_id, kind, record_id, &actor)
+        oxl_engine::link(c, entry_id, kind, record_id, &actor, None).and_then(Outcome::applied)
     })
 }
 
@@ -428,7 +438,7 @@ pub fn record_unlink(
 ) -> Result<(), CmdError> {
     let actor = state.actor();
     state.write(LINK, |c| {
-        oxl_engine::unlink(c, entry_id, kind, record_id, &actor)
+        oxl_engine::unlink(c, entry_id, kind, record_id, &actor, None).and_then(Outcome::applied)
     })
 }
 

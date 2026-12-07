@@ -102,8 +102,9 @@ pub use record::{
     take_largest_evidence_read,
 };
 pub use review::{
-    batch_accept, batch_list, batch_reject, batch_rows, mark_set_with_reason, AgentBatch,
-    BatchState,
+    batch_accept, batch_list, batch_reject, batch_rows, mark_set_with_reason, proposal_accept,
+    proposal_list, proposal_reject, proposal_show, proposal_withdraw, AgentBatch, BatchState,
+    Outcome, Proposal, ProposalKind, ProposalState,
 };
 pub use search::{compile_search, parse_search, Search, SearchExpr, SearchOptions, Term};
 pub use time::{now_iso, parse_utc_text};

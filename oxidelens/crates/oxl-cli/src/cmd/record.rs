@@ -23,8 +23,8 @@ use crate::args::{
 };
 use crate::envelope::wrap;
 use oxl_engine::{
-    AccountSpec, EntryEdit, EntryQuery, EntryStatus, HostSpec, IocQuery, IocSpec, IocType,
-    Privilege, RecordKind, RecordStatus, Result,
+    AccountSpec, EntryEdit, EntryQuery, EntryStatus, HostSpec, IocQuery, IocSpec, IocType, Outcome,
+    Privilege, Proposal, RecordKind, RecordStatus, Result,
 };
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -37,6 +37,8 @@ const ACCOUNT_TEXT: &[&str] = &["name", "domain", "sid", "description", "note", 
 const IOC_TEXT: &[&str] = &["value", "tool", "note", "hosts_seen"];
 const EVIDENCE_TEXT: &[&str] = &["relation", "host", "summary"];
 const CANDIDATE_TEXT: &[&str] = &["value", "domain", "sid", "column"];
+/// A proposal's agent words: what it changes and why.
+const PROPOSAL_TEXT: &[&str] = &["before", "after", "reason"];
 
 /// An item split in two: what the tool produced, and the text that may not
 /// be trusted. Both carry `key`'s value to join them.
@@ -83,6 +85,18 @@ fn one_reply(p: Parts) -> Reply {
     let mut data = p.safe;
     data.insert("untrusted".to_string(), json!(wrap(&Value::Object(p.text))));
     Reply::new(Value::Object(data))
+}
+
+/// The answer to a change stored as a proposal (ruling S6): not applied,
+/// and the proposal, its agent words (before, after, reason) in the
+/// wrapper. The exit code is 0: the request was taken.
+fn proposed_reply(p: &Proposal) -> Reply {
+    let p = parts(p, "id", PROPOSAL_TEXT);
+    Reply::new(json!({
+        "applied": false,
+        "proposal": Value::Object(p.safe),
+        "untrusted": wrap(&json!({ "proposal": Value::Object(p.text) })),
+    }))
 }
 
 /// A list: the safe halves under `name`, the text halves in the wrapper
@@ -193,8 +207,10 @@ pub fn entry(ctx: &Ctx, cmd: &EntryCmd) -> Result<Reply> {
                 },
             };
             let mut case = ctx.open_case()?;
-            let e = oxl_engine::edit_entry(&mut case, *id, &edit, &ctx.actor)?;
-            Ok(one_reply(entry_parts(&e)))
+            match oxl_engine::edit_entry(&mut case, *id, &edit, &ctx.actor, None)? {
+                Outcome::Applied(e) => Ok(one_reply(entry_parts(&e))),
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
         }
         EntryCmd::Status { id, status } => {
             let mut case = ctx.open_case()?;
@@ -204,8 +220,12 @@ pub fn entry(ctx: &Ctx, cmd: &EntryCmd) -> Result<Reply> {
         }
         EntryCmd::Delete { id } => {
             let mut case = ctx.open_case()?;
-            oxl_engine::delete_entry(&mut case, *id, &ctx.actor)?;
-            Ok(Reply::new(json!({"id": id, "shown": format!("E-{id}")})))
+            match oxl_engine::delete_entry(&mut case, *id, &ctx.actor, None)? {
+                Outcome::Applied(()) => {
+                    Ok(Reply::new(json!({"id": id, "shown": format!("E-{id}")})))
+                }
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
         }
         EntryCmd::Promote(rows) => {
             let rows = parse_rows(&rows.rows)?;
@@ -223,13 +243,17 @@ pub fn entry(ctx: &Ctx, cmd: &EntryCmd) -> Result<Reply> {
         EntryCmd::Attach { id, rows } => {
             let rows = parse_rows(&rows.rows)?;
             let mut case = ctx.open_case()?;
-            let outcomes = oxl_engine::attach_rows(&mut case, *id, &rows, &ctx.actor)?;
-            Ok(outcomes_reply(outcomes))
+            match oxl_engine::attach_rows(&mut case, *id, &rows, &ctx.actor, None)? {
+                Outcome::Applied(outcomes) => Ok(outcomes_reply(outcomes)),
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
         }
         EntryCmd::Detach { id, row } => {
             let mut case = ctx.open_case()?;
-            oxl_engine::detach_row(&mut case, *id, *row, &ctx.actor)?;
-            Ok(Reply::new(json!({"entry": id, "row_id": row})))
+            match oxl_engine::detach_row(&mut case, *id, *row, &ctx.actor, None)? {
+                Outcome::Applied(()) => Ok(Reply::new(json!({"entry": id, "row_id": row}))),
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
         }
     }
 }
@@ -309,16 +333,20 @@ fn show_record(ctx: &Ctx, kind: RecordKind, id: i64, page: &PageArgs) -> Result<
 
 fn delete_record(ctx: &Ctx, kind: RecordKind, id: i64) -> Result<Reply> {
     let mut case = ctx.open_case()?;
-    oxl_engine::delete_record(&mut case, kind, id, &ctx.actor)?;
-    Ok(Reply::new(
-        json!({"id": id, "shown": kind.prefix().to_string() + "-" + &id.to_string()}),
-    ))
+    match oxl_engine::delete_record(&mut case, kind, id, &ctx.actor, None)? {
+        Outcome::Applied(()) => Ok(Reply::new(
+            json!({"id": id, "shown": kind.prefix().to_string() + "-" + &id.to_string()}),
+        )),
+        Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+    }
 }
 
 fn merge_records(ctx: &Ctx, kind: RecordKind, from: i64, into: i64) -> Result<Reply> {
     let mut case = ctx.open_case()?;
-    oxl_engine::merge_records(&mut case, kind, from, into, &ctx.actor)?;
-    Ok(Reply::new(json!({"from": from, "into": into})))
+    match oxl_engine::merge_records(&mut case, kind, from, into, &ctx.actor, None)? {
+        Outcome::Applied(()) => Ok(Reply::new(json!({"from": from, "into": into}))),
+        Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+    }
 }
 
 fn status_record(ctx: &Ctx, kind: RecordKind, id: i64, status: RecordStatusArg) -> Result<Reply> {
@@ -352,8 +380,10 @@ pub fn host(ctx: &Ctx, cmd: &HostCmd) -> Result<Reply> {
                 note: text_opt(note.as_ref())?.unwrap_or_default(),
             };
             let mut case = ctx.open_case()?;
-            let h = oxl_engine::upsert_host(&mut case, &spec, &ctx.actor)?;
-            Ok(one_reply(record_parts(&h, kind, HOST_TEXT)))
+            match oxl_engine::upsert_host(&mut case, &spec, &ctx.actor, None)? {
+                Outcome::Applied(h) => Ok(one_reply(record_parts(&h, kind, HOST_TEXT))),
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
         }
         HostCmd::Edit {
             id,
@@ -370,8 +400,10 @@ pub fn host(ctx: &Ctx, cmd: &HostCmd) -> Result<Reply> {
                 role: role.clone().unwrap_or(old.role),
                 note: note.unwrap_or(old.note),
             };
-            let h = oxl_engine::upsert_host(&mut case, &spec, &ctx.actor)?;
-            Ok(one_reply(record_parts(&h, kind, HOST_TEXT)))
+            match oxl_engine::upsert_host(&mut case, &spec, &ctx.actor, None)? {
+                Outcome::Applied(h) => Ok(one_reply(record_parts(&h, kind, HOST_TEXT))),
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
         }
         HostCmd::Delete { id } => delete_record(ctx, kind, *id),
         HostCmd::Merge { from, into } => merge_records(ctx, kind, *from, *into),
@@ -415,8 +447,10 @@ pub fn account(ctx: &Ctx, cmd: &AccountCmd) -> Result<Reply> {
                 note: text_opt(note.as_ref())?.unwrap_or_default(),
             };
             let mut case = ctx.open_case()?;
-            let a = oxl_engine::upsert_account(&mut case, &spec, &ctx.actor)?;
-            Ok(one_reply(record_parts(&a, kind, ACCOUNT_TEXT)))
+            match oxl_engine::upsert_account(&mut case, &spec, &ctx.actor, None)? {
+                Outcome::Applied(a) => Ok(one_reply(record_parts(&a, kind, ACCOUNT_TEXT))),
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
         }
         AccountCmd::Edit {
             id,
@@ -441,8 +475,10 @@ pub fn account(ctx: &Ctx, cmd: &AccountCmd) -> Result<Reply> {
                 privilege: privilege.unwrap_or(old.privilege),
                 note: note.unwrap_or(old.note),
             };
-            let a = oxl_engine::upsert_account(&mut case, &spec, &ctx.actor)?;
-            Ok(one_reply(record_parts(&a, kind, ACCOUNT_TEXT)))
+            match oxl_engine::upsert_account(&mut case, &spec, &ctx.actor, None)? {
+                Outcome::Applied(a) => Ok(one_reply(record_parts(&a, kind, ACCOUNT_TEXT))),
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
         }
         AccountCmd::Delete { id } => delete_record(ctx, kind, *id),
         AccountCmd::Merge { from, into } => merge_records(ctx, kind, *from, *into),
@@ -492,8 +528,10 @@ pub fn ioc(ctx: &Ctx, cmd: &IocCmd) -> Result<Reply> {
                 note: text_opt(note.as_ref())?.unwrap_or_default(),
             };
             let mut case = ctx.open_case()?;
-            let i = oxl_engine::upsert_ioc(&mut case, &spec, &ctx.actor)?;
-            Ok(one_reply(record_parts(&i, kind, IOC_TEXT)))
+            match oxl_engine::upsert_ioc(&mut case, &spec, &ctx.actor, None)? {
+                Outcome::Applied(i) => Ok(one_reply(record_parts(&i, kind, IOC_TEXT))),
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
         }
         IocCmd::Edit {
             id,
@@ -522,8 +560,10 @@ pub fn ioc(ctx: &Ctx, cmd: &IocCmd) -> Result<Reply> {
                 },
                 note: note.unwrap_or(old.note),
             };
-            let i = oxl_engine::upsert_ioc(&mut case, &spec, &ctx.actor)?;
-            Ok(one_reply(record_parts(&i, kind, IOC_TEXT)))
+            match oxl_engine::upsert_ioc(&mut case, &spec, &ctx.actor, None)? {
+                Outcome::Applied(i) => Ok(one_reply(record_parts(&i, kind, IOC_TEXT))),
+                Outcome::Proposed(p) => Ok(proposed_reply(&p)),
+            }
         }
         IocCmd::Delete { id } => delete_record(ctx, kind, *id),
         IocCmd::Merge { from, into } => merge_records(ctx, kind, *from, *into),
@@ -543,10 +583,13 @@ pub fn link(ctx: &Ctx, cmd: &LinkCmd) -> Result<Reply> {
     let kind = RecordKind::parse(kind)?;
     let record = record_id_of(kind, id)?;
     let mut case = ctx.open_case()?;
-    if adding {
-        oxl_engine::link(&mut case, *entry, kind, record, &ctx.actor)?;
+    let outcome = if adding {
+        oxl_engine::link(&mut case, *entry, kind, record, &ctx.actor, None)?
     } else {
-        oxl_engine::unlink(&mut case, *entry, kind, record, &ctx.actor)?;
+        oxl_engine::unlink(&mut case, *entry, kind, record, &ctx.actor, None)?
+    };
+    if let Outcome::Proposed(p) = outcome {
+        return Ok(proposed_reply(&p));
     }
     Ok(Reply::new(json!({
         "entry": entry,

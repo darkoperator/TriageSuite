@@ -5,6 +5,7 @@
 mod common;
 
 use common::{agent, analyst, copy_tree, n};
+use oxl_engine::Outcome;
 use oxl_engine::{
     add_note, add_tag, around, delete_note, find, load_file, load_run, mark_suspicious,
     merged_rows, relation, relations, remove_source, set_primary_time, sources, Case, FileOptions,
@@ -1907,7 +1908,12 @@ fn evidence_case(d: &Path, case: &mut Case) -> (i64, i64, i64) {
     let entry = promote_rows(case, &[failed], &analyst()).unwrap()[0]
         .entry_id
         .unwrap();
-    assert!(attach_rows(case, entry, &[rclone], &analyst()).unwrap()[0].done);
+    assert!(
+        attach_rows(case, entry, &[rclone], &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap()[0]
+            .done
+    );
     (entry, failed, rclone)
 }
 
@@ -2143,7 +2149,9 @@ fn evidence_moves_are_listed_in_the_history() {
 fn removing_a_source_with_a_deleted_entrys_evidence_needs_confirmation() {
     let (d, mut case) = setup();
     let (entry, failed, rclone) = evidence_case(d.path(), &mut case);
-    oxl_engine::delete_entry(&mut case, entry, &analyst()).unwrap();
+    oxl_engine::delete_entry(&mut case, entry, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let before = [failed, rclone].map(|row| snapshot_of(&case, entry, row));
 
     let (c, message) = code(remove_source(&mut case, 1, false, &analyst()));

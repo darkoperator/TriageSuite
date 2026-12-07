@@ -8,10 +8,10 @@
 //! removal of the row's source, so the evidence can always be quoted, and
 //! re-check compares it with the row as the case holds it now.
 
-use super::entry::{changeable, next_ids, read_stored, Stored, INSERT_ROW, INSERT_SQL};
+use super::entry::{entry_access, next_ids, read_stored, Stored, INSERT_ROW, INSERT_SQL};
 use super::hosts::{ensure_host, link_hosts};
 use super::state::{holders, Holder};
-use super::{has_records, require_records, MAX_DESCRIPTION, MAX_TITLE};
+use super::{has_records, require_records, Access, Act, MAX_DESCRIPTION, MAX_TITLE};
 use crate::actor::Actor;
 use crate::annot::{
     bind_ids, check_batch, clear_where_allowed, inactive, locate_rows, no_row, record_all,
@@ -24,9 +24,11 @@ use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
 use crate::load::stage::source_schema;
 use crate::query::{check_offset, summary_sql, ISO_FORMAT, ROW_ALIAS};
+use crate::review::{check_reason_opt, propose, Outcome, ProposalKind};
 use crate::time::now_iso;
 use duckdb::types::Value as SqlValue;
 use duckdb::{params, params_from_iter, Connection};
+use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use triage_core::output::duckdb::sql::quote_ident;
 
@@ -449,36 +451,52 @@ pub fn promote_rows(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<
 /// A: attach each of `rows` to entry `entry_id` as evidence, linking the
 /// entry to each row's host record (S7). A row already evidence on the
 /// entry is done and unchanged; an unknown or inactive row is not done. A
-/// row's Suspicious mark is left as it is. `Refused` for an entry the
-/// actor may not change (an agent: only its own unreviewed ones);
-/// `NotFound` for an unknown entry; the whole-call checks are
-/// `promote_rows`'s.
+/// row's Suspicious mark is left as it is. An agent's attach to an entry
+/// not its own unreviewed one is stored as an `evidence_attach` proposal of
+/// the rows it would attach, with `reason` (ruling S6); when it would
+/// attach none, nothing is stored and the outcomes say why. `Refused` for
+/// a deleted entry; `NotFound` for an unknown entry; `Invalid` for a reason
+/// as `edit_entry`'s; the whole-call checks are `promote_rows`'s.
 pub fn attach_rows(
     case: &mut Case,
     entry_id: i64,
     rows: &[i64],
     actor: &Actor,
-) -> Result<Vec<RowOutcome>> {
+    reason: Option<&str>,
+) -> Result<Outcome<Vec<RowOutcome>>> {
     let rows = check_batch(rows, actor)?;
     require_records(case)?;
+    check_reason_opt(reason)?;
     let at = now_iso();
+    let format = case.format();
     let tx = case.conn_mut().transaction()?;
-    changeable(&tx, entry_id, actor)?;
-    let located = locate_rows(&tx, &rows)?;
-    let mut present: HashSet<i64> = HashSet::new();
-    for chunk in rows.chunks(IDS_PER_STATEMENT) {
-        let (fragment, bound) = bind_ids(chunk);
-        let mut stmt = tx.prepare(&format!(
-            "SELECT row_id FROM ox.evidence WHERE entry_id = ? AND row_id IN {fragment}"
-        ))?;
-        for row in stmt.query_map(params![entry_id, bound], |r| r.get::<_, i64>(0))? {
-            present.insert(row?);
-        }
-    }
+    let act = Act {
+        actor,
+        at: &at,
+        format,
+        reason,
+    };
+    let out = attach_rows_in(&tx, entry_id, &rows, &act)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// `attach_rows` in the caller's transaction, `rows` checked and distinct.
+pub(crate) fn attach_rows_in(
+    conn: &Connection,
+    entry_id: i64,
+    rows: &[i64],
+    act: &Act<'_>,
+) -> Result<Outcome<Vec<RowOutcome>>> {
+    let (_, access) = entry_access(conn, entry_id, act)?;
+    let located = locate_rows(conn, rows)?;
+    let present: HashSet<i64> = evidence_present(conn, entry_id, rows)?
+        .into_iter()
+        .collect();
 
     let mut out = Vec::with_capacity(rows.len());
     let mut fresh: Vec<&LocatedRow> = Vec::new();
-    for &row_id in &rows {
+    for &row_id in rows {
         let Some(row) = located.get(&row_id) else {
             out.push(RowOutcome::refused(row_id, no_row(row_id)));
             continue;
@@ -495,7 +513,26 @@ pub fn attach_rows(
             out.push(RowOutcome::changed(row_id));
         }
     }
-    let facts = read_facts(&tx, &fresh)?;
+    if access == Access::Propose {
+        if fresh.is_empty() {
+            // Nothing would be attached, so nothing to review: each row is
+            // already evidence (done) or cannot be attached (not done).
+            return Ok(Outcome::Applied(out));
+        }
+        let mut asked: Vec<i64> = fresh.iter().map(|r| r.row_id).collect();
+        asked.sort_unstable();
+        let change = (evidence_side(&[]), evidence_side(&asked));
+        let p = propose(
+            conn,
+            act,
+            ProposalKind::EvidenceAttach,
+            "entry",
+            entry_id,
+            change,
+        )?;
+        return Ok(Outcome::Proposed(p));
+    }
+    let facts = read_facts(conn, &fresh)?;
     let attaches = fresh
         .iter()
         .map(|row| {
@@ -510,22 +547,71 @@ pub fn attach_rows(
                 })
         })
         .collect::<Result<Vec<_>>>()?;
-    write_attaches(&tx, &attaches, actor, &at)?;
-    tx.commit()?;
-    Ok(out)
+    write_attaches(conn, &attaches, act.actor, act.at)?;
+    Ok(Outcome::Applied(out))
+}
+
+/// Which of `rows` are evidence on entry `entry_id`, by row id.
+pub(crate) fn evidence_present(conn: &Connection, entry_id: i64, rows: &[i64]) -> Result<Vec<i64>> {
+    let mut present = Vec::new();
+    for chunk in rows.chunks(IDS_PER_STATEMENT) {
+        let (fragment, bound) = bind_ids(chunk);
+        let mut stmt = conn.prepare(&format!(
+            "SELECT DISTINCT row_id FROM ox.evidence WHERE entry_id = ? AND row_id IN {fragment}"
+        ))?;
+        for row in stmt.query_map(params![entry_id, bound], |r| r.get::<_, i64>(0))? {
+            present.push(row?);
+        }
+    }
+    present.sort_unstable();
+    Ok(present)
+}
+
+/// One side of an evidence proposal: `{"evidence": [row ids]}`.
+fn evidence_side(rows: &[i64]) -> Map<String, Value> {
+    Map::from_iter([("evidence".to_string(), Value::from(rows.to_vec()))])
 }
 
 /// Detach row `row_id` from entry `entry_id`. Its snapshot goes with it;
 /// the entry's host links stay (they are the entry's). With no other live
 /// entry holding it, the row is no longer Malicious: what is left is its
-/// Suspicious mark, if it still has one. `NotFound` for an unknown entry or
-/// a row that is not its evidence; `Refused` as `attach_rows`.
-pub fn detach_row(case: &mut Case, entry_id: i64, row_id: i64, actor: &Actor) -> Result<()> {
+/// Suspicious mark, if it still has one. An agent's detach from an entry
+/// not its own unreviewed one is stored as an `evidence_detach` proposal
+/// with `reason` (ruling S6). `NotFound` for an unknown entry or a row that
+/// is not its evidence; `Refused` for a deleted entry; `Invalid` for a
+/// reason as `edit_entry`'s.
+pub fn detach_row(
+    case: &mut Case,
+    entry_id: i64,
+    row_id: i64,
+    actor: &Actor,
+    reason: Option<&str>,
+) -> Result<Outcome<()>> {
     require_records(case)?;
+    check_reason_opt(reason)?;
     let at = now_iso();
+    let format = case.format();
     let tx = case.conn_mut().transaction()?;
-    changeable(&tx, entry_id, actor)?;
-    let before: (String, Option<String>, String, String, String) = tx
+    let act = Act {
+        actor,
+        at: &at,
+        format,
+        reason,
+    };
+    let out = detach_row_in(&tx, entry_id, row_id, &act)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// `detach_row` in the caller's transaction.
+pub(crate) fn detach_row_in(
+    conn: &Connection,
+    entry_id: i64,
+    row_id: i64,
+    act: &Act<'_>,
+) -> Result<Outcome<()>> {
+    let (_, access) = entry_access(conn, entry_id, act)?;
+    let before: (String, Option<String>, String, String, String) = conn
         .prepare(
             "SELECT relation, host, row_hash, attached_by, attached_at FROM ox.evidence \
              WHERE entry_id = ? AND row_id = ? LIMIT 1",
@@ -538,15 +624,27 @@ pub fn detach_row(case: &mut Case, entry_id: i64, row_id: i64, actor: &Actor) ->
         .ok_or_else(|| {
             EngineError::NotFound(format!("row {row_id} is not evidence on E-{entry_id}"))
         })?;
-    tx.execute(
+    if access == Access::Propose {
+        let change = (evidence_side(&[row_id]), evidence_side(&[]));
+        let p = propose(
+            conn,
+            act,
+            ProposalKind::EvidenceDetach,
+            "entry",
+            entry_id,
+            change,
+        )?;
+        return Ok(Outcome::Proposed(p));
+    }
+    conn.execute(
         "DELETE FROM ox.evidence WHERE entry_id = ? AND row_id = ?",
         params![entry_id, row_id],
     )?;
     let (relation, host, hash, attached_by, attached_at) = before;
     record_all(
-        &tx,
-        actor,
-        &at,
+        conn,
+        act.actor,
+        act.at,
         vec![Change {
             target_kind: "evidence",
             target_id: evidence_id(entry_id, row_id),
@@ -559,8 +657,7 @@ pub fn detach_row(case: &mut Case, entry_id: i64, row_id: i64, actor: &Actor) ->
             after: None,
         }],
     )?;
-    tx.commit()?;
-    Ok(())
+    Ok(Outcome::Applied(()))
 }
 
 /// Up to `limit` of the rows attached to entry `entry_id` (deleted or not),

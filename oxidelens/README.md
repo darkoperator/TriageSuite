@@ -134,12 +134,14 @@ enforces what each may do, and the CLI adds no rules of its own:
 - An agent cannot declare a column's type, choose a relation's primary time
   or remove a source.
 - In the case record (below), an agent changes and deletes only its own
-  unreviewed entries and records. Its change to an analyst's entry or record,
-  its S on an analyst's mark, its review of anything, its link from an
-  analyst's entry and its merge, detach or unlink of an analyst's items are
-  `refused`, and the message names the owner and says that proposals arrive
-  with the Review tab (a later step). An analyst's S on a row an agent marked
-  takes the mark over.
+  unreviewed entries and records directly. Its edit, delete, attach, detach,
+  link, unlink or merge of an analyst's entry or record is stored as a
+  proposal instead: the command exits 0 with `applied: false` and the
+  proposal, shown before → after, and nothing changes until an analyst
+  accepts it (an analyst rejects it; the agent may withdraw it while it is
+  open). Its S on an analyst's mark and its review of anything are
+  `refused`, and the message names the owner. An analyst's S on a row an
+  agent marked takes the mark over.
 
 ## Commands
 

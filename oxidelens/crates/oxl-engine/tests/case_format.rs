@@ -8,6 +8,7 @@
 mod common;
 
 use common::{agent, analyst, n};
+use oxl_engine::Outcome;
 use oxl_engine::{
     history, load_run, mark_suspicious, promote_rows, upsert_account, upsert_host, upsert_ioc,
     AccountSpec, Case, HostSpec, IocSpec, IocType,
@@ -149,7 +150,9 @@ fn step4_case(dir: &Path) -> std::path::PathBuf {
             ..Default::default()
         },
         &agent(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     upsert_account(
         &mut case,
@@ -159,7 +162,9 @@ fn step4_case(dir: &Path) -> std::path::PathBuf {
             ..Default::default()
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     upsert_ioc(
         &mut case,
@@ -172,7 +177,9 @@ fn step4_case(dir: &Path) -> std::path::PathBuf {
             note: String::new(),
         },
         &agent(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     path
 }

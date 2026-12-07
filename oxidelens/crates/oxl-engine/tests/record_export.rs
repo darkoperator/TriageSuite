@@ -6,6 +6,7 @@
 mod common;
 
 use common::{analyst, loaded, n};
+use oxl_engine::Outcome;
 use oxl_engine::{
     edit_entry, export_report, export_timeline_csv, export_workbook, history, new_entry,
     promote_rows, sources, upsert_account, upsert_host, upsert_ioc, AccountSpec, Case, EngineError,
@@ -60,7 +61,9 @@ fn hostile_record(case: &mut Case) {
                 ..Default::default()
             },
             &analyst(),
+            None,
         )
+        .and_then(Outcome::applied)
         .unwrap();
         upsert_account(
             case,
@@ -71,7 +74,9 @@ fn hostile_record(case: &mut Case) {
                 ..Default::default()
             },
             &analyst(),
+            None,
         )
+        .and_then(Outcome::applied)
         .unwrap();
         let value = if v.chars().count() <= oxl_engine::MAX_IOC_VALUE {
             v.to_string()
@@ -89,7 +94,9 @@ fn hostile_record(case: &mut Case) {
                 note: v.to_string(),
             },
             &analyst(),
+            None,
         )
+        .and_then(Outcome::applied)
         .unwrap();
     }
 }
@@ -451,7 +458,9 @@ fn history_of_one_entry() {
         title: Some("one, edited".into()),
         ..Default::default()
     };
-    edit_entry(&mut case, one, &edit, &analyst()).unwrap();
+    edit_entry(&mut case, one, &edit, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     // A host record with the same id as the entry, which its history must
     // not list.
     let host = upsert_host(
@@ -461,7 +470,9 @@ fn history_of_one_entry() {
             ..Default::default()
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     assert_eq!(host.id, one);
 
@@ -543,7 +554,9 @@ fn an_export_is_one_snapshot() {
         let mut other = case.try_clone().unwrap();
         let mut committed = false;
         let mut pause = || {
-            oxl_engine::attach_rows(&mut other, target, &[row], &analyst()).unwrap();
+            oxl_engine::attach_rows(&mut other, target, &[row], &analyst(), None)
+                .and_then(Outcome::applied)
+                .unwrap();
             upsert_host(
                 &mut other,
                 &HostSpec {
@@ -551,7 +564,9 @@ fn an_export_is_one_snapshot() {
                     ..Default::default()
                 },
                 &analyst(),
+                None,
             )
+            .and_then(Outcome::applied)
             .unwrap();
             committed = true;
         };
@@ -629,7 +644,9 @@ fn an_export_is_cancelled_inside_the_evidence_loop() {
                 )
             })
             .collect();
-        oxl_engine::attach_rows(&mut case, id, &rows, &analyst()).unwrap();
+        oxl_engine::attach_rows(&mut case, id, &rows, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
         let out = d.path().join(format!("cancelled.{what}"));
         let cancel = AtomicBool::new(false);
         let mut read = 0;
@@ -687,7 +704,9 @@ fn a_page_of_entries_has_its_evidence_read_together() {
         all
     };
     let target = list(&case)[995].id;
-    oxl_engine::attach_rows(&mut case, target, &extra, &analyst()).unwrap();
+    oxl_engine::attach_rows(&mut case, target, &extra, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     evidence_of.get_mut(&target).unwrap().extend(&extra);
     entry(&mut case, "bare", "", None);
 
@@ -796,8 +815,12 @@ fn a_timeline_export_reads_evidence_a_page_at_a_time() {
     let big = entry(&mut case, "big", "", Some("2026-01-05T10:00:00Z"));
     let small = entry(&mut case, "small", "", Some("2026-01-04T10:00:00Z"));
     let bare = entry(&mut case, "bare", "", None);
-    oxl_engine::attach_rows(&mut case, big, &rows, &analyst()).unwrap();
-    oxl_engine::attach_rows(&mut case, small, &rows[..2], &analyst()).unwrap();
+    oxl_engine::attach_rows(&mut case, big, &rows, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    oxl_engine::attach_rows(&mut case, small, &rows[..2], &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
 
     let refs = |ids: &[i64]| -> Vec<String> {
         ids.iter()

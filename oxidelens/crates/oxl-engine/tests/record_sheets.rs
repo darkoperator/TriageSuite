@@ -5,6 +5,7 @@
 mod common;
 
 use common::{agent, analyst, loaded, n};
+use oxl_engine::Outcome;
 use oxl_engine::{
     account_record, accounts, attach_rows, delete_entry, delete_record, detach_row, edit_entry,
     guess_ioc_type, history, host_record, hosts, ioc_record, ioc_type_counts, iocs, link,
@@ -269,16 +270,26 @@ fn ioc_values_are_validated_and_canonical() {
 
     // What upsert stores is the canonical form.
     let (_d, mut case) = loaded();
-    let i = upsert_ioc(&mut case, &ioc_spec(Sha1, sha1), &analyst()).unwrap();
+    let i = upsert_ioc(&mut case, &ioc_spec(Sha1, sha1), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(i.value, sha1.to_lowercase());
     assert_eq!(i.ioc_type, Sha1);
-    let i = upsert_ioc(&mut case, &ioc_spec(Ip, "0:0:0:0:0:0:0:1"), &analyst()).unwrap();
+    let i = upsert_ioc(
+        &mut case,
+        &ioc_spec(Ip, "0:0:0:0:0:0:0:1"),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     assert_eq!(i.value, "::1");
     assert_eq!(
         code(upsert_ioc(
             &mut case,
             &ioc_spec(Ip, "localhost"),
-            &analyst()
+            &analyst(),
+            None
         ))
         .0,
         "invalid"
@@ -352,12 +363,14 @@ fn sids_are_validated_and_canonical() {
     let (_d, mut case) = loaded();
     let mut spec = account_spec("jdoe", Some("ACME"));
     spec.sid = Some("s-1-5-21-1-2-3-1013".into());
-    let a = upsert_account(&mut case, &spec, &analyst()).unwrap();
+    let a = upsert_account(&mut case, &spec, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(a.sid.as_deref(), Some("S-1-5-21-1-2-3-1013"));
     spec.id = Some(a.id);
     spec.sid = Some("S-1-5".into());
     assert_eq!(
-        code(upsert_account(&mut case, &spec, &analyst())).0,
+        code(upsert_account(&mut case, &spec, &analyst(), None)).0,
         "invalid"
     );
 }
@@ -381,13 +394,15 @@ fn attack_ids_are_validated() {
     let case = RefCell::new(case);
     let mut spec = ioc_spec(IocType::FileName, "rclone.exe");
     spec.attack_ids = vec!["T1567.002".into(), "T1048".into(), "T1567.002".into()];
-    let i = upsert_ioc(&mut case.borrow_mut(), &spec, &analyst()).unwrap();
+    let i = upsert_ioc(&mut case.borrow_mut(), &spec, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(i.attack_ids, ["T1567.002", "T1048"]);
     spec.id = Some(i.id);
     let attempt = |raw: &str| {
         let mut spec = spec.clone();
         spec.attack_ids = vec!["T1048".into(), raw.to_string()];
-        code(upsert_ioc(&mut case.borrow_mut(), &spec, &analyst())).0
+        code(upsert_ioc(&mut case.borrow_mut(), &spec, &analyst(), None)).0
     };
     assert_total("record::ioc attack_ids", &inputs, attempt);
     for raw in &inputs {
@@ -416,7 +431,7 @@ fn record_text_is_bounded() {
     let (_d, mut case) = loaded();
     for name in ["", "  ", "WS\n01", "WS\u{0}01", &"x".repeat(257)] {
         assert_eq!(
-            code(upsert_host(&mut case, &host_spec(name), &analyst())).0,
+            code(upsert_host(&mut case, &host_spec(name), &analyst(), None)).0,
             "invalid",
             "{name:?}"
         );
@@ -424,7 +439,8 @@ fn record_text_is_bounded() {
             code(upsert_account(
                 &mut case,
                 &account_spec(name, None),
-                &analyst()
+                &analyst(),
+                None
             ))
             .0,
             "invalid",
@@ -433,29 +449,48 @@ fn record_text_is_bounded() {
     }
     let mut spec = host_spec("WS01");
     spec.note = "x".repeat(10_001);
-    assert_eq!(code(upsert_host(&mut case, &spec, &analyst())).0, "invalid");
+    assert_eq!(
+        code(upsert_host(&mut case, &spec, &analyst(), None)).0,
+        "invalid"
+    );
     spec.note = "two\nlines".into();
     spec.role = "x".repeat(201);
-    assert_eq!(code(upsert_host(&mut case, &spec, &analyst())).0, "invalid");
+    assert_eq!(
+        code(upsert_host(&mut case, &spec, &analyst(), None)).0,
+        "invalid"
+    );
     let mut spec = account_spec("jdoe", Some("ACME\nX"));
     assert_eq!(
-        code(upsert_account(&mut case, &spec, &analyst())).0,
+        code(upsert_account(&mut case, &spec, &analyst(), None)).0,
         "invalid"
     );
     spec.domain = Some(String::new());
     // An empty domain is no domain.
-    let a = upsert_account(&mut case, &spec, &analyst()).unwrap();
+    let a = upsert_account(&mut case, &spec, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(a.domain, None);
     let mut spec = ioc_spec(IocType::FileName, "rclone.exe");
     spec.tool = Some("x".repeat(201));
-    assert_eq!(code(upsert_ioc(&mut case, &spec, &analyst())).0, "invalid");
+    assert_eq!(
+        code(upsert_ioc(&mut case, &spec, &analyst(), None)).0,
+        "invalid"
+    );
     spec.tool = Some(String::new());
-    assert_eq!(upsert_ioc(&mut case, &spec, &analyst()).unwrap().tool, None);
+    assert_eq!(
+        upsert_ioc(&mut case, &spec, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap()
+            .tool,
+        None
+    );
     assert_eq!(n(&case, "select count(*) from ox.host"), 0);
     // Hostile text that passes the rules is kept as written.
     let mut spec = host_spec("=HYPERLINK(\"http://x\")");
     spec.note = "<img src=x onerror=1> \u{202E} | `x`".into();
-    let h = upsert_host(&mut case, &spec, &analyst()).unwrap();
+    let h = upsert_host(&mut case, &spec, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(h.name, spec.name);
     assert_eq!(h.note, spec.note);
 }
@@ -463,26 +498,37 @@ fn record_text_is_bounded() {
 #[test]
 fn duplicate_names_are_refused_ignoring_case() {
     let (_d, mut case) = loaded();
-    let ws01 = upsert_host(&mut case, &host_spec("WS01"), &analyst()).unwrap();
-    let (c, why) = code(upsert_host(&mut case, &host_spec("ws01"), &analyst()));
+    let ws01 = upsert_host(&mut case, &host_spec("WS01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let (c, why) = code(upsert_host(&mut case, &host_spec("ws01"), &analyst(), None));
     assert_eq!(c, "refused", "{why}");
     assert!(why.contains(&format!("H-{}", ws01.id)), "{why}");
-    let other = upsert_host(&mut case, &host_spec("SRV01"), &analyst()).unwrap();
+    let other = upsert_host(&mut case, &host_spec("SRV01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let mut rename = host_spec("Ws01");
     rename.id = Some(other.id);
     assert_eq!(
-        code(upsert_host(&mut case, &rename, &analyst())).0,
+        code(upsert_host(&mut case, &rename, &analyst(), None)).0,
         "refused"
     );
     // A record may change its own name's case.
     rename.id = Some(ws01.id);
     assert_eq!(
-        upsert_host(&mut case, &rename, &analyst()).unwrap().name,
+        upsert_host(&mut case, &rename, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap()
+            .name,
         "Ws01"
     );
     // Only ASCII case is ignored.
-    upsert_host(&mut case, &host_spec("HÉ01"), &analyst()).unwrap();
-    upsert_host(&mut case, &host_spec("hé01"), &analyst()).unwrap();
+    upsert_host(&mut case, &host_spec("HÉ01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    upsert_host(&mut case, &host_spec("hé01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     // Attaching a WS01 row links the record, whatever its case.
     let e = promote_at(&mut case, FAILED_LOGON_WS01, &analyst());
     assert_eq!(
@@ -503,37 +549,58 @@ fn duplicate_names_are_refused_ignoring_case() {
     );
 
     // Accounts: name and domain together.
-    let jdoe = upsert_account(&mut case, &account_spec("jdoe", Some("ACME")), &analyst()).unwrap();
+    let jdoe = upsert_account(
+        &mut case,
+        &account_spec("jdoe", Some("ACME")),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     let (c, why) = code(upsert_account(
         &mut case,
         &account_spec("JDOE", Some("acme")),
         &analyst(),
+        None,
     ));
     assert_eq!(c, "refused", "{why}");
     assert!(why.contains(&format!("A-{}", jdoe.id)), "{why}");
-    upsert_account(&mut case, &account_spec("jdoe", None), &analyst()).unwrap();
+    upsert_account(&mut case, &account_spec("jdoe", None), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(
         code(upsert_account(
             &mut case,
             &account_spec("JDoe", None),
-            &analyst()
+            &analyst(),
+            None
         ))
         .0,
         "refused"
     );
-    upsert_account(&mut case, &account_spec("jdoe", Some("ACME2")), &analyst()).unwrap();
+    upsert_account(
+        &mut case,
+        &account_spec("jdoe", Some("ACME2")),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
 
     // IOCs: type and value, after validation.
     let evil = upsert_ioc(
         &mut case,
         &ioc_spec(IocType::Domain, "evil.example"),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     let (c, why) = code(upsert_ioc(
         &mut case,
         &ioc_spec(IocType::Domain, "EVIL.Example"),
         &analyst(),
+        None,
     ));
     assert_eq!(c, "refused", "{why}");
     assert!(why.contains(&format!("I-{}", evil.id)), "{why}");
@@ -541,36 +608,53 @@ fn duplicate_names_are_refused_ignoring_case() {
         &mut case,
         &ioc_spec(IocType::Hostname, "evil.example"),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
-    upsert_ioc(&mut case, &ioc_spec(IocType::Ip, "::1"), &analyst()).unwrap();
+    upsert_ioc(&mut case, &ioc_spec(IocType::Ip, "::1"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(
         code(upsert_ioc(
             &mut case,
             &ioc_spec(IocType::Ip, "0:0::1"),
-            &analyst()
+            &analyst(),
+            None
         ))
         .0,
         "refused"
     );
-    upsert_ioc(&mut case, &ioc_spec(IocType::FilePath, r"C:\x"), &analyst()).unwrap();
+    upsert_ioc(
+        &mut case,
+        &ioc_spec(IocType::FilePath, r"C:\x"),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     assert_eq!(
         code(upsert_ioc(
             &mut case,
             &ioc_spec(IocType::FilePath, r"c:\X"),
-            &analyst()
+            &analyst(),
+            None
         ))
         .0,
         "refused"
     );
 
     // Unique among live records: a deleted name is free again.
-    delete_record(&mut case, RecordKind::Ioc, evil.id, &analyst()).unwrap();
+    delete_record(&mut case, RecordKind::Ioc, evil.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     upsert_ioc(
         &mut case,
         &ioc_spec(IocType::Domain, "EVIL.example"),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
 }
 
@@ -586,23 +670,49 @@ fn computed_seen_comes_from_entries() {
         Some("2020-01-01T00:00:00Z"),
         &analyst(),
     );
-    let elsewhere = upsert_host(&mut case, &host_spec("SRV99"), &analyst()).unwrap();
-    link(&mut case, gone, RecordKind::Host, elsewhere.id, &analyst()).unwrap();
-    let jdoe = upsert_account(&mut case, &account_spec("jdoe", Some("ACME")), &analyst()).unwrap();
+    let elsewhere = upsert_host(&mut case, &host_spec("SRV99"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    link(
+        &mut case,
+        gone,
+        RecordKind::Host,
+        elsewhere.id,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
+    let jdoe = upsert_account(
+        &mut case,
+        &account_spec("jdoe", Some("ACME")),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     let ioc = upsert_ioc(
         &mut case,
         &ioc_spec(IocType::FileName, "rclone.exe"),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     for e in [ws, srv, undated, gone] {
-        link(&mut case, e, RecordKind::Account, jdoe.id, &analyst()).unwrap();
-        link(&mut case, e, RecordKind::Ioc, ioc.id, &analyst()).unwrap();
+        link(&mut case, e, RecordKind::Account, jdoe.id, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
+        link(&mut case, e, RecordKind::Ioc, ioc.id, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
     }
     let a = account_record(&case, jdoe.id).unwrap();
     assert_eq!(a.entries, 4);
     assert_eq!(a.first_seen.as_deref(), Some("2020-01-01T00:00:00.000000Z"));
-    delete_entry(&mut case, gone, &analyst()).unwrap();
+    delete_entry(&mut case, gone, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
 
     let a = account_record(&case, jdoe.id).unwrap();
     assert_eq!(a.entries, 3, "the deleted entry is not counted");
@@ -630,8 +740,19 @@ fn computed_seen_comes_from_entries() {
     assert_eq!((srv99.entries, srv99.first_seen), (0, None));
 
     // Only undated entries: counted, and nothing seen.
-    let solo = upsert_account(&mut case, &account_spec("solo", None), &analyst()).unwrap();
-    link(&mut case, undated, RecordKind::Account, solo.id, &analyst()).unwrap();
+    let solo = upsert_account(&mut case, &account_spec("solo", None), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    link(
+        &mut case,
+        undated,
+        RecordKind::Account,
+        solo.id,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     let s = account_record(&case, solo.id).unwrap();
     assert_eq!(
         (s.entries, s.first_seen, s.last_seen, s.hosts_seen.len()),
@@ -646,7 +767,9 @@ fn computed_seen_comes_from_entries() {
             ..Default::default()
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     assert_eq!(
         account_record(&case, jdoe.id).unwrap().last_seen.as_deref(),
@@ -674,10 +797,16 @@ fn computed_seen_comes_from_entries() {
 fn listings_page_and_filter() {
     let (_d, mut case) = loaded();
     for name in ["SRV01", "WS02", "ws01"] {
-        upsert_host(&mut case, &host_spec(name), &analyst()).unwrap();
+        upsert_host(&mut case, &host_spec(name), &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
     }
-    let gone = upsert_host(&mut case, &host_spec("OLD"), &analyst()).unwrap();
-    delete_record(&mut case, RecordKind::Host, gone.id, &analyst()).unwrap();
+    let gone = upsert_host(&mut case, &host_spec("OLD"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    delete_record(&mut case, RecordKind::Host, gone.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let names = |case: &Case, limit, offset| -> (Vec<String>, bool) {
         let l = hosts(case, limit, offset).unwrap();
         (l.items.into_iter().map(|h| h.name).collect(), l.truncated)
@@ -689,12 +818,21 @@ fn listings_page_and_filter() {
     assert_eq!(names(&case, 1, 1), (vec!["ws01".into()], true));
     assert_eq!(code(hosts(&case, 0, 0)).0, "invalid");
 
-    upsert_account(&mut case, &account_spec("svc_backup", None), &analyst()).unwrap();
+    upsert_account(
+        &mut case,
+        &account_spec("svc_backup", None),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     upsert_account(
         &mut case,
         &account_spec("Administrator", Some("ACME")),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     assert_eq!(
         accounts(&case, 10, 0)
@@ -708,13 +846,19 @@ fn listings_page_and_filter() {
 
     let mut rclone = ioc_spec(IocType::FileName, "rclone.exe");
     rclone.tool = Some("Rclone".into());
-    upsert_ioc(&mut case, &rclone, &analyst()).unwrap();
+    upsert_ioc(&mut case, &rclone, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let mut url = ioc_spec(IocType::Url, "https://files.example.com/rclone.zip");
     url.tool = Some("rclone".into());
-    upsert_ioc(&mut case, &url, &analyst()).unwrap();
+    upsert_ioc(&mut case, &url, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let mut ip = ioc_spec(IocType::Ip, "203.0.113.7");
     ip.note = "staging server".into();
-    upsert_ioc(&mut case, &ip, &analyst()).unwrap();
+    upsert_ioc(&mut case, &ip, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let values = |q: &IocQuery| -> Vec<String> {
         iocs(&case, q, 10, 0)
             .unwrap()
@@ -775,23 +919,38 @@ fn listings_page_and_filter() {
 fn ioc_type_counts_cover_every_type_in_one_read() {
     let (_d, mut case) = loaded();
     for value in ["203.0.113.7", "203.0.113.8", "198.51.100.9"] {
-        upsert_ioc(&mut case, &ioc_spec(IocType::Ip, value), &analyst()).unwrap();
+        upsert_ioc(&mut case, &ioc_spec(IocType::Ip, value), &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
     }
     let gone = upsert_ioc(
         &mut case,
         &ioc_spec(IocType::Ip, "203.0.113.99"),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
-    delete_record(&mut case, RecordKind::Ioc, gone.id, &analyst()).unwrap();
+    delete_record(&mut case, RecordKind::Ioc, gone.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     for value in ["rclone.exe", "psexesvc.exe"] {
-        upsert_ioc(&mut case, &ioc_spec(IocType::FileName, value), &analyst()).unwrap();
+        upsert_ioc(
+            &mut case,
+            &ioc_spec(IocType::FileName, value),
+            &analyst(),
+            None,
+        )
+        .and_then(Outcome::applied)
+        .unwrap();
     }
     upsert_ioc(
         &mut case,
         &ioc_spec(IocType::Domain, "acme.local"),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
 
     let counts: Vec<(IocType, u64)> = ioc_type_counts(&case)
@@ -846,18 +1005,63 @@ fn merge_moves_links_and_tombstones() {
     let (_d, mut case) = loaded();
     let e1 = entry(&mut case, "one", Some("2026-01-05T01:00:00Z"), &analyst());
     let e2 = entry(&mut case, "two", Some("2026-01-05T02:00:00Z"), &analyst());
-    let from = upsert_account(&mut case, &account_spec("jdoe", Some("ACME")), &analyst()).unwrap();
+    let from = upsert_account(
+        &mut case,
+        &account_spec("jdoe", Some("ACME")),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     let into = upsert_account(
         &mut case,
         &account_spec("john.doe", Some("ACME")),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
-    link(&mut case, e1, RecordKind::Account, from.id, &analyst()).unwrap();
-    link(&mut case, e2, RecordKind::Account, from.id, &analyst()).unwrap();
-    link(&mut case, e2, RecordKind::Account, into.id, &analyst()).unwrap();
+    link(
+        &mut case,
+        e1,
+        RecordKind::Account,
+        from.id,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
+    link(
+        &mut case,
+        e2,
+        RecordKind::Account,
+        from.id,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
+    link(
+        &mut case,
+        e2,
+        RecordKind::Account,
+        into.id,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
 
-    merge_records(&mut case, RecordKind::Account, from.id, into.id, &analyst()).unwrap();
+    merge_records(
+        &mut case,
+        RecordKind::Account,
+        from.id,
+        into.id,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     // Each entry linked to `into` once; nothing linked to `from`.
     assert_eq!(
         n(
@@ -932,14 +1136,31 @@ fn merge_moves_links_and_tombstones() {
     );
 
     // Hosts merge the same way.
-    let alias = upsert_host(&mut case, &host_spec("ws01.acme.local"), &analyst()).unwrap();
-    link(&mut case, e1, RecordKind::Host, alias.id, &analyst()).unwrap();
-    let ws01 = upsert_host(&mut case, &host_spec("WS01"), &analyst()).unwrap();
-    merge_records(&mut case, RecordKind::Host, alias.id, ws01.id, &analyst()).unwrap();
+    let alias = upsert_host(&mut case, &host_spec("ws01.acme.local"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    link(&mut case, e1, RecordKind::Host, alias.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let ws01 = upsert_host(&mut case, &host_spec("WS01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    merge_records(
+        &mut case,
+        RecordKind::Host,
+        alias.id,
+        ws01.id,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     assert_eq!(host_record(&case, ws01.id).unwrap().entries, 1);
 
     // What a merge refuses.
-    let other = upsert_account(&mut case, &account_spec("x", None), &analyst()).unwrap();
+    let other = upsert_account(&mut case, &account_spec("x", None), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     for (from, into, want) in [
         (into.id, into.id, "invalid"),
         (from.id, into.id, "refused"),
@@ -953,7 +1174,8 @@ fn merge_moves_links_and_tombstones() {
                 RecordKind::Account,
                 from,
                 into,
-                &analyst()
+                &analyst(),
+                None
             ))
             .0,
             want,
@@ -970,16 +1192,30 @@ fn links_are_checked() {
         &mut case,
         &ioc_spec(IocType::Md5, &"a".repeat(32)),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
-    link(&mut case, e, RecordKind::Ioc, ioc.id, &analyst()).unwrap();
+    link(&mut case, e, RecordKind::Ioc, ioc.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let before = n(&case, "select count(*) from ox.history");
     // Linking again changes nothing and writes nothing.
-    link(&mut case, e, RecordKind::Ioc, ioc.id, &analyst()).unwrap();
+    link(&mut case, e, RecordKind::Ioc, ioc.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(n(&case, "select count(*) from ox.history"), before);
     assert_eq!(n(&case, "select count(*) from ox.entry_ioc"), 1);
     assert_eq!(
-        code(link(&mut case, e, RecordKind::Ioc, 999_999, &analyst())).0,
+        code(link(
+            &mut case,
+            e,
+            RecordKind::Ioc,
+            999_999,
+            &analyst(),
+            None
+        ))
+        .0,
         "not_found"
     );
     assert_eq!(
@@ -988,25 +1224,54 @@ fn links_are_checked() {
             999_999,
             RecordKind::Ioc,
             ioc.id,
-            &analyst()
+            &analyst(),
+            None
         ))
         .0,
         "not_found"
     );
     assert_eq!(
-        code(unlink(&mut case, e, RecordKind::Account, 1, &analyst())).0,
+        code(unlink(
+            &mut case,
+            e,
+            RecordKind::Account,
+            1,
+            &analyst(),
+            None
+        ))
+        .0,
         "not_found"
     );
-    unlink(&mut case, e, RecordKind::Ioc, ioc.id, &analyst()).unwrap();
+    unlink(&mut case, e, RecordKind::Ioc, ioc.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(n(&case, "select count(*) from ox.entry_ioc"), 0);
     assert_eq!(
-        code(unlink(&mut case, e, RecordKind::Ioc, ioc.id, &analyst())).0,
+        code(unlink(
+            &mut case,
+            e,
+            RecordKind::Ioc,
+            ioc.id,
+            &analyst(),
+            None
+        ))
+        .0,
         "not_found"
     );
     // A deleted record or entry takes no link.
-    delete_record(&mut case, RecordKind::Ioc, ioc.id, &analyst()).unwrap();
+    delete_record(&mut case, RecordKind::Ioc, ioc.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(
-        code(link(&mut case, e, RecordKind::Ioc, ioc.id, &analyst())).0,
+        code(link(
+            &mut case,
+            e,
+            RecordKind::Ioc,
+            ioc.id,
+            &analyst(),
+            None
+        ))
+        .0,
         "refused"
     );
     assert_eq!(
@@ -1014,15 +1279,20 @@ fn links_are_checked() {
             &mut case,
             RecordKind::Ioc,
             ioc.id,
-            &analyst()
+            &analyst(),
+            None
         ))
         .0,
         "refused"
     );
-    let h = upsert_host(&mut case, &host_spec("WS01"), &analyst()).unwrap();
-    delete_entry(&mut case, e, &analyst()).unwrap();
+    let h = upsert_host(&mut case, &host_spec("WS01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    delete_entry(&mut case, e, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(
-        code(link(&mut case, e, RecordKind::Host, h.id, &analyst())).0,
+        code(link(&mut case, e, RecordKind::Host, h.id, &analyst(), None)).0,
         "refused"
     );
 }
@@ -1033,7 +1303,14 @@ fn unlinking_a_host_with_evidence_from_it_is_refused() {
     let e = promote_at(&mut case, FAILED_LOGON_WS01, &analyst());
     let ws01 = hosts(&case, 10, 0).unwrap().items.remove(0);
     assert_eq!(ws01.name, "WS01");
-    let (c, why) = code(unlink(&mut case, e, RecordKind::Host, ws01.id, &analyst()));
+    let (c, why) = code(unlink(
+        &mut case,
+        e,
+        RecordKind::Host,
+        ws01.id,
+        &analyst(),
+        None,
+    ));
     assert_eq!(c, "refused", "{why}");
     assert!(
         why.contains("WS01") && why.contains(&format!("E-{e}")),
@@ -1041,30 +1318,63 @@ fn unlinking_a_host_with_evidence_from_it_is_refused() {
     );
     assert_eq!(n(&case, "select count(*) from ox.entry_host"), 1);
     // Another host linked by hand unlinks freely.
-    let srv = upsert_host(&mut case, &host_spec("SRV01"), &analyst()).unwrap();
-    link(&mut case, e, RecordKind::Host, srv.id, &analyst()).unwrap();
+    let srv = upsert_host(&mut case, &host_spec("SRV01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    link(&mut case, e, RecordKind::Host, srv.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     // Evidence from SRV01 on the entry holds that link too.
     let share = n(&case, SHARE_SRV01);
-    attach_rows(&mut case, e, &[share], &analyst()).unwrap();
+    attach_rows(&mut case, e, &[share], &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(
-        code(unlink(&mut case, e, RecordKind::Host, srv.id, &analyst())).0,
+        code(unlink(
+            &mut case,
+            e,
+            RecordKind::Host,
+            srv.id,
+            &analyst(),
+            None
+        ))
+        .0,
         "refused"
     );
-    detach_row(&mut case, e, share, &analyst()).unwrap();
-    unlink(&mut case, e, RecordKind::Host, srv.id, &analyst()).unwrap();
+    detach_row(&mut case, e, share, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    unlink(&mut case, e, RecordKind::Host, srv.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     // Once the WS01 row is detached, WS01 unlinks too.
     let failed = n(&case, FAILED_LOGON_WS01);
-    detach_row(&mut case, e, failed, &analyst()).unwrap();
-    unlink(&mut case, e, RecordKind::Host, ws01.id, &analyst()).unwrap();
+    detach_row(&mut case, e, failed, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    unlink(&mut case, e, RecordKind::Host, ws01.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(n(&case, "select count(*) from ox.entry_host"), 0);
 }
 
 #[test]
 fn agent_records_are_unreviewed_and_labelled() {
     let (_d, mut case) = loaded();
-    let h = upsert_host(&mut case, &host_spec("WS01"), &agent()).unwrap();
-    let a = upsert_account(&mut case, &account_spec("jdoe", None), &agent()).unwrap();
-    let i = upsert_ioc(&mut case, &ioc_spec(IocType::Ip, "203.0.113.7"), &agent()).unwrap();
+    let h = upsert_host(&mut case, &host_spec("WS01"), &agent(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let a = upsert_account(&mut case, &account_spec("jdoe", None), &agent(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let i = upsert_ioc(
+        &mut case,
+        &ioc_spec(IocType::Ip, "203.0.113.7"),
+        &agent(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     for (status, added, by) in [
         (h.status, h.agent_added, &h.created_by),
         (a.status, a.agent_added, &a.created_by),
@@ -1075,7 +1385,9 @@ fn agent_records_are_unreviewed_and_labelled() {
             (RecordStatus::Unreviewed, true, "agent:claude")
         );
     }
-    let mine = upsert_host(&mut case, &host_spec("SRV01"), &analyst()).unwrap();
+    let mine = upsert_host(&mut case, &host_spec("SRV01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(
         (mine.status, mine.agent_added),
         (RecordStatus::Reviewed, false)
@@ -1086,14 +1398,23 @@ fn agent_records_are_unreviewed_and_labelled() {
     edit.id = Some(h.id);
     edit.role = "workstation".into();
     assert_eq!(
-        upsert_host(&mut case, &edit, &agent()).unwrap().role,
+        upsert_host(&mut case, &edit, &agent(), None)
+            .and_then(Outcome::applied)
+            .unwrap()
+            .role,
         "workstation"
     );
-    delete_record(&mut case, RecordKind::Ioc, i.id, &agent()).unwrap();
+    delete_record(&mut case, RecordKind::Ioc, i.id, &agent(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     // It links them from its own entry.
     let lead = entry(&mut case, "agent lead", None, &agent());
-    link(&mut case, lead, RecordKind::Account, a.id, &agent()).unwrap();
-    unlink(&mut case, lead, RecordKind::Account, a.id, &agent()).unwrap();
+    link(&mut case, lead, RecordKind::Account, a.id, &agent(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    unlink(&mut case, lead, RecordKind::Account, a.id, &agent(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     // Only an analyst reviews, and the label survives it.
     let (c, why) = code(set_record_status(
         &mut case,
@@ -1115,27 +1436,76 @@ fn agent_records_are_unreviewed_and_labelled() {
     let h = host_record(&case, h.id).unwrap();
     assert_eq!((h.status, h.agent_added), (RecordStatus::Reviewed, true));
     assert_eq!(h.created_by, "agent:claude");
-    // Reviewed, it is no longer the agent's to change.
-    assert_eq!(code(upsert_host(&mut case, &edit, &agent())).0, "refused");
+    // Reviewed, it is no longer the agent's to change: its changes are
+    // proposals (ruling S6), and the record stays as it is.
+    edit.role = "server".into();
     assert_eq!(
-        code(delete_record(&mut case, RecordKind::Host, h.id, &agent())).0,
-        "refused"
+        proposed(upsert_host(&mut case, &edit, &agent(), None)),
+        "record_edit"
     );
+    assert_eq!(
+        proposed(delete_record(
+            &mut case,
+            RecordKind::Host,
+            h.id,
+            &agent(),
+            None
+        )),
+        "record_delete"
+    );
+    let h = host_record(&case, h.id).unwrap();
+    assert_eq!((h.role.as_str(), h.deleted), ("workstation", false));
+}
+
+/// The kind of the proposal `result` carries, or what it was instead.
+fn proposed<T: std::fmt::Debug>(result: oxl_engine::Result<Outcome<T>>) -> String {
+    match result {
+        Ok(Outcome::Proposed(p)) => p.kind.as_str().to_string(),
+        Ok(Outcome::Applied(t)) => format!("applied: {t:?}"),
+        Err(e) => format!("{}: {e}", e.code()),
+    }
 }
 
 #[test]
-fn agent_changes_to_analyst_records_are_refused() {
+fn agent_changes_to_analyst_records_are_proposals_and_status_is_refused() {
     let (_d, mut case) = loaded();
     let theirs = entry(&mut case, "analyst lead", None, &analyst());
     let mine = entry(&mut case, "agent lead", None, &agent());
-    let h = upsert_host(&mut case, &host_spec("WS01"), &analyst()).unwrap();
-    let a = upsert_account(&mut case, &account_spec("jdoe", None), &analyst()).unwrap();
-    let i = upsert_ioc(&mut case, &ioc_spec(IocType::Ip, "203.0.113.7"), &analyst()).unwrap();
-    let ah = upsert_host(&mut case, &host_spec("ws01-alias"), &agent()).unwrap();
-    let aa = upsert_account(&mut case, &account_spec("jdoe2", None), &agent()).unwrap();
-    let ai = upsert_ioc(&mut case, &ioc_spec(IocType::Ip, "203.0.113.8"), &agent()).unwrap();
-    link(&mut case, theirs, RecordKind::Ioc, i.id, &analyst()).unwrap();
-    let before = n(&case, "select count(*) from ox.history");
+    let h = upsert_host(&mut case, &host_spec("WS01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let a = upsert_account(&mut case, &account_spec("jdoe", None), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let i = upsert_ioc(
+        &mut case,
+        &ioc_spec(IocType::Ip, "203.0.113.7"),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
+    let ah = upsert_host(&mut case, &host_spec("ws01-alias"), &agent(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let aa = upsert_account(&mut case, &account_spec("jdoe2", None), &agent(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let ai = upsert_ioc(
+        &mut case,
+        &ioc_spec(IocType::Ip, "203.0.113.8"),
+        &agent(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
+    link(&mut case, theirs, RecordKind::Ioc, i.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let before = n(
+        &case,
+        "select count(*) from ox.history where target_kind <> 'proposal'",
+    );
 
     let mut host_edit = host_spec("WS01");
     host_edit.id = Some(h.id);
@@ -1154,56 +1524,97 @@ fn agent_changes_to_analyst_records_are_refused() {
     let mut outcomes = vec![
         (
             "edit host",
-            code(upsert_host(&mut case, &host_edit, &agent())),
+            proposed(upsert_host(&mut case, &host_edit, &agent(), None)),
         ),
         (
             "edit account",
-            code(upsert_account(&mut case, &account_edit, &agent())),
+            proposed(upsert_account(&mut case, &account_edit, &agent(), None)),
         ),
-        ("edit ioc", code(upsert_ioc(&mut case, &ioc_edit, &agent()))),
+        (
+            "edit ioc",
+            proposed(upsert_ioc(&mut case, &ioc_edit, &agent(), None)),
+        ),
     ];
     for (kind, theirs_id, mine_id) in kinds {
         outcomes.push((
             "delete",
-            code(delete_record(&mut case, kind, theirs_id, &agent())),
+            proposed(delete_record(&mut case, kind, theirs_id, &agent(), None)),
         ));
         outcomes.push((
             "merge mine into theirs",
-            code(merge_records(&mut case, kind, mine_id, theirs_id, &agent())),
-        ));
-        outcomes.push((
-            "merge theirs into mine",
-            code(merge_records(&mut case, kind, theirs_id, mine_id, &agent())),
-        ));
-        outcomes.push((
-            "status",
-            code(set_record_status(
+            proposed(merge_records(
                 &mut case,
                 kind,
+                mine_id,
                 theirs_id,
-                RecordStatus::Unreviewed,
                 &agent(),
+                None,
             )),
         ));
         outcomes.push((
+            "merge theirs into mine",
+            proposed(merge_records(
+                &mut case,
+                kind,
+                theirs_id,
+                mine_id,
+                &agent(),
+                None,
+            )),
+        ));
+        // A status change is never a proposal (rule 5).
+        let (c, why) = code(set_record_status(
+            &mut case,
+            kind,
+            theirs_id,
+            RecordStatus::Unreviewed,
+            &agent(),
+        ));
+        assert_eq!(c, "refused", "status: {why}");
+        assert!(why.contains("analyst:tester"), "status: {why}");
+        outcomes.push((
             "link from an analyst's entry",
-            code(link(&mut case, theirs, kind, mine_id, &agent())),
+            proposed(link(&mut case, theirs, kind, mine_id, &agent(), None)),
         ));
     }
     outcomes.push((
         "unlink from an analyst's entry",
-        code(unlink(&mut case, theirs, RecordKind::Ioc, i.id, &agent())),
+        proposed(unlink(
+            &mut case,
+            theirs,
+            RecordKind::Ioc,
+            i.id,
+            &agent(),
+            None,
+        )),
     ));
-    for (what, (c, why)) in &outcomes {
-        assert_eq!(*c, "refused", "{what}: {why}");
-        assert!(why.contains("analyst:tester"), "{what}: {why}");
-        assert!(why.contains("Review tab"), "{what}: {why}");
+    let want = |what: &str| match what {
+        "edit host" | "edit account" | "edit ioc" => "record_edit",
+        "delete" => "record_delete",
+        "link from an analyst's entry" => "link_add",
+        "unlink from an analyst's entry" => "link_remove",
+        _ => "record_merge",
+    };
+    for (what, got) in &outcomes {
+        assert_eq!(got, want(what), "{what}");
     }
-    // Nothing a refusal touched was written.
-    assert_eq!(n(&case, "select count(*) from ox.history"), before);
+    assert_eq!(
+        n(&case, "select count(*) from ox.proposal"),
+        outcomes.len() as i64
+    );
+    // Nothing a proposal names was written: only the proposals' own rows.
+    assert_eq!(
+        n(
+            &case,
+            "select count(*) from ox.history where target_kind <> 'proposal'"
+        ),
+        before
+    );
     assert_eq!(host_record(&case, h.id).unwrap().note, "");
     // From its own entry, the agent links an analyst's record.
-    link(&mut case, mine, RecordKind::Host, h.id, &agent()).unwrap();
+    link(&mut case, mine, RecordKind::Host, h.id, &agent(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
 }
 
 #[test]
@@ -1220,13 +1631,19 @@ fn every_change_writes_history() {
         out
     };
     let e = entry(&mut case, "lead", None, &analyst());
-    let h = upsert_host(&mut case, &host_spec("WS01"), &analyst()).unwrap();
+    let h = upsert_host(&mut case, &host_spec("WS01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let mut edit = host_spec("WS01");
     edit.id = Some(h.id);
     edit.role = "workstation".into();
-    upsert_host(&mut case, &edit, &analyst()).unwrap();
+    upsert_host(&mut case, &edit, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     // An edit that changes nothing writes nothing.
-    upsert_host(&mut case, &edit, &analyst()).unwrap();
+    upsert_host(&mut case, &edit, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     set_record_status(
         &mut case,
         RecordKind::Host,
@@ -1243,11 +1660,28 @@ fn every_change_writes_history() {
         &analyst(),
     )
     .unwrap();
-    link(&mut case, e, RecordKind::Host, h.id, &analyst()).unwrap();
-    unlink(&mut case, e, RecordKind::Host, h.id, &analyst()).unwrap();
-    let other = upsert_host(&mut case, &host_spec("SRV01"), &analyst()).unwrap();
-    merge_records(&mut case, RecordKind::Host, other.id, h.id, &analyst()).unwrap();
-    delete_record(&mut case, RecordKind::Host, h.id, &analyst()).unwrap();
+    link(&mut case, e, RecordKind::Host, h.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    unlink(&mut case, e, RecordKind::Host, h.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let other = upsert_host(&mut case, &host_spec("SRV01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    merge_records(
+        &mut case,
+        RecordKind::Host,
+        other.id,
+        h.id,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
+    delete_record(&mut case, RecordKind::Host, h.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!(
         actions(&case, "host"),
         [
@@ -1261,13 +1695,23 @@ fn every_change_writes_history() {
     );
     assert_eq!(actions(&case, "link"), ["link_add", "link_remove"]);
 
-    let a = upsert_account(&mut case, &account_spec("jdoe", None), &analyst()).unwrap();
+    let a = upsert_account(&mut case, &account_spec("jdoe", None), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let mut a_edit = account_spec("jdoe", Some("ACME"));
     a_edit.id = Some(a.id);
-    upsert_account(&mut case, &a_edit, &analyst()).unwrap();
-    let i = upsert_ioc(&mut case, &ioc_spec(IocType::Ip, "::1"), &analyst()).unwrap();
-    link(&mut case, e, RecordKind::Ioc, i.id, &analyst()).unwrap();
-    delete_record(&mut case, RecordKind::Ioc, i.id, &analyst()).unwrap();
+    upsert_account(&mut case, &a_edit, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let i = upsert_ioc(&mut case, &ioc_spec(IocType::Ip, "::1"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    link(&mut case, e, RecordKind::Ioc, i.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    delete_record(&mut case, RecordKind::Ioc, i.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     // A tombstone: the record is kept and flagged, its link rows gone.
     assert!(ioc_record(&case, i.id).unwrap().deleted);
     assert_eq!(n(&case, "select count(*) from ox.entry_ioc"), 0);
@@ -1308,9 +1752,14 @@ fn every_change_writes_history() {
 
     // A refused change writes nothing.
     let before = n(&case, "select count(*) from ox.history");
-    let _ = upsert_host(&mut case, &host_spec(""), &analyst());
-    let _ = upsert_account(&mut case, &account_spec("jdoe", Some("acme")), &analyst());
-    let _ = delete_record(&mut case, RecordKind::Ioc, i.id, &analyst());
+    let _ = upsert_host(&mut case, &host_spec(""), &analyst(), None);
+    let _ = upsert_account(
+        &mut case,
+        &account_spec("jdoe", Some("acme")),
+        &analyst(),
+        None,
+    );
+    let _ = delete_record(&mut case, RecordKind::Ioc, i.id, &analyst(), None);
     let _ = set_record_status(
         &mut case,
         RecordKind::Account,
@@ -1329,7 +1778,7 @@ fn renaming_a_host_with_evidence_from_it_is_refused() {
     let mut rename = host_spec("SRV01");
     rename.id = Some(ws01.id);
     let before = n(&case, "select count(*) from ox.history");
-    let (c, why) = code(upsert_host(&mut case, &rename, &analyst()));
+    let (c, why) = code(upsert_host(&mut case, &rename, &analyst(), None));
     assert_eq!(c, "refused", "{why}");
     assert!(
         why.contains(&format!("E-{e}")) && why.contains("WS01"),
@@ -1340,17 +1789,26 @@ fn renaming_a_host_with_evidence_from_it_is_refused() {
     // A change of ASCII case keeps the name the evidence gives.
     rename.name = "ws01".into();
     assert_eq!(
-        upsert_host(&mut case, &rename, &analyst()).unwrap().name,
+        upsert_host(&mut case, &rename, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap()
+            .name,
         "ws01"
     );
     // Other fields change freely.
     rename.role = "workstation".into();
-    upsert_host(&mut case, &rename, &analyst()).unwrap();
+    upsert_host(&mut case, &rename, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     // Evidence on a deleted entry holds nothing; nor does a detached row.
     let failed = n(&case, FAILED_LOGON_WS01);
-    detach_row(&mut case, e, failed, &analyst()).unwrap();
+    detach_row(&mut case, e, failed, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     rename.name = "WS01-renamed".into();
-    upsert_host(&mut case, &rename, &analyst()).unwrap();
+    upsert_host(&mut case, &rename, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let again = promote_at(&mut case, FAILED_LOGON_WS01, &analyst());
     let fresh = hosts(&case, 10, 0)
         .unwrap()
@@ -1358,10 +1816,14 @@ fn renaming_a_host_with_evidence_from_it_is_refused() {
         .into_iter()
         .find(|h| h.name == "WS01")
         .unwrap();
-    delete_entry(&mut case, again, &analyst()).unwrap();
+    delete_entry(&mut case, again, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let mut rename = host_spec("SRV02");
     rename.id = Some(fresh.id);
-    upsert_host(&mut case, &rename, &analyst()).unwrap();
+    upsert_host(&mut case, &rename, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
 }
 
 #[test]
@@ -1369,7 +1831,9 @@ fn merging_a_host_with_evidence_into_another_name_is_refused() {
     let (_d, mut case) = loaded();
     let e = promote_at(&mut case, FAILED_LOGON_WS01, &analyst());
     let ws01 = hosts(&case, 10, 0).unwrap().items.remove(0);
-    let srv = upsert_host(&mut case, &host_spec("SRV01"), &analyst()).unwrap();
+    let srv = upsert_host(&mut case, &host_spec("SRV01"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let before = n(&case, "select count(*) from ox.history");
     let (c, why) = code(merge_records(
         &mut case,
@@ -1377,6 +1841,7 @@ fn merging_a_host_with_evidence_into_another_name_is_refused() {
         ws01.id,
         srv.id,
         &analyst(),
+        None,
     ));
     assert_eq!(c, "refused", "{why}");
     assert!(
@@ -1387,14 +1852,38 @@ fn merging_a_host_with_evidence_into_another_name_is_refused() {
     assert!(!host_record(&case, ws01.id).unwrap().deleted);
     // The other way round moves no evidence-backed link: SRV01 has none.
     let lead = entry(&mut case, "lead", None, &analyst());
-    link(&mut case, lead, RecordKind::Host, srv.id, &analyst()).unwrap();
-    merge_records(&mut case, RecordKind::Host, srv.id, ws01.id, &analyst()).unwrap();
+    link(&mut case, lead, RecordKind::Host, srv.id, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    merge_records(
+        &mut case,
+        RecordKind::Host,
+        srv.id,
+        ws01.id,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     assert_eq!(host_record(&case, ws01.id).unwrap().entries, 2);
     // Once the evidence is detached, WS01 merges into another name.
     let failed = n(&case, FAILED_LOGON_WS01);
-    detach_row(&mut case, e, failed, &analyst()).unwrap();
-    let other = upsert_host(&mut case, &host_spec("SRV03"), &analyst()).unwrap();
-    merge_records(&mut case, RecordKind::Host, ws01.id, other.id, &analyst()).unwrap();
+    detach_row(&mut case, e, failed, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    let other = upsert_host(&mut case, &host_spec("SRV03"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    merge_records(
+        &mut case,
+        RecordKind::Host,
+        ws01.id,
+        other.id,
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
 }
 
 #[test]
@@ -1402,15 +1891,33 @@ fn hosts_and_accounts_narrow_by_text() {
     use oxl_engine::{accounts_matching, hosts_matching};
     let (d, mut case) = loaded();
     for name in ["WS01", "WS02", "SRV01"] {
-        upsert_host(&mut case, &host_spec(name), &analyst()).unwrap();
+        upsert_host(&mut case, &host_spec(name), &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
     }
-    upsert_account(&mut case, &account_spec("jdoe", Some("ACME")), &analyst()).unwrap();
-    upsert_account(&mut case, &account_spec("svc_backup", None), &analyst()).unwrap();
+    upsert_account(
+        &mut case,
+        &account_spec("jdoe", Some("ACME")),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
+    upsert_account(
+        &mut case,
+        &account_spec("svc_backup", None),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap();
     upsert_account(
         &mut case,
         &account_spec("asmith", Some("OTHER")),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     let host_names = |text: Option<&str>| -> Vec<String> {
         hosts_matching(&case, text, 100, 0)
@@ -1463,10 +1970,21 @@ fn record_text_matches_rank_exact_then_prefix_then_substring() {
     let (d, mut case) = loaded();
     // 200 hosts that hold the text, sorted before the one named it exactly.
     for i in 0..200 {
-        upsert_host(&mut case, &host_spec(&format!("A-ZZZ-{i:03}")), &analyst()).unwrap();
+        upsert_host(
+            &mut case,
+            &host_spec(&format!("A-ZZZ-{i:03}")),
+            &analyst(),
+            None,
+        )
+        .and_then(Outcome::applied)
+        .unwrap();
     }
-    upsert_host(&mut case, &host_spec("ZZZ-1"), &analyst()).unwrap();
-    upsert_host(&mut case, &host_spec("ZZZ"), &analyst()).unwrap();
+    upsert_host(&mut case, &host_spec("ZZZ-1"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    upsert_host(&mut case, &host_spec("ZZZ"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let page = hosts_matching(&case, Some("zzz"), 200, 0).unwrap();
     let names: Vec<&str> = page.items.iter().map(|h| h.name.as_str()).collect();
     assert_eq!(names[..3], ["ZZZ", "ZZZ-1", "A-ZZZ-000"]);
@@ -1475,7 +1993,9 @@ fn record_text_matches_rank_exact_then_prefix_then_substring() {
     assert_eq!(hosts(&case, 1, 0).unwrap().items[0].name, "A-ZZZ-000");
 
     for (name, domain) in [("xjdoe", None), ("jdoe2", None), ("jdoe", Some("ACME"))] {
-        upsert_account(&mut case, &account_spec(name, domain), &analyst()).unwrap();
+        upsert_account(&mut case, &account_spec(name, domain), &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
     }
     let accounts: Vec<String> = accounts_matching(&case, Some("JDOE"), 10, 0)
         .unwrap()
@@ -1486,13 +2006,22 @@ fn record_text_matches_rank_exact_then_prefix_then_substring() {
     assert_eq!(accounts, ["jdoe", "jdoe2", "xjdoe"]);
 
     for value in ["x-abc.example", "abc.example.org", "abc.example"] {
-        upsert_ioc(&mut case, &ioc_spec(IocType::Domain, value), &analyst()).unwrap();
+        upsert_ioc(
+            &mut case,
+            &ioc_spec(IocType::Domain, value),
+            &analyst(),
+            None,
+        )
+        .and_then(Outcome::applied)
+        .unwrap();
     }
     upsert_ioc(
         &mut case,
         &ioc_spec(IocType::Other, "zabc.example"),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap();
     let values: Vec<String> = iocs(
         &case,
@@ -1529,7 +2058,14 @@ fn accounts_rank_by_domain_and_name() {
     let (d, mut case) = loaded();
     for i in 0..200 {
         let domain = format!("A-ZZZ-{i:03}");
-        upsert_account(&mut case, &account_spec("jdoe", Some(&domain)), &analyst()).unwrap();
+        upsert_account(
+            &mut case,
+            &account_spec("jdoe", Some(&domain)),
+            &analyst(),
+            None,
+        )
+        .and_then(Outcome::applied)
+        .unwrap();
     }
     for (name, domain) in [
         ("jdoe", Some("ZZZ")),
@@ -1538,7 +2074,9 @@ fn accounts_rank_by_domain_and_name() {
         ("jdoe", Some("ACME")),
         ("jdoe", None),
     ] {
-        upsert_account(&mut case, &account_spec(name, domain), &analyst()).unwrap();
+        upsert_account(&mut case, &account_spec(name, domain), &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
     }
     let shown = |text: &str, limit: u32, offset: u64| -> (Vec<String>, bool) {
         let page = accounts_matching(&case, Some(text), limit, offset).unwrap();
@@ -1601,22 +2139,30 @@ fn records_order_by_a_column_across_pages() {
     let e2 = entry(&mut case, "two", Some("2026-01-03T00:00:00Z"), &analyst());
     let e3 = entry(&mut case, "three", Some("2026-01-02T00:00:00Z"), &analyst());
     // Created out of name order, so an order by id is not an order by name.
-    let hb = upsert_host(&mut case, &host_spec("ord-b"), &analyst())
+    let hb = upsert_host(&mut case, &host_spec("ord-b"), &analyst(), None)
+        .and_then(Outcome::applied)
         .unwrap()
         .id;
-    let ha = upsert_host(&mut case, &host_spec("ord-a"), &analyst())
+    let ha = upsert_host(&mut case, &host_spec("ord-a"), &analyst(), None)
+        .and_then(Outcome::applied)
         .unwrap()
         .id;
-    let hc = upsert_host(&mut case, &host_spec("ord-c"), &analyst())
+    let hc = upsert_host(&mut case, &host_spec("ord-c"), &analyst(), None)
+        .and_then(Outcome::applied)
         .unwrap()
         .id;
-    let hd = upsert_host(&mut case, &host_spec("ord-d"), &analyst())
+    let hd = upsert_host(&mut case, &host_spec("ord-d"), &analyst(), None)
+        .and_then(Outcome::applied)
         .unwrap()
         .id;
     for e in [e1, e2] {
-        link(&mut case, e, RecordKind::Host, ha, &analyst()).unwrap();
+        link(&mut case, e, RecordKind::Host, ha, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
     }
-    link(&mut case, e3, RecordKind::Host, hb, &analyst()).unwrap();
+    link(&mut case, e3, RecordKind::Host, hb, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     let order = |by, descending| Some(RecordOrder { by, descending });
     // Two pages of two, read one after the other: the order holds across them.
     let paged = |o: Option<RecordOrder>| -> Vec<i64> {
@@ -1666,12 +2212,24 @@ fn records_order_by_a_column_across_pages() {
     }
 
     // An account orders by `DOMAIN\name`.
-    let z = upsert_account(&mut case, &account_spec("aaa", Some("ZED")), &analyst())
-        .unwrap()
-        .id;
-    let b = upsert_account(&mut case, &account_spec("zzz", Some("BEE")), &analyst())
-        .unwrap()
-        .id;
+    let z = upsert_account(
+        &mut case,
+        &account_spec("aaa", Some("ZED")),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap()
+    .id;
+    let b = upsert_account(
+        &mut case,
+        &account_spec("zzz", Some("BEE")),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap()
+    .id;
     let names = accounts_ordered(&case, None, order(RecordOrderBy::Name, false), 10, 0).unwrap();
     assert_eq!(names.items.iter().map(|a| a.id).collect::<Vec<_>>(), [b, z]);
     let names = accounts_ordered(&case, None, order(RecordOrderBy::Name, true), 10, 0).unwrap();
@@ -1682,17 +2240,27 @@ fn records_order_by_a_column_across_pages() {
         &mut case,
         &ioc_spec(IocType::Url, "https://a.example.com/x"),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap()
     .id;
-    let ip = upsert_ioc(&mut case, &ioc_spec(IocType::Ip, "203.0.113.9"), &analyst())
-        .unwrap()
-        .id;
+    let ip = upsert_ioc(
+        &mut case,
+        &ioc_spec(IocType::Ip, "203.0.113.9"),
+        &analyst(),
+        None,
+    )
+    .and_then(Outcome::applied)
+    .unwrap()
+    .id;
     let name = upsert_ioc(
         &mut case,
         &ioc_spec(IocType::FileName, "zz.exe"),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap()
     .id;
     let ids = |o: Option<RecordOrder>| -> Vec<i64> {
@@ -1730,23 +2298,33 @@ fn seen_times_are_shown_in_the_case_zone() {
     let (d, mut case) = loaded();
     let early = entry(&mut case, "early", Some("2026-01-05T02:13:58Z"), &analyst());
     let late = entry(&mut case, "late", Some("2026-01-06T10:00:00Z"), &analyst());
-    let host = upsert_host(&mut case, &host_spec("ZONE-H"), &analyst())
+    let host = upsert_host(&mut case, &host_spec("ZONE-H"), &analyst(), None)
+        .and_then(Outcome::applied)
         .unwrap()
         .id;
-    let account = upsert_account(&mut case, &account_spec("zone", None), &analyst())
+    let account = upsert_account(&mut case, &account_spec("zone", None), &analyst(), None)
+        .and_then(Outcome::applied)
         .unwrap()
         .id;
     let ioc = upsert_ioc(
         &mut case,
         &ioc_spec(IocType::FileName, "zone.exe"),
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap()
     .id;
     for e in [early, late] {
-        link(&mut case, e, RecordKind::Host, host, &analyst()).unwrap();
-        link(&mut case, e, RecordKind::Account, account, &analyst()).unwrap();
-        link(&mut case, e, RecordKind::Ioc, ioc, &analyst()).unwrap();
+        link(&mut case, e, RecordKind::Host, host, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
+        link(&mut case, e, RecordKind::Account, account, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
+        link(&mut case, e, RecordKind::Ioc, ioc, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
     }
     let render = |utc: &str, zone: &str| {
         triage_core::timestamp::zone::render_utc_text(utc, zone)
@@ -1793,7 +2371,9 @@ fn seen_times_are_shown_in_the_case_zone() {
     );
     check(&case, "America/New_York");
     // No dated entry: nothing shown.
-    let bare = upsert_host(&mut case, &host_spec("ZONE-BARE"), &analyst()).unwrap();
+    let bare = upsert_host(&mut case, &host_spec("ZONE-BARE"), &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     assert_eq!((bare.first_seen_shown, bare.last_seen_shown), (None, None));
     drop(case);
     drop(d);
@@ -1882,9 +2462,13 @@ fn every_shown_column_orders_across_pages() {
     let seen = |case: &mut Case, kind: RecordKind, id: i64, day: u8, hosts: &[i64]| {
         let time = format!("2026-01-{day:02}T00:00:00Z");
         let e = entry(case, "seen", Some(&time), &analyst());
-        link(case, e, kind, id, &analyst()).unwrap();
+        link(case, e, kind, id, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
         for host in hosts {
-            link(case, e, RecordKind::Host, *host, &analyst()).unwrap();
+            link(case, e, RecordKind::Host, *host, &analyst(), None)
+                .and_then(Outcome::applied)
+                .unwrap();
         }
     };
     let host = |case: &mut Case, name: &str, role: &str, by: &Actor| {
@@ -1892,7 +2476,10 @@ fn every_shown_column_orders_across_pages() {
             role: role.to_string(),
             ..host_spec(name)
         };
-        upsert_host(case, &spec, by).unwrap().id
+        upsert_host(case, &spec, by, None)
+            .and_then(Outcome::applied)
+            .unwrap()
+            .id
     };
     // The hosts that the entries of the accounts and of the IOCs link. `col-` leaves them out of the hosts read below.
     let host_a = host(&mut case, "HOST-A", "", &analyst());
@@ -1925,7 +2512,10 @@ fn every_shown_column_orders_across_pages() {
                 privilege,
                 ..account_spec(name, None)
             };
-            upsert_account(case, &spec, by).unwrap().id
+            upsert_account(case, &spec, by, None)
+                .and_then(Outcome::applied)
+                .unwrap()
+                .id
         };
     let a1 = account(&mut case, "col-b", None, Privilege::Service, &analyst());
     let a2 = account(
@@ -1965,7 +2555,10 @@ fn every_shown_column_orders_across_pages() {
             tool: tool.map(str::to_string),
             ..ioc_spec(ioc_type, value)
         };
-        upsert_ioc(case, &spec, by).unwrap().id
+        upsert_ioc(case, &spec, by, None)
+            .and_then(Outcome::applied)
+            .unwrap()
+            .id
     };
     let i1 = ioc(&mut case, "col-a.exe", IocType::Other, None, &analyst());
     let i2 = ioc(
@@ -2073,13 +2666,18 @@ fn every_shown_column_orders_across_pages() {
 fn hosts_seen_orders_by_count_then_the_names_as_shown() {
     use oxl_engine::{RecordOrder, RecordOrderBy};
     let (d, mut case) = loaded();
-    let host =
-        |case: &mut Case, name: &str| upsert_host(case, &host_spec(name), &analyst()).unwrap().id;
+    let host = |case: &mut Case, name: &str| {
+        upsert_host(case, &host_spec(name), &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap()
+            .id
+    };
     let quote = host(&mut case, "A\"");
     let hash = host(&mut case, "A#");
     let b = host(&mut case, "B");
     let ioc = |case: &mut Case, value: &str| {
-        upsert_ioc(case, &ioc_spec(IocType::FileName, value), &analyst())
+        upsert_ioc(case, &ioc_spec(IocType::FileName, value), &analyst(), None)
+            .and_then(Outcome::applied)
             .unwrap()
             .id
     };
@@ -2094,9 +2692,13 @@ fn hosts_seen_orders_by_count_then_the_names_as_shown() {
         (one_quote, vec![quote]),
     ] {
         let e = entry(&mut case, "seen", Some("2026-01-01T00:00:00Z"), &analyst());
-        link(&mut case, e, RecordKind::Ioc, id, &analyst()).unwrap();
+        link(&mut case, e, RecordKind::Ioc, id, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
         for h in hosts {
-            link(&mut case, e, RecordKind::Host, h, &analyst()).unwrap();
+            link(&mut case, e, RecordKind::Host, h, &analyst(), None)
+                .and_then(Outcome::applied)
+                .unwrap();
         }
     }
     // As the sheet shows them: the names sorted, joined with ", ".

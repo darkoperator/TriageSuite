@@ -71,11 +71,54 @@ pub use validate::{
 
 pub(crate) use state::{detach_there, holders, marks_relation, Holder, CURRENT_MARKS};
 
+pub(crate) use entry::{delete_entry_in, edit_entry_in, entry_edit_from, entry_now};
+pub(crate) use evidence::{attach_rows_in, detach_row_in, evidence_present};
+pub(crate) use records::{
+    delete_record_in, link_in, linked, merge_records_in, record_live, record_now, unlink_in,
+    upsert_record_in,
+};
+
+use crate::actor::Actor;
 use crate::case::Case;
 use crate::error::{EngineError, Result};
+use crate::review::REVIEW_FORMAT;
 
 /// The first case format with the record tables.
 pub(crate) const RECORD_FORMAT: u32 = 3;
+
+/// Who makes a change to the record, when, and why: what every writer here
+/// takes once its transaction is open.
+pub(crate) struct Act<'a> {
+    pub actor: &'a Actor,
+    /// The history stamp of every row the change writes.
+    pub at: &'a str,
+    /// The case's format: below `REVIEW_FORMAT` there is nowhere to store
+    /// a proposal, and an agent's change to another's item stays refused.
+    pub format: u32,
+    /// The caller's reason (`--reason`), checked; stored only on a proposal.
+    pub reason: Option<&'a str>,
+}
+
+/// How a change to an item goes in: written, or stored as a proposal for
+/// an analyst to decide (ruling S6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Access {
+    Direct,
+    Propose,
+}
+
+impl Act<'_> {
+    /// How this actor's change goes in, given `refusal`, the owner check's
+    /// answer for the item: none is `Direct`; one is a proposal for an
+    /// agent in a case that stores them, and stays the refusal otherwise.
+    fn access(&self, refusal: Option<EngineError>) -> Result<Access> {
+        match refusal {
+            None => Ok(Access::Direct),
+            Some(_) if self.actor.is_agent() && self.format >= REVIEW_FORMAT => Ok(Access::Propose),
+            Some(e) => Err(e),
+        }
+    }
+}
 
 /// The fourteen ATT&CK Enterprise tactics, by name, in the matrix's order
 /// (TA0043 Reconnaissance through TA0040 Impact), as

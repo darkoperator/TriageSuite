@@ -4,17 +4,18 @@
 //! has none.
 
 use super::records::{
-    agent_added, changeable_record, duplicate, next_id, order_by, record_change, refuse_duplicate,
-    row_json, seen_columns, RawSeen, RecordKind, RecordOrder, RecordStatus, Seen,
+    agent_added, duplicate, next_id, order_by, propose_edit, record_access, record_change,
+    refuse_duplicate, row_json, seen_columns, RawSeen, RecordKind, RecordOrder, RecordStatus, Seen,
 };
 use super::validate::{check_line, check_text, MAX_RECORD_LABEL, MAX_RECORD_NAME};
-use super::{has_records, require_records};
+use super::{has_records, require_records, Access, Act};
 use crate::actor::Actor;
 use crate::annot::{record, record_all, write_rows, Change};
 use crate::case::{stored_zone, Case};
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
 use crate::query::check_offset;
+use crate::review::{check_reason_opt, Outcome};
 use crate::time::now_iso;
 use duckdb::types::Value as SqlValue;
 use duckdb::{params, params_from_iter, Connection, OptionalExt};
@@ -188,56 +189,89 @@ fn insert_host(
 /// Make or change a host record, as `spec` says: a new one (`reviewed` for
 /// an analyst, `unreviewed` for an agent) when `spec.id` is `None`, else
 /// every field of record `spec.id`. An edit that changes nothing writes
-/// nothing. `Invalid` for a field that does not hold; `Refused` for a name
-/// another live host has (ASCII case ignored), a deleted record, or one the
-/// actor may not change (S3); `NotFound` for an unknown id.
-pub fn upsert_host(case: &mut Case, spec: &HostSpec, actor: &Actor) -> Result<HostRecord> {
+/// nothing. An agent's edit of a record not its own unreviewed one is
+/// stored as a `record_edit` proposal of the fields it changes, with
+/// `reason` (ruling S6). `Invalid` for a field that does not hold or a
+/// reason as `edit_entry`'s; `Refused` for a name another live host has
+/// (ASCII case ignored) or a deleted record; `NotFound` for an unknown id.
+pub fn upsert_host(
+    case: &mut Case,
+    spec: &HostSpec,
+    actor: &Actor,
+    reason: Option<&str>,
+) -> Result<Outcome<HostRecord>> {
     require_records(case)?;
+    check_reason_opt(reason)?;
+    let at = now_iso();
+    let format = case.format();
+    let tx = case.conn_mut().transaction()?;
+    let act = Act {
+        actor,
+        at: &at,
+        format,
+        reason,
+    };
+    let out = upsert_host_in(&tx, spec, &act)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// `upsert_host` in the caller's transaction.
+pub(super) fn upsert_host_in(
+    conn: &Connection,
+    spec: &HostSpec,
+    act: &Act<'_>,
+) -> Result<Outcome<HostRecord>> {
     check_line("host name", &spec.name, MAX_RECORD_NAME, true)?;
     check_line("host role", &spec.role, MAX_RECORD_LABEL, false)?;
     check_text("note", &spec.note)?;
     let kind = RecordKind::Host;
-    let at = now_iso();
-    let tx = case.conn_mut().transaction()?;
-    if let Some(id) = spec.id {
-        changeable_record(&tx, kind, id, actor)?;
-    }
-    if let Some(existing) = find_host(&tx, &spec.name)?.filter(|&e| Some(e) != spec.id) {
+    let (actor, at) = (act.actor, act.at);
+    let access = match spec.id {
+        Some(id) => record_access(conn, kind, id, act)?,
+        None => Access::Direct,
+    };
+    if let Some(existing) = find_host(conn, &spec.name)?.filter(|&e| Some(e) != spec.id) {
         return Err(refuse_duplicate(kind, existing, "names that host"));
     }
     let id = match spec.id {
-        None => insert_host(&tx, &spec.name, &spec.role, &spec.note, actor, &at)?,
+        None => insert_host(conn, &spec.name, &spec.role, &spec.note, actor, at)?,
         Some(id) => {
-            let current = read_host(&tx, id)?;
+            let current = read_host(conn, id)?;
             if (&current.name, &current.role, &current.note) == (&spec.name, &spec.role, &spec.note)
             {
-                return Ok(current);
+                return Ok(Outcome::Applied(current));
             }
             if !current.name.eq_ignore_ascii_case(&spec.name) {
-                if let Some(entry) = evidence_holder(&tx, id, &current.name)? {
+                if let Some(entry) = evidence_holder(conn, id, &current.name)? {
                     return Err(refuse_evidence_name(entry, id, &current.name, "renamed"));
                 }
             }
-            let before = row_json(&tx, kind, id)?;
-            tx.execute(
+            if access == Access::Propose {
+                let next = serde_json::json!({
+                    "name": spec.name, "role": spec.role, "note": spec.note,
+                });
+                let p = propose_edit(conn, act, kind, id, &current, next)?;
+                return Ok(Outcome::Proposed(p));
+            }
+            let before = row_json(conn, kind, id)?;
+            conn.execute(
                 "UPDATE ox.host SET name = ?, role = ?, note = ?, modified_by = ?, \
                  modified_at = ? WHERE id = ?",
                 params![spec.name, spec.role, spec.note, actor.label(), at, id],
             )?;
-            let after = row_json(&tx, kind, id)?;
+            let after = row_json(conn, kind, id)?;
             let action = kind.action("edit");
             record(
-                &tx,
+                conn,
                 actor,
-                &at,
+                at,
                 record_change(kind, id, &action, Some(before), Some(after)),
             )?;
             id
         }
     };
-    let out = read_host(&tx, id)?;
-    tx.commit()?;
-    Ok(out)
+    read_host(conn, id).map(Outcome::Applied)
 }
 
 /// What every read of a host selects, in `raw_host`'s order.
@@ -288,7 +322,7 @@ fn decode_host(raw: RawHost, zone: &str) -> Result<HostRecord> {
     })
 }
 
-fn read_host(conn: &Connection, id: i64) -> Result<HostRecord> {
+pub(super) fn read_host(conn: &Connection, id: i64) -> Result<HostRecord> {
     let raw = conn
         .prepare(&format!("{} WHERE r.id = ?", host_select()))?
         .query_map(params![id], raw_host)?

@@ -4,6 +4,7 @@
 mod common;
 
 use common::{analyst, loaded};
+use oxl_engine::Outcome;
 use oxl_engine::{
     default_colour_rules, delete_record, load_file, mark_suspicious, page_view, parse_filter,
     row_ids_at, row_positions, upsert_ioc, Case, Chip, ChipOrigin, ColourRule, EngineError,
@@ -613,7 +614,9 @@ fn new_ioc(case: &mut Case, t: IocType, value: &str) -> i64 {
             note: String::new(),
         },
         &analyst(),
+        None,
     )
+    .and_then(Outcome::applied)
     .unwrap()
     .id
 }
@@ -644,7 +647,9 @@ fn page_flags_ioc_cells() {
     new_ioc(&mut case, IocType::Ip, "203.0.113.7");
     new_ioc(&mut case, IocType::FileName, "SVCH0ST.EXE");
     let gone = new_ioc(&mut case, IocType::FileName, "wevtutil.exe");
-    delete_record(&mut case, RecordKind::Ioc, gone, &analyst()).unwrap();
+    delete_record(&mut case, RecordKind::Ioc, gone, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
     new_ioc(&mut case, IocType::Other, "svc_bac\u{212A}up");
 
     let p = whole(&case, &state(EVENTS), &opts("UTC", Vec::new()));

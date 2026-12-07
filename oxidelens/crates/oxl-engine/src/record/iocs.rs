@@ -4,13 +4,14 @@
 
 use super::entry::MAX_TECHNIQUES;
 use super::records::{
-    agent_added, changeable_record, duplicate, next_id, non_empty, order_by, record_change,
-    refuse_duplicate, row_json, seen_columns, RawSeen, RecordKind, RecordOrder, RecordStatus, Seen,
+    agent_added, duplicate, next_id, non_empty, order_by, propose_edit, record_access,
+    record_change, refuse_duplicate, row_json, seen_columns, RawSeen, RecordKind, RecordOrder,
+    RecordStatus, Seen,
 };
 use super::validate::{
     check_line, check_text, validate_attack_id, validate_ioc, IocType, MAX_RECORD_LABEL,
 };
-use super::{has_records, require_records};
+use super::{has_records, require_records, Access, Act};
 use crate::actor::Actor;
 use crate::annot::record;
 use crate::case::{stored_zone, Case};
@@ -18,6 +19,7 @@ use crate::catalog::TimeSemantics;
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
 use crate::query::{check_offset, find, FindMode, FindRequest};
+use crate::review::{check_reason_opt, Outcome};
 use crate::time::now_iso;
 use duckdb::types::Value as SqlValue;
 use duckdb::{params, params_from_iter, Connection};
@@ -152,31 +154,56 @@ fn ids_json(ids: &[String]) -> String {
 /// Make or change an IOC record, as `spec` says: a new one (`reviewed` for
 /// an analyst, `unreviewed` for an agent) when `spec.id` is `None`, else
 /// every field of record `spec.id`. The value is stored canonical. An edit
-/// that changes nothing writes nothing. `Invalid` for a field that does not
-/// hold; `Refused` for a type and value another live IOC has (ASCII case
-/// ignored), a deleted record, or one the actor may not change (S3);
+/// that changes nothing writes nothing. An agent's edit of a record not its
+/// own unreviewed one is stored as a `record_edit` proposal of the fields
+/// it changes, with `reason` (ruling S6). `Invalid` for a field that does
+/// not hold or a reason as `edit_entry`'s; `Refused` for a type and value
+/// another live IOC has (ASCII case ignored) or a deleted record;
 /// `NotFound` for an unknown id.
-pub fn upsert_ioc(case: &mut Case, spec: &IocSpec, actor: &Actor) -> Result<IocRecord> {
+pub fn upsert_ioc(
+    case: &mut Case,
+    spec: &IocSpec,
+    actor: &Actor,
+    reason: Option<&str>,
+) -> Result<Outcome<IocRecord>> {
     require_records(case)?;
+    check_reason_opt(reason)?;
+    let at = now_iso();
+    let format = case.format();
+    let tx = case.conn_mut().transaction()?;
+    let act = Act {
+        actor,
+        at: &at,
+        format,
+        reason,
+    };
+    let out = upsert_ioc_in(&tx, spec, &act)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// `upsert_ioc` in the caller's transaction.
+pub(super) fn upsert_ioc_in(
+    conn: &Connection,
+    spec: &IocSpec,
+    act: &Act<'_>,
+) -> Result<Outcome<IocRecord>> {
     let (value, tool, attack_ids) = checked(spec)?;
     let kind = RecordKind::Ioc;
-    let at = now_iso();
-    let tx = case.conn_mut().transaction()?;
-    if let Some(id) = spec.id {
-        changeable_record(&tx, kind, id, actor)?;
-    }
-    if let Some(existing) = find_ioc(&tx, spec.ioc_type, &value)?.filter(|&e| Some(e) != spec.id) {
+    let (actor, at) = (act.actor, act.at);
+    let access = match spec.id {
+        Some(id) => record_access(conn, kind, id, act)?,
+        None => Access::Direct,
+    };
+    if let Some(existing) = find_ioc(conn, spec.ioc_type, &value)?.filter(|&e| Some(e) != spec.id) {
         return Err(refuse_duplicate(kind, existing, "holds that value"));
     }
     let label = actor.label();
     let id = match spec.id {
         None => {
-            let id = next_id(&tx, kind)?;
-            tx.execute(
-                "INSERT INTO ox.ioc \
-                 (id, type, value, tool, attack_ids, note, status, \
-                  created_by, created_at, modified_by, modified_at) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            let id = next_id(conn, kind)?;
+            conn.execute(
+                "INSERT INTO ox.ioc                  (id, type, value, tool, attack_ids, note, status,                   created_by, created_at, modified_by, modified_at)                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 params![
                     id,
                     spec.ioc_type.as_str(),
@@ -191,30 +218,37 @@ pub fn upsert_ioc(case: &mut Case, spec: &IocSpec, actor: &Actor) -> Result<IocR
                     at
                 ],
             )?;
-            let after = row_json(&tx, kind, id)?;
+            let after = row_json(conn, kind, id)?;
             let action = kind.action("create");
             record(
-                &tx,
+                conn,
                 actor,
-                &at,
+                at,
                 record_change(kind, id, &action, None, Some(after)),
             )?;
             id
         }
         Some(id) => {
-            let current = read_ioc(&tx, id)?;
+            let current = read_ioc(conn, id)?;
             let unchanged = current.ioc_type == spec.ioc_type
                 && current.value == value
                 && current.tool == tool
                 && current.attack_ids == attack_ids
                 && current.note == spec.note;
             if unchanged {
-                return Ok(current);
+                return Ok(Outcome::Applied(current));
             }
-            let before = row_json(&tx, kind, id)?;
-            tx.execute(
-                "UPDATE ox.ioc SET type = ?, value = ?, tool = ?, attack_ids = ?, note = ?, \
-                 modified_by = ?, modified_at = ? WHERE id = ?",
+            if access == Access::Propose {
+                let next = serde_json::json!({
+                    "ioc_type": spec.ioc_type, "value": value, "tool": tool,
+                    "attack_ids": attack_ids, "note": spec.note,
+                });
+                let p = propose_edit(conn, act, kind, id, &current, next)?;
+                return Ok(Outcome::Proposed(p));
+            }
+            let before = row_json(conn, kind, id)?;
+            conn.execute(
+                "UPDATE ox.ioc SET type = ?, value = ?, tool = ?, attack_ids = ?, note = ?,                  modified_by = ?, modified_at = ? WHERE id = ?",
                 params![
                     spec.ioc_type.as_str(),
                     value,
@@ -226,20 +260,18 @@ pub fn upsert_ioc(case: &mut Case, spec: &IocSpec, actor: &Actor) -> Result<IocR
                     id
                 ],
             )?;
-            let after = row_json(&tx, kind, id)?;
+            let after = row_json(conn, kind, id)?;
             let action = kind.action("edit");
             record(
-                &tx,
+                conn,
                 actor,
-                &at,
+                at,
                 record_change(kind, id, &action, Some(before), Some(after)),
             )?;
             id
         }
     };
-    let out = read_ioc(&tx, id)?;
-    tx.commit()?;
-    Ok(out)
+    read_ioc(conn, id).map(Outcome::Applied)
 }
 
 /// What every read of an IOC selects, in `raw_ioc`'s order.
@@ -308,7 +340,7 @@ fn decode_ioc(raw: RawIoc, zone: &str) -> Result<IocRecord> {
     })
 }
 
-fn read_ioc(conn: &Connection, id: i64) -> Result<IocRecord> {
+pub(super) fn read_ioc(conn: &Connection, id: i64) -> Result<IocRecord> {
     let raw = conn
         .prepare(&format!("{} WHERE r.id = ?", ioc_select()))?
         .query_map(params![id], raw_ioc)?
