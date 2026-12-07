@@ -240,12 +240,19 @@ fn each_count_counts_its_own_kind() {
         )
         .and_then(oxl_engine::Outcome::applied)
         .unwrap();
-        for k in 0..2 {
-            let row = c
-                .scalar_i64(&format!(
-                    "SELECT _ox_row FROM evtxtriage_events WHERE _triage_host = 'SRV01'                      ORDER BY _ox_row LIMIT 1 OFFSET {k}"
-                ))
-                .unwrap();
+        // SRV01's first two event rows, as the grid pages them (the
+        // engine's read, filtered by host): one agent mark call on each.
+        let srv01: oxl_engine::GridState = serde_json::from_value(json!({
+            "relation": "evtxtriage_events",
+            "hosts": ["SRV01"],
+        }))
+        .unwrap();
+        let options: oxl_engine::PageOptions = serde_json::from_value(json!({})).unwrap();
+        let rows = oxl_engine::page_view(c, &srv01, 2, 0, &options)
+            .unwrap()
+            .row_ids;
+        assert_eq!(rows.len(), 2, "SRV01 has two rows to mark");
+        for row in rows {
             let marked = oxl_engine::mark_set_with_reason(c, &[row], None, &agent).unwrap();
             assert!(marked.iter().all(|m| m.done), "{marked:?}");
         }
