@@ -54,6 +54,19 @@ fn text(case: &Case, sql: &str) -> Option<String> {
         .unwrap_or_else(|e| panic!("{sql}: {e}"))
 }
 
+/// The `batch_id` in the `side` JSON (`before_json` or `after_json`) of
+/// the latest history row of `action` on `row`'s mark.
+fn history_batch(case: &Case, action: &str, row: i64, side: &str) -> Option<String> {
+    text(
+        case,
+        &format!(
+            "select json_extract_string({side}, '$.batch_id') from ox.history \
+             where target_kind = 'row_mark' and action = '{action}' and target_id = '{row}' \
+             order by id desc limit 1"
+        ),
+    )
+}
+
 fn marked_by(case: &Case, row: i64) -> Option<String> {
     text(
         case,
@@ -103,11 +116,18 @@ fn an_agent_mark_call_is_one_batch() {
         &format!("select count(*) from ox.row_mark where row_id = {other} and batch_id is null"),
     );
     assert_eq!(unbatched, 1);
+}
 
-    // An agent call that sets nothing makes no batch either.
-    let again = mark_set_with_reason(&mut case, &rows[..1], None, &agent()).unwrap();
-    assert!(!again[0].done);
-    assert_eq!(batch_list(&case, None, 100, 0).unwrap().items.len(), 1);
+/// Ruling R4-2: an agent call that marks nothing (here, every row it names
+/// is already marked) writes no batch, because there is nothing to review.
+#[test]
+fn a_call_that_marks_nothing_writes_no_batch_as_there_is_nothing_to_review() {
+    let (_d, mut case, rows, b) = agent_marked();
+    let history = n(&case, "select count(*) from ox.history");
+    let again = mark_set_with_reason(&mut case, &rows, Some(REASON), &agent()).unwrap();
+    assert!(again.iter().all(|o| !o.done), "{again:?}");
+    assert_eq!(only_batch(&case).id, b.id);
+    assert_eq!(n(&case, "select count(*) from ox.history"), history);
 }
 
 #[test]
@@ -158,6 +178,21 @@ fn rejecting_clears_only_the_batch_marks_the_agent_still_holds() {
     // The analyst takes one over with S: it is theirs now, of no batch.
     assert!(mark_suspicious(&mut case, &rows[..1], &analyst()).unwrap()[0].done);
     assert_eq!(batch(&case, b.id).live_rows, 2);
+    // The take-over's history keeps the batch the agent's mark was in; the
+    // analyst's mark has none.
+    let id = b.id.to_string();
+    assert_eq!(
+        history_batch(&case, "mark_take_over", rows[0], "before_json").as_deref(),
+        Some(id.as_str())
+    );
+    assert_eq!(
+        history_batch(&case, "mark_take_over", rows[0], "after_json"),
+        None
+    );
+    assert_eq!(
+        history_batch(&case, "mark_set", rows[0], "after_json").as_deref(),
+        Some(id.as_str())
+    );
 
     let rejected = batch_reject(&mut case, b.id, &analyst()).unwrap();
     assert_eq!(rejected.state, BatchState::Rejected);
@@ -229,6 +264,11 @@ fn live_rows_follows_the_agents_own_clears() {
     assert_eq!((now.rows, now.live_rows), (3, 2));
     assert_eq!(now.state, BatchState::Open);
     assert_eq!(batch_rows(&case, b.id, 100, 0).unwrap().items.len(), 2);
+    // The clear's history records the mark as it was, in its batch.
+    assert_eq!(
+        history_batch(&case, "mark_clear", rows[0], "before_json"),
+        Some(b.id.to_string())
+    );
 }
 
 #[test]

@@ -60,8 +60,8 @@ pub(super) struct Mark {
     pub mark: String,
     pub marked_by: String,
     pub marked_at: String,
-    /// The agent batch the mark was set in, where the writer knows it: a
-    /// mark set by an agent's call. A mark read back leaves it `None`.
+    /// The agent batch the mark is in: `None` for an analyst's mark, and
+    /// for every mark below format 5.
     pub batch_id: Option<i64>,
 }
 
@@ -174,7 +174,7 @@ impl<'a> MarkBatch<'a> {
             } else {
                 HashMap::new()
             },
-            marked: marks_on(conn, rows)?,
+            marked: marks_on(conn, rows, format)?,
             inserts: Vec::new(),
             take_overs: Vec::new(),
             clears: Vec::new(),
@@ -343,13 +343,15 @@ impl<'a> MarkBatch<'a> {
 /// row has; a row with no mark is left. Returns the history of each clear
 /// for the caller to record with the rest of its batch. M goes through
 /// here, so promoting a row clears its mark by the rule U follows.
+/// `format` is the case's, as `marks_on` takes it.
 pub(crate) fn clear_where_allowed(
     conn: &Connection,
     rows: &[i64],
     actor: &Actor,
+    format: u32,
 ) -> Result<Vec<Change<'static>>> {
     let label = actor.label();
-    let mut marked: Vec<(i64, Mark)> = marks_on(conn, rows)?
+    let mut marked: Vec<(i64, Mark)> = marks_on(conn, rows, format)?
         .into_iter()
         .filter(|(_, mark)| !actor.is_agent() || mark.marked_by == label)
         .collect();
@@ -406,12 +408,20 @@ pub(crate) fn clear_batch(
 
 /// The mark on each of `rows` that has one: its earliest, should a row
 /// carry more than one. Every reader of one row's mark goes through here.
-pub(super) fn marks_on(conn: &Connection, rows: &[i64]) -> Result<HashMap<i64, Mark>> {
+/// From format 5 (`format`, the case's) each carries the batch it holds, so
+/// the history of a clear or a take-over records the mark as it was.
+pub(super) fn marks_on(conn: &Connection, rows: &[i64], format: u32) -> Result<HashMap<i64, Mark>> {
+    // Below format 5 there is no batch column.
+    let batch = if format >= REVIEW_FORMAT {
+        "batch_id"
+    } else {
+        "CAST(NULL AS BIGINT)"
+    };
     let mut out = HashMap::new();
     for chunk in rows.chunks(IDS_PER_STATEMENT) {
         let (fragment, bound) = bind_ids(chunk);
         let mut stmt = conn.prepare(&format!(
-            "SELECT row_id, mark, marked_by, marked_at FROM ox.row_mark \
+            "SELECT row_id, mark, marked_by, marked_at, {batch} FROM ox.row_mark \
              WHERE row_id IN {fragment} \
              QUALIFY row_number() OVER (PARTITION BY row_id ORDER BY marked_at) = 1"
         ))?;
@@ -422,7 +432,7 @@ pub(super) fn marks_on(conn: &Connection, rows: &[i64]) -> Result<HashMap<i64, M
                     mark: r.get(1)?,
                     marked_by: r.get(2)?,
                     marked_at: r.get(3)?,
-                    batch_id: None,
+                    batch_id: r.get(4)?,
                 },
             ))
         })?;

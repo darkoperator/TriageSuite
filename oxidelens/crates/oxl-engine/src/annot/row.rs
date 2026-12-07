@@ -173,7 +173,7 @@ pub fn row_detail(case: &Case, row_id: i64) -> Result<RowDetail> {
         .next()
         .transpose()?;
     let (mark, marked_by) = match state {
-        Some((mark, _)) if mark == MARK_SUSPICIOUS => marks_on(conn, &[row_id])?
+        Some((mark, _)) if mark == MARK_SUSPICIOUS => marks_on(conn, &[row_id], case.format())?
             .remove(&row_id)
             .map_or((None, None), |m| (Some(m.mark), Some(m.marked_by))),
         Some((mark, by)) => (Some(mark), Some(by)),

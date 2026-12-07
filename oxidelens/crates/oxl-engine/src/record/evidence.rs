@@ -353,6 +353,7 @@ pub fn promote_rows(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<
     let rows = check_batch(rows, actor)?;
     require_records(case)?;
     let at = now_iso();
+    let format = case.format();
     let tx = case.conn_mut().transaction()?;
     let located = locate_rows(&tx, &rows)?;
     let held = holders(&tx, &rows)?;
@@ -432,7 +433,7 @@ pub fn promote_rows(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<
     )?;
     write_attaches(&tx, &attaches, actor, &at)?;
     let promoted: Vec<i64> = attaches.iter().map(|a| a.row_id).collect();
-    let cleared = clear_where_allowed(&tx, &promoted, actor)?;
+    let cleared = clear_where_allowed(&tx, &promoted, actor, format)?;
     record_all(&tx, actor, &at, cleared)?;
     tx.commit()?;
 
