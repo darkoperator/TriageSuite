@@ -982,3 +982,97 @@ fn capabilities_lists_the_new_commands_and_limits() {
     assert_eq!(limits["reason_chars"], 10_000);
     assert_eq!(limits["review_link_previews"], 20);
 }
+
+/// A link to `target` at `link`; `false` when this machine will not make one
+/// (Windows without the privilege), so the test skips.
+fn make_link(target: &std::path::Path, link: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(target, link);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    made.is_ok()
+}
+
+#[test]
+fn skill_install_never_writes_through_a_link() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("skills");
+    let arg = dir.to_string_lossy().into_owned();
+    let skill = dir.join("investigating-with-oxidelens");
+    assert_eq!(ox(&["skill", "install", "--dir", &arg]).0, 0);
+    let outside = d.path().join("outside.txt");
+    std::fs::write(&outside, "mine").unwrap();
+    for (name, target_exists) in [("SKILL.md", true), ("references/rules.md", false)] {
+        let at = skill.join(name);
+        std::fs::remove_file(&at).unwrap();
+        let target = if target_exists {
+            outside.clone()
+        } else {
+            d.path().join("dangling.txt")
+        };
+        if !make_link(&target, &at) {
+            eprintln!("skipped: this machine cannot make a symbolic link");
+            return;
+        }
+        for extra in [&[][..], &["--force"][..]] {
+            let mut args = vec!["skill", "install", "--dir", arg.as_str()];
+            args.extend_from_slice(extra);
+            let (code, v) = ox(&args);
+            assert_eq!(
+                (code, v["error"]["code"].as_str()),
+                (4, Some("refused")),
+                "{name}: {v}"
+            );
+            let message = inner(&v["error"]["untrusted"])["message"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(message.contains("link"), "{message}");
+        }
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "mine");
+        assert!(!d.path().join("dangling.txt").exists());
+        assert!(std::fs::symlink_metadata(&at)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        std::fs::remove_file(&at).unwrap();
+        // With the link gone the install restores the file.
+        assert_eq!(ox(&["skill", "install", "--dir", &arg]).0, 0);
+    }
+}
+
+/// A junction needs no privilege on Windows, so the refusal of a link at the
+/// skill's folder is checked there even where symbolic links cannot be made.
+#[cfg(windows)]
+#[test]
+fn skill_install_refuses_a_junction_at_its_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("skills");
+    std::fs::create_dir_all(&dir).unwrap();
+    let elsewhere = d.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let junction = dir.join("investigating-with-oxidelens");
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&junction)
+        .arg(&elsewhere)
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    for extra in [&[][..], &["--force"][..]] {
+        let arg = dir.to_string_lossy().into_owned();
+        let mut args = vec!["skill", "install", "--dir", arg.as_str()];
+        args.extend_from_slice(extra);
+        let (code, v) = ox(&args);
+        assert_eq!(
+            (code, v["error"]["code"].as_str()),
+            (4, Some("refused")),
+            "{v}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_dir(&elsewhere).unwrap().count(),
+        0,
+        "nothing was written"
+    );
+}

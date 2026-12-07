@@ -13,18 +13,10 @@
 const MARKS: &[&str] = &["marks"];
 const TAGS: &[&str] = &["tags"];
 const NOTES: &[&str] = &["notes"];
-/// An entry's own fields (`ENTRY`).
-const ENTRY: &[&str] = &["entries"];
 /// Which entries hold evidence, or whether one is reviewed (`REVIEW`).
 const REVIEW: &[&str] = &["entries", "marks"];
-/// Evidence attached or an entry deleted (`EVIDENCE`).
-const EVIDENCE: &[&str] = &["entries", "marks", "records"];
-/// A record's fields or its existence (`RECORD`).
-const RECORD: &[&str] = &["records", "entries"];
 /// A record's review state (`RECORD_STATUS`).
 const RECORD_STATUS: &[&str] = &["records"];
-/// A link between an entry and a record (`LINK`).
-const LINK: &[&str] = &["entries", "records"];
 /// `column_declare`, `primary_time_set` (`CATALOG`).
 const CATALOG: &[&str] = &["catalog"];
 /// The notebook's commands (`NOTEBOOK`).
@@ -36,6 +28,13 @@ const NOTEBOOK: &[&str] = &["notebook"];
 const DECIDE: &[&str] = &["entries", "marks", "records", "review"];
 /// An agent's withdrawal of its own proposal changes only the queue.
 const QUEUE: &[&str] = &["review"];
+/// The kinds of a write that, run by an agent, can add an item to the review
+/// queue (ruling R9-1): the same kinds, and the queue itself.
+const MARKS_Q: &[&str] = &["marks", "review"];
+const ENTRY_Q: &[&str] = &["entries", "review"];
+const REVIEW_Q: &[&str] = &["entries", "marks", "review"];
+const RECORD_Q: &[&str] = &["records", "entries", "review"];
+const LINK_Q: &[&str] = &["entries", "records", "review"];
 /// A load (`load.rs` `KINDS`); a source removal changes the same lists.
 const SOURCES: &[&str] = &["sources"];
 /// Nothing in the case: `case compact` opens it as for a change only to
@@ -53,7 +52,7 @@ pub const WRITES: &[(&str, &[&str])] = &[
     ("notebook move", NOTEBOOK),      // notebook_move
     ("notebook remove", NOTEBOOK),    // notebook_remove
     ("notebook import", NOTEBOOK),    // notebook_import
-    ("mark set", MARKS),              // mark_set
+    ("mark set", MARKS_Q),            // mark_set
     ("mark clear", MARKS),            // mark_clear
     ("tag add", TAGS),                // tag_add
     ("tag remove", TAGS),             // tag_remove
@@ -61,30 +60,30 @@ pub const WRITES: &[(&str, &[&str])] = &[
     ("note delete", NOTES),           // note_delete
     ("column declare", CATALOG),      // column_declare
     ("column primary-time", CATALOG), // primary_time_set
-    ("entry add", ENTRY),             // entry_new
-    ("entry edit", ENTRY),            // entry_edit
+    ("entry add", ENTRY_Q),           // entry_new
+    ("entry edit", ENTRY_Q),          // entry_edit
     ("entry status", REVIEW),         // entry_status
-    ("entry delete", EVIDENCE),       // entry_delete
-    ("entry promote", EVIDENCE),      // rows_promote
-    ("entry attach", EVIDENCE),       // rows_attach
-    ("entry detach", REVIEW),         // evidence_detach
-    ("host add", RECORD),             // record_upsert
-    ("host edit", RECORD),            // record_upsert
-    ("host delete", RECORD),          // record_delete
-    ("host merge", RECORD),           // record_merge
+    ("entry delete", DECIDE),         // entry_delete
+    ("entry promote", DECIDE),        // rows_promote
+    ("entry attach", DECIDE),         // rows_attach
+    ("entry detach", REVIEW_Q),       // evidence_detach
+    ("host add", RECORD_Q),           // record_upsert
+    ("host edit", RECORD_Q),          // record_upsert
+    ("host delete", RECORD_Q),        // record_delete
+    ("host merge", RECORD_Q),         // record_merge
     ("host status", RECORD_STATUS),   // record_status
-    ("account add", RECORD),
-    ("account edit", RECORD),
-    ("account delete", RECORD),
-    ("account merge", RECORD),
+    ("account add", RECORD_Q),
+    ("account edit", RECORD_Q),
+    ("account delete", RECORD_Q),
+    ("account merge", RECORD_Q),
     ("account status", RECORD_STATUS),
-    ("ioc add", RECORD),
-    ("ioc edit", RECORD),
-    ("ioc delete", RECORD),
-    ("ioc merge", RECORD),
+    ("ioc add", RECORD_Q),
+    ("ioc edit", RECORD_Q),
+    ("ioc delete", RECORD_Q),
+    ("ioc merge", RECORD_Q),
     ("ioc status", RECORD_STATUS),
-    ("link add", LINK),    // record_link
-    ("link remove", LINK), // record_unlink
+    ("link add", LINK_Q),    // record_link
+    ("link remove", LINK_Q), // record_unlink
     ("review accept", DECIDE),
     ("review reject", DECIDE),
     ("proposal withdraw", QUEUE),
@@ -210,8 +209,45 @@ mod tests {
                 assert!(app.contains(kind), "{path}: {kind}");
             }
         }
-        assert_eq!(of_write("mark set"), Some(MARKS));
+        assert_eq!(of_write("mark set"), Some(MARKS_Q));
+        assert_eq!(of_write("mark clear"), Some(MARKS));
         assert_eq!(of_write("rows"), None);
+    }
+
+    /// Ruling R9-1: every write an agent can make an item of the review queue
+    /// with (a new entry or record, a mark batch, a proposal), and every
+    /// decision, tells the window the queue changed.
+    #[test]
+    fn every_write_that_can_change_the_review_queue_says_so() {
+        let mut queue: Vec<String> = [
+            "mark set",
+            "entry add",
+            "entry edit",
+            "entry delete",
+            "entry promote",
+            "entry attach",
+            "entry detach",
+            "link add",
+            "link remove",
+            "review accept",
+            "review reject",
+            "proposal withdraw",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        for kind in ["host", "account", "ioc"] {
+            for verb in ["add", "edit", "delete", "merge"] {
+                queue.push(format!("{kind} {verb}"));
+            }
+        }
+        for (path, kinds) in WRITES {
+            assert_eq!(
+                kinds.contains(&"review"),
+                queue.iter().any(|q| q == path),
+                "{path}: {kinds:?}"
+            );
+        }
     }
 
     #[test]

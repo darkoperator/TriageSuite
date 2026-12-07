@@ -496,7 +496,7 @@ fn a_held_case_serves_reads_writes_and_sql() {
         ],
     );
     assert_eq!(code, 0, "{v}");
-    assert_eq!(calls, ["write entries"]);
+    assert_eq!(calls, ["write entries,review"]);
 
     let (code, v, calls) = run_held(&fake, &["--case", &p, "query", "SELECT 42 AS answer"]);
     assert_eq!(code, 0, "{v}");

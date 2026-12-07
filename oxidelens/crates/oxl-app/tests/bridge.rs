@@ -460,7 +460,7 @@ fn a_forwarded_write_refreshes() {
     let changed = events.named("case-changed");
     assert_eq!(
         changed,
-        [json!({ "kinds": ["marks"], "generation": state.generation() })]
+        [json!({ "kinds": ["marks", "review"], "generation": state.generation() })]
     );
     let row =
         oxl_app::cmd::row::row_view(&state, At::new("q1", "t1:row"), r.parse().unwrap(), "UTC")
@@ -1152,7 +1152,7 @@ fn the_built_binary_is_served_by_the_app() {
     assert_eq!(write.code, 0, "{:?} {}", write.out, write.err);
     assert_eq!(
         events.named("case-changed"),
-        [json!({ "kinds": ["marks"], "generation": state.generation() })]
+        [json!({ "kinds": ["marks", "review"], "generation": state.generation() })]
     );
     // A bridge-refused command: exit 4, nothing made.
     let compacted = d.path().join("compact.duckdb");

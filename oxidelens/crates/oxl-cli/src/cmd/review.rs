@@ -72,13 +72,27 @@ fn decided(item: &ReviewItem, decision: &str) -> Reply {
     one_reply(p)
 }
 
+/// The most bytes `--edited` may be, checked before it is parsed. The engine
+/// sets no limit on an edit's JSON, only on each value in it (a description
+/// is at most 10,000 characters, 60,000 bytes when written as escapes), so
+/// this is room for every value an edit holds, and no more.
+pub const MAX_EDITED_BYTES: usize = 128 * 1024;
+
+/// `--edited` as JSON: its size is checked first, so oversize input is never
+/// parsed.
+fn parse_edited(text: &str) -> Result<Value> {
+    if text.len() > MAX_EDITED_BYTES {
+        return Err(EngineError::Invalid(format!(
+            "--edited is at most {MAX_EDITED_BYTES} bytes, not {}",
+            text.len()
+        )));
+    }
+    serde_json::from_str::<Value>(text)
+        .map_err(|e| EngineError::Invalid(format!("--edited is not JSON: {e}")))
+}
+
 pub fn accept(ctx: &Ctx, item: &ReviewRef, edited: Option<&str>) -> Result<Reply> {
-    let edited = edited
-        .map(|text| {
-            serde_json::from_str::<Value>(text)
-                .map_err(|e| EngineError::Invalid(format!("--edited is not JSON: {e}")))
-        })
-        .transpose()?;
+    let edited = edited.map(parse_edited).transpose()?;
     ctx.write(|case| {
         let done = oxl_engine::review_accept(case, item, edited, &ctx.actor)?;
         Ok(decided(&done, "accepted"))
@@ -135,4 +149,28 @@ pub fn batch_rows(ctx: &Ctx, id: i64, page: &PageArgs) -> Result<Reply> {
             truncated: listed.truncated,
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edited_values_are_bounded_before_they_are_parsed() {
+        assert!(parse_edited(r#"{"title":"x"}"#).is_ok());
+        // Valid JSON of exactly the limit passes; one byte more is refused.
+        let pad = |n: usize| format!(r#"{{"description":"{}"}}"#, "a".repeat(n - 18));
+        assert!(parse_edited(&pad(MAX_EDITED_BYTES)).is_ok());
+        let e = parse_edited(&pad(MAX_EDITED_BYTES + 1)).unwrap_err();
+        assert!(matches!(e, EngineError::Invalid(_)), "{e:?}");
+        assert!(e.to_string().contains("at most"), "{e}");
+        // Input that is both too large and not JSON says it is too large:
+        // it was not parsed.
+        let e = parse_edited(&"{".repeat(MAX_EDITED_BYTES + 1)).unwrap_err();
+        assert!(e.to_string().contains("at most"), "{e}");
+        assert!(parse_edited("{")
+            .unwrap_err()
+            .to_string()
+            .contains("not JSON"));
+    }
 }

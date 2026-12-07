@@ -66,11 +66,37 @@ enum Standing {
     Differs,
 }
 
-fn standing(path: &Path, text: &str) -> Result<Standing> {
-    let meta = match std::fs::metadata(path) {
-        Ok(meta) => meta,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Standing::Missing),
-        Err(e) => return Err(e.into()),
+/// Whether `meta` is a link: a symbolic link, or on Windows any reparse
+/// point (a junction among them). Never followed: what a link names is not
+/// the skill's folder.
+fn is_link(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT
+        if meta.file_attributes() & 0x400 != 0 {
+            return true;
+        }
+    }
+    meta.file_type().is_symlink()
+}
+
+/// `path`'s own metadata, never its target's; `None` when nothing is there.
+/// `Refused` for a link, even one that points nowhere.
+fn own_metadata(path: &Path, shown: &str) -> Result<Option<std::fs::Metadata>> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if is_link(&meta) => Err(EngineError::Refused(format!(
+            "{shown} is a link; the skill is never written through a link, so nothing was written"
+        ))),
+        Ok(meta) => Ok(Some(meta)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn standing(path: &Path, name: &str, text: &str) -> Result<Standing> {
+    let Some(meta) = own_metadata(path, name)? else {
+        return Ok(Standing::Missing);
     };
     // A folder, or a file of another size, differs without being read.
     if !meta.is_file() || meta.len() != text.len() as u64 {
@@ -84,16 +110,39 @@ fn standing(path: &Path, text: &str) -> Result<Standing> {
     })
 }
 
+/// Write `text` to `path` through a new file beside it, renamed into place,
+/// so a half-written skill file is never left and nothing at `path` is
+/// opened for writing.
+fn write_beside(path: &Path, text: &str) -> Result<()> {
+    use std::io::Write;
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("skill");
+    let temp = path.with_file_name(format!(".{file_name}.{}.tmp", std::process::id()));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        // Best effort: the error below is the one that matters.
+        let _ = std::fs::remove_file(&temp);
+    }
+    Ok(written?)
+}
+
 /// `skill install --dir <dir> [--force]`: write the skill to
 /// `<dir>/investigating-with-oxidelens/`. A file already there that
 /// differs from the skill's is refused, before any file is written, unless
 /// `force`; a file that is the same is left alone.
 pub fn install(dir: &Path, force: bool) -> Result<Reply> {
     let root: PathBuf = dir.join(SKILL_NAME);
+    // The skill's folders are never links, whatever --force says.
+    own_metadata(&root, SKILL_NAME)?;
+    own_metadata(&root.join("references"), "references")?;
     let mut planned = Vec::with_capacity(FILES.len());
     for (name, text) in FILES {
         let path = name.split('/').fold(root.clone(), |p, part| p.join(part));
-        planned.push((*name, *text, standing(&path, text)?, path));
+        planned.push((*name, *text, standing(&path, name, text)?, path));
     }
     let differing: Vec<&str> = planned
         .iter()
@@ -120,7 +169,7 @@ pub fn install(dir: &Path, force: bool) -> Result<Reply> {
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                std::fs::write(&path, text)?;
+                write_beside(&path, text)?;
                 written += 1;
                 if standing == Standing::Missing {
                     "written"
