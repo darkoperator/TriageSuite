@@ -11,7 +11,10 @@
 use super::entry::{entry_access, next_ids, read_stored, Stored, INSERT_ROW, INSERT_SQL};
 use super::hosts::{ensure_host, link_hosts};
 use super::state::{holders, Holder};
-use super::{has_records, require_records, Access, Act, MAX_DESCRIPTION, MAX_TITLE};
+use super::{
+    has_records, kept_reason, require_records, store_agent_reason, Access, Act, MAX_DESCRIPTION,
+    MAX_TITLE,
+};
 use crate::actor::Actor;
 use crate::annot::{
     bind_ids, check_batch, clear_where_allowed, inactive, locate_rows, no_row, record_all,
@@ -342,20 +345,31 @@ fn cut(text: &str, max: usize) -> String {
 /// a column with no zone, a blank cell, a value that did not convert) the
 /// entry has no time and needs one, and its description quotes the time as
 /// written, when there is text. The row's Suspicious mark is cleared when
-/// the actor may clear it (an analyst any, an agent only its own). One
-/// transaction for the batch.
+/// the actor may clear it (an analyst any, an agent only its own). An
+/// agent's `reason` is kept with every entry it makes as its own words
+/// (`agent_reason`); an analyst's is checked and kept nowhere (ruling S9).
+/// One transaction for the batch.
 ///
 /// A row already evidence on a live entry gets no new one: `created` false
 /// and that entry's id, the analysts' entry for a Malicious row, or for an
 /// Agent: malicious row the agent's entry with the reason "agent entry;
 /// review it". An unknown or inactive row gets no entry and says why. A row
-/// id given more than once is one row. `Invalid` for an empty list;
-/// `Refused` for an agent passing more than `AGENT_ROWS_PER_CALL` rows.
-pub fn promote_rows(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<PromoteOutcome>> {
+/// id given more than once is one row. `Invalid` for an empty list or a
+/// reason that is not 1 to `MAX_NOTE` characters without a control
+/// character but line feed and tab; `Refused` for an agent passing more
+/// than `AGENT_ROWS_PER_CALL` rows.
+pub fn promote_rows(
+    case: &mut Case,
+    rows: &[i64],
+    actor: &Actor,
+    reason: Option<&str>,
+) -> Result<Vec<PromoteOutcome>> {
+    check_reason_opt(reason)?;
     let rows = check_batch(rows, actor)?;
     require_records(case)?;
     let at = now_iso();
     let format = case.format();
+    let kept = kept_reason(actor, format, reason);
     let tx = case.conn_mut().transaction()?;
     let located = locate_rows(&tx, &rows)?;
     let held = holders(&tx, &rows)?;
@@ -402,6 +416,7 @@ pub fn promote_rows(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<
             ))
         })?;
         let mut stored = Stored::new(id, title_for(row, facts), actor, &at);
+        stored.agent_reason = kept.map(str::to_string);
         match &facts.time {
             Some(time) => {
                 stored.time = Some(time.clone());
@@ -427,6 +442,10 @@ pub fn promote_rows(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<
             .map(Stored::insert_values)
             .collect::<Vec<_>>(),
     )?;
+    if let Some(reason) = kept {
+        let ids: Vec<i64> = entries.iter().map(|e| e.id).collect();
+        store_agent_reason(&tx, "ox.entry", &ids, reason)?;
+    }
     record_all(
         &tx,
         actor,

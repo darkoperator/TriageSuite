@@ -586,8 +586,8 @@ fn stack_counts_marks_per_value() {
          where PayloadData1 = 'rclone.exe' and _triage_host = 'WS01'",
     );
     // An analyst's M is malicious, an agent's agent_malicious, an S suspicious.
-    assert!(promote_rows(&mut case, &[failed], &analyst()).unwrap()[0].created);
-    assert!(promote_rows(&mut case, &[share], &common::agent()).unwrap()[0].created);
+    assert!(promote_rows(&mut case, &[failed], &analyst(), None).unwrap()[0].created);
+    assert!(promote_rows(&mut case, &[share], &common::agent(), None).unwrap()[0].created);
     assert!(mark_suspicious(&mut case, &[rclone], &analyst()).unwrap()[0].done);
 
     let by = s(&["MapDescription"]);
@@ -698,7 +698,7 @@ fn stack_sql_reproduces_the_stack() {
         &events,
         "select _ox_row from evtxtriage_events where MapDescription = 'Failed logon'",
     );
-    assert!(promote_rows(&mut events, &[failed], &analyst()).unwrap()[0].created);
+    assert!(promote_rows(&mut events, &[failed], &analyst(), None).unwrap()[0].created);
     let mut ev = grid(EVENTS);
     ev.hosts = s(&["ws01"]);
     ev.chips.push(chip(

@@ -27,6 +27,11 @@ note: string, status: RecordStatus, created_by: string, created_at: string, modi
  */
 agent_added: boolean, 
 /**
+ * The reason the agent gave when it made the record (`--reason`): the
+ * agent's own words; `None` when it gave none, and for an analyst's.
+ */
+agent_reason: string | null, 
+/**
  * Deleted (a tombstone); only `ioc_record` returns one.
  */
 deleted: boolean, 

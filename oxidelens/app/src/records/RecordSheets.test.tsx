@@ -33,7 +33,7 @@ afterEach(() => vi.restoreAllMocks());
 // ---- helpers ------------------------------------------------------------------------------------------------------------
 const base = {
   status: "reviewed" as const, created_by: "analyst:analyst01", created_at: "2026-01-10T12:00:00.000000Z", modified_by: "analyst:analyst01",
-  modified_at: "2026-01-10T12:00:00.000000Z", agent_added: false, deleted: false, entries: 0, first_seen: null, last_seen: null, first_seen_shown: null,
+  modified_at: "2026-01-10T12:00:00.000000Z", agent_added: false, agent_reason: null, deleted: false, entries: 0, first_seen: null, last_seen: null, first_seen_shown: null,
   last_seen_shown: null,
 };
 const hostOf = (over: Partial<HostRecord> & { id: number; name: string }): CaseRecord => ({ kind: "host", ...base, role: "", note: "", ...over });

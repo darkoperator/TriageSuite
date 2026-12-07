@@ -507,6 +507,7 @@ fn entry_naming(dir: &std::path::Path, names: &[&str]) -> (Case, i64) {
             ..Default::default()
         },
         &analyst(),
+        None,
     )
     .unwrap()
     .id;

@@ -8,7 +8,10 @@
 
 use super::hosts::host_link_id;
 use super::RecordKind;
-use super::{check_tactic, clip, has_records, is_technique_id, require_records, Access, Act};
+use super::{
+    check_tactic, clip, has_records, is_technique_id, kept_reason, require_records,
+    store_agent_reason, Access, Act,
+};
 use crate::actor::Actor;
 use crate::annot::{record, record_all, Change};
 use crate::case::{stored_zone, Case};
@@ -105,6 +108,9 @@ pub struct Entry {
     /// An agent created it ("added by agent: <name>", from `created_by`);
     /// still true once an analyst has reviewed it.
     pub agent_added: bool,
+    /// The reason the agent gave when it made the entry (`--reason`): the
+    /// agent's own words; `None` when it gave none, and for an analyst's.
+    pub agent_reason: Option<String>,
     /// Rows attached to it as evidence.
     pub evidence_rows: u64,
     /// The names of the live host records it links, sorted.
@@ -218,6 +224,8 @@ pub(super) struct Stored {
     pub reviewed_by: Option<String>,
     pub reviewed_at: Option<String>,
     pub deleted: bool,
+    /// The agent's reason, kept when it made the entry.
+    pub agent_reason: Option<String>,
 }
 
 impl Stored {
@@ -239,12 +247,14 @@ impl Stored {
             reviewed_by: None,
             reviewed_at: None,
             deleted: false,
+            agent_reason: None,
         }
     }
 
-    /// The entry as its history rows record it.
+    /// The entry as its history rows record it; an agent's reason only when
+    /// it gave one, so an analyst's entry records as it always has.
     pub(super) fn json(&self) -> serde_json::Value {
-        serde_json::json!({
+        let mut json = serde_json::json!({
             "id": self.id,
             "time": self.time,
             "time_source": self.time_source,
@@ -260,7 +270,11 @@ impl Stored {
             "reviewed_by": self.reviewed_by,
             "reviewed_at": self.reviewed_at,
             "deleted": self.deleted,
-        })
+        });
+        if let (Some(reason), Some(fields)) = (&self.agent_reason, json.as_object_mut()) {
+            fields.insert("agent_reason".to_string(), reason.clone().into());
+        }
+        json
     }
 
     /// One `INSERT_SQL` row.
@@ -326,7 +340,8 @@ pub(super) fn next_ids(conn: &Connection, count: usize) -> Result<Vec<i64>> {
 /// What every read of an entry selects, in `read_entry_row`'s order: the
 /// stored columns, then its evidence count, its live hosts' names as a
 /// JSON list, and its live links as a JSON list of `{kind, id, label}`
-/// (`EntryLink`), then its time in epoch microseconds.
+/// (`EntryLink`), then its time in epoch microseconds, then the agent's
+/// reason, read as `agent_reason_sql` reads it.
 const ENTRY_SELECT: &str = "SELECT e.id, e.\"time\", e.time_source, e.title, e.description, \
      e.tactic, e.technique_ids, e.status, e.created_by, e.created_at, e.modified_by, \
      e.modified_at, e.reviewed_by, e.reviewed_at, e.deleted, \
@@ -347,7 +362,8 @@ const ENTRY_SELECT: &str = "SELECT e.id, e.\"time\", e.time_source, e.title, e.d
        UNION ALL SELECT 'ioc', i.id, i.type || ' ' || i.value, 2, l.linked_at \
         FROM ox.entry_ioc l JOIN ox.ioc i ON i.id = l.record_id \
         WHERE l.entry_id = e.id AND NOT i.deleted) k), \
-     epoch_us(CAST(e.\"time\" AS TIMESTAMP)) \
+     epoch_us(CAST(e.\"time\" AS TIMESTAMP)), \
+     json_extract_string(to_json(e), '$.agent_reason') \
      FROM ox.entry e";
 
 /// An entry as `ENTRY_SELECT` reads it, before decoding.
@@ -374,6 +390,7 @@ type RawEntry = (
         Option<String>,
         Option<String>,
         Option<i64>,
+        Option<String>,
     ),
 );
 
@@ -401,6 +418,7 @@ fn raw_entry(r: &duckdb::Row<'_>) -> duckdb::Result<RawEntry> {
             r.get(16)?,
             r.get(17)?,
             r.get(18)?,
+            r.get(19)?,
         ),
     ))
 }
@@ -419,6 +437,7 @@ fn decode(raw: RawEntry) -> Result<(Stored, Derived)> {
     let (created_by, created_at, modified_by, modified_at, reviewed_by, reviewed_at, deleted) =
         (rest.0, rest.1, rest.2, rest.3, rest.4, rest.5, rest.6);
     let (evidence_rows, hosts, links, time_us) = (rest.7, rest.8, rest.9, rest.10);
+    let agent_reason = rest.11;
     // The engine writes both lists itself.
     let technique_ids: Vec<String> = serde_json::from_str(&techniques).map_err(|e| {
         EngineError::Internal(format!(
@@ -452,6 +471,7 @@ fn decode(raw: RawEntry) -> Result<(Stored, Derived)> {
         reviewed_by,
         reviewed_at,
         deleted,
+        agent_reason,
     };
     let derived = Derived {
         evidence_rows: u64::try_from(evidence_rows).unwrap_or_default(),
@@ -488,6 +508,7 @@ fn shown(stored: Stored, derived: Derived, zone: &str) -> Entry {
         technique_ids: stored.technique_ids,
         status: stored.status,
         agent_added: Actor::parse(&stored.created_by).is_ok_and(|a| a.is_agent()),
+        agent_reason: stored.agent_reason,
         created_by: stored.created_by,
         created_at: stored.created_at,
         modified_by: stored.modified_by,
@@ -739,19 +760,37 @@ fn apply(stored: &Stored, edit: &EntryEdit) -> Result<Stored> {
 
 /// A new entry of `actor`'s from `edit`, which must give it a title: an
 /// analyst's is a `draft`, an agent's `unreviewed`. With no time it needs
-/// one; a typed time is `time_source = "typed"`.
-pub fn new_entry(case: &mut Case, edit: &EntryEdit, actor: &Actor) -> Result<Entry> {
+/// one; a typed time is `time_source = "typed"`. An agent's `reason` is
+/// kept with it as its own words (`agent_reason`); an analyst's is checked
+/// and kept nowhere (ruling S9). `Invalid` for a field that does not hold
+/// or a reason that is not 1 to `MAX_NOTE` characters without a control
+/// character but line feed and tab.
+pub fn new_entry(
+    case: &mut Case,
+    edit: &EntryEdit,
+    actor: &Actor,
+    reason: Option<&str>,
+) -> Result<Entry> {
     require_records(case)?;
+    check_reason_opt(reason)?;
     let Some(title) = &edit.title else {
         return Err(EngineError::Invalid("an entry needs a title".to_string()));
     };
     let at = now_iso();
+    let kept = kept_reason(actor, case.format(), reason);
     // Checked before an id is taken, so a refused entry uses none.
     let draft = apply(&Stored::new(0, title.clone(), actor, &at), edit)?;
     let tx = case.conn_mut().transaction()?;
     let id = next_ids(&tx, 1)?[0];
-    let stored = Stored { id, ..draft };
+    let stored = Stored {
+        id,
+        agent_reason: kept.map(str::to_string),
+        ..draft
+    };
     crate::annot::write_rows(&tx, INSERT_SQL, INSERT_ROW, &[stored.insert_values()])?;
+    if let Some(reason) = kept {
+        store_agent_reason(&tx, "ox.entry", &[id], reason)?;
+    }
     record(&tx, actor, &at, stored.created())?;
     let entry = read_entry(&tx, id)?;
     tx.commit()?;

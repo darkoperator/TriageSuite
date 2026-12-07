@@ -68,7 +68,7 @@ fn with_the_clock_pinned_an_edit_still_makes_a_delete_or_merge_stale() {
     let (_d, mut case) = loaded();
 
     // An entry delete, then the analyst's edit, all at one instant.
-    let e1 = new_entry(&mut case, &titled("RDP logon on WS01"), &analyst())
+    let e1 = new_entry(&mut case, &titled("RDP logon on WS01"), &analyst(), None)
         .unwrap()
         .id;
     let p = proposed(delete_entry(&mut case, e1, &agent(), None));

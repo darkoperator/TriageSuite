@@ -380,7 +380,7 @@ fn host_account_ioc_commands_shape() {
     );
     assert_eq!(
         inner(&d["untrusted"]),
-        json!({"id": 1, "name": "WS01", "role": "Workstation", "note": "n"})
+        json!({"id": 1, "name": "WS01", "role": "Workstation", "note": "n", "agent_reason": null})
     );
     let v = ok(&p, &["host", "edit", "H-1", "--role", "Server"]);
     assert_eq!(inner(&v["data"]["untrusted"])["role"], "Server");
@@ -1278,10 +1278,18 @@ fn int(v: &Value) -> Option<i64> {
 }
 
 // The wrapped (inner) key sets, by kind of item. Sorted.
-const ENTRY_IN: &[&str] = &["description", "hosts", "id", "links", "title"];
+const ENTRY_IN: &[&str] = &[
+    "agent_reason",
+    "description",
+    "hosts",
+    "id",
+    "links",
+    "title",
+];
 const EVIDENCE_IN: &[&str] = &["host", "relation", "row_id", "summary"];
-const HOST_IN: &[&str] = &["id", "name", "note", "role"];
+const HOST_IN: &[&str] = &["agent_reason", "id", "name", "note", "role"];
 const ACCOUNT_IN: &[&str] = &[
+    "agent_reason",
     "description",
     "domain",
     "hosts_seen",
@@ -1290,7 +1298,7 @@ const ACCOUNT_IN: &[&str] = &[
     "note",
     "sid",
 ];
-const IOC_IN: &[&str] = &["hosts_seen", "id", "note", "tool", "value"];
+const IOC_IN: &[&str] = &["agent_reason", "hosts_seen", "id", "note", "tool", "value"];
 const LOGON_IN: &[&str] = &["filter", "host", "index"];
 const CANDIDATE_IN: &[&str] = &["column", "domain", "index", "sid", "value"];
 
@@ -1469,7 +1477,15 @@ fn shape_of(command: &str) -> Shape {
         "entry add" | "entry edit" | "entry status" => s(ENTRY_OUT, Some(ENTRY_IN), none),
         "entry show" => s(
             ENTRY_SHOW_OUT,
-            Some(&["description", "evidence", "hosts", "id", "links", "title"]),
+            Some(&[
+                "agent_reason",
+                "description",
+                "evidence",
+                "hosts",
+                "id",
+                "links",
+                "title",
+            ]),
             &[("evidence", EVIDENCE_IN)],
         ),
         "entry list" => s(
@@ -1489,7 +1505,14 @@ fn shape_of(command: &str) -> Shape {
         "host add" | "host edit" => s(HOST_OUT, Some(HOST_IN), none),
         "host show" => s(
             HOST_SHOW_OUT,
-            Some(&["id", "linked_entries", "name", "note", "role"]),
+            Some(&[
+                "agent_reason",
+                "id",
+                "linked_entries",
+                "name",
+                "note",
+                "role",
+            ]),
             &[("linked_entries", ENTRY_IN)],
         ),
         "host list" => s(
@@ -1506,6 +1529,7 @@ fn shape_of(command: &str) -> Shape {
         "account show" => s(
             ACCOUNT_SHOW_OUT,
             Some(&[
+                "agent_reason",
                 "description",
                 "domain",
                 "hosts_seen",
@@ -1531,6 +1555,7 @@ fn shape_of(command: &str) -> Shape {
         "ioc show" => s(
             IOC_SHOW_OUT,
             Some(&[
+                "agent_reason",
                 "hosts_seen",
                 "id",
                 "linked_entries",
@@ -1798,7 +1823,7 @@ fn reply_shapes_of_every_command() {
     );
     assert_eq!(
         inner(&v["data"]["untrusted"]),
-        json!({"id": 1, "name": "WS01", "role": "Server", "note": ""})
+        json!({"id": 1, "name": "WS01", "role": "Server", "note": "", "agent_reason": null})
     );
     ok(&p, &["host", "add", "--name", "SRV01"]);
     let v = ok(&p, &["host", "merge", "--from", "2", "--into", "1"]);

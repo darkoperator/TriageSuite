@@ -65,7 +65,7 @@ fn state(case: &Case, row: i64) -> String {
 
 /// Promote `row` as `actor`; the new entry's id.
 fn promote(case: &mut Case, row: i64, actor: &oxl_engine::Actor) -> i64 {
-    let out = promote_rows(case, &[row], actor).unwrap();
+    let out = promote_rows(case, &[row], actor, None).unwrap();
     assert_eq!(out.len(), 1);
     assert!(out[0].created, "{out:?}");
     out[0].entry_id.unwrap()
@@ -90,7 +90,7 @@ fn m_makes_one_draft_per_row_with_evidence() {
     let share = n(&case, SHARE_SRV01);
     let failed = n(&case, FAILED_LOGON_WS01);
     // The later row first: the Timeline orders by time, not by creation.
-    let out = promote_rows(&mut case, &[share, failed, share], &analyst()).unwrap();
+    let out = promote_rows(&mut case, &[share, failed, share], &analyst(), None).unwrap();
     assert_eq!(out.len(), 2, "a row named twice is one row: {out:?}");
     assert_eq!(
         out.iter()
@@ -212,7 +212,7 @@ fn m_removes_the_suspicious_mark_in_the_same_transaction() {
              'analyst:x', 'case', 'x', 'fault', NULL, NULL) returning 1"
         ),
     );
-    let (c, message) = code(promote_rows(&mut case, &[failed], &analyst()));
+    let (c, message) = code(promote_rows(&mut case, &[failed], &analyst(), None));
     assert_eq!(c, "engine", "{message}");
     assert_eq!(n(&case, &marked), 1, "the mark's removal was rolled back");
     for table in ["ox.entry", "ox.evidence", "ox.host", "ox.entry_host"] {
@@ -248,7 +248,7 @@ fn m_removes_the_suspicious_mark_in_the_same_transaction() {
     let share = n(&case, SHARE_SRV01);
     assert!(mark_suspicious(&mut case, &[rclone], &analyst()).unwrap()[0].done);
     assert!(mark_suspicious(&mut case, &[share], &agent()).unwrap()[0].done);
-    let out = promote_rows(&mut case, &[rclone, share], &agent()).unwrap();
+    let out = promote_rows(&mut case, &[rclone, share], &agent(), None).unwrap();
     assert!(out.iter().all(|o| o.created), "{out:?}");
     let left = |row: i64| {
         n(
@@ -266,7 +266,7 @@ fn m_on_a_malicious_row_returns_its_entry() {
     let failed = n(&case, FAILED_LOGON_WS01);
     let id = promote(&mut case, failed, &analyst());
     for actor in [analyst(), agent()] {
-        let out = promote_rows(&mut case, &[failed], &actor).unwrap();
+        let out = promote_rows(&mut case, &[failed], &actor, None).unwrap();
         assert_eq!(
             (out[0].entry_id, out[0].created, out[0].reason.clone()),
             (Some(id), false, None),
@@ -275,7 +275,7 @@ fn m_on_a_malicious_row_returns_its_entry() {
     }
     let rclone = n(&case, RCLONE_WS01);
     let agents = promote(&mut case, rclone, &agent());
-    let out = promote_rows(&mut case, &[rclone], &analyst()).unwrap();
+    let out = promote_rows(&mut case, &[rclone], &analyst(), None).unwrap();
     assert_eq!(
         (out[0].entry_id, out[0].created, out[0].reason.as_deref()),
         (Some(agents), false, Some("agent entry; review it"))
@@ -283,13 +283,16 @@ fn m_on_a_malicious_row_returns_its_entry() {
     assert_eq!(all(&case).len(), 2);
 
     // A row no source loaded makes nothing and says why.
-    let out = promote_rows(&mut case, &[999_999_999], &analyst()).unwrap();
+    let out = promote_rows(&mut case, &[999_999_999], &analyst(), None).unwrap();
     assert_eq!((out[0].entry_id, out[0].created), (None, false));
     assert!(
         out[0].reason.as_deref().unwrap().contains("no row"),
         "{out:?}"
     );
-    assert_eq!(code(promote_rows(&mut case, &[], &analyst())).0, "invalid");
+    assert_eq!(
+        code(promote_rows(&mut case, &[], &analyst(), None)).0,
+        "invalid"
+    );
 }
 
 #[test]
@@ -439,7 +442,7 @@ fn detaching_the_last_evidence_leaves_the_row_unmarked() {
 #[test]
 fn attach_links_the_host_and_an_agents_change_to_an_analysts_entry_is_a_proposal() {
     let (_d, mut case) = loaded();
-    let e = new_entry(&mut case, &titled("Lateral movement"), &analyst()).unwrap();
+    let e = new_entry(&mut case, &titled("Lateral movement"), &analyst(), None).unwrap();
     assert_eq!(
         (e.status, e.needs_time, e.evidence_rows),
         (EntryStatus::Draft, true, 0)
@@ -499,7 +502,7 @@ fn attach_links_the_host_and_an_agents_change_to_an_analysts_entry_is_a_proposal
         ("Lateral movement", 2)
     );
     // An agent changes its own unreviewed entry.
-    let mine = new_entry(&mut case, &titled("Agent's lead"), &agent()).unwrap();
+    let mine = new_entry(&mut case, &titled("Agent's lead"), &agent(), None).unwrap();
     assert_eq!(mine.status, EntryStatus::Unreviewed);
     assert!(
         attach_rows(&mut case, mine.id, &[share], &agent(), None)
@@ -614,7 +617,7 @@ fn delete_is_a_tombstone_that_drops_links() {
 fn technique_ids_are_validated() {
     let (_d, case) = loaded();
     let case = RefCell::new(case);
-    let id = new_entry(&mut case.borrow_mut(), &titled("lead"), &analyst())
+    let id = new_entry(&mut case.borrow_mut(), &titled("lead"), &analyst(), None)
         .unwrap()
         .id;
     let long = "T".repeat(5_000);
@@ -675,7 +678,7 @@ fn technique_ids_are_validated() {
 #[test]
 fn tactics_and_titles_are_validated() {
     let (_d, mut case) = loaded();
-    let id = new_entry(&mut case, &titled("lead"), &analyst())
+    let id = new_entry(&mut case, &titled("lead"), &analyst(), None)
         .unwrap()
         .id;
     for tactic in ["Bogus", "execution ", "", "TA0002"] {
@@ -720,7 +723,7 @@ fn tactics_and_titles_are_validated() {
     // A title is required and bounded.
     for title in ["", "   ", &"x".repeat(201)] {
         assert_eq!(
-            code(new_entry(&mut case, &titled(title), &analyst())).0,
+            code(new_entry(&mut case, &titled(title), &analyst(), None)).0,
             "invalid",
             "{title:?}"
         );
@@ -762,7 +765,7 @@ fn every_change_writes_history() {
         .and_then(Outcome::applied)
         .unwrap();
     set_entry_status(&mut case, id, EntryStatus::Reviewed, &analyst()).unwrap();
-    let other = new_entry(&mut case, &titled("Typed by hand"), &analyst()).unwrap();
+    let other = new_entry(&mut case, &titled("Typed by hand"), &analyst(), None).unwrap();
     delete_entry(&mut case, other.id, &analyst(), None)
         .and_then(Outcome::applied)
         .unwrap();
@@ -900,7 +903,7 @@ fn a_promote_costs_a_few_statements_whatever_its_size() {
             })
             .collect();
         let (out, ran) = case
-            .statements_during_mut(|c| promote_rows(c, &ids, &analyst()).unwrap())
+            .statements_during_mut(|c| promote_rows(c, &ids, &analyst(), None).unwrap())
             .unwrap();
         assert!(out.iter().all(|o| o.created), "{out:?}");
         ran.len()
@@ -1003,7 +1006,7 @@ fn entries_filter_by_an_evidence_row() {
     let row = n(&case, FAILED_LOGON_WS01);
     let other = n(&case, SHARE_SRV01);
     let first = promote(&mut case, row, &analyst());
-    let second = new_entry(&mut case, &titled("Second look"), &analyst())
+    let second = new_entry(&mut case, &titled("Second look"), &analyst(), None)
         .unwrap()
         .id;
     let unrelated = promote(&mut case, other, &analyst());
@@ -1114,7 +1117,10 @@ fn a_batch_takes_at_most_max_action_rows_from_anyone() {
             "tag ok",
             code(oxl_engine::add_tag(&mut case, &ok_rows, "t", &a)),
         ),
-        ("promote ok", code(promote_rows(&mut case, &ok_rows, &a))),
+        (
+            "promote ok",
+            code(promote_rows(&mut case, &ok_rows, &a, None)),
+        ),
         (
             "attach ok",
             code(attach_rows(&mut case, entry_id, &ok_rows, &a, None)),
@@ -1128,7 +1134,10 @@ fn a_batch_takes_at_most_max_action_rows_from_anyone() {
             "tag",
             code(oxl_engine::add_tag(&mut case, &too_many, "t", &a)),
         ),
-        ("promote", code(promote_rows(&mut case, &too_many, &a))),
+        (
+            "promote",
+            code(promote_rows(&mut case, &too_many, &a, None)),
+        ),
         (
             "attach",
             code(attach_rows(&mut case, entry_id, &too_many, &a, None)),
@@ -1161,10 +1170,10 @@ fn entries_list_newest_first_on_request() {
     let (d, mut case) = loaded();
     let early = promote_at(&mut case, FAILED_LOGON_WS01, &analyst());
     let late = promote_at(&mut case, SHARE_SRV01, &analyst());
-    let undated = new_entry(&mut case, &titled("Undated"), &analyst())
+    let undated = new_entry(&mut case, &titled("Undated"), &analyst(), None)
         .unwrap()
         .id;
-    let tied = new_entry(&mut case, &titled("Tied"), &analyst())
+    let tied = new_entry(&mut case, &titled("Tied"), &analyst(), None)
         .unwrap()
         .id;
     std::thread::sleep(std::time::Duration::from_millis(5));
@@ -1217,7 +1226,7 @@ fn entries_carry_their_links_and_the_time_in_the_case_zone() {
     };
     let (d, mut case) = loaded();
     let failed = promote_at(&mut case, FAILED_LOGON_WS01, &analyst());
-    let undated = new_entry(&mut case, &titled("Undated"), &analyst())
+    let undated = new_entry(&mut case, &titled("Undated"), &analyst(), None)
         .unwrap()
         .id;
     let account = |name: &str, domain: Option<&str>| AccountSpec {
@@ -1335,7 +1344,7 @@ fn an_entry_carries_the_mark_it_gives_its_rows() {
     let (d, mut case) = loaded();
     let own = promote_at(&mut case, FAILED_LOGON_WS01, &analyst());
     let agents = promote_at(&mut case, SHARE_SRV01, &agent());
-    let bare = new_entry(&mut case, &titled("No evidence"), &analyst())
+    let bare = new_entry(&mut case, &titled("No evidence"), &analyst(), None)
         .unwrap()
         .id;
     // An analyst's entry makes its rows Malicious, an agent's unreviewed one Agent: malicious (S2); an entry with no
@@ -1364,16 +1373,21 @@ fn entries_carry_their_time_as_epoch_microseconds_in_time_order() {
         ..Default::default()
     };
     // Typed out of time order, with uneven gaps: one second, then one hour.
-    let late = new_entry(&mut case, &typed("2026-01-05T03:14:08.5Z"), &analyst())
+    let late = new_entry(
+        &mut case,
+        &typed("2026-01-05T03:14:08.5Z"),
+        &analyst(),
+        None,
+    )
+    .unwrap()
+    .id;
+    let early = new_entry(&mut case, &typed("2026-01-05T02:14:07Z"), &analyst(), None)
         .unwrap()
         .id;
-    let early = new_entry(&mut case, &typed("2026-01-05T02:14:07Z"), &analyst())
+    let mid = new_entry(&mut case, &typed("2026-01-05T02:14:08Z"), &analyst(), None)
         .unwrap()
         .id;
-    let mid = new_entry(&mut case, &typed("2026-01-05T02:14:08Z"), &analyst())
-        .unwrap()
-        .id;
-    let undated = new_entry(&mut case, &titled("Undated"), &analyst())
+    let undated = new_entry(&mut case, &titled("Undated"), &analyst(), None)
         .unwrap()
         .id;
     // 2026-01-05T02:14:07Z is 1,767,579,247 s after the epoch.

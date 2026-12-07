@@ -1905,7 +1905,7 @@ fn evidence_case(d: &Path, case: &mut Case) -> (i64, i64, i64) {
     load_run(case, &oxl_fixtures::two_hosts(&d.join("a")), &analyst()).unwrap();
     let failed = n(case, FAILED_LOGON_WS01);
     let rclone = n(case, RCLONE_WS01);
-    let entry = promote_rows(case, &[failed], &analyst()).unwrap()[0]
+    let entry = promote_rows(case, &[failed], &analyst(), None).unwrap()[0]
         .entry_id
         .unwrap();
     assert!(

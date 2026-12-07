@@ -824,14 +824,7 @@ impl Stored {
 
     /// The target as it is shown: `E-1`, `H-3`, `A-7`, `I-40`.
     fn target_shown(&self) -> String {
-        let prefix = match self.target_kind.as_str() {
-            "entry" => "E",
-            "host" => "H",
-            "account" => "A",
-            "ioc" => "I",
-            other => other,
-        };
-        format!("{prefix}-{}", self.target_id)
+        target_shown(&self.target_kind, &self.target_id)
     }
 
     fn before_object(&self) -> Result<&Map<String, Value>> {
@@ -841,6 +834,19 @@ impl Stored {
     fn after_object(&self) -> Result<&Map<String, Value>> {
         object_of(self.id, &self.after)
     }
+}
+
+/// A proposal's target, `target_kind` `target_id`, as it is shown: `E-1`,
+/// `H-3`, `A-7`, `I-40`.
+pub(crate) fn target_shown(target_kind: &str, target_id: &str) -> String {
+    let prefix = match target_kind {
+        "entry" => "E",
+        "host" => "H",
+        "account" => "A",
+        "ioc" => "I",
+        other => other,
+    };
+    format!("{prefix}-{target_id}")
 }
 
 /// `value`, a stored side of proposal `id`, as the object the engine wrote.

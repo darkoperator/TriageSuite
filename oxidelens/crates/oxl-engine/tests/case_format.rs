@@ -141,8 +141,8 @@ fn step4_case(dir: &Path) -> std::path::PathBuf {
         )
     };
     let (first, second) = (event(0), event(1));
-    assert!(promote_rows(&mut case, &[first], &agent()).unwrap()[0].created);
-    assert!(promote_rows(&mut case, &[second], &analyst()).unwrap()[0].created);
+    assert!(promote_rows(&mut case, &[first], &agent(), None).unwrap()[0].created);
+    assert!(promote_rows(&mut case, &[second], &analyst(), None).unwrap()[0].created);
     upsert_host(
         &mut case,
         &HostSpec {

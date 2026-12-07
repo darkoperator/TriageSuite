@@ -53,7 +53,7 @@ fn with_entry() -> (tempfile::TempDir, Case) {
         title: Some("Lateral movement from WS01".to_string()),
         ..Default::default()
     };
-    new_entry(&mut case, &edit, &analyst()).unwrap();
+    new_entry(&mut case, &edit, &analyst(), None).unwrap();
     (d, case)
 }
 

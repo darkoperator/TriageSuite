@@ -11,7 +11,7 @@ use super::records::{
 use super::validate::{
     check_line, check_text, validate_attack_id, validate_ioc, IocType, MAX_RECORD_LABEL,
 };
-use super::{has_records, require_records, Access, Act};
+use super::{agent_reason_sql, has_records, require_records, store_agent_reason, Access, Act};
 use crate::actor::Actor;
 use crate::annot::record;
 use crate::case::{stored_zone, Case};
@@ -50,6 +50,9 @@ pub struct IocRecord {
     pub modified_at: String,
     /// An agent created it; still true once an analyst has reviewed it.
     pub agent_added: bool,
+    /// The reason the agent gave when it made the record (`--reason`): the
+    /// agent's own words; `None` when it gave none, and for an analyst's.
+    pub agent_reason: Option<String>,
     /// Deleted (a tombstone); only `ioc_record` returns one.
     pub deleted: bool,
     /// Live entries linked to it.
@@ -218,6 +221,9 @@ pub(super) fn upsert_ioc_in(
                     at
                 ],
             )?;
+            if let Some(reason) = act.agent_reason() {
+                store_agent_reason(conn, kind.table(), &[id], reason)?;
+            }
             let after = row_json(conn, kind, id)?;
             let action = kind.action("create");
             record(
@@ -278,8 +284,9 @@ pub(super) fn upsert_ioc_in(
 fn ioc_select() -> String {
     format!(
         "SELECT r.id, r.type, r.value, r.tool, r.attack_ids, r.note, r.status, \
-         r.created_by, r.created_at, r.modified_by, r.modified_at, r.deleted, {} \
+         r.created_by, r.created_at, r.modified_by, r.modified_at, r.deleted, {}, {} \
          FROM ox.ioc r",
+        agent_reason_sql("r"),
         seen_columns(RecordKind::Ioc)
     )
 }
@@ -287,7 +294,7 @@ fn ioc_select() -> String {
 /// An IOC as `ioc_select` reads it, before decoding.
 type RawIoc = (
     (i64, String, String, Option<String>, String, String, String),
-    (String, String, String, String, bool),
+    (String, String, String, String, bool, Option<String>),
     RawSeen,
 );
 
@@ -302,14 +309,21 @@ fn raw_ioc(r: &duckdb::Row<'_>) -> duckdb::Result<RawIoc> {
             r.get(5)?,
             r.get(6)?,
         ),
-        (r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?),
-        Seen::raw(r, 12)?,
+        (
+            r.get(7)?,
+            r.get(8)?,
+            r.get(9)?,
+            r.get(10)?,
+            r.get(11)?,
+            r.get(12)?,
+        ),
+        Seen::raw(r, 13)?,
     ))
 }
 
 fn decode_ioc(raw: RawIoc, zone: &str) -> Result<IocRecord> {
     let ((id, ioc_type, value, tool, attack_ids, note, status), stamps, seen) = raw;
-    let (created_by, created_at, modified_by, modified_at, deleted) = stamps;
+    let (created_by, created_at, modified_by, modified_at, deleted, agent_reason) = stamps;
     let seen = Seen::decode(RecordKind::Ioc, id, seen, zone)?;
     // The engine writes both itself.
     let ioc_type = IocType::parse(&ioc_type)
@@ -326,6 +340,7 @@ fn decode_ioc(raw: RawIoc, zone: &str) -> Result<IocRecord> {
         note,
         status: RecordStatus::stored(&status)?,
         agent_added: agent_added(&created_by),
+        agent_reason,
         created_by,
         created_at,
         modified_by,

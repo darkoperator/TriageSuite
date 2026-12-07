@@ -35,7 +35,7 @@ function entryOf(over: Partial<Entry> & { id: number }): Entry {
   return {
     time: null, time_source: null, needs_time: true, title: `Entry ${over.id}`, description: "", tactic: null, technique_ids: [],
     status: "draft", created_by: "analyst:analyst01", created_at: "2026-01-10T12:00:00.000000Z", modified_by: "analyst:analyst01",
-    modified_at: "2026-01-10T12:00:00.000000Z", reviewed_by: null, agent_added: false, evidence_rows: 0, hosts: [], time_shown: null,
+    modified_at: "2026-01-10T12:00:00.000000Z", reviewed_by: null, agent_added: false, agent_reason: null, evidence_rows: 0, hosts: [], time_shown: null,
     links: [], mark: null, time_us: null, ...over,
   };
 }

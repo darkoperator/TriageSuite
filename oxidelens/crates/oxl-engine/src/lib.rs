@@ -103,8 +103,9 @@ pub use record::{
 };
 pub use review::{
     batch_accept, batch_list, batch_reject, batch_rows, mark_set_with_reason, proposal_accept,
-    proposal_list, proposal_reject, proposal_show, proposal_withdraw, AgentBatch, BatchState,
-    Outcome, Proposal, ProposalKind, ProposalState,
+    proposal_list, proposal_reject, proposal_show, proposal_withdraw, review_accept, review_counts,
+    review_queue, review_reject, AgentBatch, BatchState, LinkPreview, Outcome, Proposal,
+    ProposalKind, ProposalState, ReviewCounts, ReviewItem, ReviewKind, ReviewRef,
 };
 pub use search::{compile_search, parse_search, Search, SearchExpr, SearchOptions, Term};
 pub use time::{now_iso, parse_utc_text};

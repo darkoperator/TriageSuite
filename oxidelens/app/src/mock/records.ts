@@ -108,7 +108,7 @@ const page = <T>(all: T[], limit: number, offset: number): Listing<T> => ({
 
 const recordBase = (id: number, by: string, status: RecordStatus) => ({
   id, status, created_by: by, created_at: NOW, modified_by: by, modified_at: NOW,
-  agent_added: by.startsWith("agent:"), deleted: false, entries: 0, first_seen: null, last_seen: null, first_seen_shown: null,
+  agent_added: by.startsWith("agent:"), agent_reason: null, deleted: false, entries: 0, first_seen: null, last_seen: null, first_seen_shown: null,
   last_seen_shown: null,
 });
 
@@ -117,6 +117,7 @@ function entryBase(id: number, title: string, by: string, time: string | null, s
     id, time, time_source: time === null ? null : source, needs_time: time === null, title, description: "",
     tactic: null, technique_ids: [], status: by.startsWith("agent:") ? "unreviewed" : "draft", created_by: by,
     created_at: NOW, modified_by: by, modified_at: NOW, reviewed_by: null, agent_added: by.startsWith("agent:"),
+    agent_reason: null,
   };
 }
 

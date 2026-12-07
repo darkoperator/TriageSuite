@@ -36,7 +36,7 @@ fn entry(case: &mut Case, title: &str, description: &str, time: Option<&str>) ->
         time: time.map(|t| Some(t.to_string())),
         ..Default::default()
     };
-    new_entry(case, &edit, &analyst()).unwrap().id
+    new_entry(case, &edit, &analyst(), None).unwrap().id
 }
 
 /// An entry, a host, an account and an IOC per hostile value of the
@@ -127,7 +127,7 @@ fn timeline_csv_has_undated_last() {
     let undated_too = entry(&mut case, "also no time", "", None);
     // An entry M made, whose time is its row's and whose evidence is the row.
     let row = n(&case, FAILED_LOGON_WS01);
-    let promoted = promote_rows(&mut case, &[row], &analyst()).unwrap()[0]
+    let promoted = promote_rows(&mut case, &[row], &analyst(), None).unwrap()[0]
         .entry_id
         .unwrap();
     // Hostile text goes out as the case holds it.
@@ -687,7 +687,7 @@ fn a_page_of_entries_has_its_evidence_read_together() {
     let first = n(&case, "select min(_ox_row) from evtxtriage_events");
     let promoted: Vec<i64> = (first..first + 1_002).collect();
     let extra: Vec<i64> = (first + 1_002..first + 1_010).collect();
-    let outcomes = promote_rows(&mut case, &promoted, &analyst()).unwrap();
+    let outcomes = promote_rows(&mut case, &promoted, &analyst(), None).unwrap();
     let mut evidence_of = std::collections::HashMap::new();
     for o in &outcomes {
         assert!(o.created, "{o:?}");

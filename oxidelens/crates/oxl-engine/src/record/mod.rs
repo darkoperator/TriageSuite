@@ -81,9 +81,11 @@ pub(crate) use records::{
 };
 
 use crate::actor::Actor;
+use crate::annot::{bind_ids, IDS_PER_STATEMENT};
 use crate::case::Case;
 use crate::error::{EngineError, Result};
 use crate::review::REVIEW_FORMAT;
+use duckdb::Connection;
 
 /// The first case format with the record tables.
 pub(crate) const RECORD_FORMAT: u32 = 3;
@@ -110,6 +112,11 @@ pub(crate) enum Access {
 }
 
 impl Act<'_> {
+    /// The reason kept with what this change creates (`kept_reason`).
+    pub(crate) fn agent_reason(&self) -> Option<&str> {
+        kept_reason(self.actor, self.format, self.reason)
+    }
+
     /// How this actor's change goes in, given `refusal`, the owner check's
     /// answer for the item: none is `Direct`; one is a proposal for an
     /// agent in a case that stores them, and stays the refusal otherwise.
@@ -120,6 +127,42 @@ impl Act<'_> {
             Some(e) => Err(e),
         }
     }
+}
+
+/// The reason kept with an entry or record `actor` creates (ruling S9): an
+/// agent's own words, in a case that stores them (format 5); `None` for an
+/// analyst, whose reason is checked and kept nowhere.
+pub(crate) fn kept_reason<'r>(
+    actor: &Actor,
+    format: u32,
+    reason: Option<&'r str>,
+) -> Option<&'r str> {
+    reason.filter(|_| actor.is_agent() && format >= REVIEW_FORMAT)
+}
+
+/// SQL reading the `agent_reason` of `alias`, a row of `ox.entry`,
+/// `ox.host`, `ox.account` or `ox.ioc`, through the row's JSON: a case below
+/// format 5, opened read-only, has no such column and reads `NULL`.
+pub(crate) fn agent_reason_sql(alias: &str) -> String {
+    format!("json_extract_string(to_json({alias}), '$.agent_reason')")
+}
+
+/// Keep `reason` as the agent's reason of the rows `ids` of `table` (one
+/// of the four `agent_reason_sql` reads), in the caller's transaction.
+pub(crate) fn store_agent_reason(
+    conn: &Connection,
+    table: &str,
+    ids: &[i64],
+    reason: &str,
+) -> Result<()> {
+    for chunk in ids.chunks(IDS_PER_STATEMENT) {
+        let (fragment, bound) = bind_ids(chunk);
+        conn.execute(
+            &format!("UPDATE {table} SET agent_reason = ? WHERE id IN {fragment}"),
+            duckdb::params![reason, bound],
+        )?;
+    }
+    Ok(())
 }
 
 /// The fourteen ATT&CK Enterprise tactics, by name, in the matrix's order

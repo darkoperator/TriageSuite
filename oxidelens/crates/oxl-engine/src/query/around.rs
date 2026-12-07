@@ -211,8 +211,9 @@ pub struct MergedRow {
 }
 
 /// The rows a merged list shows. The app sends one as JSON,
-/// `{"find": FindRequest}`, `{"around": {host, at, window_seconds}}` or
-/// `{"marked": {"marks": [MarkState, ...]}}`; unknown fields are refused.
+/// `{"find": FindRequest}`, `{"around": {host, at, window_seconds}}`,
+/// `{"marked": {"marks": [MarkState, ...]}}`, `{"entry": {"id": n}}` or
+/// `{"batch": {"id": n}}`; unknown fields are refused.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
@@ -230,6 +231,12 @@ pub enum MergedSource {
     /// of `marks`, across all relations: the worklist a mark count opens.
     /// No marks is no rows.
     Marked { marks: Vec<MarkState> },
+    /// The rows live entry `id` holds as evidence that the case still
+    /// holds: what *Open rows as a tab* opens for an entry under review.
+    Entry { id: i64 },
+    /// The rows mark batch `id` still marks for its agent (`batch_rows`):
+    /// what *Open rows as a tab* opens for a batch under review.
+    Batch { id: i64 },
 }
 
 /// Characters of a merged row's summary.
@@ -240,7 +247,8 @@ const FALLBACK_VALUES: usize = 4;
 /// Up to `limit` rows of `source` from `offset`, across every relation it
 /// covers: time ascending, untimed last, then relation name, then row id.
 /// `Invalid` when `limit` is 0 or over `MAX_LIMIT`, `offset` is past
-/// `i64::MAX`, or for what `find` or `around` would refuse.
+/// `i64::MAX`, or for what `find` or `around` would refuse; `NotFound` for
+/// an entry that is unknown or deleted, or a batch that is unknown.
 pub fn merged_rows(
     case: &Case,
     source: &MergedSource,
@@ -282,6 +290,26 @@ pub fn merged_rows(
         }
         MergedSource::Marked { marks } => {
             for scope in marked_scopes(case, marks)? {
+                parts.push(part_sql(&scope, &scope.where_sql, &mut params));
+                params.extend(scope.params.iter().cloned());
+                scopes.insert(scope.relation.name.clone(), scope);
+            }
+        }
+        MergedSource::Entry { id } => {
+            crate::record::entry(case, *id)?;
+            let rows = "SELECT row_id FROM ox.evidence WHERE entry_id = ?";
+            for scope in listed_scopes(case, rows, &[SqlValue::BigInt(*id)])? {
+                parts.push(part_sql(&scope, &scope.where_sql, &mut params));
+                params.extend(scope.params.iter().cloned());
+                scopes.insert(scope.relation.name.clone(), scope);
+            }
+        }
+        MergedSource::Batch { id } => {
+            crate::review::batch_show(case, *id)?;
+            let rows = "SELECT m.row_id FROM ox.row_mark AS m \
+                        JOIN ox.agent_batch AS b ON b.id = m.batch_id \
+                        WHERE m.batch_id = ? AND m.marked_by = b.created_by";
+            for scope in listed_scopes(case, rows, &[SqlValue::BigInt(*id)])? {
                 parts.push(part_sql(&scope, &scope.where_sql, &mut params));
                 params.extend(scope.params.iter().cloned());
                 scopes.insert(scope.relation.name.clone(), scope);
@@ -390,6 +418,26 @@ fn marked_scopes(case: &Case, marks: &[MarkState]) -> Result<Vec<Scope>> {
         scope
             .params
             .extend(wanted.iter().map(|m| SqlValue::Text((*m).to_string())));
+        out.push(scope);
+    }
+    Ok(out)
+}
+
+/// The scope of every relation, narrowed to its rows whose id `rows` (SQL
+/// selecting row ids, `bound` its parameters) lists.
+fn listed_scopes(case: &Case, rows: &str, bound: &[SqlValue]) -> Result<Vec<Scope>> {
+    let mut out = Vec::new();
+    for subject in subjects(case)? {
+        let mut scope = scope_of(
+            case,
+            &subject,
+            &GridQuery {
+                relation: subject.relation.name.clone(),
+                ..Default::default()
+            },
+        )?;
+        scope.where_sql = format!("({}) AND {ROW_ALIAS}._ox_row IN ({rows})", scope.where_sql);
+        scope.params.extend(bound.iter().cloned());
         out.push(scope);
     }
     Ok(out)

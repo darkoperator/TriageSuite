@@ -1182,9 +1182,15 @@ const handlers: Handlers = {
             if (!hit || (find.hosts.length && !find.hosts.includes(row[hostIx] ?? ""))) continue;
           } else if ("around" in a.source) {
             if (row[hostIx] !== a.source.around.host) continue;
-          } else {
+          } else if ("marked" in a.source) {
             const mark = marks.get(id);
             if (!mark || !a.source.marked.marks.includes(mark)) continue;
+          } else if ("entry" in a.source) {
+            const held = theCase().records.evidence.get(a.source.entry.id) ?? [];
+            if (!held.some((e) => e.row_id === id)) continue;
+          } else {
+            // The mock keeps no mark batches.
+            continue;
           }
           const time = timeOf(rel, i);
           if (time === null && timed) continue;

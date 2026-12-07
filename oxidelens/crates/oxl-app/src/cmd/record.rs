@@ -252,7 +252,7 @@ pub fn entry_get(state: &AppState, at: At<'_>, id: i64) -> Result<Entry, CmdErro
 pub fn entry_new(state: &AppState, edit: &EntryChanges) -> Result<Entry, CmdError> {
     let actor = state.actor();
     let edit = edit.edit();
-    state.write(ENTRY, |c| oxl_engine::new_entry(c, &edit, &actor))
+    state.write(ENTRY, |c| oxl_engine::new_entry(c, &edit, &actor, None))
 }
 
 /// Change entry `id` as `edit` says (`edit_entry`).
@@ -285,7 +285,9 @@ pub fn entry_delete(state: &AppState, id: i64) -> Result<(), CmdError> {
 /// (`promote_rows`).
 pub fn rows_promote(state: &AppState, rows: &[i64]) -> Result<Vec<PromoteOutcome>, CmdError> {
     let actor = state.actor();
-    state.write(EVIDENCE, |c| oxl_engine::promote_rows(c, rows, &actor))
+    state.write(EVIDENCE, |c| {
+        oxl_engine::promote_rows(c, rows, &actor, None)
+    })
 }
 
 /// A: attach `rows` to entry `entry_id` as evidence (`attach_rows`).

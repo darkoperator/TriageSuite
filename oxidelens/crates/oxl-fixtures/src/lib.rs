@@ -2241,28 +2241,148 @@ pub fn new_case(dir: &Path) -> Case {
     .expect("create the fixture case")
 }
 
+/// The reason the agent gives for its entry in [`agent_case`].
+pub const AGENT_ENTRY_REASON: &str = "4624 type 10 from 203.0.113.7";
+/// The reason the agent gives for its IOC in [`agent_case`].
+pub const AGENT_IOC_REASON: &str = "the source address of the type 10 logon";
+/// The reason the agent gives for its mark batch in [`agent_case`].
+pub const AGENT_BATCH_REASON: &str = "svc_backup started svch0st.exe and connected out";
+/// The reason the agent gives for its `entry_edit` proposal in
+/// [`agent_case`].
+pub const AGENT_EDIT_REASON: &str = "the logon came from 203.0.113.7, not from inside";
+/// The reason the agent gives for its `link_add` proposal in [`agent_case`].
+pub const AGENT_LINK_REASON: &str = "E-1's logon came from this address";
+/// E-1's title in [`agent_case`], as the analyst wrote it.
+pub const ANALYST_ENTRY_TITLE: &str = "RDP logon on WS01";
+/// The title the agent proposes for E-1 in [`agent_case`].
+pub const PROPOSED_ENTRY_TITLE: &str = "RDP logon on WS01 from 203.0.113.7";
+
 /// A case with the agent's review items in it, at `<dir>/t.case.duckdb`
 /// (`new_case`), the two-host run (`two_hosts`, under `<dir>/run`) loaded
-/// by `analyst:tester`. Then, as `agent:claude`:
+/// by `analyst:tester`. In this order:
 ///
-/// - one entry promoted from a WS01 row, with the reason
-///   `4624 type 10 from 203.0.113.7`;
-/// - one IOC `203.0.113.7` (ip);
-/// - one mark batch of 3 rows.
+/// 1. as `analyst:tester`, entry `E-1`, titled [`ANALYST_ENTRY_TITLE`], at
+///    `2026-01-05T02:14:07.911Z`, reviewed; and host record `H-1` `WS01`
+///    (reviewed from the start, as an analyst's record is), so that the
+///    agent's evidence links the analyst's host rather than making one of
+///    its own for review;
+/// 2. as `agent:claude`, entry `E-2`, promoted from WS01's 4624 row (its one
+///    evidence row, dated by it, linking `H-1`), with the reason
+///    [`AGENT_ENTRY_REASON`];
+/// 3. as `agent:claude`, IOC `I-1` `203.0.113.7` (ip), with
+///    [`AGENT_IOC_REASON`];
+/// 4. as `agent:claude`, mark batch `1`: WS01's three Sysmon rows marked
+///    Suspicious in one call, with [`AGENT_BATCH_REASON`];
+/// 5. as `agent:claude`, proposal `1`, an `entry_edit` of E-1's title to
+///    [`PROPOSED_ENTRY_TITLE`], with [`AGENT_EDIT_REASON`];
+/// 6. as `agent:claude`, proposal `2`, a `link_add` of `I-1` to E-1, with
+///    [`AGENT_LINK_REASON`].
 ///
-/// And, as `analyst:tester`, one reviewed entry `E-1`, against which the
-/// agent then makes an `entry_edit` proposal (its title) and a `link_add`
-/// proposal (the IOC).
-///
-/// Every count the review tests pin comes from this list; changing it
-/// changes them.
-///
-/// Only the run is loaded for now: the agent's items need proposals and
-/// mark batches, which come later in step 5 and complete this fixture.
+/// The review queue holds five items, oldest first: 1 entry (`E-2`), 1
+/// record (`I-1`), 1 batch and 2 proposals, all open. Every count the
+/// review tests pin comes from this list; changing it changes them.
 pub fn agent_case(dir: &Path) -> Case {
+    let analyst = Actor::Analyst("tester".into());
+    let agent = Actor::Agent("claude".into());
     let root = two_hosts(&dir.join("run"));
     let mut case = new_case(dir);
-    load_run(&mut case, &root, &Actor::Analyst("tester".into())).expect("load the two-host run");
+    load_run(&mut case, &root, &analyst).expect("load the two-host run");
+
+    let e1 = oxl_engine::new_entry(
+        &mut case,
+        &oxl_engine::EntryEdit {
+            title: Some(ANALYST_ENTRY_TITLE.to_string()),
+            time: Some(Some("2026-01-05T02:14:07.911Z".to_string())),
+            ..oxl_engine::EntryEdit::default()
+        },
+        &analyst,
+        None,
+    )
+    .expect("E-1")
+    .id;
+    assert_eq!(e1, 1, "the analyst's entry is E-1");
+    oxl_engine::set_entry_status(&mut case, e1, oxl_engine::EntryStatus::Reviewed, &analyst)
+        .expect("review E-1");
+    oxl_engine::upsert_host(
+        &mut case,
+        &oxl_engine::HostSpec {
+            id: None,
+            name: "WS01".to_string(),
+            role: String::new(),
+            note: String::new(),
+        },
+        &analyst,
+        None,
+    )
+    .and_then(oxl_engine::Outcome::applied)
+    .expect("the analyst's host WS01");
+
+    let logon = case
+        .scalar_i64(
+            "SELECT _ox_row FROM evtxtriage_events WHERE _triage_host = 'WS01' \
+             AND \"EventId\" = 4624",
+        )
+        .expect("WS01's 4624 row");
+    let promoted = oxl_engine::promote_rows(&mut case, &[logon], &agent, Some(AGENT_ENTRY_REASON))
+        .expect("promote the 4624 row");
+    assert_eq!(promoted[0].entry_id, Some(2), "the agent's entry is E-2");
+
+    let ioc = oxl_engine::upsert_ioc(
+        &mut case,
+        &oxl_engine::IocSpec {
+            id: None,
+            ioc_type: oxl_engine::IocType::Ip,
+            value: "203.0.113.7".to_string(),
+            tool: None,
+            attack_ids: Vec::new(),
+            note: String::new(),
+        },
+        &agent,
+        Some(AGENT_IOC_REASON),
+    )
+    .and_then(oxl_engine::Outcome::applied)
+    .expect("the agent's IOC")
+    .id;
+
+    let sysmon: Vec<i64> = (0..3)
+        .map(|k| {
+            case.scalar_i64(&format!(
+                "SELECT _ox_row FROM evtxtriage_events WHERE _triage_host = 'WS01' \
+                 AND \"Channel\" = 'Sysmon' ORDER BY _ox_row LIMIT 1 OFFSET {k}"
+            ))
+            .expect("a WS01 Sysmon row")
+        })
+        .collect();
+    let marked =
+        oxl_engine::mark_set_with_reason(&mut case, &sysmon, Some(AGENT_BATCH_REASON), &agent)
+            .expect("the agent's mark batch");
+    assert!(marked.iter().all(|o| o.done), "{marked:?}");
+
+    let proposed = |outcome: oxl_engine::Result<oxl_engine::Outcome<_>>| match outcome {
+        Ok(oxl_engine::Outcome::Proposed(_)) => {}
+        _ => panic!("the agent's change to E-1 is a proposal"),
+    };
+    proposed(
+        oxl_engine::edit_entry(
+            &mut case,
+            e1,
+            &oxl_engine::EntryEdit {
+                title: Some(PROPOSED_ENTRY_TITLE.to_string()),
+                ..oxl_engine::EntryEdit::default()
+            },
+            &agent,
+            Some(AGENT_EDIT_REASON),
+        )
+        .map(|o| o.map(|_| ())),
+    );
+    proposed(oxl_engine::link(
+        &mut case,
+        e1,
+        oxl_engine::RecordKind::Ioc,
+        ioc,
+        &agent,
+        Some(AGENT_LINK_REASON),
+    ));
     case
 }
 

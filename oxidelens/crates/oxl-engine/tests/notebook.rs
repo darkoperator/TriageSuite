@@ -452,7 +452,7 @@ fn a_hostile_placeholder_value_stays_inside_its_literal() {
         title: Some("Lateral movement from WS01".to_string()),
         ..Default::default()
     };
-    new_entry(&mut case, &edit, &analyst()).unwrap();
+    new_entry(&mut case, &edit, &analyst(), None).unwrap();
     let hostile = "x'); DROP TABLE ox.entry; --";
     let sql = fill(
         "SELECT title FROM ox.entry WHERE title <> '[name]'",
@@ -740,7 +740,7 @@ fn import_refuses_the_hostile_files() {
         title: Some("Lateral movement from WS01".to_string()),
         ..Default::default()
     };
-    new_entry(&mut case, &edit, &analyst()).unwrap();
+    new_entry(&mut case, &edit, &analyst(), None).unwrap();
     let path = d.path().join("in.json");
     let import = |case: &mut Case, text: &str| {
         std::fs::write(&path, text).unwrap();

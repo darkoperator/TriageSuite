@@ -32,6 +32,11 @@ description: string, tactic: string | null, technique_ids: Array<string>, status
  */
 agent_added: boolean, 
 /**
+ * The reason the agent gave when it made the entry (`--reason`): the
+ * agent's own words; `None` when it gave none, and for an analyst's.
+ */
+agent_reason: string | null, 
+/**
  * Rows attached to it as evidence.
  */
 evidence_rows: number, 

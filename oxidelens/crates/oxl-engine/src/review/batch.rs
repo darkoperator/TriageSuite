@@ -211,6 +211,13 @@ pub fn batch_rows(case: &Case, id: i64, limit: u32, offset: u64) -> Result<Listi
     Ok(Listing::from_fetched(rows, limit))
 }
 
+/// Batch `id`, as the review shows it. `NotFound` for no such batch.
+pub(crate) fn batch_show(case: &Case, id: i64) -> Result<AgentBatch> {
+    let conn = case.conn();
+    let (stored, live) = find(conn, case.format(), id)?;
+    stored.shown(live, &stored_zone(conn)?)
+}
+
 /// Accept batch `id`: it becomes `accepted`, decided by `actor`, and its
 /// marks stay, still the agent's. History `batch_accept`.
 ///

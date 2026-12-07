@@ -7,18 +7,28 @@
 //!
 //! An agent's reason (`--reason`) is its own words, checked here once for
 //! every item that takes one (ruling S9).
+//!
+//! The review queue lists every item waiting for the analyst, of every
+//! kind, and decides each through the writer that already decides it
+//! (ruling S8).
 
 mod batch;
 mod proposal;
+mod queue;
 
+pub(crate) use batch::batch_show;
 pub use batch::{
     batch_accept, batch_list, batch_reject, batch_rows, mark_set_with_reason, AgentBatch,
     BatchState,
 };
-pub(crate) use proposal::{changed_fields, check_reason_opt, propose};
+pub(crate) use proposal::{changed_fields, check_reason_opt, propose, target_shown};
 pub use proposal::{
     proposal_accept, proposal_list, proposal_reject, proposal_show, proposal_withdraw, Outcome,
     Proposal, ProposalKind, ProposalState,
+};
+pub use queue::{
+    review_accept, review_counts, review_queue, review_reject, LinkPreview, ReviewCounts,
+    ReviewItem, ReviewKind, ReviewRef,
 };
 
 use crate::actor::Actor;

@@ -45,7 +45,7 @@ fn with_mark(relation: &str, op: &str, value: &str) -> GridQuery {
 }
 
 fn promote(case: &mut Case, row: i64, actor: &Actor) -> i64 {
-    let out = promote_rows(case, &[row], actor).unwrap();
+    let out = promote_rows(case, &[row], actor, None).unwrap();
     assert!(out[0].created, "{out:?}");
     out[0].entry_id.unwrap()
 }

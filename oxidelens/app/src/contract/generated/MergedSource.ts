@@ -4,7 +4,8 @@ import type { MarkState } from "./MarkState";
 
 /**
  * The rows a merged list shows. The app sends one as JSON,
- * `{"find": FindRequest}`, `{"around": {host, at, window_seconds}}` or
- * `{"marked": {"marks": [MarkState, ...]}}`; unknown fields are refused.
+ * `{"find": FindRequest}`, `{"around": {host, at, window_seconds}}`,
+ * `{"marked": {"marks": [MarkState, ...]}}`, `{"entry": {"id": n}}` or
+ * `{"batch": {"id": n}}`; unknown fields are refused.
  */
-export type MergedSource = { "find": FindRequest } | { "around": { host: string, at: string, window_seconds: number, } } | { "marked": { marks: Array<MarkState>, } };
+export type MergedSource = { "find": FindRequest } | { "around": { host: string, at: string, window_seconds: number, } } | { "marked": { marks: Array<MarkState>, } } | { "entry": { id: number, } } | { "batch": { id: number, } };

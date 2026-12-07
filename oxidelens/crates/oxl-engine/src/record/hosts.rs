@@ -8,7 +8,7 @@ use super::records::{
     refuse_duplicate, row_json, seen_columns, RawSeen, RecordKind, RecordOrder, RecordStatus, Seen,
 };
 use super::validate::{check_line, check_text, MAX_RECORD_LABEL, MAX_RECORD_NAME};
-use super::{has_records, require_records, Access, Act};
+use super::{agent_reason_sql, has_records, require_records, store_agent_reason, Access, Act};
 use crate::actor::Actor;
 use crate::annot::{record, record_all, write_rows, Change};
 use crate::case::{stored_zone, Case};
@@ -40,6 +40,9 @@ pub struct HostRecord {
     /// An agent created it ("added by agent: <name>", from `created_by`);
     /// still true once an analyst has reviewed it.
     pub agent_added: bool,
+    /// The reason the agent gave when it made the record (`--reason`): the
+    /// agent's own words; `None` when it gave none, and for an analyst's.
+    pub agent_reason: Option<String>,
     /// Deleted (a tombstone); only `host_record` returns one.
     pub deleted: bool,
     /// Live entries linked to it.
@@ -144,15 +147,16 @@ pub(crate) fn ensure_host(conn: &Connection, name: &str, actor: &Actor, at: &str
     if let Some(id) = find_host(conn, name)? {
         return Ok(id);
     }
-    insert_host(conn, name, "", "", actor, at)
+    insert_host(conn, (name, "", ""), None, actor, at)
 }
 
-/// A new host record of `actor`'s, with its history row.
+/// A new host record of `actor`'s, named, with the role and note
+/// `fields` give, and `reason` kept as the agent's (`kept_reason`), with
+/// its history row.
 fn insert_host(
     conn: &Connection,
-    name: &str,
-    role: &str,
-    note: &str,
+    (name, role, note): (&str, &str, &str),
+    reason: Option<&str>,
     actor: &Actor,
     at: &str,
 ) -> Result<i64> {
@@ -175,6 +179,9 @@ fn insert_host(
             at
         ],
     )?;
+    if let Some(reason) = reason {
+        store_agent_reason(conn, kind.table(), &[id], reason)?;
+    }
     let after = row_json(conn, kind, id)?;
     let action = kind.action("create");
     record(
@@ -235,7 +242,13 @@ pub(super) fn upsert_host_in(
         return Err(refuse_duplicate(kind, existing, "names that host"));
     }
     let id = match spec.id {
-        None => insert_host(conn, &spec.name, &spec.role, &spec.note, actor, at)?,
+        None => insert_host(
+            conn,
+            (&spec.name, &spec.role, &spec.note),
+            act.agent_reason(),
+            actor,
+            at,
+        )?,
         Some(id) => {
             let current = read_host(conn, id)?;
             if (&current.name, &current.role, &current.note) == (&spec.name, &spec.role, &spec.note)
@@ -278,7 +291,8 @@ pub(super) fn upsert_host_in(
 fn host_select() -> String {
     format!(
         "SELECT r.id, r.name, r.role, r.note, r.status, r.created_by, r.created_at, \
-         r.modified_by, r.modified_at, r.deleted, {} FROM ox.host r",
+         r.modified_by, r.modified_at, r.deleted, {}, {} FROM ox.host r",
+        agent_reason_sql("r"),
         seen_columns(RecordKind::Host)
     )
 }
@@ -286,21 +300,28 @@ fn host_select() -> String {
 /// A host as `host_select` reads it, before decoding.
 type RawHost = (
     (i64, String, String, String, String),
-    (String, String, String, String, bool),
+    (String, String, String, String, bool, Option<String>),
     RawSeen,
 );
 
 fn raw_host(r: &duckdb::Row<'_>) -> duckdb::Result<RawHost> {
     Ok((
         (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?),
-        (r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?),
-        Seen::raw(r, 10)?,
+        (
+            r.get(5)?,
+            r.get(6)?,
+            r.get(7)?,
+            r.get(8)?,
+            r.get(9)?,
+            r.get(10)?,
+        ),
+        Seen::raw(r, 11)?,
     ))
 }
 
 fn decode_host(raw: RawHost, zone: &str) -> Result<HostRecord> {
     let ((id, name, role, note, status), stamps, seen) = raw;
-    let (created_by, created_at, modified_by, modified_at, deleted) = stamps;
+    let (created_by, created_at, modified_by, modified_at, deleted, agent_reason) = stamps;
     let seen = Seen::decode(RecordKind::Host, id, seen, zone)?;
     Ok(HostRecord {
         id,
@@ -309,6 +330,7 @@ fn decode_host(raw: RawHost, zone: &str) -> Result<HostRecord> {
         note,
         status: RecordStatus::stored(&status)?,
         agent_added: agent_added(&created_by),
+        agent_reason,
         created_by,
         created_at,
         modified_by,

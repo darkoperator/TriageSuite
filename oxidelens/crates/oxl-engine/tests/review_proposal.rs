@@ -45,6 +45,7 @@ fn setup() -> Setup {
             ..EntryEdit::default()
         },
         &analyst(),
+        None,
     )
     .unwrap()
     .id;
@@ -354,7 +355,7 @@ fn a_record_merge_is_a_proposal() {
 #[test]
 fn an_agent_still_changes_its_own_unreviewed_items_directly() {
     let mut s = setup();
-    let mine = new_entry(&mut s.case, &titled("Agent's own"), &agent())
+    let mine = new_entry(&mut s.case, &titled("Agent's own"), &agent(), None)
         .unwrap()
         .id;
     let out = edit_entry(

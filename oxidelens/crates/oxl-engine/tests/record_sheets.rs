@@ -32,7 +32,7 @@ const SHARE_SRV01: &str =
 /// Promote the one row `select` selects as `actor`; the new entry's id.
 fn promote_at(case: &mut Case, select: &str, actor: &Actor) -> i64 {
     let row = n(case, select);
-    let out = promote_rows(case, &[row], actor).unwrap();
+    let out = promote_rows(case, &[row], actor, None).unwrap();
     assert!(out[0].created, "{out:?}");
     out[0].entry_id.unwrap()
 }
@@ -43,7 +43,7 @@ fn entry(case: &mut Case, title: &str, time: Option<&str>, actor: &Actor) -> i64
         time: time.map(|t| Some(t.to_string())),
         ..Default::default()
     };
-    new_entry(case, &edit, actor).unwrap().id
+    new_entry(case, &edit, actor, None).unwrap().id
 }
 
 fn host_spec(name: &str) -> HostSpec {

@@ -31,10 +31,18 @@ use serde_json::{json, Map, Value};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
-const ENTRY_TEXT: &[&str] = &["title", "description", "hosts", "links"];
-const HOST_TEXT: &[&str] = &["name", "role", "note"];
-const ACCOUNT_TEXT: &[&str] = &["name", "domain", "sid", "description", "note", "hosts_seen"];
-const IOC_TEXT: &[&str] = &["value", "tool", "note", "hosts_seen"];
+const ENTRY_TEXT: &[&str] = &["title", "description", "hosts", "links", "agent_reason"];
+const HOST_TEXT: &[&str] = &["name", "role", "note", "agent_reason"];
+const ACCOUNT_TEXT: &[&str] = &[
+    "name",
+    "domain",
+    "sid",
+    "description",
+    "note",
+    "hosts_seen",
+    "agent_reason",
+];
+const IOC_TEXT: &[&str] = &["value", "tool", "note", "hosts_seen", "agent_reason"];
 const EVIDENCE_TEXT: &[&str] = &["relation", "host", "summary"];
 const CANDIDATE_TEXT: &[&str] = &["value", "domain", "sid", "column"];
 /// A proposal's agent words: what it changes and why.
@@ -183,7 +191,7 @@ pub fn entry(ctx: &Ctx, cmd: &EntryCmd) -> Result<Reply> {
                 technique_ids: (!techniques.is_empty()).then(|| techniques.clone()),
             };
             let mut case = ctx.open_case()?;
-            let e = oxl_engine::new_entry(&mut case, &edit, &ctx.actor)?;
+            let e = oxl_engine::new_entry(&mut case, &edit, &ctx.actor, None)?;
             Ok(one_reply(entry_parts(&e)))
         }
         EntryCmd::Edit {
@@ -230,7 +238,7 @@ pub fn entry(ctx: &Ctx, cmd: &EntryCmd) -> Result<Reply> {
         EntryCmd::Promote(rows) => {
             let rows = parse_rows(&rows.rows)?;
             let mut case = ctx.open_case()?;
-            let outcomes = oxl_engine::promote_rows(&mut case, &rows, &ctx.actor)?;
+            let outcomes = oxl_engine::promote_rows(&mut case, &rows, &ctx.actor, None)?;
             let made = outcomes.iter().filter(|o| o.created).count();
             let done = outcomes.iter().filter(|o| o.entry_id.is_some()).count();
             Ok(Reply::new(json!({

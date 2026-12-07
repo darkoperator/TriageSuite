@@ -164,11 +164,12 @@ impl RecordKind {
     }
 
     /// Record `id` as it is shown.
-    pub(super) fn shown(&self, id: i64) -> String {
+    pub(crate) fn shown(&self, id: i64) -> String {
         format!("{}-{id}", self.prefix())
     }
 
-    pub(super) fn table(&self) -> &'static str {
+    /// The table its records are in.
+    pub(crate) fn table(&self) -> &'static str {
         match self {
             RecordKind::Host => "ox.host",
             RecordKind::Account => "ox.account",
@@ -176,7 +177,8 @@ impl RecordKind {
         }
     }
 
-    pub(super) fn link_table(&self) -> &'static str {
+    /// The table linking entries to its records.
+    pub(crate) fn link_table(&self) -> &'static str {
         match self {
             RecordKind::Host => "ox.entry_host",
             RecordKind::Account => "ox.entry_account",

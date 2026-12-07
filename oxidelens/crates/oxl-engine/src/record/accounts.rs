@@ -7,7 +7,7 @@ use super::records::{
     RecordStatus, Seen,
 };
 use super::validate::{check_line, check_text, validate_sid, Privilege, MAX_RECORD_NAME};
-use super::{has_records, require_records, Access, Act};
+use super::{agent_reason_sql, has_records, require_records, store_agent_reason, Access, Act};
 use crate::actor::Actor;
 use crate::annot::record;
 use crate::case::{stored_zone, Case};
@@ -42,6 +42,9 @@ pub struct AccountRecord {
     pub modified_at: String,
     /// An agent created it; still true once an analyst has reviewed it.
     pub agent_added: bool,
+    /// The reason the agent gave when it made the record (`--reason`): the
+    /// agent's own words; `None` when it gave none, and for an analyst's.
+    pub agent_reason: Option<String>,
     /// Deleted (a tombstone); only `account_record` returns one.
     pub deleted: bool,
     /// Live entries linked to it.
@@ -200,6 +203,9 @@ pub(super) fn upsert_account_in(
                     at
                 ],
             )?;
+            if let Some(reason) = act.agent_reason() {
+                store_agent_reason(conn, kind.table(), &[id], reason)?;
+            }
             let after = row_json(conn, kind, id)?;
             let action = kind.action("create");
             record(
@@ -264,8 +270,9 @@ pub(super) fn upsert_account_in(
 fn account_select() -> String {
     format!(
         "SELECT r.id, r.name, r.domain, r.sid, r.description, r.privilege, r.note, r.status, \
-         r.created_by, r.created_at, r.modified_by, r.modified_at, r.deleted, {} \
+         r.created_by, r.created_at, r.modified_by, r.modified_at, r.deleted, {}, {} \
          FROM ox.account r",
+        agent_reason_sql("r"),
         seen_columns(RecordKind::Account)
     )
 }
@@ -282,7 +289,7 @@ type RawAccount = (
         String,
         String,
     ),
-    (String, String, String, String, bool),
+    (String, String, String, String, bool, Option<String>),
     RawSeen,
 );
 
@@ -298,14 +305,21 @@ fn raw_account(r: &duckdb::Row<'_>) -> duckdb::Result<RawAccount> {
             r.get(6)?,
             r.get(7)?,
         ),
-        (r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?),
-        Seen::raw(r, 13)?,
+        (
+            r.get(8)?,
+            r.get(9)?,
+            r.get(10)?,
+            r.get(11)?,
+            r.get(12)?,
+            r.get(13)?,
+        ),
+        Seen::raw(r, 14)?,
     ))
 }
 
 fn decode_account(raw: RawAccount, zone: &str) -> Result<AccountRecord> {
     let ((id, name, domain, sid, description, privilege, note, status), stamps, seen) = raw;
-    let (created_by, created_at, modified_by, modified_at, deleted) = stamps;
+    let (created_by, created_at, modified_by, modified_at, deleted, agent_reason) = stamps;
     let seen = Seen::decode(RecordKind::Account, id, seen, zone)?;
     let privilege = Privilege::parse(&privilege)
         .map_err(|_| EngineError::Internal(format!("A-{id} holds the privilege {privilege:?}")))?;
@@ -319,6 +333,7 @@ fn decode_account(raw: RawAccount, zone: &str) -> Result<AccountRecord> {
         note,
         status: RecordStatus::stored(&status)?,
         agent_added: agent_added(&created_by),
+        agent_reason,
         created_by,
         created_at,
         modified_by,

@@ -1124,12 +1124,12 @@ fn record_gaps_stack(state: &oxl_app::state::AppState, scrub: &Scrub, dir: &Path
         .unwrap();
     state
         .write(&["entries", "marks"], |c| {
-            oxl_engine::promote_rows(c, &[row("4")], &analyst)
+            oxl_engine::promote_rows(c, &[row("4")], &analyst, None)
         })
         .unwrap();
     state
         .write(&["entries", "marks"], |c| {
-            oxl_engine::promote_rows(c, &[row("6")], &agent)
+            oxl_engine::promote_rows(c, &[row("6")], &agent, None)
         })
         .unwrap();
 
