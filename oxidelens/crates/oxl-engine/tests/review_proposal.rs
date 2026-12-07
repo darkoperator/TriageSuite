@@ -8,11 +8,11 @@ mod common;
 
 use common::{agent, analyst, loaded, n};
 use oxl_engine::{
-    attach_rows, delete_entry, delete_record, detach_row, edit_entry, entry, evidence, ioc_record,
-    link, merge_records, new_entry, proposal_accept, proposal_list, proposal_reject, proposal_show,
-    proposal_withdraw, remove_source, set_entry_status, set_record_status, unlink, upsert_ioc,
-    Actor, Case, EntryEdit, EntryStatus, IocSpec, IocType, Outcome, Proposal, ProposalKind,
-    ProposalState, RecordKind, RecordStatus,
+    attach_rows, delete_entry, delete_record, detach_row, edit_entry, entry, evidence, history,
+    ioc_record, link, merge_records, new_entry, proposal_accept, proposal_list, proposal_reject,
+    proposal_show, proposal_withdraw, remove_source, set_entry_status, set_record_status, unlink,
+    upsert_ioc, Actor, Case, EntryEdit, EntryStatus, HistoryRow, IocSpec, IocType, Outcome,
+    Proposal, ProposalKind, ProposalState, RecordKind, RecordStatus,
 };
 use serde_json::json;
 
@@ -109,15 +109,17 @@ fn all_proposals(case: &Case) -> Vec<Proposal> {
     proposal_list(case, None, None, 1000, 0).unwrap().items
 }
 
+/// The history rows of `target_kind` `target_id`, newest first, read
+/// through `history`, which binds both values.
+fn rows_of(case: &Case, target_kind: &str, target_id: &str) -> Vec<HistoryRow> {
+    let listed = history(case, Some(target_kind), Some(target_id), 1000, 0).unwrap();
+    assert!(!listed.truncated, "more than a page of history");
+    listed.items
+}
+
 /// History rows of `target_kind` `target_id`.
-fn history_count(case: &Case, target_kind: &str, target_id: &str) -> i64 {
-    n(
-        case,
-        &format!(
-            "select count(*) from ox.history where target_kind = '{target_kind}' \
-             and target_id = '{target_id}'"
-        ),
-    )
+fn history_count(case: &Case, target_kind: &str, target_id: &str) -> usize {
+    rows_of(case, target_kind, target_id).len()
 }
 
 #[test]
@@ -142,14 +144,10 @@ fn an_agent_edit_of_an_analyst_entry_is_a_proposal() {
         entry_history
     );
     // One `proposal_create` row, as the agent's.
-    let created = n(
-        &s.case,
-        &format!(
-            "select count(*) from ox.history where target_kind = 'proposal' \
-             and target_id = '{}' and action = 'proposal_create' and \"by\" = 'agent:claude'",
-            p.id
-        ),
-    );
+    let created = rows_of(&s.case, "proposal", &p.id.to_string())
+        .into_iter()
+        .filter(|h| h.action == "proposal_create" && h.by == "agent:claude")
+        .count();
     assert_eq!(created, 1);
     assert_eq!(
         n(
@@ -397,15 +395,11 @@ fn title_proposal(s: &mut Setup) -> Proposal {
 /// The `at` and `by` of the latest history row of `target_kind`
 /// `target_id`, with its action.
 fn last_history(case: &Case, target_kind: &str, target_id: i64) -> (String, String, String) {
-    let q = |col: &str| {
-        case.scalar_text(&format!(
-            "select {col} from ox.history where target_kind = '{target_kind}' \
-             and target_id = '{target_id}' order by id desc limit 1"
-        ))
-        .unwrap()
-        .unwrap()
-    };
-    (q("\"at\""), q("\"by\""), q("action"))
+    let last = rows_of(case, target_kind, &target_id.to_string())
+        .into_iter()
+        .next()
+        .expect("a history row");
+    (last.at, last.by, last.action)
 }
 
 #[test]
@@ -463,30 +457,21 @@ fn accept_and_edit_applies_the_edited_values() {
 
     // The accept's history row holds what was applied, and the entry's
     // edit row the edited title.
-    let applied = s
-        .case
-        .scalar_text(&format!(
-            "select json_extract(after_json, '$.applied') from ox.history \
-             where target_kind = 'proposal' and target_id = '{}' \
-             and action = 'proposal_accept'",
-            p.id
-        ))
-        .unwrap()
-        .unwrap();
+    let after_of = |kind: &str, id: i64, action: &str| {
+        rows_of(&s.case, kind, &id.to_string())
+            .into_iter()
+            .find(|h| h.action == action)
+            .and_then(|h| h.after)
+            .unwrap_or_else(|| panic!("no {action} row on {kind} {id}"))
+    };
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&applied).unwrap(),
+        after_of("proposal", p.id, "proposal_accept")["applied"],
         edited
     );
-    let title = s
-        .case
-        .scalar_text(&format!(
-            "select json_extract_string(after_json, '$.title') from ox.history \
-             where target_kind = 'entry' and target_id = '{}' and action = 'entry_edit' \
-             order by id desc limit 1",
-            s.e1
-        ))
-        .unwrap();
-    assert_eq!(title.as_deref(), Some("Analyst's wording"));
+    assert_eq!(
+        after_of("entry", s.e1, "entry_edit")["title"],
+        "Analyst's wording"
+    );
 }
 
 #[test]
@@ -958,13 +943,10 @@ fn ioc_record_spec(case: &Case, id: i64) -> IocSpec {
 
 /// The id of the latest history row of `target_kind` `id` itself.
 fn last_write(case: &Case, target_kind: &str, id: i64) -> i64 {
-    n(
-        case,
-        &format!(
-            "select max(id) from ox.history where target_kind = '{target_kind}' \
-             and target_id = '{id}'"
-        ),
-    )
+    rows_of(case, target_kind, &id.to_string())
+        .first()
+        .expect("a history row")
+        .id
 }
 
 /// Review fix F2 (second pass): the version is the target's latest history
