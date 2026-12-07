@@ -460,6 +460,46 @@ fn a_forwarded_write_refreshes() {
     );
 }
 
+/// A stale proposal's accept over the bridge is refused (exit 4), but the
+/// proposal's `stale` state and history it kept are a write: the window
+/// hears `case-changed` with the decision's kinds and the activity log
+/// records it as one that wrote.
+#[test]
+fn a_stale_accept_over_the_bridge_is_logged_as_a_write() {
+    let _serial = serial();
+    let d = tempfile::tempdir().unwrap();
+    let case = fixture(d.path());
+    let (events, state) = app();
+    open(&state, &case);
+    // The analyst changes E-1's title after the agent proposed its own.
+    let edited = on(&case, &["entry", "edit", "1", "--title", "Analyst title"]);
+    assert_eq!(edited.code, 0, "{:?}", edited.out);
+    events.clear();
+    let before = history(&state);
+    let ran = on(&case, &["review", "accept", "proposal:1"]);
+    assert_eq!(ran.code, 4, "{:?}", ran.out);
+    assert!(
+        message(&ran.out).contains("changed since this was proposed"),
+        "{:?}",
+        ran.out
+    );
+    assert_eq!(history(&state), before + 1, "the stale history row is kept");
+    assert_eq!(
+        events.named("case-changed"),
+        [json!({
+            "kinds": ["entries", "marks", "records", "review"],
+            "generation": state.generation(),
+        })]
+    );
+    let rows = activity(&state);
+    assert_eq!(
+        rows.iter()
+            .map(|a| (a.command.as_str(), a.exit, a.wrote))
+            .collect::<Vec<_>>(),
+        [("entry edit", 0, true), ("review accept", 4, true)]
+    );
+}
+
 #[test]
 fn refused_commands_are_refused_over_the_bridge() {
     let _serial = serial();

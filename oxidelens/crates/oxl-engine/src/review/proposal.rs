@@ -364,7 +364,8 @@ pub fn proposal_show(case: &Case, id: i64) -> Result<Proposal> {
 /// Accept proposal `id` as `actor`. Its target's changed fields are read
 /// again: when they differ from `before`, or the target is gone, the
 /// proposal becomes `stale` (history `proposal_stale`, committed) and the
-/// accept is `Refused` naming the item that changed. Otherwise the change
+/// accept is `RefusedAfterWrite` (code `refused`) naming the item that
+/// changed: the refusal kept a write, which `EngineError::wrote` reports. Otherwise the change
 /// is applied by the writer the agent's command ran, as `actor`, in one
 /// transaction with the proposal's `proposal_accept` history row, and the
 /// proposal becomes `accepted`. `edited_after`, for an edit's proposal,
@@ -389,7 +390,9 @@ pub fn proposal_accept(
     let before = find(&tx, format, id)?;
     match before.state {
         ProposalState::Open => {}
-        ProposalState::Stale => return Err(refuse_stale(id, &before.target_shown())),
+        ProposalState::Stale => {
+            return Err(EngineError::Refused(stale_why(id, &before.target_shown())))
+        }
         decided => {
             return Err(EngineError::Invalid(format!(
                 "proposal {id} is already {}",
@@ -416,7 +419,8 @@ pub fn proposal_accept(
             stale.change("proposal_stale", Some(&before), None),
         )?;
         tx.commit()?;
-        return Err(refuse_stale(id, &changed));
+        // The stale state is kept: the refusal says the case changed.
+        return Err(EngineError::RefusedAfterWrite(stale_why(id, &changed)));
     }
     let act = Act {
         actor,
@@ -510,12 +514,13 @@ fn already(p: &Stored) -> EngineError {
     EngineError::Invalid(format!("proposal {} is already {}", p.id, p.state.as_str()))
 }
 
-/// `Refused`: proposal `id`'s `item` changed since it was proposed.
-fn refuse_stale(id: i64, item: &str) -> EngineError {
-    EngineError::Refused(format!(
+/// Why an accept is refused: proposal `id`'s `item` changed since it was
+/// proposed.
+fn stale_why(id: i64, item: &str) -> String {
+    format!(
         "{item} changed since this was proposed; proposal {id} is stale and can only be \
          rejected"
-    ))
+    )
 }
 
 /// Set `p`'s state to `to`, decided by `by` (none for `stale`, which is no

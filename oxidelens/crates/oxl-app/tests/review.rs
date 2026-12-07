@@ -323,6 +323,42 @@ fn accept_and_edit_applies_the_analysts_values() {
     assert_eq!(wrong.unwrap_err().code, "invalid");
 }
 
+/// A stale proposal's accept is refused, and the refusal keeps the
+/// proposal's new `stale` state and its history: that is a write, so the
+/// window hears `case-changed` with what a decision touches, and the queue
+/// shows the proposal stale.
+#[test]
+fn a_stale_accept_is_refused_and_announced_as_the_write_it_kept() {
+    let o = open();
+    let edit = record::EntryChanges {
+        title: Some("The analyst's own title".to_string()),
+        description: None,
+        time: None,
+        tactic: None,
+        technique_ids: None,
+    };
+    record::entry_edit(&o.state, 1, &edit).unwrap();
+    o.events.clear();
+    let refused = rv::review_accept(&o.state, &item(ReviewKind::Proposal, "1"), None).unwrap_err();
+    assert_eq!(refused.code, "refused");
+    assert!(
+        refused
+            .message
+            .contains("E-1 changed since this was proposed"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(changed(&o.events), vec![DECIDED.map(String::from).to_vec()]);
+    let shown = rv::proposal_show(&o.state, at("review:proposal"), 1).unwrap();
+    assert_eq!(shown.state, ProposalState::Stale);
+
+    // Refused again, now with nothing written: the window hears nothing.
+    o.events.clear();
+    let again = rv::review_accept(&o.state, &item(ReviewKind::Proposal, "1"), None);
+    assert_eq!(again.unwrap_err().code, "refused");
+    assert!(changed(&o.events).is_empty());
+}
+
 /// The window's decision and the CLI's over the bridge tell the window the
 /// same kinds (ruling S4): the CLI's own table (`kinds.rs`), not a copy.
 #[test]

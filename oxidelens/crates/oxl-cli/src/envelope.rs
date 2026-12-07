@@ -87,7 +87,7 @@ pub fn exit_code(e: &EngineError) -> i32 {
     match e {
         EngineError::Invalid(_) => 2,
         EngineError::NotFound(_) => 3,
-        EngineError::Refused(_) => 4,
+        EngineError::Refused(_) | EngineError::RefusedAfterWrite(_) => 4,
         EngineError::CaseLocked(_) => 5,
         EngineError::NeedsUpgrade { .. } => 6,
         EngineError::Db(_) | EngineError::Io(_) => 10,

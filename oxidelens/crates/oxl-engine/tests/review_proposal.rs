@@ -515,7 +515,10 @@ fn an_edited_accept_is_checked_as_the_analysts_own_edit() {
 /// applied (the target's history is as it was), and reject still works.
 fn assert_stale(case: &mut Case, p: &Proposal, item: &str, target: (&str, &str)) {
     let before = history_count(case, target.0, target.1);
-    let (c, why) = code(proposal_accept(case, p.id, None, &analyst()));
+    let refused = proposal_accept(case, p.id, None, &analyst()).unwrap_err();
+    // The stale state and its history are committed: the refusal wrote.
+    assert!(refused.wrote(), "{refused}");
+    let (c, why) = code::<()>(Err(refused));
     assert_eq!(c, "refused", "{why}");
     assert!(
         why.contains(&format!("{item} changed since this was proposed")),
@@ -526,13 +529,12 @@ fn assert_stale(case: &mut Case, p: &Proposal, item: &str, target: (&str, &str))
         proposal_show(case, p.id).unwrap().state,
         ProposalState::Stale
     );
-    // Listed as stale; accept stays refused.
+    // Listed as stale; accept stays refused, now writing nothing.
     let stale = proposal_list(case, Some(ProposalState::Stale), None, 10, 0).unwrap();
     assert_eq!(stale.items.iter().map(|p| p.id).collect::<Vec<_>>(), [p.id]);
-    assert_eq!(
-        code(proposal_accept(case, p.id, None, &analyst())).0,
-        "refused"
-    );
+    let again = proposal_accept(case, p.id, None, &analyst()).unwrap_err();
+    assert!(!again.wrote(), "{again}");
+    assert_eq!(code::<()>(Err(again)).0, "refused");
     let rejected = proposal_reject(case, p.id, &analyst()).unwrap();
     assert_eq!(rejected.state, ProposalState::Rejected);
     assert_eq!(rejected.decided_by.as_deref(), Some("analyst:tester"));

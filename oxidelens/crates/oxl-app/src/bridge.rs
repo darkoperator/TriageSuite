@@ -346,7 +346,13 @@ impl HeldCase for HeldRequest {
                 Err(EngineError::Refused(CLOSED_WAITING.to_string()))
             }
             Err(WriteStop::TimedOut) => Err(EngineError::CaseLocked(served.case_path.clone())),
-            Err(WriteStop::Failed(e)) => Err(e),
+            Err(WriteStop::Failed(e)) => {
+                // A refusal that kept its write told the window so.
+                if e.wrote() && !kinds.is_empty() {
+                    self.control.wrote.store(true, Ordering::SeqCst);
+                }
+                Err(e)
+            }
         }
     }
 

@@ -223,7 +223,8 @@ pub(crate) enum WriteStop {
     TimedOut,
     /// The case it was asked to change is closed.
     Closed,
-    /// The work ran and failed; nothing it did was kept.
+    /// The work ran and failed; nothing it did was kept, unless the error
+    /// says it wrote (`EngineError::wrote`), which was announced.
     Failed(EngineError),
 }
 
@@ -277,7 +278,18 @@ impl Writes {
         };
         let mut writer = lock(&open.writer);
         let case = writer.as_mut().ok_or(WriteStop::Closed)?;
-        let value = work(case).map_err(WriteStop::Failed)?;
+        let value = match work(case) {
+            Ok(value) => value,
+            Err(e) => {
+                // A refusal that kept a write is announced as a write.
+                if e.wrote() && !kinds.is_empty() {
+                    open.reread_zone(case);
+                    let generation = self.next_generation();
+                    self.changed(kinds, generation);
+                }
+                return Err(WriteStop::Failed(e));
+            }
+        };
         open.reread_zone(case);
         if !kinds.is_empty() {
             let generation = self.next_generation();
@@ -577,15 +589,15 @@ impl AppState {
     }
 
     /// Run `work` on the writer: `busy` while another write runs, `no_case`
-    /// when no case is open. On success the window hears `case-changed`
-    /// with `kinds`.
+    /// when no case is open. On success, and on a refusal that kept a write
+    /// (`EngineError::wrote`), the window hears `case-changed` with `kinds`.
     pub fn write<T>(
         &self,
         kinds: &[&str],
         work: impl FnOnce(&mut Case) -> oxl_engine::Result<T>,
     ) -> Result<T, CmdError> {
         let _gate = self.gate()?;
-        let (value, generation) = self.on_writer(work)?;
+        let (value, generation) = self.on_writer(kinds, work)?;
         self.changed(kinds, generation);
         Ok(value)
     }
@@ -602,7 +614,7 @@ impl AppState {
     ) -> Result<T, CmdError> {
         let _gate = self.gate()?;
         self.current()?;
-        let (value, generation) = self.announced(kind, label, || self.on_writer(work))?;
+        let (value, generation) = self.announced(kind, label, || self.on_writer(kinds, work))?;
         self.changed(kinds, generation);
         Ok(value)
     }
@@ -627,15 +639,29 @@ impl AppState {
     }
 
     /// Run `work` on the writer; the caller holds the gate. The new
-    /// generation on success.
+    /// generation on success. A failure that kept a write
+    /// (`EngineError::wrote`, a stale proposal's refused accept) is still
+    /// announced: the window hears `case-changed` with `kinds` before the
+    /// error is returned.
     fn on_writer<T>(
         &self,
+        kinds: &[&str],
         work: impl FnOnce(&mut Case) -> oxl_engine::Result<T>,
     ) -> Result<(T, u64), CmdError> {
         let open = self.current()?;
         let mut writer = lock(&open.writer);
         let case = writer.as_mut().ok_or_else(CmdError::no_case)?;
-        let value = work(case)?;
+        let value = match work(case) {
+            Ok(value) => value,
+            Err(e) => {
+                if e.wrote() {
+                    open.reread_zone(case);
+                    let generation = self.next_generation();
+                    self.changed(kinds, generation);
+                }
+                return Err(e.into());
+            }
+        };
         open.reread_zone(case);
         Ok((value, self.next_generation()))
     }

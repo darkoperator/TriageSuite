@@ -22,6 +22,12 @@ pub enum EngineError {
     /// shape is not the problem.
     #[error("refused: {0}")]
     Refused(String),
+    /// A refusal that kept a write it made on the way: a stale proposal's
+    /// accept is refused, and the proposal's new `stale` state and its
+    /// history are committed. Its code is `refused`, as any refusal's; a
+    /// caller that tells others the case changed asks `wrote()`.
+    #[error("refused: {0}")]
+    RefusedAfterWrite(String),
     #[error("the case file {} is open in another process", .0.display())]
     CaseLocked(PathBuf),
     #[error(
@@ -46,12 +52,18 @@ impl EngineError {
         match self {
             EngineError::NotFound(_) => "not_found",
             EngineError::Invalid(_) => "invalid",
-            EngineError::Refused(_) => "refused",
+            EngineError::Refused(_) | EngineError::RefusedAfterWrite(_) => "refused",
             EngineError::CaseLocked(_) => "case_locked",
             EngineError::NeedsUpgrade { .. } => "needs_upgrade",
             EngineError::Internal(_) => "internal",
             EngineError::Db(_) => "engine",
             EngineError::Io(_) => "io",
         }
+    }
+
+    /// Whether the call changed the case although it failed: its write was
+    /// committed before the refusal.
+    pub fn wrote(&self) -> bool {
+        matches!(self, EngineError::RefusedAfterWrite(_))
     }
 }
