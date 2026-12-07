@@ -330,7 +330,8 @@ function summary(): CaseSummary {
   const c = theCase();
   const template = fx.caseSummary();
   return {
-    path: c.path, name: c.name, case_id: MOCK_CASE_ID, format: 4, display_zone: c.displayZone,
+    // The recorded summary's format: the engine's own, which the recorded review data needs (format 5).
+    path: c.path, name: c.name, case_id: MOCK_CASE_ID, format: template.format, display_zone: c.displayZone,
     hosts: ["SRV01", "WS01"], relations: relations().map((r) => r.info), sources: template.sources,
     mark_counts: markCounts(),
   };
@@ -1551,8 +1552,8 @@ const handlers: Handlers = {
   review_queue: (a) =>
     read(a.slot, a.queryId, () => rev.reviewQueue(theCase().review, a.kind ?? null, a.agent ?? null, a.limit, a.offset)),
   review_counts: (a) => read(a.slot, a.queryId, () => rev.reviewCounts(theCase().review)),
-  review_accept: (a) => write(DECIDE, () => rev.reviewDecide(theCase().review, a.item, true, fail)),
-  review_reject: (a) => write(DECIDE, () => rev.reviewDecide(theCase().review, a.item, false, fail)),
+  review_accept: (a) => write(DECIDE, () => rev.reviewDecide(theCase().review, a.item, true, a.editedAfter ?? null, fail)),
+  review_reject: (a) => write(DECIDE, () => rev.reviewDecide(theCase().review, a.item, false, null, fail)),
   proposal_show: (a) => read(a.slot, a.queryId, () => rev.proposalShow(theCase().review, a.id, fail)),
   batch_rows: (a) =>
     read(a.slot, a.queryId, () => rev.batchRows(theCase().review, a.id, a.limit, a.offset, recordedRowId, fail)),

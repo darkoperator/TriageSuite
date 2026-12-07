@@ -1054,8 +1054,10 @@ describe("the step 4 commands", () => {
     expect(await rejection(mockCall("notebook_remove", { id: 1 }))).toMatchObject({ code: "not_found" });
   });
 
-  it("opens a case of format 4", async () => {
-    expect((await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" })).format).toBe(4);
+  it("opens a case of the recorded summary's format, 5, which holds review data", async () => {
+    expect(FIXTURES.case_summary().format).toBe(5);
+    expect((await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" })).format).toBe(5);
+    expect((await mockCall<CaseSummary>("case_summary", q("summary"))).format).toBe(5);
   });
 });
 
@@ -1118,12 +1120,41 @@ describe("the review queue", () => {
     expect(await rejection(mockCall("review_reject", { item: batch }))).toEqual(again.reject);
     expect(changed).toHaveLength(1);
 
-    const proposal = { kind: "proposal" as const, id: "1" };
-    const accepted = await mockCall<ReviewItem>("review_accept", { item: proposal, editedAfter: '{"title":"x"}' });
-    expect(accepted.state).toBe("accepted");
-    expect((await mockCall<Proposal>("proposal_show", { ...q("p"), id: 1 })).state).toBe("accepted");
     expect(await rejection(mockCall("review_accept", { item: { kind: "entry", id: "E-9" }, editedAfter: null }))).toMatchObject({
       code: "not_found",
     });
+  });
+
+  it("accepts with edited values as the engine's recording of Accept and edit answers", async () => {
+    await open();
+    const changed: string[][] = [];
+    mockOn("case-changed", (p) => changed.push(p.kinds));
+    const { values, items } = recorded.edited;
+    const of = (kind: string, id: string) => items.find((e) => e.item.kind === kind && e.item.id === id)!;
+    // An entry, a record, a batch and a link_add proposal take no values: the engine's refusals, nothing written.
+    for (const [kind, id] of [["entry", "E-2"], ["record", "I-1"], ["batch", "1"], ["proposal", "2"]] as const) {
+      const refusal = of(kind, id).refusal!;
+      expect(refusal.code).toBe("invalid");
+      expect(await rejection(mockCall("review_accept", { item: { kind, id }, editedAfter: values }))).toEqual(refusal);
+    }
+    expect(changed).toEqual([]);
+    expect(await counts()).toMatchObject({ total: 5 });
+    // The same items accept without values.
+    expect((await mockCall<ReviewItem>("review_accept", { item: { kind: "proposal", id: "2" }, editedAfter: null })).state).toBe(
+      "accepted",
+    );
+
+    // The entry_edit proposal: the engine's edited-accept answer, its proposal keeping the agent's words.
+    const proposal = { kind: "proposal" as const, id: "1" };
+    const decision = of("proposal", "1").decision!;
+    expect(await mockCall<ReviewItem>("review_accept", { item: proposal, editedAfter: values })).toEqual(decision.answer);
+    expect(await mockCall<Proposal>("proposal_show", { ...q("p"), id: 1 })).toEqual(decision.proposal);
+    expect(changed).toHaveLength(2);
+    expect(await rejection(mockCall("review_accept", { item: proposal, editedAfter: values }))).toEqual(decision.again.accept);
+    // An entry with values is refused for its values whatever its state, as the engine refuses it.
+    await mockCall("review_accept", { item: { kind: "entry", id: "E-2" }, editedAfter: null });
+    expect(await rejection(mockCall("review_accept", { item: { kind: "entry", id: "E-2" }, editedAfter: values }))).toEqual(
+      of("entry", "E-2").refusal,
+    );
   });
 });

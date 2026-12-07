@@ -5,10 +5,12 @@
 //
 // What it does NOT do: it holds no rule. A decision answers what the engine answered when that item was decided in a
 // case where every item was decided the same way, in the queue's order, whatever was decided here before it (the
-// engine would find a proposal stale after its target changed; the mock does not). Accept and edit's values (JSON text,
-// which the app bounds and parses) are neither checked nor applied: the proposal reads as the engine's plain accept left it, which keeps the agent's words either way. The
-// queue's entries and records are the agent's case's, not the mock's own case record (`records.ts`); a batch's rows
-// are rows of the recorded relations, the ones the engine marked.
+// engine would find a proposal stale after its target changed; the mock does not). Accept and edit answers the engine's
+// recording of accepting that item with the analyst's recorded values (`edited`): its refusal for an item that takes
+// no values (anything but an edit's proposal), or its decision. The values sent here (JSON text, which the app bounds
+// and parses) are not compared with the recorded ones nor checked: the answer is the engine's to the recorded values.
+// The queue's entries and records are the agent's case's, not the mock's own case record (`records.ts`); a batch's
+// rows are rows of the recorded relations, the ones the engine marked.
 import type { Listing } from "../contract/generated/Listing";
 import type { Proposal } from "../contract/generated/Proposal";
 import type { ReviewCounts } from "../contract/generated/ReviewCounts";
@@ -64,17 +66,27 @@ export function reviewCounts(r: MockReview): ReviewCounts {
 
 /**
  * Accept (or reject) `item`: the engine's recorded answer, with its proposal and its batch's rows as they read after
- * it. An item decided here before is refused as the engine refused deciding it again; one the recording does not hold is
- * `not_found`, saying so.
+ * it. With `edited` (Accept and edit's values), the engine's recorded answer to accepting it with the analyst's values:
+ * its refusal (an entry, a record or a batch is refused before its state is looked at; a proposal that takes no values
+ * once it is found open), or that decision. An item decided here before is refused as the engine refused deciding it
+ * again; one the recording does not hold is `not_found`, saying so.
  */
-export function reviewDecide(r: MockReview, item: ReviewRef, accept: boolean, fail: Fail): ReviewItem {
+export function reviewDecide(r: MockReview, item: ReviewRef, accept: boolean, edited: string | null, fail: Fail): ReviewItem {
   const key = keyOf(item);
-  const before = r.decided.get(key);
-  if (before) {
-    const refusal = before.again[accept ? "accept" : "reject"];
+  const withValues =
+    edited === null
+      ? null
+      : (r.recorded.edited.items.find((e) => keyOf(e.item) === key) ??
+        fail("not_found", `the recorded review queue has no ${item.kind} ${item.id} accepted with edited values`));
+  const refuse = (refusal: fx.RecordedError): never => {
     throw { code: refusal.code, message: refusal.message };
-  }
+  };
+  if (withValues?.refusal && item.kind !== "proposal") refuse(withValues.refusal);
+  const before = r.decided.get(key);
+  if (before) refuse(before.again[accept ? "accept" : "reject"]);
+  if (withValues?.refusal) refuse(withValues.refusal);
   const decision =
+    withValues?.decision ??
     (accept ? r.recorded.accepted : r.recorded.rejected).find((d) => keyOf(d.item) === key) ??
     fail("not_found", `the recorded review queue has no ${item.kind} ${item.id}`);
   r.decided.set(key, decision);
