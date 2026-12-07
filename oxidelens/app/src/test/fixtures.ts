@@ -250,9 +250,22 @@ export interface RecordedDecision {
 }
 
 /**
+ * One item accepted with the analyst's values (Accept and edit), in a case where every item of the queue, in order, was:
+ * the engine's refusal (anything but an edit's proposal takes no values), or its decision as `RecordedDecision` holds
+ * one.
+ */
+export interface RecordedEdited {
+  item: ReviewRef;
+  refusal: RecordedError | null;
+  decision: RecordedDecision | null;
+}
+
+/**
  * The review queue of `oxl_fixtures::agent_case` (an agent's entry, IOC, mark batch and two proposals on the analyst's
  * entry) and every answer the Review tab asks of it: the queue whole and its counts, each proposal open, each batch's
- * rows (as rows of the recorded relations), and each item accepted and rejected.
+ * rows (as rows of the recorded relations), each item accepted and rejected, each accepted with the analyst's `values`
+ * (JSON text), and proposal 1 stale after the analyst retitled E-1 (the engine's refusal to accept it, and the item as
+ * the queue then lists it, with its `stale_reason`).
  */
 export interface RecordedReview {
   queue: Listing<ReviewItem>;
@@ -261,6 +274,8 @@ export interface RecordedReview {
   batches: Array<{ id: number; rows: RecordedRowRef[] }>;
   accepted: RecordedDecision[];
   rejected: RecordedDecision[];
+  edited: { values: string; items: RecordedEdited[] };
+  stale: { refusal: RecordedError; item: ReviewItem };
 }
 
 /** One loader per recorded file (by its name without `.json`). */

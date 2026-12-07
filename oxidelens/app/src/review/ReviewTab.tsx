@@ -30,7 +30,7 @@ import { displaySafe } from "../text";
 import ActivityPanel from "./ActivityPanel";
 import { acceptLive, actionsLive, drawnIsCurrent, drawnItem, drawnOf, keyOf, type Filters } from "./lifecycle";
 import { Clipped, ProposalEditor } from "./ProposalDiff";
-import ReviewItem, { agentName, itemName, rowsSource } from "./ReviewItem";
+import ReviewItem, { agentName, editable, itemName, rowsSource } from "./ReviewItem";
 import { movesQueue, useReviewCounts, useReviewQueue } from "./useReview";
 import "./review.css";
 
@@ -102,6 +102,8 @@ export default function ReviewTab({ tab, active }: TabBodyProps): ReactNode {
   // ---- deciding -----------------------------------------------------------------------------------------------------
   const accept = (edit: boolean) => {
     if (selectedKey === null || selected === null) return;
+    // A mark batch has no editor: E offers nothing on it, rather than accepting under a label it does not do.
+    if (edit && !editable(selected)) return;
     if (edit && selected.item.kind === "proposal") send({ type: "edit-proposal", key: selectedKey });
     else send({ type: "decide", key: selectedKey, accept: true, edit, edited: null });
   };

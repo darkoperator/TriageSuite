@@ -280,6 +280,23 @@ describe("keys_decide_the_selected_item", () => {
     expect(callsOf("review_accept")).toHaveLength(0);
   });
 
+  it("a mark batch offers no Accept and edit: no button, and E does nothing", async () => {
+    const user = await openReview();
+    await select(user, "batch:1");
+    expect(within(detail()).queryByRole("button", { name: "Accept and edit" })).toBeNull();
+    expect(button("Accept")).toBeEnabled();
+    await user.keyboard("e");
+    await settle();
+    expect(callsOf("review_accept")).toHaveLength(0);
+    expect(keysDrawn()).toContain("batch:1");
+    expect(screen.queryByRole("form", { name: /^Edit/ })).toBeNull();
+    // The other kinds still offer it.
+    for (const key of ["entry:E-2", "record:I-1", "proposal:1"]) {
+      await select(user, key);
+      expect(button("Accept and edit"), key).toBeEnabled();
+    }
+  });
+
   it("the buttons decide as the keys do", async () => {
     const user = await openReview();
     await select(user, "batch:1");
@@ -295,7 +312,8 @@ describe("refusals and stale proposals", () => {
     let stale = false;
     answerQueue(() => recordedItems().map((i) => (stale && i.item.kind === "proposal" && i.item.id === "1" ? { ...i, state: "stale", links_on_accept: [] } : i)));
     overrideCommand("review_accept", () => {
-      // The engine stores the proposal stale and refuses (no `case-changed`: nothing was written as asked).
+      // The engine stores the proposal stale and refuses (and announces `case-changed` for the stale state it kept;
+      // the tab re-reads after a refusal either way).
       stale = true;
       throw { code: "refused", message: STALE };
     });
@@ -316,6 +334,19 @@ describe("refusals and stale proposals", () => {
     await user.keyboard("r");
     await waitFor(() => expect(callsOf("review_reject")).toHaveLength(1));
     expect(callsOf("review_reject")[0].args).toEqual({ item: { kind: "proposal", id: "1" } });
+  });
+
+  it("a proposal already stale when read says which item changed, as the engine recorded it", async () => {
+    // The engine's recording of proposal 1 after the analyst retitled E-1: stale, with the engine's reason.
+    const stale = recorded().stale.item;
+    expect(stale.stale_reason).toBe("E-1 changed since this was proposed");
+    answerQueue(() => recordedItems().map((i) => (i.item.kind === "proposal" && i.item.id === "1" ? stale : i)));
+    const user = await openReview();
+    await select(user, "proposal:1");
+    expect(button("Accept")).toBeDisabled();
+    expect(button("Reject")).toBeEnabled();
+    expect(within(detail()).getByText("This proposal is stale: E-1 changed since this was proposed. It can only be rejected.")).toBeInTheDocument();
+    expect(within(detail()).queryByText(/what it would change has changed/)).toBeNull();
   });
 
   it("a proposal already stale when read says so without an accept", async () => {

@@ -1,7 +1,9 @@
 // The selected review item, as the Review tab shows it: what it is and who made it, the agent's stated reasoning
 // labelled as its own words (in the agent colour), what the case says of it now (an entry's evidence rows re-read and
-// re-checked by the engine, a proposal's before and after), what accepting it would link, the engine's refusal of the
-// last decision on it, and Accept (A), Accept and edit (E), Reject (R) and Open rows as a tab.
+// re-checked by the engine, a proposal's before and after), what accepting it would link, why a stale proposal is stale
+// (the engine's reason, which item of its target changed), the engine's refusal of the last decision on it, and Accept
+// (A), Accept and edit (E), Reject (R) and Open rows as a tab. A mark batch has no editor, so it offers no Accept and
+// edit (`editable`).
 //
 // Everything an agent wrote (the title, the reason, a proposal's values, its name) is untrusted text: drawn through
 // `displaySafe` as text, never as markup, and cut at `SHOWN_CHARS` with an ellipsis and the whole as a tooltip.
@@ -35,6 +37,9 @@ export const agentName = (label: string): string => (label.startsWith("agent:") 
 
 /** How an item is named in the queue and above its detail: `Entry E-2`, `Mark batch 1`. Its id is the engine's. */
 export const itemName = (item: Item): string => `${KIND_NAME[item.item.kind]} ${item.item.id}`;
+
+/** Whether Accept and edit (E) is offered: an entry, a record and a proposal open an editor; a mark batch has none. */
+export const editable = (item: Item): boolean => item.item.kind !== "batch";
 
 /** The entry an entry item is (`E-2` is entry 2), or the batch a batch item is; null for a record or a proposal. */
 export function rowsSource(item: Item): { entry: { id: number } } | { batch: { id: number } } | null {
@@ -149,7 +154,11 @@ export default function ReviewItem({
       )}
 
       {stale && (
-        <p className="review-stale">This proposal is stale: what it would change has changed since it was proposed. It can only be rejected.</p>
+        <p className="review-stale">
+          {item.stale_reason === undefined
+            ? "This proposal is stale: what it would change has changed since it was proposed. It can only be rejected."
+            : `This proposal is stale: ${displaySafe(item.stale_reason)}. It can only be rejected.`}
+        </p>
       )}
       {refusal !== null && (
         <p className="review-refusal" role="alert">
@@ -161,9 +170,11 @@ export default function ReviewItem({
         <button type="button" disabled={!acceptable} aria-keyshortcuts="A" onClick={onAccept}>
           Accept
         </button>
-        <button type="button" disabled={!acceptable} aria-keyshortcuts="E" onClick={onEdit}>
-          Accept and edit
-        </button>
+        {editable(item) && (
+          <button type="button" disabled={!acceptable} aria-keyshortcuts="E" onClick={onEdit}>
+            Accept and edit
+          </button>
+        )}
         <button type="button" disabled={!live} aria-keyshortcuts="R" onClick={onReject}>
           Reject
         </button>
