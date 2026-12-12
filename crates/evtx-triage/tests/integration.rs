@@ -140,3 +140,32 @@ fn split_writes_per_source_file_in_addition_to_the_aggregate_when_evidence_prese
         "expected the aggregate EvtxTriage_Output.csv alongside the per-source file; got {csvs:?}"
     );
 }
+
+/// A collection copied through macOS carries an AppleDouble sidecar
+/// (`._<name>`, magic 0x00051607) beside every file. `._Security.evtx` matches
+/// `*.evtx` but is not a log, and counting it as a corrupt artifact turned a
+/// clean run into a failed one. It must not be a candidate at all.
+#[test]
+fn appledouble_sidecar_is_not_discovered() {
+    let src = tempfile::tempdir().unwrap();
+    let mut sidecar = vec![0x00, 0x05, 0x16, 0x07, 0x00, 0x02, 0x00, 0x00];
+    sidecar.resize(4096, 0);
+    std::fs::write(src.path().join("._Security.evtx"), &sidecar).unwrap();
+
+    let out = tempfile::tempdir().unwrap();
+    let assert = Command::cargo_bin("EvtxTriage")
+        .unwrap()
+        .arg("-d")
+        .arg(src.path())
+        .arg("--csv")
+        .arg(out.path())
+        .assert()
+        .success();
+    let output = assert.get_output();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!text.contains("._Security"), "sidecar was reported: {text}");
+}
