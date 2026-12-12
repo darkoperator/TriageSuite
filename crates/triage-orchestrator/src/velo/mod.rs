@@ -26,7 +26,7 @@ pub enum Layout {
 
 /// The forensic category directory a tool's output belongs in.
 ///
-/// `RemoteAccess` and `SQLiteArtifacts` have no VeloProcessor equivalent:
+/// `RemoteAccess`, `SQLiteArtifacts` and `WebServer` have no VeloProcessor equivalent:
 /// VeloProcessor runs no tool that produces that output, so there is no name
 /// to match.
 pub fn category_for_key(key: &str) -> &'static str {
@@ -38,6 +38,7 @@ pub fn category_for_key(key: &str) -> &'static str {
         "browser" => "BrowserActivity",
         "lol" => "ThreatHunting",
         "anydesk" => "RemoteAccess",
+        "iis" => "WebServer",
         "sqle" => "SQLiteArtifacts",
         // A new tool must be classified here. Defaulting to a catch-all would
         // hide the omission until an analyst went looking for the output.
@@ -148,6 +149,7 @@ mod tests {
         assert_eq!(category_for_key("lol"), "ThreatHunting");
         assert_eq!(category_for_key("srumnet"), "SystemActivity");
         assert_eq!(category_for_key("anydesk"), "RemoteAccess");
+        assert_eq!(category_for_key("iis"), "WebServer");
     }
 
     #[test]

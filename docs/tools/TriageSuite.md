@@ -159,6 +159,7 @@ mft   MftTool      (Master File Table parser)
 amc   AmcacheTriage   (Amcache execution/inventory parser)
 acc   AppCompatTriage (AppCompatCache/ShimCache parser)
 browser BrowserTriage  (Chromium/Firefox browser artifact parser)
+iis   IISTriage    (IIS W3C access and HTTP.sys HTTPERR log parser)
 ```
 
 SQLETriage is intentionally excluded from the default orchestrator selection. Use
@@ -618,6 +619,9 @@ pins it for reproducible test fixtures; see `CLAUDE.md`).
         Downloads/
           <stamp>_BrowserTriage_results_Downloads_<user>.csv
         ...                                         # one directory per other dataset
+    WebServer/                     # iis -- only created if IISTriage found an IIS log
+      <stamp>_IISTriage_results.csv                 # W3C access logs
+      <stamp>_IISTriage_results_HttpErr.csv         # HTTP.sys HTTPERR logs
     SQLiteArtifacts/                # sqle -- opt-in, --only sqle
     process_logs/
       PETriage.log                  # one per tool that actually processed something this run

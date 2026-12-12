@@ -47,6 +47,7 @@ reference.
 | AppCompatTriage | Windows 10/11 AppCompatCache/ShimCache parser; compatible output with AppCompatCacheParser | [docs/tools/AppCompatTriage.md](docs/tools/AppCompatTriage.md) |
 | LolTriage | Cross-references AmcacheTriage/AppCompatTriage/MFTriage/PETriage/RBTriage output against LOLDrivers and LOLRMM reference snapshots; no Zimmerman equivalent | [docs/tools/LolTriage.md](docs/tools/LolTriage.md) |
 | SrumNetTriage | Rolls up SrumETriage's NetworkUsages/NetworkConnections output into per-day exfil-volume and per-hour-of-day activity tables; no Zimmerman equivalent | [docs/tools/SrumNetTriage.md](docs/tools/SrumNetTriage.md) |
+| IISTriage | IIS W3C access logs and HTTP.sys HTTPERR logs, one row per request; no Zimmerman equivalent | [docs/tools/IISTriage.md](docs/tools/IISTriage.md) |
 | TriageSuite | Orchestrator: runs every applicable tool over a capture in one command | [docs/tools/TriageSuite.md](docs/tools/TriageSuite.md) |
 | BrowserTriage | Browser artifacts (Chromium + Firefox): history, downloads, cookies, autofill, bookmarks, login metadata, searches, extensions; no Zimmerman equivalent | [docs/tools/BrowserTriage.md](docs/tools/BrowserTriage.md) |
 | Hayabusa | Optional external tool, orchestrated if found on PATH; no Zimmerman equivalent | [docs/tools/Hayabusa.md](docs/tools/Hayabusa.md) |
@@ -272,6 +273,20 @@ AppCompatTriage -f /mnt/triage/C/Windows/System32/config/SYSTEM --csv ./out
 ```
 
 Full reference: [docs/tools/AppCompatTriage.md](docs/tools/AppCompatTriage.md) (flags, all 7 fields, more examples).
+
+---
+
+## IISTriage
+
+IIS log parser: W3C access logs (`u_ex*.log`/`ex*.log` under `inetpub\logs\LogFiles\W3SVC<n>`)
+and HTTP.sys `httperr*.log`. Columns are mapped from each `#Fields:` directive by name, so a
+mid-file field change is handled, and unknown or custom fields are kept as JSON.
+
+```bash
+IISTriage -d /mnt/triage --csv ./out
+```
+
+Full reference: [docs/tools/IISTriage.md](docs/tools/IISTriage.md) (fields, value handling, more examples).
 
 ---
 
