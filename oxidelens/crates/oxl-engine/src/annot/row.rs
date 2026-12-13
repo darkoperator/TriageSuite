@@ -183,9 +183,10 @@ pub fn row_detail(case: &Case, row_id: i64) -> Result<RowDetail> {
         None => (None, None),
     };
     let (mark, marked_by) = match state {
-        Some((mark, _)) if mark == MARK_SUSPICIOUS => stored_by
-            .clone()
-            .map_or((None, None), |by| (Some(mark), Some(by))),
+        Some((mark, _)) if mark == MARK_SUSPICIOUS => match &stored_by {
+            Some(by) => (Some(mark), Some(by.clone())),
+            None => (None, None),
+        },
         Some((mark, by)) => (Some(mark), Some(by)),
         None => (None, None),
     };

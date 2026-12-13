@@ -1219,6 +1219,7 @@ fn row_detail_shows_a_flag_under_evidence() {
     let flagged = row_detail(&case, row).unwrap();
     assert_eq!(flagged.mark, Some(MarkState::MaliciousFlagged));
     assert_eq!(flagged.stored_mark, Some(oxl_engine::MarkKind::Malicious));
+    assert_eq!(flagged.stored_by.as_deref(), Some("analyst:tester"));
     // On a live entry the derived mark is Malicious, the stored flag stays.
     promote(&mut case, row, &analyst());
     let detail = row_detail(&case, row).unwrap();
@@ -1229,4 +1230,9 @@ fn row_detail_shows_a_flag_under_evidence() {
     let other = n(&case, SHARE_SRV01);
     let none = row_detail(&case, other).unwrap();
     assert_eq!((none.stored_mark, none.stored_by), (None, None));
+    // A stored Suspicious mark reads back as that kind.
+    assert!(mark_suspicious(&mut case, &[other], &analyst()).unwrap()[0].done);
+    let sus = row_detail(&case, other).unwrap();
+    assert_eq!(sus.stored_mark, Some(oxl_engine::MarkKind::Suspicious));
+    assert_eq!(sus.stored_by.as_deref(), Some("analyst:tester"));
 }

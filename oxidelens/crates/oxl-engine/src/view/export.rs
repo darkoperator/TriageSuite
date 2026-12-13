@@ -25,7 +25,7 @@ use crate::case::{wal_path, Case};
 use crate::catalog::{SqlType, TimeSemantics};
 use crate::error::{EngineError, Result};
 use crate::load::{canonical_path, sources};
-use crate::query::{check_zone, order_sql, scope, Scope, ISO_FORMAT, ROW_ALIAS};
+use crate::query::{check_zone, mark_sql, order_sql, scope, Scope, ISO_FORMAT, ROW_ALIAS};
 use duckdb::arrow::array::{Array, AsArray};
 use duckdb::arrow::compute::cast;
 use duckdb::arrow::datatypes::DataType;
@@ -266,11 +266,7 @@ fn write_rows(
     }
     // The row's mark as every reader shows it, last: an empty field for an
     // unmarked row. A subquery, since `from_sql` must stay the only FROM item.
-    select.push(format!(
-        "(SELECT m.mark FROM {marks} AS m WHERE m.row_id = {ROW_ALIAS}._ox_row \
-         ORDER BY m.\"by\" LIMIT 1)",
-        marks = scope.marks
-    ));
+    select.push(mark_sql(scope.marks));
     // Never an empty select list, whatever the columns; never read either.
     let read = select.len();
     select.push(format!("{ROW_ALIAS}._ox_row"));
