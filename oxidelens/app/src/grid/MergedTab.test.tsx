@@ -7,16 +7,17 @@ import { ShellCtx, type ShellContext } from "../shell/context";
 import type { Tab } from "../shell/tabs";
 import { callsOf, overrideCommand } from "../test/backend";
 import { MergedTab } from "./MergedTab";
+import { selectAllBlock } from "./selection";
 
 const item = (id: number): MergedView => ({
   row: { row_id: id, relation: "mock_events", time: "2026-01-05 02:13:58", time_semantics: "unknown", host: "WS01", summary: `row ${id}`, mark: null },
   display_time: null,
 });
 /** The merged list holds `n` rows, ids 1..n. */
-const listing = (n: number) => overrideCommand("merged_page", () => ({ items: Array.from({ length: n }, (_, i) => item(i + 1)), truncated: false }));
+const listing = (n: number, truncated = false) => overrideCommand("merged_page", () => ({ items: Array.from({ length: n }, (_, i) => item(i + 1)), truncated }));
 
-async function mount(n: number) {
-  listing(n);
+async function mount(n: number, truncated = false) {
+  listing(n, truncated);
   await caseOpen("/cases/x.duckdb");
   const summary = await caseSummary("t");
   const settings = (await settingsGet()).settings;
@@ -58,13 +59,19 @@ describe("merged tab selection", () => {
     expect(all().checked).toBe(false);
   });
 
-  it("merged_header_checkbox_is_disabled_past_10000", async () => {
-    await mount(10_001);
-    const tip = "Filter to 10,000 rows or fewer to select all (10,001 match)";
+  it("merged_header_checkbox_is_disabled_past_10000", () => {
+    expect(selectAllBlock(10_000, false)).toBeNull();
+    expect(selectAllBlock(10_001, false)).toBe("Filter to 10,000 rows or fewer to select all (10,001 match)");
+  });
+
+  it("merged_header_checkbox_is_disabled_while_the_list_is_truncated", async () => {
+    expect(selectAllBlock(3, true)).toBe("Load every row to select all (3 loaded so far)");
+    await mount(3, true);
+    const tip = "Load every row to select all (3 loaded so far)";
     expect(all()).toBeDisabled();
     expect(all()).toHaveAttribute("title", tip);
     expect(all().closest("th")).toHaveAttribute("title", tip);
-  }, 120_000);
+  });
 
   it("merged_shift_click_adds_a_range", async () => {
     const { user } = await mount(8);

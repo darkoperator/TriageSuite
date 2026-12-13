@@ -23,13 +23,12 @@ import { useRowActions, type RowSource } from "../records/useRowActions";
 import { isTypingTarget } from "../shell/keys";
 import { useShell } from "../shell/context";
 import SelectionBar, { MIN_ROWS } from "./SelectionBar";
-import { addRange, allState, indices, MAX_ACTION_ROWS, selectAll, type Selection } from "./selection";
+import { addRange, allStateOf, indices, MAX_ACTION_ROWS, selectAll, selectAllBlock, type Selection } from "./selection";
 import type { Tab } from "../shell/tabs";
 import { displaySafe } from "../text";
 import "./merged.css";
 
 const PAGE = 200;
-const fmt = (n: number) => n.toLocaleString("en-US");
 
 interface Loaded {
   key: string;
@@ -159,14 +158,14 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
     anchorRef.current = rowId;
   };
 
-  // The header's select-all over every listed row; past `MAX_ACTION_ROWS` it is disabled.
+  // The header's select-all over every listed row; past `MAX_ACTION_ROWS`, or while the list is truncated, it is disabled.
   const listed = current?.items ?? [];
   const every = selectAll(listed.length);
   const selectedCount = listed.reduce((n, v) => n + (checked.has(v.row.row_id) ? 1 : 0), 0);
-  const state = allState({ ranges: selectedCount > 0 ? [[0, selectedCount - 1]] : [], anchor: null, ids: null, anchorId: null }, listed.length);
-  const disabled = every === null ? `Filter to ${fmt(MAX_ACTION_ROWS)} rows or fewer to select all (${fmt(listed.length)} match)` : null;
+  const state = allStateOf(selectedCount, listed.length);
+  const disabled = selectAllBlock(listed.length, current?.truncated ?? false);
   const toggleAll = () => {
-    if (state === "all" || every === null) setChecked(new Set());
+    if (state === "all" || every === null || disabled !== null) setChecked(new Set());
     else setChecked(new Set([...indices(every)].map((i) => listed[i].row.row_id)));
     anchorRef.current = null;
   };

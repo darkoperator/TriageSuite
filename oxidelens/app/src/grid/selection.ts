@@ -97,9 +97,24 @@ export function selectAll(total: number): Selection | null {
 
 /** How much of the `total` matching rows the selection holds, for the header checkbox. */
 export function allState(sel: Selection, total: number): "none" | "some" | "all" {
-  const n = size(sel);
-  if (n === 0) return "none";
-  return total > 0 && n >= total ? "all" : "some";
+  return allStateOf(size(sel), total);
+}
+
+/** The same from a count of selected rows, for a list that keeps its checks as a set of ids. */
+export function allStateOf(count: number, total: number): "none" | "some" | "all" {
+  if (count === 0) return "none";
+  return total > 0 && count >= total ? "all" : "some";
+}
+
+/**
+ * Why select-all is unavailable for a list of `listed` rows, or null when it can be used: past `MAX_ACTION_ROWS`, or while
+ * the list is truncated (more rows match than are loaded, and select-all never takes a partial set).
+ */
+export function selectAllBlock(listed: number, truncated: boolean): string | null {
+  const fmt = (n: number) => n.toLocaleString("en-US");
+  if (listed > MAX_ACTION_ROWS) return `Filter to ${fmt(MAX_ACTION_ROWS)} rows or fewer to select all (${fmt(listed)} match)`;
+  if (truncated) return `Load every row to select all (${fmt(listed)} loaded so far)`;
+  return null;
 }
 
 /** The selected row indexes in order. */
