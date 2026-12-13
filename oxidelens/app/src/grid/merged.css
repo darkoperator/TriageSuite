@@ -10,3 +10,6 @@
 .merged-time .badge { margin-left: 6px; }
 .merged-open { padding: 0 8px; border: none; background: transparent; color: var(--accent-text); }
 .merged-more { margin: 8px 0; }
+/* The selection bar lies over the header row (the tab has no chip row): a zero-height sticky anchor, so no row moves. */
+.merged-bar { position: sticky; top: 0; height: 0; z-index: 6; }
+.merged-bar .selection-bar { inset: auto; top: 0; left: -8px; right: -8px; height: 28px; }

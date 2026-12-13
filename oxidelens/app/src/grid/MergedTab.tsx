@@ -3,31 +3,42 @@
 // badge), host, dataset, summary, and an *open* link that shows the row in its dataset's tab. The left pane's worklists
 // (every row with a mark) are merged tabs too.
 //
-// A row's checkbox selects it; the row keys (S, U, M, T, N, A: `useRowActions`) act on the checked rows that are still
+// A row's checkbox selects it (Shift adds the range from the last one clicked, keeping the rest), and the header's box
+// selects every listed row. The tab keeps its own set of checked row ids (`selection.ts` holds ranges of indexes, which
+// a list that grows and re-reads does not suit); its helpers (`selectAll`, `allState`, `addRange`) are used at the
+// boundary, on the listed rows' indexes. With two rows or more, the selection bar lies over the header row (the tab has no
+// chip row), so nothing below it moves; the header is inert meanwhile. Esc clears the checks. The tab has no context menu.
+// The row keys (S, U, M, T, N, A: `useRowActions`) act on the checked rows that are still
 // listed, by their row ids, so a re-read after a write keeps what is checked. M shows its entry in the right pane.
 //
 // One read per page, on slot `tab:<id>:merged:<offset>`; a read belongs to a key (zone and case generation) and is drawn
 // only while that key is current. A new key reads again as many pages as the list held. Reads pause while the tab is hidden.
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { isCmdError, mergedPage, newQueryId, queryCancel } from "../api";
 import type { MergedView } from "../contract/generated/MergedView";
 import EntryEditor from "../records/EntryEditor";
 import MarkGlyph from "../records/MarkGlyph";
 import { tooManyRows } from "../records/outcomes";
 import { useRowActions, type RowSource } from "../records/useRowActions";
+import { isTypingTarget } from "../shell/keys";
 import { useShell } from "../shell/context";
-import { MAX_ACTION_ROWS } from "./selection";
+import SelectionBar, { MIN_ROWS } from "./SelectionBar";
+import { addRange, allState, indices, MAX_ACTION_ROWS, selectAll, type Selection } from "./selection";
 import type { Tab } from "../shell/tabs";
 import { displaySafe } from "../text";
 import "./merged.css";
 
 const PAGE = 200;
+const fmt = (n: number) => n.toLocaleString("en-US");
 
 interface Loaded {
   key: string;
   items: MergedView[];
   truncated: boolean;
 }
+
+// A row box acts on `click` (it carries the Shift key); React wants an `onChange` on a controlled box.
+const noop = () => {};
 
 const obsolete = (e: unknown) => isCmdError(e) && (e.code === "superseded" || e.code === "interrupted" || e.code === "no_case");
 
@@ -136,17 +147,74 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
     setRightPane(entryNode);
     return () => setRightPane(null);
   }, [active, entryNode, setRightPane]);
+  const anchorRef = useRef<number | null>(null);
+  const onCheck = (e: MouseEvent, rowId: number) => {
+    const listed = listedRef.current;
+    const at = listed.findIndex((v) => v.row.row_id === rowId);
+    const from = listed.findIndex((v) => v.row.row_id === anchorRef.current);
+    if (e.shiftKey && at >= 0 && from >= 0) {
+      const range: Selection = addRange({ ranges: [], anchor: null, ids: null, anchorId: null }, from, at);
+      setChecked((c) => new Set([...c, ...[...indices(range)].map((i) => listed[i].row.row_id)]));
+    } else toggleRow(rowId);
+    anchorRef.current = rowId;
+  };
+
+  // The header's select-all over every listed row; past `MAX_ACTION_ROWS` it is disabled.
+  const listed = current?.items ?? [];
+  const every = selectAll(listed.length);
+  const selectedCount = listed.reduce((n, v) => n + (checked.has(v.row.row_id) ? 1 : 0), 0);
+  const state = allState({ ranges: selectedCount > 0 ? [[0, selectedCount - 1]] : [], anchor: null, ids: null, anchorId: null }, listed.length);
+  const disabled = every === null ? `Filter to ${fmt(MAX_ACTION_ROWS)} rows or fewer to select all (${fmt(listed.length)} match)` : null;
+  const toggleAll = () => {
+    if (state === "all" || every === null) setChecked(new Set());
+    else setChecked(new Set([...indices(every)].map((i) => listed[i].row.row_id)));
+    anchorRef.current = null;
+  };
+  const allBox = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (allBox.current) allBox.current.indeterminate = state === "some";
+  }, [state]);
+  // The bar covers the header: its controls are inert meanwhile (React 18 has no `inert` prop).
+  const head = useRef<HTMLTableSectionElement>(null);
+  const covered = selectedCount >= MIN_ROWS;
+  useLayoutEffect(() => {
+    if (covered) head.current?.setAttribute("inert", "");
+    else head.current?.removeAttribute("inert");
+  }, [covered]);
+
   const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
-    actions.onKey(e);
+    if (actions.onKey(e)) return;
+    // Esc empties the checks (a text field has its own Esc, a menu or a dialog is not inside the table).
+    if (e.key === "Escape" && !isTypingTarget(e.target) && checkedRef.current.size > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      setChecked(new Set());
+      anchorRef.current = null;
+    }
   };
 
   if (!source) return <p className="pane-empty">Nothing to list.</p>;
   return (
     <div className="merged">
+      {covered && (
+        <div className="merged-bar">
+          <SelectionBar count={selectedCount} onRun={actions.run} onClearSelection={() => setChecked(new Set())} />
+        </div>
+      )}
       <table className="merged-table" onKeyDown={onKeyDown}>
-        <thead>
+        <thead ref={head}>
           <tr>
-            <th aria-label="Select" className="merged-mark" />
+            <th aria-label="Select" className="merged-mark" title={disabled ?? undefined}>
+              <input
+                ref={allBox}
+                type="checkbox"
+                aria-label="Select all"
+                title={disabled ?? undefined}
+                checked={state === "all"}
+                disabled={disabled !== null}
+                onChange={toggleAll}
+              />
+            </th>
             <th aria-label="Mark" className="merged-mark" />
             <th>Time</th>
             <th>Host</th>
@@ -164,7 +232,8 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
                   aria-label={`Select row ${row.row_id}`}
                   data-row-id={row.row_id}
                   checked={checked.has(row.row_id)}
-                  onChange={() => toggleRow(row.row_id)}
+                  onClick={(e) => onCheck(e, row.row_id)}
+                  onChange={noop}
                 />
               </td>
               <td className="merged-mark"><MarkGlyph mark={row.mark} /></td>

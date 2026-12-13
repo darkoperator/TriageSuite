@@ -774,7 +774,7 @@ describe("left pane", () => {
     expect(source).toEqual({ marked: { marks: ["suspicious"] } });
     await user.click(within(panel).getByRole("button", { name: "Load more" }));
     await waitFor(() => expect(within(panel).getAllByRole("row").length).toBe(1 + 250));
-    const listed = within(panel).getAllByRole("checkbox").map((c) => Number(c.getAttribute("data-row-id")));
+    const listed = within(panel).getAllByRole("checkbox", { name: /^Select row / }).map((c) => Number(c.getAttribute("data-row-id")));
     expect([...listed].sort((a, b) => a - b)).toEqual([...marked].sort((a, b) => a - b));
     expect(within(panel).getAllByRole("img", { name: "suspicious" })).toHaveLength(250);
   });
@@ -929,16 +929,16 @@ describe("fix round 1", () => {
     const left = screen.getByRole("complementary", { name: "Case" });
     await user.click(await within(left).findByRole("button", { name: "Suspicious 250" }));
     const panel = await screen.findByRole("tabpanel", { name: /Suspicious rows/ });
-    await waitFor(() => expect(within(panel).getAllByRole("checkbox")).toHaveLength(200));
+    await waitFor(() => expect(within(panel).getAllByRole("checkbox", { name: /^Select row / })).toHaveLength(200));
     await user.click(within(panel).getByRole("button", { name: "Load more" }));
-    await waitFor(() => expect(within(panel).getAllByRole("checkbox")).toHaveLength(250));
+    await waitFor(() => expect(within(panel).getAllByRole("checkbox", { name: /^Select row / })).toHaveLength(250));
     await user.click(within(panel).getByRole("checkbox", { name: "Select row 320" }));
     const reads = callsOf("merged_page").length;
     await act(async () => {
       await mockCall("display_zone_set", { zone: "UTC" });
     });
     await waitFor(() => expect(callsOf("merged_page").length).toBeGreaterThanOrEqual(reads + 2));
-    await waitFor(() => expect(within(panel).getAllByRole("checkbox")).toHaveLength(250));
+    await waitFor(() => expect(within(panel).getAllByRole("checkbox", { name: /^Select row / })).toHaveLength(250));
     const again = within(panel).getByRole("checkbox", { name: "Select row 320" });
     expect(again).toBeChecked();
     again.focus();
