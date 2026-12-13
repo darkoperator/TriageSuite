@@ -9,13 +9,16 @@ import type { RelationMarks } from "../contract/generated/RelationMarks";
 export const MARK_GLYPH: Record<MarkState, string> = {
   suspicious: "●", malicious: "■", malicious_flagged: "□", agent_malicious: "◆",
 };
-/** What a glyph is called to a screen reader: lower case throughout, the spec's wording (Timeline stays a proper name). */
+/**
+ * What a glyph is called to a screen reader: lower case, the spec's wording, except the flagged state, which is spelt
+ * "Malicious: not on Timeline" everywhere it is named (here, `MARK_NAME` and the Mark filter's `MARK_LABEL` in chips.ts).
+ */
 export const MARK_LABEL: Record<MarkState, string> = {
-  suspicious: "suspicious", malicious: "malicious", malicious_flagged: "malicious, not on Timeline", agent_malicious: "agent: malicious",
+  suspicious: "suspicious", malicious: "malicious", malicious_flagged: "Malicious: not on Timeline", agent_malicious: "agent: malicious",
 };
 /** The mark's name in a sentence or a heading. */
 export const MARK_NAME: Record<MarkState, string> = {
-  suspicious: "Suspicious", malicious: "Malicious", malicious_flagged: "Malicious, not on Timeline", agent_malicious: "Agent: malicious",
+  suspicious: "Suspicious", malicious: "Malicious", malicious_flagged: "Malicious: not on Timeline", agent_malicious: "Agent: malicious",
 };
 // The hollow square keeps the filled one's red: both are Malicious.
 const MARK_CLASS: Record<MarkState, string> = {

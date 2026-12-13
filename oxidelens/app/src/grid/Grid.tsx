@@ -721,17 +721,22 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
     setMenu(null);
     setSelection((s) => (e.shiftKey ? addRange(s, s.anchor ?? index, index) : toggle(s, index)));
   };
-  // The header's select-all over the rows the filter matches (`grid_counts`); past `MAX_ACTION_ROWS` it is disabled.
+  // The header's select-all over the rows the filter matches (`grid_counts`); past `MAX_ACTION_ROWS` it is disabled, and
+  // so it is while a refresh re-counts: the count drawn is from before the change and may no longer be what matches.
   const matching = counts?.rows ?? null;
   const everyRow = matching === null ? null : selectAll(matching);
   const checkedState = allState(selection, matching ?? 0);
+  const selectAllBlocked =
+    matching === null || data.countsStale ? "Counting the matching rows…"
+    : everyRow === null ? `Filter to ${fmt(MAX_ACTION_ROWS)} rows or fewer to select all (${fmt(matching)} match)`
+    : null;
   const selectAllState: SelectAllState = {
     state: checkedState,
-    disabled:
-      matching === null ? "Counting the matching rows…"
-      : everyRow === null ? `Filter to ${fmt(MAX_ACTION_ROWS)} rows or fewer to select all (${fmt(matching)} match)`
-      : null,
-    onToggle: () => setSelection(checkedState === "all" || everyRow === null ? emptySelection : everyRow),
+    disabled: selectAllBlocked,
+    onToggle: () => {
+      if (selectAllBlocked !== null && checkedState !== "all") return;
+      setSelection(checkedState === "all" || everyRow === null ? emptySelection : everyRow);
+    },
   };
 
   // A right-click outside the selection makes the clicked row the selection first, so the menu's marks act on that row.
@@ -1320,7 +1325,12 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
       </div>
       {notice !== null && <ApplyWarnings notice={notice} onDismiss={() => setNotice(null)} />}
       {/* The selection bar overlays the chip bar's row, so the rows never move when it comes or goes. */}
-      <SelectionRow count={grouped ? 0 : size(selection)} onRun={rowActions.run} onClearSelection={() => setSelection(emptySelection)}>
+      <SelectionRow
+        count={grouped ? 0 : size(selection)}
+        onRun={rowActions.run}
+        onClearSelection={() => setSelection(emptySelection)}
+        returnFocus={() => gridRef.current?.focus()}
+      >
         <ChipBar
           search={state.search}
           onClearSearch={() => void applySearch({ ...state.search, text: "" })}

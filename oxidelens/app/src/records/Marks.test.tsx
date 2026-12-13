@@ -23,7 +23,8 @@ import { HAYABUSA_FIRST_ID, hayabusaRows } from "../mock/generated";
 import { mockCall, setMockMarks } from "../mock/backend";
 import { ShellCtx, type ShellContext } from "../shell/context";
 import LeftPane from "../shell/LeftPane";
-import MarkGlyph, { mostSevere } from "./MarkGlyph";
+import MarkGlyph, { MARK_LABEL, MARK_NAME, mostSevere } from "./MarkGlyph";
+import { MARK_LABEL as FILTER_LABEL } from "../grid/chips";
 import Shell from "../shell/Shell";
 import type { Tab } from "../shell/tabs";
 import { callsOf, overrideCommand } from "../test/backend";
@@ -173,7 +174,7 @@ describe("mark keys", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     // Flagged, and on no entry yet: the hollow red square.
     for (const i of [0, 1, 2]) {
-      await waitFor(() => expect(within(markOf(rowOf(i))).getByRole("img", { name: "malicious, not on Timeline" }).textContent).toBe("□"));
+      await waitFor(() => expect(within(markOf(rowOf(i))).getByRole("img", { name: "Malicious: not on Timeline" }).textContent).toBe("□"));
       expect(rowOf(i)).toHaveAttribute("aria-selected", "true");
     }
     // X with Ctrl held is not the key.
@@ -213,6 +214,49 @@ describe("mark keys", () => {
     await waitFor(() => expect(statusNote()).toContain("already marked Malicious by analyst:bob"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect((await view(8)).detail.mark).toBe("malicious_flagged");
+  });
+
+  it("u_over_a_mixed_selection_reports_only_the_evidence_row", async () => {
+    const user = await openShell();
+    // Row 5 is the analyst's Suspicious; row 8 gets the analyst's own flag; row 12 is Agent: malicious (E-2) with nothing
+    // stored; row 7 is evidence on the analyst's entry E-1; and one unmarked row.
+    await act(async () => {
+      await markSet([8], "malicious");
+    });
+    const [unmarked] = (await idsAt(0, 3)).filter((id) => ![5, 7, 8, 12].includes(id));
+    const ids = [unmarked, 5, 8, 12, 7];
+    const marks = async () => {
+      const out: Array<MarkState | null> = [];
+      for (const rowId of ids) out.push((await mockCall<{ detail: { mark: MarkState | null } }>("row_view", { queryId: "t", slot: "t", rowId, zone: "UTC" })).detail.mark);
+      return out;
+    };
+    expect(await marks()).toEqual([null, "suspicious", "malicious_flagged", "agent_malicious", "malicious"]);
+    const select = async () => {
+      await user.click(cellOf(rowOf(await indexOf(ids[0])), "Channel"));
+      await user.keyboard("{Control>}");
+      for (const id of ids.slice(1)) await user.click(cellOf(rowOf(await indexOf(id)), "Channel"));
+      await user.keyboard("{/Control}");
+    };
+    await select();
+    // U with nothing stored under the evidence: that row alone is refused, naming its entry. The unmarked and the
+    // agent-held rows store nothing to clear and are done, as the engine answers, so no other row is counted.
+    await user.keyboard("u");
+    expect((await screen.findByRole("alert")).textContent).toContain("evidence on entry E-1; detach it there");
+    expect(screen.getByRole("alert").textContent).not.toMatch(/more row/);
+    expect(statusNote()).toBeNull();
+    expect(await marks()).toEqual([null, null, null, "agent_malicious", "malicious"]);
+    await user.click(screen.getByRole("button", { name: "Dismiss error" }));
+
+    // With a flag stored under the evidence, U over the same rows has no error at all: only the evidence row's note.
+    await act(async () => {
+      await markSet([7, 5], "malicious");
+    });
+    await select();
+    await user.keyboard("u");
+    await waitFor(() => expect(statusNote()).toContain("cleared the malicious mark stored under it; still Malicious as evidence on entry E-1"));
+    expect(statusNote()).not.toMatch(/more row/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(rowsOf("mark_clear")).toHaveLength(2);
   });
 
   it("s_again_on_my_own_suspicious_rows_says_nothing", async () => {
@@ -547,10 +591,12 @@ describe("glyphs", () => {
   it("a_flag_not_on_the_timeline_is_a_hollow_red_square", () => {
     // Malicious, not on the Timeline: the Malicious square, hollow, in the same reserved red.
     const { unmount } = render(<MarkGlyph mark="malicious_flagged" />);
-    const hollow = screen.getByRole("img", { name: "malicious, not on Timeline" });
+    const hollow = screen.getByRole("img", { name: "Malicious: not on Timeline" });
     expect(hollow.textContent).toBe("□");
     expect(hollow).toHaveClass("mark-malicious");
     unmount();
+    // One spelling wherever the flagged state is named: the glyph's label, its name in text, and the Mark filter.
+    expect([MARK_LABEL.malicious_flagged, MARK_NAME.malicious_flagged, FILTER_LABEL.malicious_flagged]).toEqual(Array(3).fill("Malicious: not on Timeline"));
     // An analyst's flag outranks an agent's entry, and the evidence of an analyst's entry outranks the flag.
     const counts = { suspicious: 1, malicious: 0, malicious_flagged: 1, agent_malicious: 1 };
     expect(mostSevere(counts)).toBe("malicious_flagged");
@@ -577,7 +623,7 @@ describe("row detail", () => {
     });
     const eight = await indexOf(8);
     await user.click(cellOf(rowOf(eight), "Channel"));
-    await waitFor(() => expect(within(rightPane()).getByRole("region", { name: "Marks" }).textContent).toContain("Malicious, not on Timeline"));
+    await waitFor(() => expect(within(rightPane()).getByRole("region", { name: "Marks" }).textContent).toContain("Malicious: not on Timeline"));
     expect(within(rightPane()).getByRole("region", { name: "Marks" }).textContent).not.toContain("Also flagged");
   });
 
@@ -589,7 +635,7 @@ describe("row detail", () => {
     await waitFor(() => expect(marks.textContent).toContain("Not marked."));
     await user.click(within(marks).getByRole("button", { name: "Mark malicious (X)" }));
     await waitFor(() => expect(callsOf("mark_set").map((c) => c.args)).toEqual([{ rows: [3], kind: "malicious" }]));
-    await waitFor(() => expect(within(rightPane()).getByRole("region", { name: "Marks" }).textContent).toContain("Malicious, not on Timeline"));
+    await waitFor(() => expect(within(rightPane()).getByRole("region", { name: "Marks" }).textContent).toContain("Malicious: not on Timeline"));
     // Again: the analyst's own flag asked again is a quiet no-op: no error and no note.
     await user.click(within(within(rightPane()).getByRole("region", { name: "Marks" })).getByRole("button", { name: "Mark malicious (X)" }));
     await waitFor(() => expect(callsOf("mark_set")).toHaveLength(2));
@@ -737,9 +783,9 @@ describe("left pane", () => {
     });
     const left = screen.getByRole("complementary", { name: "Case" });
     await user.click(await within(left).findByRole("button", { name: "1 not on Timeline" }));
-    const panel = await screen.findByRole("tabpanel", { name: /Malicious, not on Timeline rows/ });
+    const panel = await screen.findByRole("tabpanel", { name: /Malicious: not on Timeline rows/ });
     await within(panel).findByRole("checkbox", { name: "Select row 3" });
-    expect(within(panel).getAllByRole("img", { name: "malicious, not on Timeline" })).toHaveLength(1);
+    expect(within(panel).getAllByRole("img", { name: "Malicious: not on Timeline" })).toHaveLength(1);
   });
 
   it("each_mark_count_opens_its_worklist", async () => {

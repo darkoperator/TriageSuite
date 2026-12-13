@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { caseOpen, caseSummary, settingsGet } from "../api";
 import type { MergedView } from "../contract/generated/MergedView";
@@ -43,6 +44,9 @@ const all = () => screen.getByLabelText("Select all") as HTMLInputElement;
 const box = (id: number) => screen.getByRole("checkbox", { name: `Select row ${id}` }) as HTMLInputElement;
 const checkedIds = () => screen.getAllByRole("checkbox", { name: /^Select row / }).filter((c) => (c as HTMLInputElement).checked).map((c) => Number(c.getAttribute("data-row-id")));
 const markCalls = () => callsOf("mark_set").map((c) => c.args);
+const bar = () => screen.queryByRole("toolbar", { name: "Selection" });
+const table = () => document.querySelector("table.merged-table") as HTMLTableElement;
+const mergedCss = readFileSync("src/grid/merged.css", "utf8");
 
 describe("merged tab selection", () => {
   it("merged_header_checkbox_selects_every_row", async () => {
@@ -108,10 +112,55 @@ describe("merged tab selection", () => {
     const { user } = await mount(4);
     await user.click(box(1));
     await user.click(box(2));
-    expect(all().closest("thead")).toHaveAttribute("inert");
+    // The header cells under the bar are inert; the select-all cell, left of the bar, is not.
+    const time = screen.getByRole("columnheader", { name: "Time" });
+    expect(time).toHaveAttribute("inert");
+    expect(all().closest("[inert]")).toBeNull();
     fireEvent.keyDown(box(2), { key: "Escape" });
     expect(checkedIds()).toEqual([]);
-    expect(all().closest("thead")).not.toHaveAttribute("inert");
+    expect(time).not.toHaveAttribute("inert");
+  });
+
+  it("merged_select_all_stays_in_reach_under_the_bar", async () => {
+    const { user } = await mount(5);
+    await user.click(box(2));
+    await user.click(box(4));
+    expect(bar()).not.toBeNull();
+    expect(all()).toBeEnabled();
+    expect(all().closest("[inert]")).toBeNull();
+    await user.click(all());
+    expect(checkedIds()).toEqual([1, 2, 3, 4, 5]);
+    expect(bar()).toHaveTextContent("5 selected");
+    // jsdom does no layout: the bar starts right of the checkbox column, by the measured width or the column's own.
+    expect(mergedCss).toMatch(/\.merged-bar \.selection-bar\s*\{[^}]*left:\s*var\(--merged-check-w,\s*34px\)/);
+  });
+
+  it("merged_escape_on_a_bar_button_clears_the_selection", async () => {
+    const { user } = await mount(4);
+    await user.click(box(1));
+    await user.click(box(3));
+    within(bar()!).getByRole("button", { name: "Mark Suspicious (S)" }).focus();
+    await user.keyboard("{Escape}");
+    expect(checkedIds()).toEqual([]);
+    expect(bar()).toBeNull();
+    expect(markCalls()).toEqual([]);
+    expect(document.activeElement).toBe(table());
+  });
+
+  it("merged_focus_returns_to_the_table_after_a_bar_action", async () => {
+    const { user } = await mount(4);
+    await user.click(box(1));
+    await user.click(box(3));
+    for (const [name, key] of [["Mark Malicious (X)", "s"], ["Mark Suspicious (S)", "u"], ["Clear mark (U)", "x"]] as const) {
+      const calls = callsOf("mark_set").length + callsOf("mark_clear").length;
+      await user.click(within(bar()!).getByRole("button", { name }));
+      expect(document.activeElement).toBe(table());
+      // The next key acts at once, on the same rows.
+      await user.keyboard(key);
+      await waitFor(() => expect(callsOf("mark_set").length + callsOf("mark_clear").length).toBe(calls + 2));
+    }
+    expect(markCalls().at(-1)).toEqual({ rows: [1, 3], kind: "malicious" });
+    expect(checkedIds()).toEqual([1, 3]);
   });
 
   it("merged_has_no_context_menu", async () => {

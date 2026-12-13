@@ -438,7 +438,7 @@ describe("the Mark menu's not-on-Timeline state", () => {
     await user.click(within(dialog).getByRole("checkbox", { name: "Malicious: not on Timeline" }));
     await waitFor(() => expect(chips()[0]).toMatchObject({ filter: { column: "_mark", op: "in", value: ["malicious_flagged"] } }));
     await waitFor(() => expect(status()).toMatch(/^1 of 5,000 rows/));
-    expect(within(screen.getByRole("grid")).getAllByRole("img", { name: "malicious, not on Timeline" })).toHaveLength(1);
+    expect(within(screen.getByRole("grid")).getAllByRole("img", { name: "Malicious: not on Timeline" })).toHaveLength(1);
   });
 });
 

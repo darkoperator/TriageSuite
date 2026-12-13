@@ -180,6 +180,38 @@ describe("selection bar", () => {
     expect(checked()).toEqual([0, 1]);
   });
 
+  it("esc_on_a_bar_button_clears_the_selection", async () => {
+    const { user } = await mount();
+    for (const i of [0, 1, 2]) await user.click(checkOf(i));
+    within(bar()!).getByRole("button", { name: "Mark Malicious (X)" }).focus();
+    await user.keyboard("{Escape}");
+    expect(checked()).toEqual([]);
+    expect(bar()).toBeNull();
+    expect(status()).toMatch(/· 0 selected ·/);
+    expect(markCalls("mark_set")).toEqual([]);
+    // The focused button went with the bar: focus is back on the grid.
+    expect(document.activeElement).toBe(screen.getByRole("grid", { name: "Rows" }));
+  });
+
+  it("focus_returns_to_the_grid_after_a_bar_action", async () => {
+    const { user } = await mount();
+    for (const i of [0, 1, 2]) await user.click(checkOf(i));
+    const ids = await idsAt(0, 2);
+    const grid = screen.getByRole("grid", { name: "Rows" });
+    const writes = () => callsOf("mark_set").length + callsOf("mark_clear").length;
+    for (const [name, next] of [["Mark Malicious (X)", "s"], ["Mark Suspicious (S)", "u"], ["Clear mark (U)", "x"]] as const) {
+      const before = writes();
+      await user.click(within(bar()!).getByRole("button", { name }));
+      expect(document.activeElement).toBe(grid);
+      // The next key acts at once, on the same rows.
+      await user.keyboard(next);
+      await waitFor(() => expect(writes()).toBe(before + 2));
+      await settle();
+    }
+    expect(markCalls("mark_set").at(-1)).toEqual({ rows: ids, kind: "malicious" });
+    expect(checked()).toEqual([0, 1, 2]);
+  });
+
   it("the_chips_are_inert_under_the_bar", async () => {
     const { user } = await mount();
     const chips = () => screen.getByRole("region", { name: "Filters" });

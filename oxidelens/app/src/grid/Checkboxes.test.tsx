@@ -42,11 +42,13 @@ async function mount() {
     setRightPane: () => {}, rightPane: null, scroll: { get: () => 0, set: () => {} }, reportError: vi.fn(), saveLayout: vi.fn(), setHistogram: vi.fn(),
     saveColourRules: vi.fn(),
   };
-  render(<Host ctx={ctx} />);
+  const { rerender } = render(<Host ctx={ctx} />);
   await waitFor(() => expect(dataRows().length).toBeGreaterThan(10));
   await waitFor(() => expect(cellOf(0, "Level").textContent).not.toBe(""));
   await waitFor(() => expect(status()).toMatch(/ selected/));
-  return { user: userEvent.setup() };
+  /** A write elsewhere in the case: the grid re-reads its rows and counts under the same state. */
+  const caseChanged = (generation: number) => rerender(<Host ctx={{ ...ctx, change: { generation, kinds: ["marks"] } }} />);
+  return { user: userEvent.setup(), caseChanged };
 }
 
 const dataRows = () => screen.queryAllByRole("row").filter((r) => r.getAttribute("data-row-index") !== null);
@@ -168,6 +170,31 @@ describe("checkbox column", () => {
     await user.click(selectAllBox());
     expect(status()).toMatch(/· 10,000 selected ·/);
     expect(selectAllBox().checked).toBe(true);
+  });
+
+  it("the_header_checkbox_waits_while_a_refresh_recounts", async () => {
+    const { user, caseChanged } = await mount();
+    expect(selectAllBox()).toBeEnabled();
+    // The re-count after a write is held back: the count drawn meanwhile is from before the write.
+    let release: () => Promise<void> = async () => {};
+    overrideCommand(
+      "grid_counts",
+      (args) =>
+        new Promise<GridCounts>((resolve) => {
+          release = async () => resolve({ ...(await mockCall<GridCounts>("grid_counts", args)), rows: 3 });
+        }),
+    );
+    caseChanged(1);
+    await waitFor(() => expect(selectAllBox()).toBeDisabled());
+    expect(selectAllBox()).toHaveAttribute("title", "Counting the matching rows…");
+    fireEvent.click(selectAllBox());
+    expect(status()).toMatch(/· 0 selected ·/);
+    // The new count arrives: select-all acts on it.
+    await act(() => release());
+    await waitFor(() => expect(selectAllBox()).toBeEnabled());
+    expect(selectAllBox()).not.toHaveAttribute("title");
+    await user.click(selectAllBox());
+    expect(status()).toMatch(/^3 of [\d,]+ rows · 3 selected ·/);
   });
 
   it("changing_the_filter_drops_rows_it_excludes", async () => {

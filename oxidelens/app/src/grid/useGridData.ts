@@ -132,7 +132,14 @@ export class GridStore {
     this.failed.clear();
     this.stale = new Set(this.cache.keys());
     this.countsStale = this.counts !== null;
+    // The counts drawn are now from before the change: a reader that acts on them (select-all) hears so at once.
+    if (this.countsStale) this.notify();
     this.pump();
+  }
+
+  /** The counts held are from before a `refresh()`, still drawn while their new answer is on its way. */
+  countsAreStale(): boolean {
+    return this.countsStale;
   }
 
   private restart(): void {
@@ -350,6 +357,8 @@ export interface GridDataArgs {
 export interface GridData {
   columns: ColumnMeta[] | null;
   counts: GridCounts | null;
+  /** `counts` is from before a `refresh()` and its new answer has not come: drawn, but not to be acted on. */
+  countsStale: boolean;
   total: number;
   zone: string | null;
   /** Per rule sent: the columns its conditions name (a cell-scope rule tints them); empty until a page of this state arrives. */
@@ -398,7 +407,7 @@ export function useGridData({ tabId, state, zone, rules = NO_RULES, enabled, onE
   const loadedTexts = useCallback((column: string) => (store.cacheKey === key ? store.loadedTexts(column) : []), [store, key]);
   const rowAt = useCallback((i: number) => (store.cacheKey === key ? store.rowAt(i) : null), [store, key]);
   return {
-    columns: store.columns, counts: fresh ? store.counts : null, total: store.totalRows(), zone: store.zone,
+    columns: store.columns, counts: fresh ? store.counts : null, countsStale: fresh && store.countsAreStale(), total: store.totalRows(), zone: store.zone,
     ruleColumns: fresh ? store.ruleColumns : NO_RULE_COLUMNS, ruleErrors: fresh ? store.ruleErrors : NO_RULE_ERRORS, rowAt, want,
     refresh, beginCopy, loadedTexts, revision,
   };

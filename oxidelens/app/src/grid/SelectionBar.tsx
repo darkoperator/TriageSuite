@@ -6,7 +6,11 @@
 // it over the row it is given (the chip bar's, `.chip-row` in grid.css, absolutely positioned), so the rows below never
 // move when it comes or goes, and makes the covered controls inert so Tab never lands on what cannot be seen. It never
 // wraps: on a narrow window it scrolls sideways, the count and Clear selection held at its two ends.
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+//
+// Esc on any of its buttons empties the selection, as Esc in the grid does. After a mark button, Esc or Clear selection,
+// focus goes back to the grid it sits over (`returnFocus`), so the next key works there; Tag… and Attach… open dialogs,
+// which hand focus back themselves.
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 /** The row keys the bar offers: X, S and U mark; T and A open their dialogs. */
 export type SelectionKey = "x" | "s" | "u" | "t" | "a";
@@ -16,6 +20,8 @@ export interface SelectionBarProps {
   count: number;
   onRun(key: SelectionKey): void;
   onClearSelection(): void;
+  /** Focus the grid the bar sits over: after a mark button, Esc or Clear selection. */
+  returnFocus?(): void;
 }
 
 /** The mark buttons, in the spec's order: name, the glyph beside it (its reserved colour class), and the key. */
@@ -47,10 +53,20 @@ export function SelectionRow({ children, ...bar }: SelectionBarProps & { childre
   );
 }
 
-export default function SelectionBar({ count, onRun, onClearSelection }: SelectionBarProps): ReactNode {
+export default function SelectionBar({ count, onRun, onClearSelection, returnFocus }: SelectionBarProps): ReactNode {
   if (count < MIN_ROWS) return null;
+  const clear = () => {
+    onClearSelection();
+    returnFocus?.();
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    clear();
+  };
   return (
-    <div className="selection-bar" role="toolbar" aria-label="Selection">
+    <div className="selection-bar" role="toolbar" aria-label="Selection" onKeyDown={onKeyDown}>
       <span className="selection-count">
         <span aria-hidden="true">☑ </span>
         {`${count.toLocaleString("en-US")} selected`}
@@ -62,7 +78,10 @@ export default function SelectionBar({ count, onRun, onClearSelection }: Selecti
           className="selection-mark"
           aria-label={m.name}
           aria-keyshortcuts={m.key.toUpperCase()}
-          onClick={() => onRun(m.key)}
+          onClick={() => {
+            onRun(m.key);
+            returnFocus?.();
+          }}
         >
           {m.glyph !== null && <span className={m.glyphClass} aria-hidden="true">{m.glyph}</span>}
           <span>{m.text}</span>
@@ -71,7 +90,7 @@ export default function SelectionBar({ count, onRun, onClearSelection }: Selecti
       ))}
       <button type="button" aria-keyshortcuts="T" onClick={() => onRun("t")}>Tag…</button>
       <button type="button" aria-keyshortcuts="A" onClick={() => onRun("a")}>Attach…</button>
-      <button type="button" className="selection-clear" onClick={onClearSelection}>
+      <button type="button" className="selection-clear" onClick={clear}>
         <span aria-hidden="true">✕ </span>
         Clear selection
       </button>

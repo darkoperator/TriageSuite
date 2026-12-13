@@ -7,7 +7,9 @@
 // selects every listed row. The tab keeps its own set of checked row ids (`selection.ts` holds ranges of indexes, which
 // a list that grows and re-reads does not suit); its helpers (`selectAll`, `allState`, `addRange`) are used at the
 // boundary, on the listed rows' indexes. With two rows or more, the selection bar lies over the header row (the tab has no
-// chip row), so nothing below it moves; the header is inert meanwhile. Esc clears the checks. The tab has no context menu.
+// chip row), so nothing below it moves. It starts right of the checkbox column, so the header's select-all stays in view
+// and in reach; the header cells it covers are inert meanwhile. Esc clears the checks, in the table or on the bar, and
+// after a bar action focus goes back to the table. The tab has no context menu.
 // The row keys (S, U, M, T, N, A: `useRowActions`) act on the checked rows that are still
 // listed, by their row ids, so a re-read after a write keeps what is checked. M shows its entry in the right pane.
 //
@@ -173,13 +175,22 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
   useEffect(() => {
     if (allBox.current) allBox.current.indeterminate = state === "some";
   }, [state]);
-  // The bar covers the header: its controls are inert meanwhile (React 18 has no `inert` prop).
+  // The bar covers the header right of the checkbox column: the cells it covers are inert meanwhile (React 18 has no
+  // `inert` prop), and the bar starts where the select-all cell ends, measured, so that cell stays clickable.
   const head = useRef<HTMLTableSectionElement>(null);
+  const barBox = useRef<HTMLDivElement>(null);
+  const table = useRef<HTMLTableElement>(null);
   const covered = selectedCount >= MIN_ROWS;
   useLayoutEffect(() => {
-    if (covered) head.current?.setAttribute("inert", "");
-    else head.current?.removeAttribute("inert");
+    const cells = [...(head.current?.querySelectorAll("th") ?? [])];
+    cells.slice(1).forEach((th) => (covered ? th.setAttribute("inert", "") : th.removeAttribute("inert")));
+    const width = cells[0]?.getBoundingClientRect().width ?? 0;
+    if (covered && width > 0) barBox.current?.style.setProperty("--merged-check-w", `${width}px`);
   }, [covered]);
+  const clearChecks = () => {
+    setChecked(new Set());
+    anchorRef.current = null;
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
     if (actions.onKey(e)) return;
@@ -187,8 +198,7 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
     if (e.key === "Escape" && !isTypingTarget(e.target) && checkedRef.current.size > 0) {
       e.preventDefault();
       e.stopPropagation();
-      setChecked(new Set());
-      anchorRef.current = null;
+      clearChecks();
     }
   };
 
@@ -196,11 +206,12 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
   return (
     <div className="merged">
       {covered && (
-        <div className="merged-bar">
-          <SelectionBar count={selectedCount} onRun={actions.run} onClearSelection={() => setChecked(new Set())} />
+        <div ref={barBox} className="merged-bar">
+          <SelectionBar count={selectedCount} onRun={actions.run} onClearSelection={clearChecks} returnFocus={() => table.current?.focus()} />
         </div>
       )}
-      <table className="merged-table" onKeyDown={onKeyDown}>
+      {/* Focusable (not in the tab order), so focus can come back here from the bar and the row keys still work. */}
+      <table ref={table} className="merged-table" tabIndex={-1} onKeyDown={onKeyDown}>
         <thead ref={head}>
           <tr>
             <th aria-label="Select" className="merged-mark" title={disabled ?? undefined}>
