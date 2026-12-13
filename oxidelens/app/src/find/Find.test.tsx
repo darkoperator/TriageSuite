@@ -285,6 +285,24 @@ describe("find everywhere", () => {
     expect(within(findPanel()).queryByRole("alert")).toBeNull();
   });
 
+  it("mark_all_does_not_count_a_row_another_analyst_flagged_malicious", async () => {
+    // Codex review: the engine leaves another analyst's Malicious flag as it is (done, with a reason naming them); Find
+    // counts only the rows it changed and shows the reason.
+    const user = await openCase();
+    await find(user, IP);
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    const [kept, ...rest] = findRowIdsIp();
+    overrideCommand("mark_set", async () => [
+      { row_id: kept, done: true, reason: "already marked Malicious by analyst:alice" },
+      ...rest.map((row_id) => ({ row_id, done: true, reason: null })),
+    ]);
+    await user.click(within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" }));
+    const note = within(findPanel()).getByRole("status", { name: "Find action" });
+    await waitFor(() => expect(note).toHaveTextContent("3 rows marked suspicious"));
+    expect(note).toHaveTextContent("already marked Malicious by analyst:alice");
+    expect(within(findPanel()).queryByRole("alert")).toBeNull();
+  });
+
   it("highlight_outlines_cells_and_clears_from_the_chip", async () => {
     const user = await openCase();
     await openGrid(user);

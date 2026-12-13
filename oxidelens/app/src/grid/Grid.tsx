@@ -185,7 +185,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
     tabId: tab.id, state: pageState, zone: summary.display_zone, rules, enabled: active && allMetas !== null && rulesReady && !grouped,
     onError: reportError,
   });
-  const { want, refresh, rowAt, beginCopy, loadedTexts } = data;
+  const { want, refresh, rowAt, freshRowAt, beginCopy, loadedTexts } = data;
   const tree = useGroupTree({
     tabId: tab.id, state: pageState, by, zone: summary.display_zone, enabled: active && allMetas !== null && grouped, onError: reportError,
   });
@@ -401,19 +401,22 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
     shownStateRef.current = shownState;
     shownKeyRef.current = shownKey;
   });
-  /** The selected rows' ids from the rows in memory, or null when one of them is not there. */
+  /**
+   * The selected rows' ids from the rows in memory, or null when one of them is not there. A row still drawn from before
+   * a refresh does not count: its index may mean another row now, so the ids are asked of the engine instead.
+   */
   const known = useCallback(
     (sel: Selection): number[] | null => {
       if (size(sel) > BLOCK_ROWS * MAX_BLOCKS) return null;
       const ids: number[] = [];
       for (const i of indices(sel)) {
-        const row = rowAt(i);
+        const row = freshRowAt(i);
         if (!row) return null;
         ids.push(row.id);
       }
       return ids;
     },
-    [rowAt],
+    [freshRowAt],
   );
   /**
    * The anchor's row id for a selection whose ids are `ids`: its place among them, or (a ctrl-click that unselected its

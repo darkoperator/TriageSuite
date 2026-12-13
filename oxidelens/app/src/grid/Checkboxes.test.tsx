@@ -197,6 +197,23 @@ describe("checkbox column", () => {
     expect(status()).toMatch(/^3 of [\d,]+ rows · 3 selected ·/);
   });
 
+  it("select_all_after_a_refresh_never_takes_ids_from_rows_still_stale", async () => {
+    // Codex review: after a write the new count can arrive before the re-read pages. Select-all is enabled then, and its
+    // ids must come from the case as it is now, not from the pages drawn from before the write.
+    const { user, caseChanged } = await mount();
+    overrideCommand("grid_counts", async (args) => ({ ...(await mockCall<GridCounts>("grid_counts", args)), rows: 3 }));
+    overrideCommand("grid_page", () => new Promise(() => {}));
+    overrideCommand("grid_row_ids", async () => [9001, 9002, 9003]);
+    caseChanged(1);
+    await waitFor(() => expect(status()).toMatch(/^3 of /));
+    await waitFor(() => expect(selectAllBox()).toBeEnabled());
+    await user.click(selectAllBox());
+    await settle();
+    await user.click(screen.getByRole("button", { name: "Mark Malicious (X)" }));
+    await waitFor(() => expect(rowsOf("mark_set")).toHaveLength(1));
+    expect(rowsOf("mark_set")[0]).toEqual([9001, 9002, 9003]);
+  });
+
   it("changing_the_filter_drops_rows_it_excludes", async () => {
     const { user } = await mount();
     // Three rows to check: two share a Level, the third has another, so filtering in the shared Level excludes it.

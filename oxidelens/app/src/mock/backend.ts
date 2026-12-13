@@ -1147,7 +1147,7 @@ const handlers: Handlers = {
         detail: {
           row_id: a.rowId, standing: "active", current_row: null, relation: rel.info.name, source_id: 1, host: row[hostIx],
           hash: a.rowId.toString(16).padStart(64, "0"), active: true, fields: cells, mark: theCase().marks.get(a.rowId) ?? null,
-          marked_by: theCase().marks.has(a.rowId) ? theCase().records.stored.get(a.rowId)?.by ?? "analyst:analyst01" : null,
+          marked_by: theCase().marks.has(a.rowId) ? rec.derivedMarkedBy(theCase().records, a.rowId) ?? "analyst:analyst01" : null,
           stored_mark: theCase().records.stored.get(a.rowId)?.kind ?? null,
           stored_by: theCase().records.stored.get(a.rowId)?.by ?? null,
           tags: rec.rowTags(theCase().records, a.rowId), notes: rec.notesList(theCase().records, a.rowId, 1000, 0).items,

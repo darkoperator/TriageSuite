@@ -574,6 +574,29 @@ export function derivedMark(r: MockRecords, rowId: number): MarkState | null {
   return stored === "suspicious" ? "suspicious" : null;
 }
 
+/**
+ * Who `derivedMark`'s mark is by, as `ox.row_state` names it: the creator of the lowest-numbered analyst's (or reviewed)
+ * entry the row is evidence on; else the stored flag's holder; else the lowest-numbered agent entry's creator; else the
+ * stored mark's holder. Null for an unmarked row.
+ */
+export function derivedMarkedBy(r: MockRecords, rowId: number): string | null {
+  let analystEntry: StoredEntry | null = null;
+  let agentEntry: StoredEntry | null = null;
+  for (const [entry, held] of r.evidence) {
+    if (!held.some((e) => e.row_id === rowId)) continue;
+    const e = r.entries.get(entry);
+    if (!e) continue;
+    const analysts = !e.agent_added || e.status === "reviewed";
+    if (analysts && (analystEntry === null || e.id < analystEntry.id)) analystEntry = e;
+    if (agentEntry === null || e.id < agentEntry.id) agentEntry = e;
+  }
+  const stored = r.stored.get(rowId) ?? null;
+  if (analystEntry) return analystEntry.created_by;
+  if (stored?.kind === "malicious") return stored.by;
+  if (agentEntry) return agentEntry.created_by;
+  return stored?.by ?? null;
+}
+
 /** The rows that are evidence on `entry`. */
 export const evidenceRows = (r: MockRecords, entry: number): number[] => (r.evidence.get(entry) ?? []).map((e) => e.row_id);
 

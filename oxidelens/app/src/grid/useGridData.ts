@@ -315,6 +315,11 @@ export class GridStore {
     };
   }
 
+  /** The row at `index` only when its block was read since the last `refresh()`: a stale copy is drawn, never acted on. */
+  freshRowAt(index: number): GridRow | null {
+    return this.stale.has(blockOf(index)) ? null : this.rowAt(index);
+  }
+
   /** The text of every loaded cell of `column` (for best fit); nothing while the column is not among the fetched ones. */
   loadedTexts(column: string): string[] {
     const out: string[] = [];
@@ -366,6 +371,8 @@ export interface GridData {
   /** Enabled rules the engine skipped, by index into the rules sent, and why. */
   ruleErrors: Array<[number, string]>;
   rowAt(index: number): GridRow | null;
+  /** `rowAt`, but null for a row whose block is still from before a refresh: what ids an action resolves come from. */
+  freshRowAt(index: number): GridRow | null;
   want(first: number, last: number): void;
   refresh(): void;
   /** See `GridStore.loadedTexts`. */
@@ -406,9 +413,10 @@ export function useGridData({ tabId, state, zone, rules = NO_RULES, enabled, onE
   const beginCopy = useCallback(() => store.beginCopy(), [store]);
   const loadedTexts = useCallback((column: string) => (store.cacheKey === key ? store.loadedTexts(column) : []), [store, key]);
   const rowAt = useCallback((i: number) => (store.cacheKey === key ? store.rowAt(i) : null), [store, key]);
+  const freshRowAt = useCallback((i: number) => (store.cacheKey === key ? store.freshRowAt(i) : null), [store, key]);
   return {
     columns: store.columns, counts: fresh ? store.counts : null, countsStale: fresh && store.countsAreStale(), total: store.totalRows(), zone: store.zone,
-    ruleColumns: fresh ? store.ruleColumns : NO_RULE_COLUMNS, ruleErrors: fresh ? store.ruleErrors : NO_RULE_ERRORS, rowAt, want,
+    ruleColumns: fresh ? store.ruleColumns : NO_RULE_COLUMNS, ruleErrors: fresh ? store.ruleErrors : NO_RULE_ERRORS, rowAt, freshRowAt, want,
     refresh, beginCopy, loadedTexts, revision,
   };
 }

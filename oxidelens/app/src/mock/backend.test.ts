@@ -1218,6 +1218,20 @@ describe("the mock's Mark actions (the spec's table, for an analyst)", () => {
     await mockCall("case_close");
   });
 
+  it("evidence_attributes_the_mark_to_its_entry_and_the_flag_to_its_holder", async () => {
+    // Codex review: as `ox.row_state` has it, a row that is evidence reads `marked_by` from the entry, while the flag
+    // stored under it keeps its own holder in `stored_by`.
+    await open();
+    await mockCall("settings_update", { settings: { ...(await mockCall<{ settings: object }>("settings_get")).settings, analyst: "alice" } });
+    await set([3], "malicious");
+    await mockCall("settings_update", { settings: { ...(await mockCall<{ settings: object }>("settings_get")).settings, analyst: "bob" } });
+    await mockCall<PromoteOutcome[]>("rows_promote", { rows: [3] });
+    expect(await markOf(3)).toMatchObject({
+      mark: "malicious", marked_by: "analyst:bob", stored_mark: "malicious", stored_by: "analyst:alice",
+    });
+    await mockCall("case_close");
+  });
+
   it("u_clears_either_stored_mark", async () => {
     await open();
     await set([3], "malicious");

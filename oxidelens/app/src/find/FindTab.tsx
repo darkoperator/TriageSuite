@@ -26,7 +26,7 @@ import type { MergedView } from "../contract/generated/MergedView";
 import type { Listing } from "../contract/generated/Listing";
 import IocForm from "../records/IocForm";
 import MarkGlyph from "../records/MarkGlyph";
-import { isStale, messageOf, rowRefusals } from "../records/outcomes";
+import { isStale, messageOf, markReport } from "../records/outcomes";
 import { useCaseRead } from "../records/useCaseRead";
 import { useShell } from "../shell/context";
 import { findTitle, type Tab } from "../shell/tabs";
@@ -171,8 +171,11 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       if (!mine()) return;
       const outcomes = await markSet(rows);
       if (!mine()) return;
-      const marked = outcomes.filter((o) => o.done).length;
-      setAction({ of, note: `${plural(marked, "row", "rows")} marked suspicious`, error: rowRefusals(outcomes) });
+      // A row done with a reason was left as it was (another analyst's Malicious flag): not counted, its reason shown.
+      const marked = outcomes.filter((o) => o.done && o.reason === null).length;
+      const { refused, note } = markReport(outcomes);
+      const said = `${plural(marked, "row", "rows")} marked suspicious`;
+      setAction({ of, note: note === null ? said : `${said} · ${note}`, error: refused });
     } catch (e) {
       if (mine() && !isStale(e)) setAction({ of, note: null, error: messageOf(e) });
     } finally {
