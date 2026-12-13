@@ -1,6 +1,6 @@
 // The row detail pane: one row, every field in full. Times are the engine's display text (zone and offset); each value
 // has Filter in / Filter out (chips on the row's own tab) and Copy (the stored text); *Around this row* shows pivot
-// counts and opens a merged tab; then provenance, the raw record, the row's mark (with S, U and M as buttons), its tags
+// counts and opens a merged tab; then provenance, the raw record, the row's mark (with X, S, U and M as buttons), its tags
 // (add, remove), its notes (add, delete) and the live entries it is evidence on.
 //
 // Reads: `row_view` on slot `detail`, `around_totals` on slot `detail:around` and the linked entries (`entries_list`
@@ -24,7 +24,7 @@ import { useShell } from "../shell/context";
 import type { Tab } from "../shell/tabs";
 import { displaySafe, displaySafeMultiline } from "../text";
 import MarkGlyph, { MARK_NAME } from "../records/MarkGlyph";
-import { promotedEntry, promoteRefusals, reportFailure, rowRefusals } from "../records/outcomes";
+import { markNotes, promotedEntry, promoteRefusals, reportFailure, rowRefusals } from "../records/outcomes";
 import PivotButtons, { PIVOT_WINDOWS, windowLabel } from "./PivotButtons";
 import Provenance from "./Provenance";
 import "./detail.css";
@@ -344,8 +344,9 @@ export default function RowDetail({ rowId, onFilter, onShowRow, onShowEntry }: R
           </p>
         )}
         <div className="detail-raw-actions">
-          <button type="button" disabled={writing} onClick={() => void write(async () => rowRefusals(await markSet([rowId])))}>Mark suspicious (S)</button>
-          <button type="button" disabled={writing} onClick={() => void write(async () => rowRefusals(await markClear([rowId])))}>Clear mark (U)</button>
+          <button type="button" disabled={writing} onClick={() => void write(async () => markNotes(await markSet([rowId], "malicious")))}>Mark malicious (X)</button>
+          <button type="button" disabled={writing} onClick={() => void write(async () => markNotes(await markSet([rowId])))}>Mark suspicious (S)</button>
+          <button type="button" disabled={writing} onClick={() => void write(async () => markNotes(await markClear([rowId])))}>Clear mark (U)</button>
           <button type="button" disabled={writing} onClick={() => void promote()}>Make an entry (M)</button>
         </div>
       </section>

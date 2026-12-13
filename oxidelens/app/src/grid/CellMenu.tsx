@@ -1,5 +1,6 @@
-// The right-click menu of a cell. Filter in / Filter out are disabled when the grid hands no handler; entries for later
-// steps' keys are not shown. Escape, an outside press or any choice closes it.
+// The right-click menu of a cell. Filter in / Filter out are disabled when the grid hands no handler. Under a separator,
+// the marks (X, S, U) when the grid hands `onMark`: they act on the selection, which the grid has already made the
+// clicked row when it was outside it. Escape, an outside press or any choice closes it.
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 export interface CellMenuProps {
@@ -11,8 +12,17 @@ export interface CellMenuProps {
   /** Without a handler the entry is disabled. */
   onFilterIn?: () => void;
   onFilterOut?: () => void;
+  /** Runs a mark key on the selection; without it the mark group is not shown. */
+  onMark?: (key: "x" | "s" | "u") => void;
   onClose(): void;
 }
+
+/** The mark group, in the selection bar's order. */
+const MARK_ITEMS: ReadonlyArray<readonly ["x" | "s" | "u", string]> = [
+  ["x", "Mark Malicious (X)"],
+  ["s", "Mark Suspicious (S)"],
+  ["u", "Clear mark (U)"],
+];
 
 export default function CellMenu(p: CellMenuProps): ReactNode {
   const box = useRef<HTMLDivElement>(null);
@@ -53,6 +63,14 @@ export default function CellMenu(p: CellMenuProps): ReactNode {
       <button type="button" role="menuitem" onClick={choose(p.onShowValue)}>Show full value (Space)</button>
       <button type="button" role="menuitem" disabled={!p.onFilterIn} onClick={choose(p.onFilterIn)}>Filter in</button>
       <button type="button" role="menuitem" disabled={!p.onFilterOut} onClick={choose(p.onFilterOut)}>Filter out</button>
+      {p.onMark && (
+        <>
+          <div className="cell-menu-separator" role="separator" />
+          {MARK_ITEMS.map(([key, label]) => (
+            <button key={key} type="button" role="menuitem" onClick={choose(() => p.onMark?.(key))}>{label}</button>
+          ))}
+        </>
+      )}
     </div>
   );
 }

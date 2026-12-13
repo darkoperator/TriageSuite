@@ -14,6 +14,7 @@ type KeyLine = ReadonlyArray<readonly [string, string]>;
 
 /** The row keys of a grid; a merged tab has no cell to take I, F or K from. */
 const ROW_KEYS: KeyLine = [
+  ["X", "malicious"],
   ["S", "suspicious"],
   ["U", "clear mark"],
   ["M", "malicious → timeline"],

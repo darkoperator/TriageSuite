@@ -159,6 +159,59 @@ describe("mark keys", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("x_marks_selected_rows_malicious", async () => {
+    const user = await openShell();
+    await user.click(cellOf(rowOf(0), "Channel"));
+    await user.keyboard("{Shift>}");
+    await user.click(cellOf(rowOf(2), "Channel"));
+    await user.keyboard("{/Shift}");
+    const ids = await idsAt(0, 2);
+    await user.keyboard("x");
+    await waitFor(() => expect(callsOf("mark_set").map((c) => c.args)).toEqual([{ rows: ids, kind: "malicious" }]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Flagged, and on no entry yet: the hollow red square.
+    for (const i of [0, 1, 2]) {
+      await waitFor(() => expect(within(markOf(rowOf(i))).getByRole("img", { name: "malicious, not on Timeline" }).textContent).toBe("□"));
+      expect(rowOf(i)).toHaveAttribute("aria-selected", "true");
+    }
+    // X with Ctrl held is not the key.
+    await user.keyboard("{Control>}x{/Control}");
+    await settle();
+    expect(callsOf("mark_set")).toHaveLength(1);
+  });
+
+  it("a_refused_row_reports_in_the_status_bar", async () => {
+    const user = await openShell();
+    // Row 8 flagged Malicious by another analyst; row 7 is evidence on the analyst's entry E-1.
+    const settings = (await settingsGet()).settings;
+    await act(async () => {
+      await mockCall("settings_update", { settings: { ...settings, analyst: "bob" } });
+      await markSet([8], "malicious");
+      await mockCall("settings_update", { settings });
+    });
+    const seven = await indexOf(7);
+    const eight = await indexOf(8);
+    await user.click(cellOf(rowOf(seven), "Channel"));
+    await user.keyboard("{Control>}");
+    await user.click(cellOf(rowOf(eight), "Channel"));
+    await user.keyboard("{/Control}");
+    // X: the evidence row takes the flag under its entry; the other analyst's flag stays theirs, and says so.
+    await user.keyboard("x");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("already marked Malicious by analyst:bob");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(rowsOf("mark_set").at(-1)!.slice().sort((a, b) => a - b)).toEqual([7, 8]);
+    const view = (rowId: number) => mockCall<{ detail: { mark: string | null; stored_mark: string | null } }>("row_view", { queryId: "t", slot: "t", rowId, zone: "UTC" });
+    expect((await view(7)).detail).toMatchObject({ mark: "malicious", stored_mark: "malicious" });
+    // S on the other analyst's flag: unchanged, with the reason naming who flagged it.
+    await user.click(screen.getByRole("button", { name: "Dismiss error" }));
+    await user.click(cellOf(rowOf(eight), "Channel"));
+    await user.keyboard("s");
+    expect((await screen.findByRole("alert")).textContent).toContain("already marked Malicious by analyst:bob");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((await view(8)).detail.mark).toBe("malicious_flagged");
+  });
+
   it("m_selects_the_new_entry", async () => {
     const user = await openShell();
     const [id] = await idsAt(3, 3);
@@ -504,6 +557,20 @@ describe("row detail", () => {
     expect(within(rightPane()).getByRole("region", { name: "Marks" }).textContent).not.toContain("Also flagged");
   });
 
+  it("row_detail_malicious_button_flags_the_row", async () => {
+    const user = await openShell();
+    // Row 3 is unmarked in the mock.
+    await user.click(cellOf(rowOf(await indexOf(3)), "Channel"));
+    const marks = await within(rightPane()).findByRole("region", { name: "Marks" });
+    await waitFor(() => expect(marks.textContent).toContain("Not marked."));
+    await user.click(within(marks).getByRole("button", { name: "Mark malicious (X)" }));
+    await waitFor(() => expect(callsOf("mark_set").map((c) => c.args)).toEqual([{ rows: [3], kind: "malicious" }]));
+    await waitFor(() => expect(within(rightPane()).getByRole("region", { name: "Marks" }).textContent).toContain("Malicious, not on Timeline"));
+    // Again: already flagged by this analyst, said in the status bar as the engine says it.
+    await user.click(within(within(rightPane()).getByRole("region", { name: "Marks" })).getByRole("button", { name: "Mark malicious (X)" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("already marked Malicious by analyst:analyst01");
+  });
+
   it("row_detail_marks_tags_notes_and_lists_entries", async () => {
     const user = await openShell();
     // Row 5 is Suspicious, tagged "seen" and has a note in the mock.
@@ -765,12 +832,12 @@ describe("fix round 1", () => {
     await user.click(within(left).getByRole("button", { name: /^mock_events/ }));
     await screen.findByRole("tab", { name: /mock_events/, selected: true });
     expect(strip()).toBe(
-      "S suspicious · U clear mark · M malicious → timeline · T tag · N note · A attach · I add as IOC · F find everywhere · K stack column · " +
+      "X malicious · S suspicious · U clear mark · M malicious → timeline · T tag · N note · A attach · I add as IOC · F find everywhere · K stack column · " +
         "Space full value · Enter row detail · Ctrl+C copy · Ctrl+Shift+C copy rows · Ctrl+[ Ctrl+] panes",
     );
     await user.click(within(left).getByRole("button", { name: "Suspicious 3" }));
     await screen.findByRole("tab", { name: /Suspicious rows/, selected: true });
-    expect(strip()).toBe("S suspicious · U clear mark · M malicious → timeline · T tag · N note · A attach · Ctrl+[ Ctrl+] panes");
+    expect(strip()).toBe("X malicious · S suspicious · U clear mark · M malicious → timeline · T tag · N note · A attach · Ctrl+[ Ctrl+] panes");
   });
 
   it("a_lists_the_newest_entries_first", async () => {
@@ -945,7 +1012,7 @@ describe("fix round 2", () => {
     const strip = () => screen.getByLabelText("Keys").textContent;
     fireEvent.contextMenu(header("Channel"));
     await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Group by this column" }));
-    await waitFor(() => expect(strip()).toBe("S suspicious · U clear mark · M malicious → timeline · T tag · N note · A attach · I add as IOC · F find everywhere · K stack column · Ctrl+[ Ctrl+] panes"));
+    await waitFor(() => expect(strip()).toBe("X malicious · S suspicious · U clear mark · M malicious → timeline · T tag · N note · A attach · I add as IOC · F find everywhere · K stack column · Ctrl+[ Ctrl+] panes"));
     // Ungrouped again, the flat grid's keys come back.
     await user.click(screen.getByRole("button", { name: "Remove grouping Channel" }));
     await waitFor(() => expect(strip()).toContain("Space full value · Enter row detail · Ctrl+C copy · Ctrl+Shift+C copy rows"));

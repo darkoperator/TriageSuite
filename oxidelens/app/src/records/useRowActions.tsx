@@ -1,19 +1,20 @@
-// The row keys of a dataset or merged grid: S marks Suspicious, U clears it, M makes a timeline entry per row (and the
-// pane shows it), with no dialog and no confirmation; T tags, N notes, A attaches to an entry and I adds the focused
-// cell's value as an IOC, each through a small dialog. Keys do nothing while a text field has focus, or with Ctrl, Alt
-// or Meta held.
+// The row keys of a dataset or merged grid: X marks Malicious, S marks Suspicious, U clears the stored mark, M makes a
+// timeline entry per row (and the pane shows it), with no dialog and no confirmation; T tags, N notes, A attaches to an
+// entry and I adds the focused cell's value as an IOC, each through a small dialog. The selection bar and the cell menu
+// run the same actions through `run`. Keys do nothing while a text field has focus, or with Ctrl, Alt or Meta held.
 //
 // Every action takes the rows the grid resolved *before* it writes (ruling S10): `RowSource.rows` answers the
 // selection's row ids, a refusal for a selection past 10,000 rows (said in the status bar with no round trip), or null
 // when there is nothing to act on or the view moved on while it was resolving. What the engine refuses is shown in the
-// status bar with its own reason, never in a dialog.
+// status bar with its own reason, never in a dialog: a row refused, and a mark write's row left as it was with a reason
+// (another analyst's flag under S, a row already flagged under X).
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { markClear, markSet, rowsPromote } from "../api";
 import { isTypingTarget } from "../shell/keys";
 import AttachPicker from "./AttachPicker";
 import IocForm from "./IocForm";
 import NoteDialog from "./NoteDialog";
-import { promotedEntry, promoteRefusals, reportFailure, rowRefusals } from "./outcomes";
+import { markNotes, promotedEntry, promoteRefusals, reportFailure } from "./outcomes";
 import TagDialog from "./TagDialog";
 
 /** What a grid gives the keys to act on. */
@@ -32,7 +33,7 @@ type Dialog =
   | { kind: "attach"; rows: number[] }
   | { kind: "ioc"; value: string };
 
-const KEYS = new Set(["s", "u", "m", "t", "n", "a", "i"]);
+const KEYS = new Set(["x", "s", "u", "m", "t", "n", "a", "i"]);
 
 export interface RowActions {
   /** Handles a key the grid got; true when it was a row key (and its default is prevented). */
@@ -84,7 +85,7 @@ export function useRowActions(
             return;
           }
           if (writing.current) return;
-          const write = key === "s" || key === "u" || key === "m";
+          const write = key === "x" || key === "s" || key === "u" || key === "m";
           if (write) writing.current = true;
           try {
             const rows = await src.rows();
@@ -100,7 +101,8 @@ export function useRowActions(
               const entry = promotedEntry(outcomes);
               if (entry !== null && live.current) onEntryRef.current(entry);
             } else {
-              const refused = rowRefusals(await (key === "s" ? markSet(rows) : markClear(rows)));
+              const outcomes = await (key === "x" ? markSet(rows, "malicious") : key === "s" ? markSet(rows) : markClear(rows));
+              const refused = markNotes(outcomes);
               if (refused !== null) report(new Error(refused));
             }
           } finally {

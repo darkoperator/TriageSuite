@@ -30,16 +30,26 @@ export function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** The engine's text for the rows it did not take: the first reason, and how many more there were. Null for none. */
-function describe(reasons: string[]): string | null {
+/** The engine's text for the rows: the first reason, and how many more there were (`what` says of them). Null for none. */
+function describe(reasons: string[], what = "not changed"): string | null {
   if (reasons.length === 0) return null;
   const more = reasons.length - 1;
-  return more === 0 ? reasons[0] : `${reasons[0]} (and ${fmt(more)} more ${more === 1 ? "row" : "rows"} not changed)`;
+  return more === 0 ? reasons[0] : `${reasons[0]} (and ${fmt(more)} more ${more === 1 ? "row" : "rows"} ${what})`;
 }
 
-/** The rows a batch write (S, U, T) did not take. A row already as asked is done and says nothing. */
+/** The rows a batch write (T, attach, Find's S) did not take. A row already as asked is done and says nothing. */
 export const rowRefusals = (outcomes: readonly RowOutcome[]): string | null =>
   describe(outcomes.filter((o) => !o.done).map((o) => o.reason ?? `row ${o.row_id} was not changed`));
+
+/**
+ * What a mark write (X, S, U) has to say: the rows it did not take, and the rows it took or left as they were with a
+ * reason: another analyst's flag under S, a row already flagged under X, a mark cleared from under evidence by U.
+ */
+export const markNotes = (outcomes: readonly RowOutcome[]): string | null =>
+  describe(
+    outcomes.filter((o) => !o.done || o.reason !== null).map((o) => o.reason ?? `row ${o.row_id} was not changed`),
+    "with a reason",
+  );
 
 /** The rows M made no entry for and found none on. */
 export const promoteRefusals = (outcomes: readonly PromoteOutcome[]): string | null =>

@@ -37,6 +37,7 @@ import type { TabBodyProps } from "../shell/slots";
 import AdvancedEditor from "./AdvancedEditor";
 import CellMenu from "./CellMenu";
 import ChipBar from "./ChipBar";
+import SelectionBar from "./SelectionBar";
 import {
   MARK_COLUMN, MAX_CHIPS, cellChip, filterColumns, filterRowChip, filterRowId, groupChips, hash, removeChip, toggleChip, upsertChip,
 } from "./chips";
@@ -733,6 +734,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
     onToggle: () => setSelection(checkedState === "all" || everyRow === null ? emptySelection : everyRow),
   };
 
+  // A right-click outside the selection makes the clicked row the selection first, so the menu's marks act on that row.
   const onCellContextMenu = (e: MouseEvent, index: number, col: number) => {
     e.preventDefault();
     setFocus({ row: index, col });
@@ -1309,21 +1311,25 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
         {exportOpen && <ExportDialog anchor={exportButton} zone={summary.display_zone} onStart={(z) => void runExport(z)} onClose={() => setExportOpen(false)} />}
       </div>
       {notice !== null && <ApplyWarnings notice={notice} onDismiss={() => setNotice(null)} />}
-      <ChipBar
-        search={state.search}
-        onClearSearch={() => void applySearch({ ...state.search, text: "" })}
-        chips={state.chips}
-        columns={[...(allMetas ?? []).map((c) => ({ name: c.name, label: c.name })), { name: MARK_COLUMN, label: "Mark" }]}
-        onToggle={(id) => applyChips((chips) => toggleChip(chips, id))}
-        onRemove={(id) => applyChips((chips) => removeChip(chips, id))}
-        onClear={() => {
-          setClearToken((t) => t + 1);
-          applyChips(() => []);
-        }}
-        onPlus={(column, x, y, opener) => setPanel({ column, x, y, opener })}
-        onAdvanced={() => setAdvancedOpen(true)}
-        onSavePreset={savePreset}
-      />
+      {/* The selection bar overlays the chip bar's row, so the rows never move when it comes or goes. */}
+      <div className="chip-row">
+        <ChipBar
+          search={state.search}
+          onClearSearch={() => void applySearch({ ...state.search, text: "" })}
+          chips={state.chips}
+          columns={[...(allMetas ?? []).map((c) => ({ name: c.name, label: c.name })), { name: MARK_COLUMN, label: "Mark" }]}
+          onToggle={(id) => applyChips((chips) => toggleChip(chips, id))}
+          onRemove={(id) => applyChips((chips) => removeChip(chips, id))}
+          onClear={() => {
+            setClearToken((t) => t + 1);
+            applyChips(() => []);
+          }}
+          onPlus={(column, x, y, opener) => setPanel({ column, x, y, opener })}
+          onAdvanced={() => setAdvancedOpen(true)}
+          onSavePreset={savePreset}
+        />
+        <SelectionBar count={grouped ? 0 : size(selection)} onRun={rowActions.run} onClearSelection={() => setSelection(emptySelection)} />
+      </div>
       {settings.histogram && allMetas !== null && (
         <Histogram
           tabId={tab.id}
@@ -1441,6 +1447,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
           onShowValue={showValue}
           onFilterIn={() => cellFilter("eq")}
           onFilterOut={() => cellFilter("ne")}
+          onMark={rowActions.run}
           onClose={closeMenu}
         />
       )}

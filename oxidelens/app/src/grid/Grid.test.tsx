@@ -730,6 +730,7 @@ describe("grid", () => {
     const menu = await screen.findByRole("menu");
     expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
       "Copy cell", "Copy rows (with headers)", "Show full value (Space)", "Filter in", "Filter out",
+      "Mark Malicious (X)", "Mark Suspicious (S)", "Clear mark (U)",
     ]);
     await user.click(within(menu).getByRole("menuitem", { name: "Copy cell" }));
     await waitFor(() => expect(copy.writeClipboard).toHaveBeenCalled());

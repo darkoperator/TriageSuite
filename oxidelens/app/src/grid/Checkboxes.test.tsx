@@ -194,12 +194,12 @@ describe("checkbox column", () => {
     expect(checked()).toEqual([]);
     expect(selectAllBox().indeterminate).toBe(false);
     expect(selectAllBox().checked).toBe(false);
-    // With nothing selected, S acts on the focused row, which is an index into the new filter's rows: the excluded row
-    // is not among them, so the mark goes to the row now at that index and never to the excluded one.
+    // With nothing selected, X acts on the focused row, which is an index into the new filter's rows: the excluded row
+    // is not among them, so the flag goes to the row now at that index and never to the excluded one.
     const focusedNow = await idsAt(kept[0], kept[0]);
-    await user.keyboard("s");
+    await user.keyboard("x");
     await waitFor(() => expect(rowsOf("mark_set")).toHaveLength(1));
-    expect(rowsOf("mark_set")).toEqual([focusedNow]);
+    expect(callsOf("mark_set").map((c) => c.args)).toEqual([{ rows: focusedNow, kind: "malicious" }]);
     expect(rowsOf("mark_set").flat()).not.toContain(excludedId);
   });
 

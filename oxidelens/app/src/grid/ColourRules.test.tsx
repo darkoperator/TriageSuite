@@ -263,6 +263,9 @@ describe("marks and errors", () => {
     // and the glyph is never given a rule colour
     expect(css).toMatch(/\.grid-row \.cell-mark\s*\{[^}]*background:/);
     expect(css).not.toMatch(/\.mark-suspicious[^{]*\{[^}]*--rule-/);
+    // The stripe is on the row's true left edge: the checkbox cell where there is one, else the mark cell when it leads.
+    expect(css).toMatch(/\.grid-row\.rule-row-orange > \.cell-check, \.grid-row\.rule-row-orange > \.cell-mark:first-child \{ box-shadow: inset 3px/);
+    expect(css).not.toMatch(/\.rule-row-[a-z]+ \.cell-mark \{/);
     expect(css).not.toMatch(/\.rule-row-[a-z]+[^{]*\{[^}]*(?<!-image)\bbackground\s*:/);
   });
 
