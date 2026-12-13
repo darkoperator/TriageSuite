@@ -50,6 +50,7 @@ import GroupBar from "./GroupBar";
 import GroupBody, { keyText } from "./GroupRow";
 import { MAX_GROUP_BY, useGroupTree, type Key } from "./groupTree";
 import GridHeader, { MARK_WIDTH } from "./GridHeader";
+import { CHECK_WIDTH, type SelectAllState } from "./Checkboxes";
 import { initialGridState, nextSort } from "./gridState";
 import HeaderMenu from "./HeaderMenu";
 import Histogram from "./Histogram";
@@ -61,7 +62,8 @@ import { measureText } from "./measure";
 import { BLOCK_ROWS, MAX_BLOCKS, blockOf } from "./blocks";
 import { filterFromChips, newRule, rulesStatus } from "./ruleClasses";
 import {
-  MAX_ACTION_ROWS, MAX_COPY_ROWS, anchorIdOf, contains, emptySelection, fromPositions, indices, selectOnly, selectRange, size, toggle, type Selection,
+  MAX_ACTION_ROWS, MAX_COPY_ROWS, addRange, allState, anchorIdOf, contains, emptySelection, fromPositions, indices, selectAll, selectOnly, selectRange, size,
+  toggle, type Selection,
 } from "./selection";
 import SearchBox from "./SearchBox";
 import { stableKey, useGridData } from "./useGridData";
@@ -347,12 +349,14 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
   const leaves = table.getVisibleLeafColumns();
   const names = leaves.map((c) => c.id);
   const widths = leaves.map((c) => c.getSize());
-  const width = MARK_WIDTH + widths.reduce((a, b) => a + b, 0);
+  // The fixed columns: the checkbox column (the flat list only; a grouped list has no rows to select), then the mark column.
+  const lead = (grouped ? 0 : CHECK_WIDTH) + MARK_WIDTH;
+  const width = lead + widths.reduce((a, b) => a + b, 0);
   // Pages hold the columns in catalog order; the grid draws them in layout order.
   const pageColumns = data.columns;
   const cellIdx = names.map((n) => pageColumns?.findIndex((c) => c.name === n) ?? -1);
   const pinLeft: (number | null)[] = [];
-  let offset = MARK_WIDTH;
+  let offset = lead;
   names.forEach((n, i) => {
     pinLeft.push(resolved?.pinned.has(n) ? offset : null);
     offset += widths[i];
@@ -708,6 +712,25 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
       setSelection(selectOnly(index));
       showDetailAt(index);
     }
+  };
+
+  /** A row's checkbox: toggles its row like Ctrl+click; with Shift it adds the range from the anchor, keeping the rest. */
+  const onCheck = (e: MouseEvent, index: number) => {
+    setFocus((f) => ({ row: index, col: f?.col ?? 0 }));
+    setMenu(null);
+    setSelection((s) => (e.shiftKey ? addRange(s, s.anchor ?? index, index) : toggle(s, index)));
+  };
+  // The header's select-all over the rows the filter matches (`grid_counts`); past `MAX_ACTION_ROWS` it is disabled.
+  const matching = counts?.rows ?? null;
+  const everyRow = matching === null ? null : selectAll(matching);
+  const checkedState = allState(selection, matching ?? 0);
+  const selectAllState: SelectAllState = {
+    state: checkedState,
+    disabled:
+      matching === null ? "Counting the matching rows…"
+      : everyRow === null ? `Filter to ${fmt(MAX_ACTION_ROWS)} rows or fewer to select all (${fmt(matching)} match)`
+      : null,
+    onToggle: () => setSelection(checkedState === "all" || everyRow === null ? emptySelection : everyRow),
   };
 
   const onCellContextMenu = (e: MouseEvent, index: number, col: number) => {
@@ -1345,7 +1368,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
           tabIndex={0}
           aria-label="Rows"
           aria-rowcount={rowCount + 1}
-          aria-colcount={names.length + 1}
+          aria-colcount={names.length + (grouped ? 1 : 2)}
           aria-multiselectable="true"
           className="grid-inner"
           style={{ width }}
@@ -1364,8 +1387,11 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
             onMove={(c, t) => edit((l) => moveColumn(l, c, t))}
             onFilter={(column, x, y) => setPanel({ column, x, y })}
             filtered={filtered}
+            selectAll={grouped ? undefined : selectAllState}
           />
-          <FilterRow names={names} widths={widths} pinLeft={pinLeft} width={width} chips={state.chips} clearToken={clearToken} onText={onFilterRowText} />
+          <FilterRow
+            names={names} widths={widths} pinLeft={pinLeft} width={width} chips={state.chips} clearToken={clearToken} onText={onFilterRowText} check={!grouped}
+          />
           {grouped ? (
             <GroupBody
               virtualizer={virtualizer}
@@ -1401,6 +1427,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
             focus={focus}
             onCellClick={onCellClick}
             onCellContextMenu={onCellContextMenu}
+            onCheck={onCheck}
           />
           )}
         </div>

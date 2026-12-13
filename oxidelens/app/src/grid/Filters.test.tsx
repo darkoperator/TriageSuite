@@ -64,7 +64,7 @@ const settle = (ms = 400) => act(() => new Promise((r) => setTimeout(r, ms)));
 const chipBar = () => screen.getByRole("region", { name: "Filters" });
 const cellText = (row: number, column: string) => {
   const r = dataRows().find((el) => el.getAttribute("data-row-index") === String(row))!;
-  return r.querySelectorAll("[role='gridcell']")[names().indexOf(column) + 1] as HTMLElement;
+  return r.querySelectorAll("[role='gridcell']")[names().indexOf(column) + 2] as HTMLElement; // after the checkbox and mark cells
 };
 const status = () => screen.getByTestId("status").textContent ?? "";
 const valuesArgs = () => callsOf("grid_values").map((c) => c.args as { exceptChips: string[]; contains: string | null; order: string });

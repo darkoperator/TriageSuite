@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { MAX_COPY_ROWS, anchorIdOf, contains, emptySelection, fromPositions, indices, selectOnly, selectRange, size, toggle } from "./selection";
+import {
+  MAX_ACTION_ROWS, MAX_COPY_ROWS, addRange, allState, anchorIdOf, contains, emptySelection, fromPositions, indices, selectAll, selectOnly, selectRange, size,
+  toggle,
+} from "./selection";
 
 describe("selection", () => {
   it("a_range_is_exact_whatever_is_loaded", () => {
@@ -69,5 +72,32 @@ describe("selection", () => {
     expect(anchorIdOf(toggle(split, 5), [12, 13, 16])).toBeNull();
     expect(anchorIdOf({ ...split, anchor: 6 }, [12, 13, 15, 16])).toBe(16);
     expect(anchorIdOf(emptySelection, [])).toBeNull();
+  });
+
+  it("addRange_keeps_earlier_ranges", () => {
+    const sel = addRange(selectOnly(2), 10, 12);
+    expect([...indices(sel)]).toEqual([2, 10, 11, 12]);
+    expect(sel.anchor).toBe(12);
+    expect(sel.ids).toBeNull();
+    // An overlapping or reversed range merges with what is there.
+    expect(addRange(sel, 13, 9).ranges).toEqual([[2, 2], [9, 13]]);
+  });
+
+  it("selectAll_refuses_past_the_cap", () => {
+    expect(MAX_ACTION_ROWS).toBe(10_000);
+    const all = selectAll(10_000);
+    expect(all).not.toBeNull();
+    expect(all!.ranges).toEqual([[0, 9_999]]);
+    expect(size(all!)).toBe(10_000);
+    expect(selectAll(10_001)).toBeNull();
+    expect(selectAll(0)).toEqual(emptySelection);
+  });
+
+  it("allState_reports_none_some_all", () => {
+    expect(allState(emptySelection, 5)).toBe("none");
+    expect(allState(selectOnly(3), 5)).toBe("some");
+    expect(allState(selectAll(5)!, 5)).toBe("all");
+    expect(allState(toggle(selectAll(5)!, 2), 5)).toBe("some");
+    expect(allState(emptySelection, 0)).toBe("none");
   });
 });

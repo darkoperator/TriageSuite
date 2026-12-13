@@ -77,7 +77,8 @@ async function mount(relation: Rel = "mock_hayabusa", saved?: ColourRule[]) {
 
 const dataRows = () => screen.queryAllByRole("row").filter((r) => r.getAttribute("data-row-index") !== null);
 const names = () => screen.getAllByRole("columnheader").filter((h) => h.querySelector(".col-name")).map((h) => h.querySelector(".col-name")!.textContent!);
-const cellOf = (row: HTMLElement, column: string) => row.querySelectorAll<HTMLElement>("[role='gridcell']")[names().indexOf(column) + 1];
+// The checkbox and mark cells come before the relation's columns.
+const cellOf = (row: HTMLElement, column: string) => row.querySelectorAll<HTMLElement>("[role='gridcell']")[names().indexOf(column) + 2];
 const levelOf = (row: HTMLElement) => cellOf(row, "Level").textContent ?? "";
 const rowsWith = (level: string) => dataRows().filter((r) => levelOf(r) === level);
 const lastRules = (): ColourRule[] => (callsOf("grid_page").filter((c) => !/:(validate|search)$/.test(String(c.args!.slot))).at(-1)!.args!.options as PageOptions).rules;
@@ -178,7 +179,7 @@ describe("scope", () => {
     const row = rowsWith("crit")[0];
     expect(row.className).not.toMatch(/rule-/);
     const tinted = [...row.querySelectorAll<HTMLElement>("[role='gridcell']")].filter((c) => /rule-cell-teal/.test(c.className));
-    expect(tinted.map((c) => names()[Number(c.getAttribute("aria-colindex")) - 2]).sort()).toEqual(["Channel", "Level"]);
+    expect(tinted.map((c) => names()[Number(c.getAttribute("aria-colindex")) - 3]).sort()).toEqual(["Channel", "Level"]);
     expect(cellOf(row, "RuleTitle").className).not.toMatch(/rule-/);
     // the mark cell is never tinted
     expect(row.querySelector(".cell-mark")!.className).not.toMatch(/rule-/);

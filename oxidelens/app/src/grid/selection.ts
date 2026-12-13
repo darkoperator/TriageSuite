@@ -76,6 +76,32 @@ export function selectRange(sel: Selection, index: number): Selection {
   return { ranges: [from <= index ? [from, index] : [index, from]], anchor: from, ids: null, anchorId: null };
 }
 
+/**
+ * The range from `anchor` to `to` added to the selection, keeping what was selected: a shift-click on a row's checkbox
+ * (a shift-click on a cell replaces the selection, `selectRange`). The anchor moves to `to`.
+ */
+export function addRange(sel: Selection, anchor: number, to: number): Selection {
+  const range: Range = anchor <= to ? [anchor, to] : [to, anchor];
+  return { ranges: normalise([...sel.ranges, range]), anchor: to, ids: null, anchorId: null };
+}
+
+/**
+ * Every one of `total` matching rows, or null past `MAX_ACTION_ROWS`: select-all never takes a partial set, and no
+ * action could take more.
+ */
+export function selectAll(total: number): Selection | null {
+  if (total > MAX_ACTION_ROWS) return null;
+  if (total <= 0) return emptySelection;
+  return { ranges: [[0, total - 1]], anchor: null, ids: null, anchorId: null };
+}
+
+/** How much of the `total` matching rows the selection holds, for the header checkbox. */
+export function allState(sel: Selection, total: number): "none" | "some" | "all" {
+  const n = size(sel);
+  if (n === 0) return "none";
+  return total > 0 && n >= total ? "all" : "some";
+}
+
 /** The selected row indexes in order. */
 export function* indices(sel: Selection): Generator<number> {
   for (const [a, b] of sel.ranges) for (let i = a; i <= b; i++) yield i;

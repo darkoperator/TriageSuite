@@ -9,6 +9,11 @@
 .hcell:hover { background: var(--raised-2); }
 .hcell-mark { position: sticky; left: 0; z-index: 4; padding: 0; cursor: default; background: var(--raised); }
 .hcell-mark:hover { background: var(--raised); }
+/* The checkbox column (Checkboxes.tsx): fixed left of the mark column, which then sticks at its width (an inline left). */
+.hcell-check { position: sticky; left: 0; z-index: 4; justify-content: center; padding: 0; cursor: default; background: var(--raised); }
+.hcell-check:hover { background: var(--raised); }
+.hcell-check input { margin: 0; cursor: pointer; }
+.hcell-check input:disabled { cursor: not-allowed; }
 .col-name { overflow: hidden; text-overflow: ellipsis; }
 .tz-badge { flex: none; padding: 0 4px; font: var(--cell-font); font-size: 10px; color: var(--muted); border: 1px solid var(--line-faint); border-radius: 3px; }
 .sort-ind { flex: none; margin-left: auto; color: var(--accent-text); font-size: 10px; }
@@ -31,6 +36,9 @@
 .cell-mark { position: sticky; left: 0; z-index: 2; justify-content: center; padding: 0; background: inherit; }
 .grid-row .cell-mark { background: var(--bg); }
 .grid-row.row-odd .cell-mark { background: var(--bg); }
+.cell-check { position: sticky; left: 0; z-index: 2; justify-content: center; padding: 0; background: var(--bg); cursor: pointer; }
+.row-check { box-sizing: border-box; width: 12px; height: 12px; border: 1px solid var(--line-strong); border-radius: 2px; background: var(--bg); }
+.row-check[aria-checked="true"] { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--bg); }
 .mark-suspicious { color: var(--suspicious); }
 .mark-malicious { color: var(--malicious); }
 .mark-agent { color: var(--agent); }
@@ -123,6 +131,7 @@
 .filter-row { position: sticky; top: var(--row-h); z-index: 3; display: flex; height: var(--row-h); background: var(--raised); border-bottom: 1px solid var(--line); }
 .fcell { box-sizing: border-box; flex: none; display: flex; align-items: center; padding: 0 2px; border-right: 1px solid var(--line); overflow: hidden; }
 .fcell-mark { position: sticky; left: 0; z-index: 4; background: var(--raised); }
+.fcell-check { position: sticky; left: 0; z-index: 4; background: var(--raised); }
 .fcell-pinned { position: sticky; z-index: 3; background: var(--raised); box-shadow: 1px 0 0 var(--line-strong); }
 .fbox { box-sizing: border-box; width: 100%; min-width: 0; height: calc(var(--row-h) - 4px); padding: 0 4px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 3px; font: var(--cell-font); }
 .fbox:focus { outline: none; border-color: var(--accent); }

@@ -1,4 +1,4 @@
-// The header row: the fixed mark column, then one cell per visible column. A click, or Enter or Space on a focused header, sorts (ascending, descending, off),
+// The header row: the fixed checkbox column (the flat list only, `Checkboxes.tsx`) and mark column, then one cell per visible column. A click, or Enter or Space on a focused header, sorts (ascending, descending, off),
 // shift-click adds a secondary key. A header drags to a new place, its right edge drags to resize (double-click fits
 // it to its text), a right-click opens the column menu. Pinned columns stick left of the scrolling area. A timestamp
 // column whose zone is not known carries the `?tz` badge.
@@ -6,6 +6,7 @@ import type { Table } from "@tanstack/react-table";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
 import { displaySafe } from "../text";
+import { CHECK_WIDTH, SelectAllHeader, type SelectAllState } from "./Checkboxes";
 import { COLUMN_DRAG } from "./GroupBar";
 
 export const MARK_WIDTH = 28;
@@ -34,10 +35,14 @@ export interface GridHeaderProps {
   onFilter(column: string, x: number, y: number): void;
   /** Columns a filter is applied to (they show their ▾ lit). */
   filtered: ReadonlySet<string>;
+  /** The select-all box, when the checkbox column is shown (the flat list; a grouped list has no rows to select). */
+  selectAll?: SelectAllState;
 }
 
 export default function GridHeader(p: GridHeaderProps): ReactNode {
   const { table, meta, width, pinLeft } = p;
+  // The fixed columns before the relation's: the checkbox column when shown, then the mark column.
+  const fixed = p.selectAll ? 2 : 1;
   const leaves = table.getVisibleLeafColumns();
   const multi = table.getState().sorting.length > 1;
   const dragging = useRef<string | null>(null);
@@ -90,13 +95,14 @@ export default function GridHeader(p: GridHeaderProps): ReactNode {
 
   return (
     <div className="grid-header" role="row" style={{ width }}>
+      {p.selectAll && <SelectAllHeader p={p.selectAll} />}
       <div
         role="columnheader"
-        aria-colindex={1}
+        aria-colindex={fixed}
         aria-label="Mark"
         data-fixed="true"
         className="hcell hcell-mark"
-        style={{ width: MARK_WIDTH }}
+        style={{ width: MARK_WIDTH, left: p.selectAll ? CHECK_WIDTH : undefined }}
       >
         <FilterButton column="_mark" label="Mark" active={p.filtered.has("_mark")} onFilter={p.onFilter} />
       </div>
@@ -107,7 +113,7 @@ export default function GridHeader(p: GridHeaderProps): ReactNode {
           <div
             key={col.id}
             role="columnheader"
-            aria-colindex={i + 2}
+            aria-colindex={i + fixed + 1}
             aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
             className={left === null || left === undefined ? "hcell" : "hcell hcell-pinned"}
             data-pinned={left === null || left === undefined ? undefined : "true"}

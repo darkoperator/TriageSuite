@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Chip } from "../contract/generated/Chip";
 import { displaySafe } from "../text";
 import { filterRowId, filterRowText } from "./chips";
+import { CHECK_WIDTH } from "./Checkboxes";
 import { MARK_WIDTH } from "./GridHeader";
 
 export const FILTER_ROW_MS = 300;
@@ -19,6 +20,8 @@ export interface FilterRowProps {
   clearToken: number;
   /** The box of `column` settled on `text` (empty removes the chip). */
   onText(column: string, text: string): void;
+  /** The checkbox column is shown (the flat list): an empty cell keeps the boxes under their columns. */
+  check: boolean;
 }
 
 export default function FilterRow(p: FilterRowProps): ReactNode {
@@ -84,7 +87,8 @@ export default function FilterRow(p: FilterRowProps): ReactNode {
 
   return (
     <div className="filter-row" role="row" style={{ width: p.width }}>
-      <div role="gridcell" className="fcell fcell-mark" style={{ width: MARK_WIDTH }} />
+      {p.check && <div role="gridcell" className="fcell fcell-check" style={{ width: CHECK_WIDTH }} />}
+      <div role="gridcell" className="fcell fcell-mark" style={{ width: MARK_WIDTH, left: p.check ? CHECK_WIDTH : undefined }} />
       {p.names.map((name, i) => {
         const left = p.pinLeft[i];
         return (

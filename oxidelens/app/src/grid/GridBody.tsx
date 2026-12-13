@@ -7,6 +7,7 @@ import type { ColourRule } from "../contract/generated/ColourRule";
 import type { GridCell } from "../contract/generated/GridCell";
 import { displaySafe } from "../text";
 import MarkGlyph from "../records/MarkGlyph";
+import { CHECK_WIDTH, RowCheck } from "./Checkboxes";
 import { MARK_WIDTH } from "./GridHeader";
 import { cellRuleClass, rowRuleClass } from "./ruleClasses";
 import type { GridRow } from "./useGridData";
@@ -30,6 +31,8 @@ export interface GridBodyProps {
   focus: { row: number; col: number } | null;
   onCellClick(e: MouseEvent, index: number, col: number): void;
   onCellContextMenu(e: MouseEvent, index: number, col: number): void;
+  /** A row's checkbox was clicked (shift held or not). Without it there is no checkbox column (the SQL result grid). */
+  onCheck?(e: MouseEvent, index: number): void;
 }
 
 export function CellText({ cell }: { cell: GridCell }): ReactNode {
@@ -46,6 +49,9 @@ export function CellText({ cell }: { cell: GridCell }): ReactNode {
 }
 
 export default function GridBody(p: GridBodyProps): ReactNode {
+  const { onCheck } = p;
+  // The fixed columns before the relation's: the checkbox column when shown, then the mark column.
+  const fixed = onCheck ? 2 : 1;
   return (
     <div className="grid-body" style={{ height: p.virtualizer.getTotalSize(), width: p.width }}>
       {p.virtualizer.getVirtualItems().map((v) => {
@@ -67,12 +73,13 @@ export default function GridBody(p: GridBodyProps): ReactNode {
             className={classes.filter(Boolean).join(" ")}
             style={{ height: p.rowHeight, transform: `translateY(${v.start}px)`, width: p.width }}
           >
+            {onCheck && <RowCheck checked={isSelected} onCheck={(e) => row && onCheck(e, v.index)} />}
             {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- the grid (Grid.tsx) holds focus and moves the focused cell with the arrow keys; a cell is not a tab stop */}
             <div
               role="gridcell"
-              aria-colindex={1}
+              aria-colindex={fixed}
               className="cell cell-mark"
-              style={{ width: MARK_WIDTH }}
+              style={{ width: MARK_WIDTH, left: onCheck ? CHECK_WIDTH : undefined }}
               onClick={(e) => row && p.onCellClick(e, v.index, p.focus?.col ?? 0)}
             >
               <MarkGlyph mark={row?.mark} />
@@ -86,7 +93,7 @@ export default function GridBody(p: GridBodyProps): ReactNode {
                 <div
                   key={c}
                   role="gridcell"
-                  aria-colindex={c + 2}
+                  aria-colindex={c + fixed + 1}
                   className={[left === null ? "cell" : "cell cell-pinned", tinted?.has(p.colNames[c]) ? cellRuleClass(rule) : ""].filter(Boolean).join(" ")}
                   data-pinned={left === null ? undefined : "true"}
                   data-focused={focused ? "true" : undefined}

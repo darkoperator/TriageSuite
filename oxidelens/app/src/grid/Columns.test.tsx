@@ -251,20 +251,22 @@ describe("columns", () => {
 
   it("pinned_columns_stay_left", async () => {
     await mount();
-    const mark = screen.getAllByRole("columnheader")[0];
+    const [check, mark] = screen.getAllByRole("columnheader");
+    expect(check).toHaveAttribute("data-fixed", "true");
     expect(mark).toHaveAttribute("data-fixed", "true");
+    expect(mark.style.left).toBe("28px"); // the mark column sticks right after the checkbox column
     fireEvent.click(within(await openMenu("Level")).getByRole("menuitem", { name: "Pin left" }));
     expect(names()[0]).toBe("Level");
     expect(header("Level")).toHaveAttribute("data-pinned", "true");
-    expect(header("Level").style.left).toBe("28px"); // right after the mark column
+    expect(header("Level").style.left).toBe("56px"); // right after the checkbox and mark columns
     fireEvent.click(within(await openMenu("Channel")).getByRole("menuitem", { name: "Pin left" }));
     expect(names().slice(0, 2)).toEqual(["Channel", "Level"]); // pinned keep their layout order
     const second = headers()[1];
-    expect(parseInt(second.style.left, 10)).toBe(28 + parseInt(headers()[0].style.width, 10));
-    // The body's cells follow: the pinned column's cell is the first after the mark cell.
+    expect(parseInt(second.style.left, 10)).toBe(56 + parseInt(headers()[0].style.width, 10));
+    // The body's cells follow: the pinned column's cell is the first after the checkbox and mark cells.
     const row = dataRows()[0];
     const cells = within(row).getAllByRole("gridcell");
-    expect(cells[1]).toHaveAttribute("data-pinned", "true");
+    expect(cells[2]).toHaveAttribute("data-pinned", "true");
     fireEvent.click(within(await openMenu("Level")).getByRole("menuitem", { name: "Unpin" }));
     expect(header("Level")).not.toHaveAttribute("data-pinned");
   });

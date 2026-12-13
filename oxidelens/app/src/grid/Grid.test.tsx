@@ -175,12 +175,15 @@ describe("grid", () => {
     await waitFor(() => expect(lastState().sort).toEqual([{ column: first, descending: true }]));
   });
 
-  it("mark_column_is_first_and_fixed", async () => {
+  it("checkbox_and_mark_columns_are_first_and_fixed", async () => {
     await mount();
     const heads = screen.getAllByRole("columnheader");
-    expect(heads).toHaveLength(38); // the mark column and the 37 shown columns (three metadata columns are hidden by default)
+    // the checkbox and mark columns and the 37 shown columns (three metadata columns are hidden by default)
+    expect(heads).toHaveLength(39);
     expect(heads[0]).toHaveAttribute("data-fixed", "true");
-    expect(heads[0]).toHaveAccessibleName("Mark");
+    expect(heads[0]).toHaveAccessibleName("Select");
+    expect(heads[1]).toHaveAttribute("data-fixed", "true");
+    expect(heads[1]).toHaveAccessibleName("Mark");
     expect(within(rowOf(4)).getByLabelText("suspicious")).toBeInTheDocument(); // row id 5 is marked
     expect(within(rowOf(0)).queryByLabelText("suspicious")).toBeNull();
   });

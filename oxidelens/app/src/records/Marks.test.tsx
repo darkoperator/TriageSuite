@@ -66,7 +66,7 @@ const cellOf = (row: HTMLElement, name: string) => {
   if (!c) throw new Error(`no cell ${name}`);
   return c;
 };
-const markOf = (row: HTMLElement) => within(row).getAllByRole("gridcell")[0];
+const markOf = (row: HTMLElement) => row.querySelector<HTMLElement>(".cell-mark")!;
 const lastState = (): GridState => (callsOf("grid_page").at(-1)!.args as { state: GridState }).state;
 const rowsOf = (cmd: string) => callsOf(cmd).map((c) => (c.args as { rows: number[] }).rows);
 /** The row ids the engine gives indexes `from..=to` of the grid's present order. */
