@@ -416,20 +416,30 @@ Every rule is the engine's: the screens send what the analyst asked for and
 show the engine's answer, or its refusal in place (the status bar for a row
 key, the editor for an edit), never in a dialog.
 
-**Marks.** Suspicious amber ● `#f5a524`, Malicious red ■ `#f0565b`, Agent:
-malicious purple ◆ `#a78bfa` (the light theme uses contrast-adjusted shades of
-the same three); nothing else uses these colours or glyphs, and a colour rule
-never hides a mark. The left pane counts each state and opens the worklist of
-its rows across every dataset; a dataset with marked rows shows its name in
-the colour of its most severe mark, with the count beside it.
+**Marks.** Suspicious amber ● `#f5a524`, Malicious red ■ `#f0565b`,
+Malicious: not on Timeline a hollow red □ in the same red, Agent: malicious
+purple ◆ `#a78bfa` (the light theme uses contrast-adjusted shades of the same
+three colours); nothing else uses these colours or glyphs, and a colour rule
+never hides a mark. Malicious (■) is derived: the row is evidence on a live
+entry an analyst made or reviewed. Malicious: not on Timeline (□) is the
+stored Malicious flag X sets: the analyst has called the row Malicious and it
+is on no such entry yet. An analyst's flag outranks an agent's entry, and a
+flag stays under evidence, so detaching the row or deleting its entry leaves
+it □. The Mark filter offers the two as separate ticks, **Malicious: on
+Timeline** and **Malicious: not on Timeline**. The left pane counts each
+state and opens the worklist of its rows across every dataset; the Malicious
+count includes the flagged rows, with a sub-line "n not on Timeline" that
+opens theirs alone. A dataset with marked rows shows its name in the colour
+of its most severe mark, with the count beside it.
 
 **The row keys** on a dataset grid (`records/useRowActions.tsx`), inactive
 while a text field has focus or with Ctrl, Alt or Meta held:
 
 | Key | What it does |
 |---|---|
+| X | Mark the selection Malicious (the stored flag, □ until the row is on an analyst's entry); no dialog, no confirmation |
 | S | Mark the selection Suspicious; no dialog, no confirmation |
-| U | Clear its Suspicious marks; no dialog |
+| U | Clear its stored marks, Suspicious or Malicious; no dialog. A row with nothing stored is left as it is, without a word, unless it is evidence on an analyst's entry: that row is refused, naming the entry to detach it from |
 | M | Make a timeline entry per row, with the row as evidence, and show it in the entry editor; no dialog |
 | T | Tag or untag the selection (a small dialog) |
 | N | A note on the focused row (a small dialog) |
@@ -442,7 +452,34 @@ re-read that follows, the selection is rebuilt from those ids. On a grouped
 grid the keys act on the focused data row, and I is the only cell key; a
 merged tab has the row keys but no I. The key strip lists only the keys live
 on the tab shown. The row detail lists the entries holding the row, each
-labelled "added by agent: <name>" when an agent made it.
+labelled "added by agent: <name>" when an agent made it, and says when a
+Malicious flag sits under the row's evidence. Each change to a mark is in the
+history: `mark_set`, `mark_clear`, `mark_take_over` (an analyst taking over an
+agent's mark) and `mark_change` (X over Suspicious, or S downgrading one's own
+flag).
+
+**Checkboxes and the selection bar.** Dataset grids and merged tabs have a
+fixed checkbox column before the Mark column; it cannot be hidden, sorted or
+filtered. A row's box toggles that row, like Ctrl+click; Shift+click on a box
+adds the range from the anchor and keeps earlier checks (Shift+click on a
+cell still replaces the selection). The boxes read and write the grid's one
+selection. The header box is checked when every matching row is selected,
+indeterminate when some are; a click selects every row the filter matches,
+or, when all are selected, clears the selection. It never selects a partial
+set: past 10,000 matching rows it is disabled, with the tooltip "Filter to
+10,000 rows or fewer to select all (n match)", and it waits, disabled, while
+the counts are being re-read. In a merged tab it is also disabled while the
+list is truncated ("Load every row to select all"), so it never acts on rows
+not yet loaded. With 2 or more rows selected, the selection bar shows the
+count and buttons for Malicious (X), Suspicious (S), Clear (U), Tag… (T),
+Attach… (A) and Clear selection; each runs the same action as its key. The
+bar lies over the chip bar (in a merged tab, over the header row right of
+the checkbox column, so select-all stays in reach), so no row moves when it
+comes or goes. After a mark button, focus goes back to the grid. Esc, in the
+grid or on the bar, clears the selection. On a dataset grid (a merged tab
+has no cell menu), the cell menu ends with a mark group, **Mark Malicious (X)**, **Mark Suspicious (S)** and
+**Clear mark (U)**: on a row in the selection it acts on the selection,
+otherwise the clicked row becomes the selection first.
 
 **Timeline** (`records/TimelineSheet.tsx`): the entries by time, the undated
 ("needs a time") last, as a table or as Host lanes on one time axis;

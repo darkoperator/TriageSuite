@@ -202,7 +202,8 @@ command and limit and needs no case.
 | `notebook export <path>` \| `notebook import <path>` | Write the case's queries to a notebook file, or add a file's queries to the notebook; an import skips what `add` would refuse and lists each with why |
 | `notebook run <key> [--param name=value]... [--timeout S] [--limit N] [--offset N]` | Fill the `[name]` placeholders, then run the query as `query` does. Inside a quoted literal a value goes in with its quotes doubled; elsewhere it must be a decimal number; a placeholder with no value is `invalid` |
 | `mark set --rows 1,2,3` | Mark rows suspicious |
-| `mark clear --rows 1,2,3` | Clear marks |
+| `mark set --rows 1,2,3 --malicious` | Mark rows Malicious: a stored flag, read as `malicious_flagged` until the row is evidence on an analyst's entry. Analyst only: an agent's call answers each row not done, with the reason. Takes no `--reason` (`invalid`) |
+| `mark clear --rows 1,2,3` | Clear the stored mark, Suspicious or Malicious; a row with nothing stored is done with nothing to do, unless it is evidence on an analyst's entry, which names the entry to detach it from |
 | `mark list [--by <actor>] [--limit N] [--offset N]` | List marked rows; `active` says whether each row is still in its relation's view |
 | `tag add --rows 1,2,3 --tag t` | Tag rows |
 | `tag remove --rows 1,2,3 --tag t` | Remove a tag from rows |
@@ -212,7 +213,7 @@ command and limit and needs no case.
 | `note list --row <id> [--limit N] [--offset N]` | A row's notes, with its `standing` and `current_row` as `row` gives them |
 | `column declare <relation> <column> --type TIMESTAMP\|BIGINT\|UBIGINT\|BOOLEAN [--semantics utc\|unknown]` | Type a column (analyst only) |
 | `column primary-time <relation> (<column> \| --none)` | Set or clear the time a relation's timeline runs on (analyst only) |
-| `history [--kind K [--id ID]] [--limit N] [--offset N]` | Every change, newest first; `K` is `source`, `relation`, `row_mark`, `row_tag`, `note`, `case`, `saved_view`, `entry`, `evidence`, `host`, `account`, `ioc` or `link`. `--id` (needs `--kind`) is one target: an entry, host, account or IOC by its number or `E-12` form, an evidence link as `<entry>:<row>` |
+| `history [--kind K [--id ID]] [--limit N] [--offset N]` | Every change, newest first; `K` is `source`, `relation`, `row_mark`, `row_tag`, `note`, `case`, `saved_view`, `entry`, `evidence`, `host`, `account`, `ioc` or `link`. `--id` (needs `--kind`) is one target: an entry, host, account or IOC by its number or `E-12` form, an evidence link as `<entry>:<row>`. A `row_mark` change's action is `mark_set`, `mark_clear`, `mark_take_over` (an analyst's mark replacing an agent's of the same kind) or `mark_change` (one kind replacing the other: X over Suspicious, or S downgrading one's own Malicious) |
 | `entry list [--status S]... [--host H] [--tactic T] [--text T] [--limit N] [--offset N]` | The timeline's live entries, by time with the undated last; `S` is `draft`, `unreviewed` or `reviewed` |
 | `entry show <id> [--limit N] [--offset N]` | One entry and a page of its evidence rows, each `unchanged`, `changed`, `superseded` or `source_removed` |
 | `entry add --title T [--description <text \| @file>] [--time <UTC>] [--tactic T] [--technique T1059,...]` | Write an entry; an agent's is `unreviewed` and `agent_added` |
@@ -287,10 +288,18 @@ records, and its marks are the Suspicious marks it holds; below format 4 it
 has no notebook and no conversion counts; below format 5 it has no batches or
 proposals. A case newer than the build is `needs_upgrade`.
 
-**Marks.** A row is **Suspicious** (`mark set`), **Malicious** when it is
-evidence on a live entry an analyst created or reviewed, or **Agent:
-malicious** when it is evidence only on an agent's unreviewed entries. The
-`_mark` pseudo-column filters on that state.
+**Marks.** A row is **Malicious** when it is evidence on a live entry an
+analyst created or reviewed; **Malicious: not on Timeline**
+(`malicious_flagged`) when it carries a stored Malicious mark (`mark set
+--malicious`, X in the app) and is not on such an entry; **Agent: malicious**
+when it is evidence only on an agent's unreviewed entries and carries no
+stored Malicious; or **Suspicious** (`mark set`), in that order. A row stores
+at most one mark, Suspicious or Malicious, and only an analyst stores
+Malicious. A stored Malicious stays under evidence (attaching a row keeps it,
+where it drops a Suspicious mark), so detaching the row or deleting the entry
+leaves it Malicious: not on Timeline; `mark clear` removes either kind, and
+each change is in the history (`mark_set`, `mark_clear`, `mark_take_over`,
+`mark_change`). The `_mark` pseudo-column filters on that state.
 
 **Entries.** `entry promote` (M in the app) makes one entry per row, timed by
 the row's primary time when it gives a UTC instant (`time_source` `row`), and
