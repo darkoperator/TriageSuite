@@ -1209,3 +1209,24 @@ fn history_records_setting_and_clearing_malicious() {
         .collect();
     assert!(by.iter().all(|b| b == "analyst:tester"), "{by:?}");
 }
+
+#[test]
+fn row_detail_shows_a_flag_under_evidence() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, RCLONE_WS01);
+    changed(&mark_malicious(&mut case, &[row], &analyst()).unwrap()[0]);
+    // Before it is evidence the flag is the derived state too.
+    let flagged = row_detail(&case, row).unwrap();
+    assert_eq!(flagged.mark, Some(MarkState::MaliciousFlagged));
+    assert_eq!(flagged.stored_mark, Some(oxl_engine::MarkKind::Malicious));
+    // On a live entry the derived mark is Malicious, the stored flag stays.
+    promote(&mut case, row, &analyst());
+    let detail = row_detail(&case, row).unwrap();
+    assert_eq!(detail.mark, Some(MarkState::Malicious));
+    assert_eq!(detail.stored_mark, Some(oxl_engine::MarkKind::Malicious));
+    assert_eq!(detail.stored_by.as_deref(), Some("analyst:tester"));
+    // An unmarked row stores nothing.
+    let other = n(&case, SHARE_SRV01);
+    let none = row_detail(&case, other).unwrap();
+    assert_eq!((none.stored_mark, none.stored_by), (None, None));
+}

@@ -6,7 +6,7 @@
 //! removed source opens too, with no fields: its data is gone, but the
 //! mark, tags and notes left on it are what an analyst needs to see.
 
-use super::marks::marks_on;
+use super::marks::{marks_on, MarkKind};
 use super::notes::{notes_on, Note};
 use super::{find_row, no_row, LocatedRow, Standing};
 use crate::case::Case;
@@ -132,6 +132,11 @@ pub struct RowDetail {
     pub fields: Vec<(String, Cell)>,
     pub mark: Option<MarkState>,
     pub marked_by: Option<String>,
+    /// The mark stored in `ox.row_mark`, which `mark` can hide: a flag
+    /// under evidence reads Malicious there, and is still stored here.
+    pub stored_mark: Option<MarkKind>,
+    /// Who set the stored mark.
+    pub stored_by: Option<String>,
     pub tags: Vec<String>,
     /// The notes not deleted, oldest first.
     pub notes: Vec<Note>,
@@ -172,10 +177,15 @@ pub fn row_detail(case: &Case, row_id: i64) -> Result<RowDetail> {
         .query_map(params![row_id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .next()
         .transpose()?;
+    let stored = marks_on(conn, &[row_id], case.format())?.remove(&row_id);
+    let (stored_mark, stored_by) = match stored {
+        Some(m) => (MarkKind::parse(&m.mark), Some(m.marked_by)),
+        None => (None, None),
+    };
     let (mark, marked_by) = match state {
-        Some((mark, _)) if mark == MARK_SUSPICIOUS => marks_on(conn, &[row_id], case.format())?
-            .remove(&row_id)
-            .map_or((None, None), |m| (Some(m.mark), Some(m.marked_by))),
+        Some((mark, _)) if mark == MARK_SUSPICIOUS => stored_by
+            .clone()
+            .map_or((None, None), |by| (Some(mark), Some(by))),
         Some((mark, by)) => (Some(mark), Some(by)),
         None => (None, None),
     };
@@ -207,6 +217,8 @@ pub fn row_detail(case: &Case, row_id: i64) -> Result<RowDetail> {
         fields: data.fields,
         mark: read_mark(mark)?,
         marked_by,
+        stored_mark,
+        stored_by,
         tags,
         notes: notes_on(conn, row_id)?,
         evidence_path: data.evidence_path,

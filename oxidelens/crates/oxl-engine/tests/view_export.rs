@@ -100,6 +100,8 @@ fn export_writes_the_filtered_rows() {
         .into_iter()
         .map(|c| c.name)
         .collect();
+    let mut catalogued = catalogued;
+    catalogued.push("Mark".into());
     assert_eq!(header, catalogued);
     assert_eq!(rows.len(), 3);
     // The grid's default order, the primary time; each time as the CSV the
@@ -130,8 +132,8 @@ fn export_writes_the_filtered_rows() {
     let out2 = d.path().join("narrow.csv");
     export_csv(&case, &narrow, &out2, None, &go()).unwrap();
     let (header, rows) = read(&out2);
-    assert_eq!(header, ["PayloadData1", "TimeCreated"]);
-    assert_eq!(rows[0], ["rclone.exe", "2026-01-05T02:17:02.6450000Z"]);
+    assert_eq!(header, ["PayloadData1", "TimeCreated", "Mark"]);
+    assert_eq!(rows[0], ["rclone.exe", "2026-01-05T02:17:02.6450000Z", ""]);
     assert_eq!(rows.len(), 3);
 
     // Hosts narrow it; the search narrows it in filter mode only.
@@ -402,9 +404,10 @@ fn export_stops_mid_file() {
     // It stopped at the look where the flag was set, and looked at every
     // 10,000 rows until then.
     assert_eq!(looks, (0..=HALF).step_by(10_000).collect::<Vec<_>>());
-    // Eight bytes a row: half the file was on disk when it was held.
+    // Nine bytes a row (seven digits, the empty Mark field's comma, a newline):
+    // half the file was on disk when it was held.
     let held = held.unwrap();
-    assert!(held > 0 && held <= HALF * 8, "{held} bytes when held");
+    assert!(held > 0 && held <= HALF * 9, "{held} bytes when held");
     assert!(!partial(&out).exists());
     assert!(!out.exists());
 }
@@ -468,7 +471,7 @@ fn export_streams_many_chunks_in_order() {
         25_000
     );
     let (header, rows) = read(&out);
-    assert_eq!(header, ["label"]);
+    assert_eq!(header, ["label", "Mark"]);
     let labels: Vec<&str> = rows.iter().map(|r| r[0].as_str()).collect();
     let mut sorted = labels.clone();
     sorted.sort_by_key(|l| l.to_lowercase());
@@ -594,4 +597,34 @@ fn export_replaces_a_link_at_the_path_never_writing_through_it() {
     assert!(matches!(err, EngineError::Refused(_)), "{err}");
     assert_eq!(std::fs::read(&evidence).unwrap(), before);
     assert!(!partial(&into).exists());
+}
+
+#[test]
+fn grid_export_has_a_mark_column() {
+    use oxl_engine::{mark_malicious, mark_suspicious};
+    let (d, mut case) = loaded();
+    let rows: Vec<i64> = (0..3)
+        .map(|k| {
+            case.scalar_i64(&format!(
+                "select _ox_row from {EVENTS} where Channel = 'Sysmon' \
+                 order by TimeCreated limit 1 offset {k}"
+            ))
+            .unwrap()
+        })
+        .collect();
+    mark_malicious(&mut case, &[rows[0]], &analyst()).unwrap();
+    mark_suspicious(&mut case, &[rows[1]], &analyst()).unwrap();
+    let out = d.path().join("marked.csv");
+    export_csv(&case, &state(EVENTS, vec![sysmon()]), &out, None, &go()).unwrap();
+    let (header, records) = read(&out);
+    assert_eq!(header.last().map(String::as_str), Some("Mark"));
+    let m = header.len() - 1;
+    let marks: Vec<&str> = records.iter().map(|r| r[m].as_str()).collect();
+    assert_eq!(marks, ["malicious_flagged", "suspicious", ""]);
+    // Chosen columns keep Mark last.
+    let mut narrow = state(EVENTS, vec![sysmon()]);
+    narrow.columns = Some(vec!["PayloadData1".into()]);
+    let out = d.path().join("narrow-marked.csv");
+    export_csv(&case, &narrow, &out, None, &go()).unwrap();
+    assert_eq!(read(&out).0, ["PayloadData1", "Mark"]);
 }

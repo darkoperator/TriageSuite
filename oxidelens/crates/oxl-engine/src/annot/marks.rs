@@ -86,6 +86,7 @@ impl Mark {
 
 /// The mark an analyst stores on a row: S sets Suspicious, X Malicious.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum MarkKind {
     Suspicious,
@@ -93,6 +94,15 @@ pub enum MarkKind {
 }
 
 impl MarkKind {
+    /// The kind a stored `ox.row_mark.mark` spells; `None` for any other text.
+    pub(crate) fn parse(text: &str) -> Option<MarkKind> {
+        match text {
+            MARK_SUSPICIOUS => Some(MarkKind::Suspicious),
+            MARK_MALICIOUS => Some(MarkKind::Malicious),
+            _ => None,
+        }
+    }
+
     /// The spelling stored in `ox.row_mark.mark`.
     pub(crate) fn as_str(self) -> &'static str {
         match self {

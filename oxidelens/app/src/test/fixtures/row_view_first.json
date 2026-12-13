@@ -116,6 +116,8 @@
     ],
     "mark": null,
     "marked_by": null,
+    "stored_mark": null,
+    "stored_by": null,
     "tags": [],
     "notes": [],
     "evidence_path": "C:\\Windows\\System32\\winevt\\Logs\\Security.evtx",

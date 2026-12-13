@@ -264,6 +264,13 @@ fn write_rows(
         }
         renders.push(typed.is_some());
     }
+    // The row's mark as every reader shows it, last: an empty field for an
+    // unmarked row. A subquery, since `from_sql` must stay the only FROM item.
+    select.push(format!(
+        "(SELECT m.mark FROM {marks} AS m WHERE m.row_id = {ROW_ALIAS}._ox_row \
+         ORDER BY m.\"by\" LIMIT 1)",
+        marks = scope.marks
+    ));
     // Never an empty select list, whatever the columns; never read either.
     let read = select.len();
     select.push(format!("{ROW_ALIAS}._ox_row"));
@@ -275,8 +282,14 @@ fn write_rows(
     );
 
     let mut out = csv::Writer::from_writer(file);
-    out.write_record(scope.columns.iter().map(|c| c.name.as_bytes()))
-        .map_err(csv_error)?;
+    out.write_record(
+        scope
+            .columns
+            .iter()
+            .map(|c| c.name.as_bytes())
+            .chain([b"Mark".as_slice()]),
+    )
+    .map_err(csv_error)?;
 
     let mut stmt = case.conn().prepare(&sql)?;
     // Executed as a stream: each `step` fetches the next chunk, so the rows
@@ -324,6 +337,8 @@ fn write_rows(
                 }
                 .map_err(csv_error)?;
             }
+            out.write_field(cell(at).unwrap_or_default())
+                .map_err(csv_error)?;
             out.write_record(None::<&[u8]>).map_err(csv_error)?;
             rows += 1;
         }
