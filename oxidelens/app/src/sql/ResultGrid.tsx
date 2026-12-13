@@ -1,7 +1,7 @@
 // A SQL result, drawn with the grid's body (`grid/GridBody.tsx`): the same rows, cells and selection look as a dataset
 // tab, read-only. There is no sort, filter or column menu: the result is the query's, in its order. Rows are selected by
 // step 3's rules (`grid/selection.ts`: click, Shift+click, Ctrl+click, ↑ ↓); the keys the grid does not handle itself
-// go to `onKey` (the tab's S, U and M). Every cell is text through `displaySafe` (`CellText`); a column name too.
+// go to `onKey` (the tab's X, S, U and M). Every cell is text through `displaySafe` (`CellText`); a column name too.
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { GridCell } from "../contract/generated/GridCell";

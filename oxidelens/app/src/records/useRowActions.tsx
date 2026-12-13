@@ -6,15 +6,15 @@
 // Every action takes the rows the grid resolved *before* it writes (ruling S10): `RowSource.rows` answers the
 // selection's row ids, a refusal for a selection past 10,000 rows (said in the status bar with no round trip), or null
 // when there is nothing to act on or the view moved on while it was resolving. What the engine refuses is shown in the
-// status bar with its own reason, never in a dialog: a row refused, and a mark write's row left as it was with a reason
-// (another analyst's flag under S, a row already flagged under X).
+// status bar with its own reason, never in a dialog: a row refused as an error, and a mark write's row left as it was
+// with a reason (another analyst's mark) as the status bar's note.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { markClear, markSet, rowsPromote } from "../api";
 import { isTypingTarget } from "../shell/keys";
 import AttachPicker from "./AttachPicker";
 import IocForm from "./IocForm";
 import NoteDialog from "./NoteDialog";
-import { markNotes, promotedEntry, promoteRefusals, reportFailure } from "./outcomes";
+import { promotedEntry, promoteRefusals, reportFailure, showMarkReport } from "./outcomes";
 import TagDialog from "./TagDialog";
 
 /** What a grid gives the keys to act on. */
@@ -46,16 +46,24 @@ export interface RowActions {
 
 export function useRowActions(
   source: RowSource,
-  { report, onEntry, enabled }: { report(e: unknown): void; onEntry(entryId: number): void; enabled: boolean },
+  { report, note, onEntry, enabled }: {
+    report(e: unknown): void;
+    /** The status bar's note, for what a mark write left as it was with a reason; absent, those go to `report`. */
+    note?: (text: string | null) => void;
+    onEntry(entryId: number): void;
+    enabled: boolean;
+  },
 ): RowActions {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   // A hidden tab keeps no dialog open: it would still be there on return, holding rows resolved for a view gone since.
   if (!enabled && dialog !== null) setDialog(null);
   const sourceRef = useRef(source);
   const onEntryRef = useRef(onEntry);
+  const noteRef = useRef(note);
   useEffect(() => {
     sourceRef.current = source;
     onEntryRef.current = onEntry;
+    noteRef.current = note;
   });
   const live = useRef(true);
   useEffect(() => {
@@ -102,8 +110,7 @@ export function useRowActions(
               if (entry !== null && live.current) onEntryRef.current(entry);
             } else {
               const outcomes = await (key === "x" ? markSet(rows, "malicious") : key === "s" ? markSet(rows) : markClear(rows));
-              const refused = markNotes(outcomes);
-              if (refused !== null) report(new Error(refused));
+              showMarkReport(outcomes, report, noteRef.current);
             }
           } finally {
             if (write) writing.current = false;

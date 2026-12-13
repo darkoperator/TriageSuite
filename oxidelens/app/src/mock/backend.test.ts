@@ -1174,8 +1174,11 @@ describe("the mock's Mark actions (the spec's table, for an analyst)", () => {
       { row_id: 3, done: true, reason: null }, { row_id: 5, done: true, reason: null },
     ]);
     for (const row of [3, 5]) expect(await markOf(row)).toMatchObject({ mark: "malicious_flagged", stored_mark: "malicious" });
-    // Already flagged: no change, said so.
-    expect(await set([3], "malicious")).toEqual([{ row_id: 3, done: true, reason: expect.stringMatching(/^already marked Malicious by /) }]);
+    // Already my own flag: no change and nothing to say, as the engine (another analyst's flag is named: below).
+    expect(await set([3], "malicious")).toEqual([{ row_id: 3, done: true, reason: null }]);
+    // My own Suspicious mark asked again: the same quiet no-op.
+    await set([4]);
+    expect(await set([4])).toEqual([{ row_id: 4, done: true, reason: null }]);
     // An analyst's flag outranks an agent's entry.
     expect(await set([12], "malicious")).toEqual([{ row_id: 12, done: true, reason: null }]);
     expect((await markOf(12)).mark).toBe("malicious_flagged");

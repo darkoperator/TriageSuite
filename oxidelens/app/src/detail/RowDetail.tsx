@@ -24,7 +24,7 @@ import { useShell } from "../shell/context";
 import type { Tab } from "../shell/tabs";
 import { displaySafe, displaySafeMultiline } from "../text";
 import MarkGlyph, { MARK_NAME } from "../records/MarkGlyph";
-import { markNotes, promotedEntry, promoteRefusals, reportFailure, rowRefusals } from "../records/outcomes";
+import { promotedEntry, promoteRefusals, reportFailure, rowRefusals, showMarkReport } from "../records/outcomes";
 import PivotButtons, { PIVOT_WINDOWS, windowLabel } from "./PivotButtons";
 import Provenance from "./Provenance";
 import "./detail.css";
@@ -59,7 +59,7 @@ interface AroundRecord {
 }
 
 export default function RowDetail({ rowId, onFilter, onShowRow, onShowEntry }: RowDetailProps): ReactNode {
-  const { summary, change, openScoped, reportError } = useShell();
+  const { summary, change, openScoped, reportError, reportNote } = useShell();
   const zone = summary.display_zone;
   const key = `${rowId}|${zone}|${change.generation}`;
   const about = `${rowId}|${zone}`;
@@ -344,9 +344,15 @@ export default function RowDetail({ rowId, onFilter, onShowRow, onShowEntry }: R
           </p>
         )}
         <div className="detail-raw-actions">
-          <button type="button" disabled={writing} onClick={() => void write(async () => markNotes(await markSet([rowId], "malicious")))}>Mark malicious (X)</button>
-          <button type="button" disabled={writing} onClick={() => void write(async () => markNotes(await markSet([rowId])))}>Mark suspicious (S)</button>
-          <button type="button" disabled={writing} onClick={() => void write(async () => markNotes(await markClear([rowId])))}>Clear mark (U)</button>
+          <button type="button" disabled={writing} onClick={() => void write(async () => showMarkReport(await markSet([rowId], "malicious"), reportError, reportNote))}>
+            Mark malicious (X)
+          </button>
+          <button type="button" disabled={writing} onClick={() => void write(async () => showMarkReport(await markSet([rowId]), reportError, reportNote))}>
+            Mark suspicious (S)
+          </button>
+          <button type="button" disabled={writing} onClick={() => void write(async () => showMarkReport(await markClear([rowId]), reportError, reportNote))}>
+            Clear mark (U)
+          </button>
           <button type="button" disabled={writing} onClick={() => void promote()}>Make an entry (M)</button>
         </div>
       </section>

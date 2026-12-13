@@ -91,6 +91,8 @@ async function openShell(relation = "mock_events") {
 }
 
 const grid = () => screen.getByRole("grid", { name: "Rows" });
+/** The status bar's note (not its error): null when none is shown. */
+const statusNote = () => document.querySelector(".status-note")?.textContent ?? null;
 const rightPane = () => screen.getByRole("complementary", { name: "Row detail" });
 
 /** A grid alone, with a shell context the test holds. */
@@ -195,21 +197,43 @@ describe("mark keys", () => {
     await user.keyboard("{Control>}");
     await user.click(cellOf(rowOf(eight), "Channel"));
     await user.keyboard("{/Control}");
-    // X: the evidence row takes the flag under its entry; the other analyst's flag stays theirs, and says so.
+    // X: the evidence row takes the flag under its entry; the other analyst's flag stays theirs, and the status bar's
+    // note says so. Nothing was refused, so there is no error.
     await user.keyboard("x");
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("already marked Malicious by analyst:bob");
+    await waitFor(() => expect(statusNote()).toContain("already marked Malicious by analyst:bob"));
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(rowsOf("mark_set").at(-1)!.slice().sort((a, b) => a - b)).toEqual([7, 8]);
     const view = (rowId: number) => mockCall<{ detail: { mark: string | null; stored_mark: string | null } }>("row_view", { queryId: "t", slot: "t", rowId, zone: "UTC" });
     expect((await view(7)).detail).toMatchObject({ mark: "malicious", stored_mark: "malicious" });
-    // S on the other analyst's flag: unchanged, with the reason naming who flagged it.
-    await user.click(screen.getByRole("button", { name: "Dismiss error" }));
-    await user.click(cellOf(rowOf(eight), "Channel"));
+    // S on both: the evidence row is refused (an error, naming the entry); the other analyst's flag is unchanged, with
+    // the note naming who flagged it.
     await user.keyboard("s");
-    expect((await screen.findByRole("alert")).textContent).toContain("already marked Malicious by analyst:bob");
+    expect((await screen.findByRole("alert")).textContent).toContain("evidence on entry E-1; detach it there");
+    await waitFor(() => expect(statusNote()).toContain("already marked Malicious by analyst:bob"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect((await view(8)).detail.mark).toBe("malicious_flagged");
+  });
+
+  it("s_again_on_my_own_suspicious_rows_says_nothing", async () => {
+    const user = await openShell();
+    await user.click(cellOf(rowOf(0), "Channel"));
+    await user.keyboard("{Shift>}");
+    await user.click(cellOf(rowOf(1), "Channel"));
+    await user.keyboard("{/Shift}");
+    await user.keyboard("s");
+    await waitFor(() => expect(callsOf("mark_set")).toHaveLength(1));
+    // A wider selection holding those two rows of mine: they are a quiet no-op, the rest are marked.
+    await user.click(cellOf(rowOf(0), "Channel"));
+    await user.keyboard("{Shift>}");
+    await user.click(cellOf(rowOf(3), "Channel"));
+    await user.keyboard("{/Shift}");
+    await user.keyboard("s");
+    await waitFor(() => expect(callsOf("mark_set")).toHaveLength(2));
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusNote()).toBeNull();
+    for (const i of [0, 1, 2, 3]) await waitFor(() => expect(within(markOf(rowOf(i))).getByRole("img", { name: "suspicious" })).toBeInTheDocument());
   });
 
   it("m_selects_the_new_entry", async () => {
@@ -566,9 +590,12 @@ describe("row detail", () => {
     await user.click(within(marks).getByRole("button", { name: "Mark malicious (X)" }));
     await waitFor(() => expect(callsOf("mark_set").map((c) => c.args)).toEqual([{ rows: [3], kind: "malicious" }]));
     await waitFor(() => expect(within(rightPane()).getByRole("region", { name: "Marks" }).textContent).toContain("Malicious, not on Timeline"));
-    // Again: already flagged by this analyst, said in the status bar as the engine says it.
+    // Again: the analyst's own flag asked again is a quiet no-op: no error and no note.
     await user.click(within(within(rightPane()).getByRole("region", { name: "Marks" })).getByRole("button", { name: "Mark malicious (X)" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("already marked Malicious by analyst:analyst01");
+    await waitFor(() => expect(callsOf("mark_set")).toHaveLength(2));
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusNote()).toBeNull();
   });
 
   it("row_detail_marks_tags_notes_and_lists_entries", async () => {

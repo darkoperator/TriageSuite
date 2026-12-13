@@ -45,12 +45,12 @@ const LIMITS = [100, 1000, 10_000] as const;
 const DEFAULT_LIMIT = 1000;
 /** How long the check waits after the last keystroke. */
 const CHECK_DELAY_MS = 400;
-/** Why S, U and M do nothing on a result without a row id. */
+/** Why X, S, U and M do nothing on a result without a row id. */
 const NO_ROW_ID = "marking needs _ox_row in the result";
 /** Why the row actions and the export are off while the rows drawn are from before a change of the case. */
 const STALE_ROWS = "the case changed: wait for the query to answer again";
 /** The keys of the row actions a SQL result takes: the marks and M. */
-const MARK_KEYS = new Set(["s", "u", "m"]);
+const MARK_KEYS = new Set(["x", "s", "u", "m"]);
 const NO_RELATIONS: readonly SchemaRelation[] = [];
 
 /** The selection, and the run it is of: a selection's indexes mean something only in its run's rows. */
@@ -80,7 +80,7 @@ function carried(picked: Picked, drawn: Run | null): Picked {
 }
 
 export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): ReactNode {
-  const { change, settings, reportError, openSql, setRightPane, exportJob, exportRunning, beginExport, endExport, caseEpoch } = useShell();
+  const { change, settings, reportError, reportNote, openSql, setRightPane, exportJob, exportRunning, beginExport, endExport, caseEpoch } = useShell();
   const slot = `tab:${tab.id}:sql`;
   const opening = tab.sql ?? { text: "", params: {}, run: false };
 
@@ -229,7 +229,7 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
     selRef.current = selection;
   });
 
-  // S, U and M on the selected rows' ids (`_ox_row`), resolved before the write so the re-read keeps them selected. While
+  // X, S, U and M on the selected rows' ids (`_ox_row`), resolved before the write so the re-read keeps them selected. While
   // the rows drawn are from before a change of the case they are refused: the ids may name rows that moved (final
   // review I2).
   const rowSource: RowSource = {
@@ -252,7 +252,7 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
     noteRow: () => null,
   };
   const [entry, setEntry] = useState<number | null>(null);
-  const actions = useRowActions(rowSource, { report: reportError, onEntry: setEntry, enabled: active });
+  const actions = useRowActions(rowSource, { report: reportError, note: reportNote, onEntry: setEntry, enabled: active });
   const entryNode = useMemo(
     () =>
       entry === null ? null : (
@@ -472,7 +472,7 @@ export default function SqlTab({ tab, active }: { tab: Tab; active: boolean }): 
                 {drawn.rowIdColumn === null ? (
                   <>marking needs <code>_ox_row</code> in the result</>
                 ) : (
-                  <>S, U and M act on the rows&apos; <code>_ox_row</code></>
+                  <>X, S, U and M act on the rows&apos; <code>_ox_row</code></>
                 )}
                 {drawn.clipped && " · some cells were cut at the engine's cap; Export CSV writes them whole"}
                 {" · times are shown as typed: an instant in UTC (Z), a TIMESTAMP as written, zone unknown (?tz)"}

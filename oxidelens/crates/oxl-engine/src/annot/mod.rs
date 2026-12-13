@@ -69,6 +69,16 @@ impl RowOutcome {
         }
     }
 
+    /// Already as asked, with nothing to say: the caller's own mark of the
+    /// same kind, asked for again.
+    pub(crate) fn already(row_id: i64) -> RowOutcome {
+        RowOutcome {
+            row_id,
+            done: true,
+            reason: None,
+        }
+    }
+
     pub(crate) fn unchanged(row_id: i64, reason: String) -> RowOutcome {
         RowOutcome {
             row_id,

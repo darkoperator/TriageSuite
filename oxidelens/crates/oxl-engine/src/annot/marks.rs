@@ -116,7 +116,8 @@ impl MarkKind {
 /// A Malicious row is not done, the reason naming its entry; nor, for an
 /// agent, an Agent: malicious row. An unmarked row is marked. A row an
 /// agent marked is taken over by an analyst; a row an analyst marked
-/// Suspicious stays theirs, done and unchanged. An analyst's own Malicious
+/// Suspicious stays theirs, done and unchanged (with no reason when the
+/// caller is that analyst, else the reason naming them). An analyst's own Malicious
 /// flag is downgraded to Suspicious; another analyst's stays, done and
 /// unchanged, the reason naming who flagged it. An agent never changes a
 /// marked row: not done, "already marked". A row id
@@ -135,7 +136,8 @@ pub fn mark_suspicious(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<V
 /// An agent may not: every row is not done, with the reason, and nothing is
 /// written. An unknown or inactive row is not done. An unmarked row, a
 /// Suspicious one (whoever marked it) and an Agent: malicious one are
-/// flagged; a row already flagged is done and unchanged, "already marked";
+/// flagged; a row already flagged is done and unchanged, "already marked"
+/// naming who flagged it (no reason when it is the caller's own flag);
 /// a row that is evidence on an analyst's entry is flagged under it, so a
 /// later detach leaves it Malicious. Makes no agent batch. The whole-call
 /// checks are `mark_suspicious`'s.
@@ -329,6 +331,10 @@ impl<'a> MarkBatch<'a> {
             MarkKind::Suspicious => agents || (flagged && existing.marked_by == wanted.marked_by),
         };
         if !rewrite {
+            // The caller's own mark of this kind: a quiet no-op, nothing to report.
+            if existing.mark == wanted.mark && existing.marked_by == wanted.marked_by {
+                return RowOutcome::already(row);
+            }
             let what = if flagged { "Malicious " } else { "" };
             return RowOutcome::unchanged(
                 row,

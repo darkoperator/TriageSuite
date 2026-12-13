@@ -848,17 +848,49 @@ fn x_on_flagged_is_unchanged_already_marked() {
     let row = n(&case, RCLONE_WS01);
     changed(&mark_malicious(&mut case, &[row], &other_analyst()).unwrap()[0]);
     let before = row_mark_history(&case);
-    for actor in [analyst(), other_analyst()] {
-        let out = &mark_malicious(&mut case, &[row], &actor).unwrap()[0];
-        assert!(out.done, "{out:?}");
-        let reason = out.reason.as_deref().unwrap();
-        assert!(
-            reason.contains("already marked") && reason.contains("analyst:other"),
-            "{reason}"
-        );
-    }
+    // Another analyst's X: done, unchanged, naming who flagged it.
+    let out = &mark_malicious(&mut case, &[row], &analyst()).unwrap()[0];
+    assert!(out.done, "{out:?}");
+    let reason = out.reason.as_deref().unwrap();
+    assert!(
+        reason.contains("already marked") && reason.contains("analyst:other"),
+        "{reason}"
+    );
+    // The flagger's own X again: a quiet no-op.
+    let own = &mark_malicious(&mut case, &[row], &other_analyst()).unwrap()[0];
+    assert_eq!((own.done, own.reason.as_deref()), (true, None), "{own:?}");
     assert_eq!(stored(&case, row), pair("malicious", "analyst:other"));
     assert_eq!(row_mark_history(&case), before);
+}
+
+#[test]
+fn my_own_mark_asked_again_is_a_quiet_no_op() {
+    let (_d, mut case) = loaded();
+    let suspicious = n(&case, FAILED_LOGON_WS01);
+    let flagged = n(&case, RCLONE_WS01);
+    changed(&mark_suspicious(&mut case, &[suspicious], &analyst()).unwrap()[0]);
+    changed(&mark_malicious(&mut case, &[flagged], &analyst()).unwrap()[0]);
+    let before = row_mark_history(&case);
+    // S over my own Suspicious mark and X over my own flag: done, no reason, nothing written.
+    for out in [
+        &mark_suspicious(&mut case, &[suspicious], &analyst()).unwrap()[0],
+        &mark_malicious(&mut case, &[flagged], &analyst()).unwrap()[0],
+    ] {
+        assert_eq!((out.done, out.reason.as_deref()), (true, None), "{out:?}");
+    }
+    assert_eq!(
+        stored(&case, suspicious),
+        pair("suspicious", "analyst:tester")
+    );
+    assert_eq!(stored(&case, flagged), pair("malicious", "analyst:tester"));
+    assert_eq!(row_mark_history(&case), before);
+    // Another analyst's Suspicious mark under my S still names them.
+    let out = &mark_suspicious(&mut case, &[suspicious], &other_analyst()).unwrap()[0];
+    assert!(out.done, "{out:?}");
+    assert!(
+        out.reason.as_deref().unwrap().contains("analyst:tester"),
+        "{out:?}"
+    );
 }
 
 #[test]

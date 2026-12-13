@@ -610,6 +610,8 @@ export function markSet(r: MockRecords, rows: Rows, ids: number[], kind: MarkKin
       r.stored.set(row_id, { kind, by });
       return { row_id, done: true, reason: null };
     }
+    // The caller's own mark of this kind asked again: a quiet no-op, as the engine (`MarkBatch::mark`).
+    if (existing.kind === kind && existing.by === by) return { row_id, done: true, reason: null };
     if (kind === "malicious") return { row_id, done: true, reason: `already marked Malicious by ${existing.by}` };
     // S over a stored mark: the analyst's own flag is downgraded; anything else stays its setter's.
     if (existing.kind === "malicious" && existing.by === by) {
@@ -617,7 +619,7 @@ export function markSet(r: MockRecords, rows: Rows, ids: number[], kind: MarkKin
       return { row_id, done: true, reason: null };
     }
     const what = existing.kind === "malicious" ? "Malicious " : "";
-    return { row_id, done: true, reason: existing.by === by && !what ? null : `already marked ${what}by ${existing.by}` };
+    return { row_id, done: true, reason: `already marked ${what}by ${existing.by}` };
   });
 }
 

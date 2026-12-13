@@ -35,6 +35,7 @@ const PANE_KEYS: KeyLine = [["Ctrl+[ Ctrl+]", "panes"]];
 /** A SQL tab's keys (`sql/SqlTab.tsx`): run in the editor, and the marking keys on a result that keeps `_ox_row`. */
 const SQL_KEYS: KeyLine = [
   ["Ctrl+Enter", "run"],
+  ["X", "malicious"],
   ["S", "suspicious"],
   ["U", "clear mark"],
   ["M", "malicious → timeline"],

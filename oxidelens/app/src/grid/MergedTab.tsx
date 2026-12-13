@@ -32,7 +32,7 @@ interface Loaded {
 const obsolete = (e: unknown) => isCmdError(e) && (e.code === "superseded" || e.code === "interrupted" || e.code === "no_case");
 
 export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): ReactNode {
-  const { summary, change, openRow, reportError, setRightPane } = useShell();
+  const { summary, change, openRow, reportError, reportNote, setRightPane } = useShell();
   const source = tab.merged?.source;
   const key = `${summary.display_zone}|${change.generation}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -125,7 +125,7 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
     },
   };
   const [entry, setEntry] = useState<number | null>(null);
-  const actions = useRowActions(rowSource, { report: reportError, onEntry: setEntry, enabled: active });
+  const actions = useRowActions(rowSource, { report: reportError, note: reportNote, onEntry: setEntry, enabled: active });
   // What M made (or A attached to), in the entry editor with the candidates found in its evidence.
   const entryNode = useMemo(
     () => (entry === null ? null : <EntryEditor key={entry} entryId={entry} slot={`tab:${tab.id}:entry`} candidates />),

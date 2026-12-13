@@ -240,6 +240,12 @@ describe("the SQL tab", () => {
     await user.keyboard("u");
     await waitFor(() => expect(callsOf("mark_clear")).toHaveLength(1));
     expect(callsOf("mark_clear")[0].args).toEqual({ rows: [7] });
+    // X flags them Malicious, as on a dataset grid; the footer and the key strip say so.
+    await user.keyboard("x");
+    await waitFor(() => expect(callsOf("mark_set")).toHaveLength(2));
+    expect(callsOf("mark_set")[1].args).toEqual({ rows: [7], kind: "malicious" });
+    expect(resultFooter()).toHaveTextContent("X, S, U and M act on the rows' _ox_row");
+    expect(screen.getByLabelText("Keys")).toHaveTextContent("Ctrl+Enter run · X malicious · S suspicious");
   });
 
   it("marking_without_a_row_id_says_why", async () => {
@@ -251,6 +257,7 @@ describe("the SQL tab", () => {
     expect(resultFooter()).toHaveTextContent("marking needs _ox_row in the result");
     await user.click(within(dataRows()[0]).getAllByRole("gridcell")[1]);
     await user.keyboard("s");
+    await user.keyboard("x");
     await user.keyboard("m");
     await settle();
     expect(callsOf("mark_set")).toHaveLength(0);

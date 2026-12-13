@@ -156,11 +156,13 @@
 .chip-note { color: var(--muted); }
 /* The chip bar's row also holds the selection bar, laid over it while rows are selected: the grid below never moves. */
 .chip-row { position: relative; flex: none; }
-.selection-bar { position: absolute; inset: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 8px; background: var(--raised); border-bottom: 1px solid var(--line); font: var(--ui-font); overflow: hidden; }
-.selection-bar button { display: inline-flex; align-items: center; gap: 4px; background: none; border: 1px solid var(--line-strong); border-radius: 4px; padding: 1px 8px; color: var(--text-2); cursor: pointer; font: inherit; white-space: nowrap; }
+.selection-bar { position: absolute; inset: 0; z-index: 5; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; padding: 0 8px; background: var(--raised); border-bottom: 1px solid var(--line); font: var(--ui-font); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.selection-bar button { flex: none; display: inline-flex; align-items: center; gap: 4px; background: none; border: 1px solid var(--line-strong); border-radius: 4px; padding: 1px 8px; color: var(--text-2); cursor: pointer; font: inherit; white-space: nowrap; }
 .selection-bar button:hover { background: var(--accent-soft); }
-.selection-bar button.selection-clear { margin-left: auto; border-color: transparent; }
-.selection-count { margin-right: 6px; color: var(--text); font-weight: 600; white-space: nowrap; }
+/* On a narrow window the bar scrolls sideways; the count and Clear selection hold its two ends, so both stay in view. */
+.selection-bar button.selection-clear { position: sticky; right: 0; z-index: 1; margin-left: auto; background: var(--raised); border-color: transparent; }
+.selection-bar button.selection-clear:hover { background: var(--accent-soft); }
+.selection-count { position: sticky; left: 0; z-index: 1; flex: none; padding-right: 6px; background: var(--raised); color: var(--text); font-weight: 600; white-space: nowrap; }
 .preset-form { position: fixed; z-index: 21; display: flex; flex-wrap: wrap; gap: 6px; width: 320px; padding: 8px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-pop); font: var(--ui-font); }
 .preset-form input { flex: 1; min-width: 0; }
 .column-picker { max-height: min(420px, 70vh); overflow: auto; }

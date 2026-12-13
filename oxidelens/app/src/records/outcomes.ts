@@ -42,14 +42,24 @@ export const rowRefusals = (outcomes: readonly RowOutcome[]): string | null =>
   describe(outcomes.filter((o) => !o.done).map((o) => o.reason ?? `row ${o.row_id} was not changed`));
 
 /**
- * What a mark write (X, S, U) has to say: the rows it did not take, and the rows it took or left as they were with a
- * reason: another analyst's flag under S, a row already flagged under X, a mark cleared from under evidence by U.
+ * What a mark write (X, S, U) has to say: `refused`, the rows it did not take (an error); `note`, the rows it took or
+ * left as they were with a reason (another analyst's mark, a mark cleared from under evidence by U), for the status
+ * bar's note. The caller's own mark asked again is done with no reason (the engine's quiet no-op) and says nothing.
  */
-export const markNotes = (outcomes: readonly RowOutcome[]): string | null =>
-  describe(
-    outcomes.filter((o) => !o.done || o.reason !== null).map((o) => o.reason ?? `row ${o.row_id} was not changed`),
-    "with a reason",
-  );
+export const markReport = (outcomes: readonly RowOutcome[]): { refused: string | null; note: string | null } => ({
+  refused: rowRefusals(outcomes),
+  note: describe(outcomes.flatMap((o) => (o.done && o.reason !== null ? [o.reason] : [])), "with a note"),
+});
+
+/** Shows a mark write's report: refusals as an error, notes through `note` (as an error where there is none). */
+export function showMarkReport(
+  outcomes: readonly RowOutcome[], report: (e: unknown) => void, note: ((text: string | null) => void) | undefined,
+): void {
+  const { refused, note: text } = markReport(outcomes);
+  if (refused !== null) report(new Error(refused));
+  if (note) note(text);
+  else if (text !== null) report(new Error(text));
+}
 
 /** The rows M made no entry for and found none on. */
 export const promoteRefusals = (outcomes: readonly PromoteOutcome[]): string | null =>

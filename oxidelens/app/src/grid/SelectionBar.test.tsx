@@ -104,8 +104,10 @@ describe("selection bar", () => {
     expect(status()).toMatch(/· 0 selected ·/);
   });
 
-  it("the_bar_alone_draws_nothing_for_no_rows", () => {
+  it("the_bar_alone_draws_nothing_for_fewer_than_two_rows", () => {
     const { rerender } = render(<SelectionBar count={0} onRun={() => {}} onClearSelection={() => {}} />);
+    expect(bar()).toBeNull();
+    rerender(<SelectionBar count={1} onRun={() => {}} onClearSelection={() => {}} />);
     expect(bar()).toBeNull();
     rerender(<SelectionBar count={12_345} onRun={() => {}} onClearSelection={() => {}} />);
     expect(within(bar()!).getByText("12,345 selected")).toBeInTheDocument();
@@ -137,8 +139,59 @@ describe("selection bar", () => {
   it("the_bar_tag_and_attach_open_their_dialogs", async () => {
     const { user } = await mount();
     await user.click(checkOf(0));
+    await user.click(checkOf(1));
     await user.click(within(bar()!).getByRole("button", { name: "Tag…" }));
+    const tag = await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(tag).not.toBeInTheDocument());
+    await user.click(within(bar()!).getByRole("button", { name: "Attach…" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(callsOf("entries_list").length).toBeGreaterThan(0); // the attach picker lists the entries to attach to
+  });
+
+  it("a_single_click_shows_no_bar", async () => {
+    const { user } = await mount();
+    // A plain click selects one row: ordinary browsing, so the chip bar stays in view.
+    await user.click(cellOf(2, "Level"));
+    expect(status()).toMatch(/· 1 selected ·/);
+    expect(bar()).toBeNull();
+    expect(screen.getByRole("region", { name: "Filters" }).closest("[inert]")).toBeNull();
+    // A second row (Ctrl+click) is a batch: the bar comes.
+    await user.keyboard("{Control>}");
+    await user.click(cellOf(4, "Level"));
+    await user.keyboard("{/Control}");
+    expect(within(bar()!).getByText("2 selected")).toBeInTheDocument();
+  });
+
+  it("esc_in_the_grid_clears_the_selection", async () => {
+    const { user } = await mount();
+    for (const i of [0, 1, 2]) await user.click(checkOf(i));
+    expect(bar()).not.toBeNull();
+    screen.getByRole("grid", { name: "Rows" }).focus();
+    await user.keyboard("{Escape}");
+    expect(checked()).toEqual([]);
+    expect(bar()).toBeNull();
+    expect(status()).toMatch(/· 0 selected ·/);
+    // Esc in a text field (the filter row) is the field's: the selection stays.
+    for (const i of [0, 1]) await user.click(checkOf(i));
+    const field = screen.getAllByRole("textbox").find((t) => t.closest("[role='grid']") !== null)!;
+    field.focus();
+    await user.keyboard("{Escape}");
+    expect(checked()).toEqual([0, 1]);
+  });
+
+  it("the_chips_are_inert_under_the_bar", async () => {
+    const { user } = await mount();
+    const chips = () => screen.getByRole("region", { name: "Filters" });
+    expect(chips().closest("[inert]")).toBeNull();
+    await user.click(checkOf(0));
+    await user.click(checkOf(1));
+    expect(bar()).not.toBeNull();
+    // Covered, the chip bar's controls are out of the tab order and out of reach.
+    expect(chips().closest("[inert]")).not.toBeNull();
+    expect(bar()!.closest("[inert]")).toBeNull();
+    await user.click(within(bar()!).getByRole("button", { name: "Clear selection" }));
+    expect(chips().closest("[inert]")).toBeNull();
   });
 
   it("the_bar_does_not_move_the_rows", async () => {
@@ -147,12 +200,17 @@ describe("selection bar", () => {
     const flowBefore = [...scroll.parentElement!.children].indexOf(scroll);
     const firstBefore = rowOf(0).style.transform;
     await user.click(checkOf(0));
+    await user.click(checkOf(1));
     expect(bar()).not.toBeNull();
     // The bar sits in the chip bar's row, overlaying it, and takes no place in the grid's column of its own.
     const row = bar()!.parentElement!;
     expect(within(row).getByRole("region", { name: "Filters" })).toBeInTheDocument();
     expect([...scroll.parentElement!.children].indexOf(scroll)).toBe(flowBefore);
     expect(rowOf(0).style.transform).toBe(firstBefore);
+    // jsdom does no layout, so the DOM checks above cannot see a shift: these CSS assertions are the real check. The
+    // chip row is the bar's positioning box and the bar is out of flow over it, so the grid keeps its place. It never
+    // wraps to grow taller: it scrolls sideways instead.
+    expect(gridCss).toMatch(/\.selection-bar\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto/);
     expect(gridCss).toMatch(/\.chip-row\s*\{[^}]*position:\s*relative/);
     expect(gridCss).toMatch(/\.selection-bar\s*\{[^}]*position:\s*absolute/);
   });

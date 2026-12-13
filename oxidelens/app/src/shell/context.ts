@@ -97,6 +97,11 @@ export interface ShellContext {
   /** Shows a command error (code and message) in the status bar. */
   reportError(e: unknown): void;
   /**
+   * Shows a note in the status bar, not as an error: what a write did that the analyst should know (a mark left as
+   * another analyst set it). `null` takes the note down. Absent, a caller reports the note as an error instead.
+   */
+  reportNote?(text: string | null): void;
+  /**
    * The values every grid highlights (ruling Q10): this window's list, at most `MAX_HIGHLIGHTS`, not saved. A grid sends
    * them as its state's `highlight`, and the engine flags the cells that contain one (`GridCell.hl`).
    */

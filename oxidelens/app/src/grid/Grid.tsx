@@ -37,7 +37,7 @@ import type { TabBodyProps } from "../shell/slots";
 import AdvancedEditor from "./AdvancedEditor";
 import CellMenu from "./CellMenu";
 import ChipBar from "./ChipBar";
-import SelectionBar from "./SelectionBar";
+import { SelectionRow } from "./SelectionBar";
 import {
   MARK_COLUMN, MAX_CHIPS, cellChip, filterColumns, filterRowChip, filterRowId, groupChips, hash, removeChip, toggleChip, upsertChip,
 } from "./chips";
@@ -103,7 +103,7 @@ interface Focus {
 
 export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyProps): ReactNode {
   const {
-    summary, settings, change, setGridStatus, setGrouped, reportError, saveLayout, saveColourRules, openScoped, setHistogram, setRightPane, pendingRow, clearPendingRow,
+    summary, settings, change, setGridStatus, setGrouped, reportError, reportNote, saveLayout, saveColourRules, openScoped, setHistogram, setRightPane, pendingRow, clearPendingRow,
     pendingApply, clearPendingApply, exportJob, exportRunning, beginExport, endExport, highlight = NO_HIGHLIGHT, openFind, openStack,
   } = useShell();
   const relation = tab.relation ?? "";
@@ -1016,7 +1016,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
       return session.alive() ? (text ?? "") : null;
     },
   };
-  const rowActions = useRowActions(rowSource, { report: reportError, onEntry: editEntry, enabled: active });
+  const rowActions = useRowActions(rowSource, { report: reportError, note: reportNote, onEntry: editEntry, enabled: active });
 
   /** F: a Find tab for the focused cell's whole value, exact (a cut cell's whole text is read first). */
   const findFocused = () => {
@@ -1101,6 +1101,14 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
         if (focus && t.tagName !== "BUTTON") {
           e.preventDefault();
           showDetailAt(focus.row);
+        }
+        break;
+      // Esc empties the selection (a text field, a menu or a dialog has its own Esc and never reaches here).
+      case "Escape":
+        if (size(selection) > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          setSelection(emptySelection);
         }
         break;
       case "ArrowDown": e.preventDefault(); moveFocus(1, 0); break;
@@ -1312,7 +1320,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
       </div>
       {notice !== null && <ApplyWarnings notice={notice} onDismiss={() => setNotice(null)} />}
       {/* The selection bar overlays the chip bar's row, so the rows never move when it comes or goes. */}
-      <div className="chip-row">
+      <SelectionRow count={grouped ? 0 : size(selection)} onRun={rowActions.run} onClearSelection={() => setSelection(emptySelection)}>
         <ChipBar
           search={state.search}
           onClearSearch={() => void applySearch({ ...state.search, text: "" })}
@@ -1328,8 +1336,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
           onAdvanced={() => setAdvancedOpen(true)}
           onSavePreset={savePreset}
         />
-        <SelectionBar count={grouped ? 0 : size(selection)} onRun={rowActions.run} onClearSelection={() => setSelection(emptySelection)} />
-      </div>
+      </SelectionRow>
       {settings.histogram && allMetas !== null && (
         <Histogram
           tabId={tab.id}
