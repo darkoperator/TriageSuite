@@ -1,20 +1,26 @@
-//! Suspicious marks, and the marks listing.
+//! Stored marks (Suspicious and Malicious), and the marks listing.
 //!
-//! A row carries at most one Suspicious mark, and the engine keeps it so:
+//! A row carries at most one stored mark, and the engine keeps it so:
 //! `ox.row_mark` has no uniqueness constraint (supersession repoints
 //! `row_id`), so a mark is inserted only where none exists, a take-over
 //! rewrites the one there, and rebinding never moves a mark onto a row that
 //! already has one.
 //!
 //! An agent's mark is provisional: an analyst marking the row takes it
-//! over, and an agent clears only a mark it set itself.
+//! over, and an agent clears only a mark it set itself. An agent never
+//! stores `malicious`.
 //!
 //! A row that is evidence on an analyst's live entry is Malicious, derived
-//! from the timeline (ruling S2): S and U leave it, naming the entry to
-//! detach it from. A row that is evidence only on an agent's unreviewed
-//! entries is Agent: malicious: an agent may not mark it (it is marked), and
-//! U on it without a Suspicious mark names the entry. Everything that shows
-//! a mark reads `ox.row_state` (`record::marks_relation`).
+//! from the timeline (ruling S2): S leaves it, naming the entry to detach it
+//! from; X stores a flag under it, so a later detach leaves it Malicious; U
+//! removes that flag and names the entry, or with nothing stored is refused.
+//! A row that is evidence only on an agent's unreviewed entries is Agent:
+//! malicious: an agent may not mark it (it is marked), and U on it without
+//! a stored mark names the entry. An analyst's stored `malicious` outranks
+//! the agent's entry: the row reads Malicious (flagged), and every decision
+//! here treats it as that mark and not as the entry's. Everything that shows
+//! a mark reads `ox.row_state` (`record::marks_relation`); the decisions
+//! here follow the spec's "Mark actions" table and agree with that view.
 
 use super::history::{record_all, Change};
 use super::{
@@ -25,7 +31,7 @@ use crate::actor::Actor;
 use crate::case::Case;
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
-use crate::query::{check_offset, read_mark, MarkState};
+use crate::query::{check_offset, read_mark, MarkState, MARK_MALICIOUS, MARK_SUSPICIOUS};
 use crate::record::{detach_there, has_records, holders, marks_relation, Holder, RECORD_FORMAT};
 use crate::review::REVIEW_FORMAT;
 use crate::time::now_iso;
@@ -78,11 +84,32 @@ impl Mark {
     }
 }
 
+/// The mark an analyst stores on a row: S sets Suspicious, X Malicious.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkKind {
+    Suspicious,
+    Malicious,
+}
+
+impl MarkKind {
+    /// The spelling stored in `ox.row_mark.mark`.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            MarkKind::Suspicious => MARK_SUSPICIOUS,
+            MarkKind::Malicious => MARK_MALICIOUS,
+        }
+    }
+}
+
 /// Mark each of `rows` suspicious. An unknown or inactive row is not done.
 /// A Malicious row is not done, the reason naming its entry; nor, for an
-/// agent, an Agent: malicious row. An unmarked row is marked. A row an agent marked is taken over by an
-/// analyst; a row an analyst marked stays theirs, done and unchanged. An
-/// agent never changes a marked row: not done, "already marked". A row id
+/// agent, an Agent: malicious row. An unmarked row is marked. A row an
+/// agent marked is taken over by an analyst; a row an analyst marked
+/// Suspicious stays theirs, done and unchanged. An analyst's own Malicious
+/// flag is downgraded to Suspicious; another analyst's stays, done and
+/// unchanged, the reason naming who flagged it. An agent never changes a
+/// marked row: not done, "already marked". A row id
 /// given more than once is one row, with one outcome, at its first place.
 /// `Invalid` for an empty list; `Refused` for an agent passing more than
 /// `AGENT_ROWS_PER_CALL` distinct rows.
@@ -93,21 +120,53 @@ pub fn mark_suspicious(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<V
     crate::review::mark_set_with_reason(case, rows, None, actor)
 }
 
-/// Mark each of `rows` (already through `check_batch`) suspicious in the
-/// caller's transaction, stamped `at`, as `mark_suspicious` decides each.
+/// X: mark each of `rows` Malicious, a stored flag that reads
+/// `malicious_flagged` until the row is evidence on an analyst's entry.
+/// An agent may not: every row is not done, with the reason, and nothing is
+/// written. An unknown or inactive row is not done. An unmarked row, a
+/// Suspicious one (whoever marked it) and an Agent: malicious one are
+/// flagged; a row already flagged is done and unchanged, "already marked";
+/// a row that is evidence on an analyst's entry is flagged under it, so a
+/// later detach leaves it Malicious. Makes no agent batch. The whole-call
+/// checks are `mark_suspicious`'s.
+pub fn mark_malicious(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<RowOutcome>> {
+    let rows = &check_batch(rows, actor)?;
+    let at = now_iso();
+    let format = case.format();
+    let tx = case.conn_mut().transaction()?;
+    let out = mark_rows(
+        &tx,
+        rows,
+        MarkKind::Malicious,
+        actor,
+        &at,
+        format,
+        |_, _| Ok(None),
+    )?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// Mark each of `rows` (already through `check_batch`) `kind` in the
+/// caller's transaction, stamped `at`, as `mark_suspicious` or
+/// `mark_malicious` decides each.
 /// Once every row is decided and before anything is written,
 /// `open_batch(conn, set)` is told how many marks the call sets and returns
 /// the agent batch they carry, if any: the marks set are written with its
 /// id. `format` is the case's: a case below format 5 has no batches.
+// Each input is distinct and needed: the kind joins the six the Suspicious
+// path already took, and a struct of them would only rename the arguments.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn mark_rows(
     conn: &Connection,
     rows: &[i64],
+    kind: MarkKind,
     actor: &Actor,
     at: &str,
     format: u32,
     open_batch: impl FnOnce(&Connection, u64) -> Result<Option<i64>>,
 ) -> Result<Vec<RowOutcome>> {
-    let mut batch = MarkBatch::new(conn, rows, actor, at, format)?;
+    let mut batch = MarkBatch::new(conn, rows, kind, actor, at, format)?;
     let out = rows.iter().map(|&row| batch.mark(row)).collect();
     let set = u64::try_from(batch.inserts.len()).unwrap_or(u64::MAX);
     let batch_id = open_batch(conn, set)?;
@@ -115,22 +174,31 @@ pub(crate) fn mark_rows(
     Ok(out)
 }
 
-/// Clear the Suspicious mark on each of `rows`. An analyst clears any; an
-/// agent only one it set. A Malicious row is not done, the reason naming
-/// its entry; nor is a row with no Suspicious mark (an Agent: malicious one
-/// names its entry). A row out of the view
-/// may still be cleared: the mark it carries was left behind there. The
-/// whole-call checks are `mark_suspicious`'s.
-pub fn clear_suspicious(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<RowOutcome>> {
+/// U: clear the stored mark, Suspicious or Malicious, on each of `rows`. An
+/// analyst clears any; an agent only one it set. A row that is evidence on
+/// an analyst's entry keeps reading Malicious: a mark stored under it is
+/// cleared, done, the reason saying so and naming the entry to detach it
+/// from; with none stored it is not done, the reason naming the entry. A
+/// row with no stored mark is not done (an Agent: malicious one names its
+/// entry). A row out of the view may still be cleared: the mark it carries
+/// was left behind there. The whole-call checks are `mark_suspicious`'s.
+pub fn clear_mark(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<RowOutcome>> {
     let rows = &check_batch(rows, actor)?;
     let at = now_iso();
     let format = case.format();
     let tx = case.conn_mut().transaction()?;
-    let mut batch = MarkBatch::new(&tx, rows, actor, &at, format)?;
+    // The kind is unused by a clear, which removes either.
+    let mut batch = MarkBatch::new(&tx, rows, MarkKind::Suspicious, actor, &at, format)?;
     let out = rows.iter().map(|&row| batch.clear(row)).collect();
     batch.write(None)?;
     tx.commit()?;
     Ok(out)
+}
+
+/// `clear_mark`, under the name it had while a Suspicious mark was the only
+/// one stored.
+pub fn clear_suspicious(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<RowOutcome>> {
+    clear_mark(case, rows, actor)
 }
 
 /// One call's mark change over its rows, each named once. It reads what it
@@ -138,17 +206,21 @@ pub fn clear_suspicious(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<
 /// change at the end a few statements at a time.
 struct MarkBatch<'a> {
     conn: &'a Connection,
+    /// What `mark` stores.
+    kind: MarkKind,
     actor: &'a Actor,
     at: &'a str,
     /// The case has `ox.row_mark.batch_id` (format 5).
     batches: bool,
     located: HashMap<i64, LocatedRow>,
-    /// The entry each row that is evidence takes its derived mark from.
+    /// The entry each row that is evidence is on, by evidence alone
+    /// (`holders`); `holder` weighs it against the stored mark.
     held: HashMap<i64, Holder>,
     /// The mark on each row, as the batch has left it so far.
     marked: HashMap<i64, Mark>,
     inserts: Vec<(i64, Mark)>,
-    take_overs: Vec<(i64, Mark)>,
+    /// Marks rewritten in place: a take-over, a downgrade or a replacement.
+    rewrites: Vec<(i64, Mark)>,
     clears: Vec<i64>,
     history: Vec<Change<'static>>,
 }
@@ -159,12 +231,14 @@ impl<'a> MarkBatch<'a> {
     fn new(
         conn: &'a Connection,
         rows: &[i64],
+        kind: MarkKind,
         actor: &'a Actor,
         at: &'a str,
         format: u32,
     ) -> Result<Self> {
         Ok(MarkBatch {
             conn,
+            kind,
             actor,
             at,
             batches: format >= REVIEW_FORMAT,
@@ -176,21 +250,42 @@ impl<'a> MarkBatch<'a> {
             },
             marked: marks_on(conn, rows, format)?,
             inserts: Vec::new(),
-            take_overs: Vec::new(),
+            rewrites: Vec::new(),
             clears: Vec::new(),
             history: Vec::new(),
         })
     }
 
+    /// The entry that gives `row` its mark, as `ox.row_state` decides it
+    /// from what the batch has left so far: an analyst's entry always; an
+    /// agent's only while no `malicious` is stored, which outranks it.
+    fn holder(&self, row: i64) -> Option<&Holder> {
+        match self.held.get(&row) {
+            Some(Holder::Agents(_))
+                if self
+                    .marked
+                    .get(&row)
+                    .is_some_and(|m| m.mark == MARK_MALICIOUS) =>
+            {
+                None
+            }
+            held => held,
+        }
+    }
+
     fn mark(&mut self, row: i64) -> RowOutcome {
+        if self.kind == MarkKind::Malicious && self.actor.is_agent() {
+            return RowOutcome::refused(row, "an agent may not mark a row Malicious".to_string());
+        }
         if let Some(reason) = unwritable(&self.located, row) {
             return RowOutcome::refused(row, reason);
         }
-        match self.held.get(&row) {
-            Some(Holder::Analysts(entry)) => {
+        match (self.kind, self.holder(row)) {
+            // X stores its flag under the analyst's evidence.
+            (MarkKind::Suspicious, Some(Holder::Analysts(entry))) => {
                 return RowOutcome::refused(row, detach_there(*entry));
             }
-            Some(Holder::Agents(entry)) if self.actor.is_agent() => {
+            (_, Some(Holder::Agents(entry))) if self.actor.is_agent() => {
                 return RowOutcome::refused(
                     row,
                     format!("already marked Agent: malicious as evidence on entry E-{entry}"),
@@ -199,7 +294,7 @@ impl<'a> MarkBatch<'a> {
             _ => {}
         }
         let wanted = Mark {
-            mark: MarkState::Suspicious.as_str().to_string(),
+            mark: self.kind.as_str().to_string(),
             marked_by: self.actor.label(),
             marked_at: self.at.to_string(),
             batch_id: None,
@@ -211,32 +306,45 @@ impl<'a> MarkBatch<'a> {
             self.marked.insert(row, wanted);
             return RowOutcome::changed(row);
         };
-        let already = format!("already marked by {}", existing.marked_by);
+        let flagged = existing.mark == MARK_MALICIOUS;
         if self.actor.is_agent() {
-            return RowOutcome::refused(row, already);
+            return RowOutcome::refused(row, format!("already marked by {}", existing.marked_by));
         }
-        if Actor::parse(&existing.marked_by).is_ok_and(|owner| owner.is_agent()) {
-            self.history.push(change(
+        let agents = Actor::parse(&existing.marked_by).is_ok_and(|owner| owner.is_agent());
+        let rewrite = match self.kind {
+            // X replaces a Suspicious mark, whoever set it.
+            MarkKind::Malicious => !flagged,
+            // S takes over an agent's mark and downgrades the analyst's own
+            // flag; another analyst's mark stays theirs.
+            MarkKind::Suspicious => agents || (flagged && existing.marked_by == wanted.marked_by),
+        };
+        if !rewrite {
+            let what = if flagged { "Malicious " } else { "" };
+            return RowOutcome::unchanged(
                 row,
-                "mark_take_over",
-                Some(&existing),
-                Some(&wanted),
-            ));
-            self.take_overs.push((row, wanted.clone()));
-            self.marked.insert(row, wanted);
-            return RowOutcome::changed(row);
+                format!("already marked {what}by {}", existing.marked_by),
+            );
         }
-        // Marked by an analyst, this one or another: it is already what was asked.
-        RowOutcome::unchanged(row, already)
+        let action = if existing.mark == wanted.mark {
+            "mark_take_over"
+        } else {
+            "mark_change"
+        };
+        self.history
+            .push(change(row, action, Some(&existing), Some(&wanted)));
+        self.rewrites.push((row, wanted.clone()));
+        self.marked.insert(row, wanted);
+        RowOutcome::changed(row)
     }
 
     fn clear(&mut self, row: i64) -> RowOutcome {
-        let held = self.held.get(&row);
-        if let Some(Holder::Analysts(entry)) = held {
-            return RowOutcome::refused(row, detach_there(*entry));
-        }
+        // The analyst's entry the row reads Malicious from, if any.
+        let evidence = match self.holder(row) {
+            Some(Holder::Analysts(entry)) => Some(*entry),
+            _ => None,
+        };
         let Some(existing) = self.marked.get(&row).cloned() else {
-            let reason = if let Some(holder) = held {
+            let reason = if let Some(holder) = self.holder(row) {
                 detach_there(holder.entry())
             } else if self.located.contains_key(&row) {
                 format!("row {row} is not marked")
@@ -246,24 +354,35 @@ impl<'a> MarkBatch<'a> {
             return RowOutcome::refused(row, reason);
         };
         if self.actor.is_agent() && existing.marked_by != self.actor.label() {
-            return RowOutcome::refused(
-                row,
-                format!(
+            let reason = match evidence {
+                Some(entry) => detach_there(entry),
+                _ => format!(
                     "marked by {}; only {} can clear it",
                     existing.marked_by,
                     who_may_undo(&existing.marked_by)
                 ),
-            );
+            };
+            return RowOutcome::refused(row, reason);
         }
         self.history
             .push(change(row, "mark_clear", Some(&existing), None));
         self.clears.push(row);
         self.marked.remove(&row);
-        RowOutcome::changed(row)
+        match evidence {
+            Some(entry) => RowOutcome::changed_with(
+                row,
+                format!(
+                    "cleared the {} mark stored under it; still Malicious as {}",
+                    existing.mark,
+                    detach_there(entry)
+                ),
+            ),
+            None => RowOutcome::changed(row),
+        }
     }
 
     /// Write every change the batch decided, and its history. The marks it
-    /// sets carry `batch_id`; one it takes over leaves its batch, as an
+    /// sets carry `batch_id`; one it rewrites leaves its batch, as an
     /// analyst's mark has none.
     fn write(mut self, batch_id: Option<i64>) -> Result<()> {
         if let Some(batch) = batch_id {
@@ -304,7 +423,7 @@ impl<'a> MarkBatch<'a> {
                 })
                 .collect()
         };
-        // A take-over makes the mark the analyst's, which has no batch.
+        // A rewrite makes the mark the analyst's, which has no batch.
         let leave_batch = if batches { ", batch_id = NULL" } else { "" };
         write_rows(
             conn,
@@ -315,7 +434,7 @@ impl<'a> MarkBatch<'a> {
                  WHERE m.row_id = v.row_id"
             ),
             "(CAST(? AS BIGINT), CAST(? AS VARCHAR), CAST(? AS VARCHAR), CAST(? AS VARCHAR))",
-            &values(&self.take_overs, false),
+            &values(&self.rewrites, false),
         )?;
         if batches {
             write_rows(
@@ -340,9 +459,11 @@ impl<'a> MarkBatch<'a> {
 /// Clear, in the caller's transaction, the Suspicious mark on each of
 /// `rows` that `actor` may clear: an analyst any, an agent only its own.
 /// A mark the actor may not clear stays, under whatever higher mark the
-/// row has; a row with no mark is left. Returns the history of each clear
+/// row has; a row with no mark is left, and so is a stored `malicious`,
+/// which a later detach falls back to. Returns the history of each clear
 /// for the caller to record with the rest of its batch. M goes through
-/// here, so promoting a row clears its mark by the rule U follows.
+/// here, so promoting a row clears its Suspicious mark by the rule U
+/// follows.
 /// `format` is the case's, as `marks_on` takes it.
 pub(crate) fn clear_where_allowed(
     conn: &Connection,
@@ -353,13 +474,14 @@ pub(crate) fn clear_where_allowed(
     let label = actor.label();
     let mut marked: Vec<(i64, Mark)> = marks_on(conn, rows, format)?
         .into_iter()
+        .filter(|(_, mark)| mark.mark == MARK_SUSPICIOUS)
         .filter(|(_, mark)| !actor.is_agent() || mark.marked_by == label)
         .collect();
     marked.sort_by_key(|(row, _)| *row);
     let cleared: Vec<i64> = marked.iter().map(|(row, _)| *row).collect();
     per_id_chunk(
         conn,
-        "DELETE FROM ox.row_mark WHERE row_id IN {ids}",
+        "DELETE FROM ox.row_mark WHERE row_id IN {ids} AND mark = 'suspicious'",
         &[],
         &cleared,
     )?;
@@ -372,7 +494,7 @@ pub(crate) fn clear_where_allowed(
 /// Clear, in the caller's transaction, every mark of agent batch `batch`
 /// that `owner` (the batch's agent, as a label) still holds: one an
 /// analyst took over has left the batch, and one the agent cleared is gone.
-/// Returns the history of each clear, by row, as `clear_suspicious` writes
+/// Returns the history of each clear, by row, as `clear_mark` writes
 /// it, for the caller to record with the rest of its change.
 pub(crate) fn clear_batch(
     conn: &Connection,
@@ -444,14 +566,15 @@ pub(super) fn marks_on(conn: &Connection, rows: &[i64], format: u32) -> Result<H
     Ok(out)
 }
 
-/// When the mark on the listed row `s` was set: its Suspicious mark's
-/// time, or, for a derived mark, when its giver (`s."by"`) first attached
-/// the row to a live entry. Below format 3 there are no entries.
+/// When the mark on the listed row `s` was set: its stored mark's time
+/// (Suspicious, or Malicious not on the Timeline), or, for a derived mark,
+/// when its giver (`s."by"`) first attached the row to a live entry. Below
+/// format 3 there are no entries.
 fn marked_at_sql(records: bool) -> &'static str {
     if records {
         "COALESCE(\
            (SELECT min(m.marked_at) FROM ox.row_mark AS m \
-            WHERE m.row_id = s.row_id AND s.mark = 'suspicious'), \
+            WHERE m.row_id = s.row_id AND s.mark IN ('suspicious', 'malicious_flagged')), \
            (SELECT min(v.attached_at) FROM ox.evidence AS v \
             JOIN ox.entry AS e ON e.id = v.entry_id \
             WHERE v.row_id = s.row_id AND NOT e.deleted AND e.created_by = s.\"by\"), '')"

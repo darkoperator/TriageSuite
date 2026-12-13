@@ -9,8 +9,10 @@
 //! Every query that reads a mark (a page, the `_mark` filter, a group key, the Values tab, the
 //! histogram's and a stack's marked counts, the merged list, the counts,
 //! the marks listing, the row detail) reads it through `marks_relation`, so
-//! they cannot disagree. Writers read who holds a row through `holders`,
-//! which decides it as the view does.
+//! they cannot disagree. Writers read which entry a row is evidence on
+//! through `holders`, which looks at evidence alone; a writer that decides
+//! by the row's mark weighs that against the stored mark as the view does,
+//! where a stored `malicious` outranks an agent's entry (`annot::marks`).
 
 use super::has_records;
 use crate::annot::{bind_ids, IDS_PER_STATEMENT};

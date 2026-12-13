@@ -28,10 +28,10 @@ pub mod view;
 
 pub use actor::Actor;
 pub use annot::{
-    add_note, add_tag, clear_suspicious, delete_note, history, mark_counts, mark_suspicious, marks,
-    notes, remove_tag, row_detail, row_place, tags, HistoryRow, MarkCounts, MarkedRow, Note,
-    RelationMarks, RowDetail, RowOutcome, RowPlace, RowStanding, TagInfo, AGENT_ROWS_PER_CALL,
-    AGENT_TAG_PREFIX, MAX_NOTE, MAX_TAG,
+    add_note, add_tag, clear_mark, clear_suspicious, delete_note, history, mark_counts,
+    mark_malicious, mark_suspicious, marks, notes, remove_tag, row_detail, row_place, tags,
+    HistoryRow, MarkCounts, MarkKind, MarkedRow, Note, RelationMarks, RowDetail, RowOutcome,
+    RowPlace, RowStanding, TagInfo, AGENT_ROWS_PER_CALL, AGENT_TAG_PREFIX, MAX_NOTE, MAX_TAG,
 };
 pub use attention::{attention, CheckRun, CheckState, Finding, FindingOpen, Severity};
 #[cfg(feature = "test-support")]

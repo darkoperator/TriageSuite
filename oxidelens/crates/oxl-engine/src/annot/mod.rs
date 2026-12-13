@@ -1,4 +1,4 @@
-//! The analyst's and the agent's writes beside the rows: suspicious marks,
+//! The analyst's and the agent's writes beside the rows: stored marks,
 //! tags and notes, the append-only history every change writes, and the row
 //! detail view that gathers them.
 //!
@@ -23,7 +23,9 @@ pub use counts::{mark_counts, MarkCounts, RelationMarks};
 pub use history::{history, HistoryRow};
 pub(crate) use history::{record, record_all, Change};
 pub(crate) use marks::{clear_batch, clear_where_allowed, mark_rows};
-pub use marks::{clear_suspicious, mark_suspicious, marks, MarkedRow};
+pub use marks::{
+    clear_mark, clear_suspicious, mark_malicious, mark_suspicious, marks, MarkKind, MarkedRow,
+};
 pub use notes::{add_note, delete_note, notes, Note, MAX_NOTE};
 pub use row::{row_detail, row_place, RowDetail, RowPlace, RowStanding};
 pub use tags::{add_tag, remove_tag, tags, TagInfo, AGENT_TAG_PREFIX, MAX_TAG};
@@ -55,6 +57,15 @@ impl RowOutcome {
             row_id,
             done: true,
             reason: None,
+        }
+    }
+
+    /// Changed, with something the caller should know about it.
+    pub(crate) fn changed_with(row_id: i64, reason: String) -> RowOutcome {
+        RowOutcome {
+            row_id,
+            done: true,
+            reason: Some(reason),
         }
     }
 

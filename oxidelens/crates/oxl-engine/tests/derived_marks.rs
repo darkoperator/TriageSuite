@@ -3,18 +3,21 @@
 //! keep off a row that is evidence; the counts carry every state and each
 //! relation's share; the worklist lists every marked row across relations.
 //! A stored `malicious` mark (format 6) reads `malicious_flagged` unless the
-//! row is evidence on an analyst's live entry; until the write path exists,
-//! these tests store it by SQL.
+//! row is evidence on an analyst's live entry. X stores it (`mark_malicious`),
+//! S downgrades only one's own, and U (`clear_mark`) clears either stored
+//! mark, each as the spec's "Mark actions" table decides; the reader tests
+//! store it by SQL.
 
 mod common;
 
 use common::{agent, analyst, loaded, n};
 use oxl_engine::Outcome;
 use oxl_engine::{
-    clear_suspicious, count, delete_entry, detach_row, groups, histogram, load_run, mark_counts,
-    mark_suspicious, marks, merged_rows, page, page_view, parse_filter, promote_rows, relations,
-    row_detail, set_entry_status, values, Actor, Case, EntryStatus, GridQuery, GridState,
-    MarkState, MergedSource, PageOptions, ValueOrder,
+    clear_mark, clear_suspicious, count, delete_entry, detach_row, groups, histogram, history,
+    load_run, mark_counts, mark_malicious, mark_suspicious, marks, merged_rows, page, page_view,
+    parse_filter, promote_rows, relations, row_detail, set_entry_status, values, Actor, Case,
+    EntryStatus, GridQuery, GridState, MarkState, MergedSource, PageOptions, RowOutcome,
+    ValueOrder,
 };
 use std::collections::BTreeMap;
 
@@ -613,8 +616,8 @@ fn an_analysts_s_on_an_agent_malicious_row_is_kept_under_it() {
 }
 
 /// Store a `malicious` mark on each of `rows`, set by the test's analyst, by
-/// SQL on the closed case file (there is no write path for it yet), and
-/// open the case again.
+/// SQL on the closed case file, and open the case again: the reader tests
+/// keep off the write path they would otherwise depend on.
 fn flagged(case: Case, rows: &[i64]) -> Case {
     let path = case.path().to_path_buf();
     drop(case);
@@ -734,4 +737,475 @@ fn counts_split_flagged_from_on_timeline() {
             .collect::<Vec<_>>(),
         [(EVENTS, 1, 1)]
     );
+}
+
+/// Another analyst than the test's own.
+fn other_analyst() -> Actor {
+    Actor::Analyst("other".into())
+}
+
+/// The mark `ox.row_mark` stores for `row`, and who set it; `None` for none.
+fn stored(case: &Case, row: i64) -> Option<(String, String)> {
+    let path = format!("select count(*) from ox.row_mark where row_id = {row}");
+    match n(case, &path) {
+        0 => None,
+        1 => {
+            let text = |column: &str| {
+                case.scalar_text(&format!(
+                    "select {column} from ox.row_mark where row_id = {row}"
+                ))
+                .unwrap()
+                .unwrap()
+            };
+            Some((text("mark"), text("marked_by")))
+        }
+        many => panic!("row {row} carries {many} marks"),
+    }
+}
+
+fn pair(mark: &str, by: &str) -> Option<(String, String)> {
+    Some((mark.to_string(), by.to_string()))
+}
+
+fn state(case: &Case, row: i64) -> Option<MarkState> {
+    row_detail(case, row).unwrap().mark
+}
+
+/// The `ox.history` rows about `row`'s mark, oldest first, as
+/// `(action, before's mark, after's mark)`.
+fn mark_history(case: &Case, row: i64) -> Vec<(String, Option<String>, Option<String>)> {
+    let mark_of = |json: &Option<serde_json::Value>| {
+        json.as_ref()
+            .map(|j| j["mark"].as_str().unwrap().to_string())
+    };
+    let mut rows: Vec<_> = history(case, Some("row_mark"), Some(&row.to_string()), 1000, 0)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|h| (h.id, h.action, mark_of(&h.before), mark_of(&h.after)))
+        .collect();
+    rows.sort_by_key(|(id, ..)| *id);
+    rows.into_iter().map(|(_, a, b, c)| (a, b, c)).collect()
+}
+
+fn row_mark_history(case: &Case) -> i64 {
+    n(
+        case,
+        "select count(*) from ox.history where target_kind = 'row_mark'",
+    )
+}
+
+fn changed(out: &RowOutcome) {
+    assert!(out.done && out.reason.is_none(), "{out:?}");
+}
+
+#[test]
+fn x_on_unmarked_stores_malicious() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, RCLONE_WS01);
+    changed(&mark_malicious(&mut case, &[row], &analyst()).unwrap()[0]);
+    assert_eq!(stored(&case, row), pair("malicious", "analyst:tester"));
+    assert_eq!(state(&case, row), Some(MarkState::MaliciousFlagged));
+    // The marks listing gives when it was set.
+    let listed = marks(&case, None, 10, 0).unwrap().items;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].mark, MarkState::MaliciousFlagged);
+    assert!(!listed[0].marked_at.is_empty(), "{listed:?}");
+}
+
+#[test]
+fn x_on_suspicious_replaces_it() {
+    let (_d, mut case) = loaded();
+    let mine = n(&case, RCLONE_WS01);
+    let agents = n(&case, FAILED_LOGON_WS01);
+    let others = n(&case, SHARE_SRV01);
+    assert!(mark_suspicious(&mut case, &[mine], &analyst()).unwrap()[0].done);
+    assert!(mark_suspicious(&mut case, &[agents], &agent()).unwrap()[0].done);
+    assert!(mark_suspicious(&mut case, &[others], &other_analyst()).unwrap()[0].done);
+    for out in mark_malicious(&mut case, &[mine, agents, others], &analyst()).unwrap() {
+        changed(&out);
+        assert_eq!(
+            stored(&case, out.row_id),
+            pair("malicious", "analyst:tester")
+        );
+        assert_eq!(state(&case, out.row_id), Some(MarkState::MaliciousFlagged));
+    }
+    // A take-over leaves the agent's batch.
+    assert_eq!(
+        n(
+            &case,
+            &format!(
+                "select count(*) from ox.row_mark where row_id = {agents} and batch_id is null"
+            )
+        ),
+        1
+    );
+}
+
+#[test]
+fn x_on_flagged_is_unchanged_already_marked() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, RCLONE_WS01);
+    changed(&mark_malicious(&mut case, &[row], &other_analyst()).unwrap()[0]);
+    let before = row_mark_history(&case);
+    for actor in [analyst(), other_analyst()] {
+        let out = &mark_malicious(&mut case, &[row], &actor).unwrap()[0];
+        assert!(out.done, "{out:?}");
+        let reason = out.reason.as_deref().unwrap();
+        assert!(
+            reason.contains("already marked") && reason.contains("analyst:other"),
+            "{reason}"
+        );
+    }
+    assert_eq!(stored(&case, row), pair("malicious", "analyst:other"));
+    assert_eq!(row_mark_history(&case), before);
+}
+
+#[test]
+fn x_on_evidence_stores_the_flag_under_it() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, RCLONE_WS01);
+    let entry = promote(&mut case, row, &analyst());
+    changed(&mark_malicious(&mut case, &[row], &analyst()).unwrap()[0]);
+    assert_eq!(stored(&case, row), pair("malicious", "analyst:tester"));
+    assert_eq!(state(&case, row), Some(MarkState::Malicious));
+    delete_entry(&mut case, entry, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    assert_eq!(state(&case, row), Some(MarkState::MaliciousFlagged));
+}
+
+#[test]
+fn x_on_agent_malicious_shows_flagged() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, SHARE_SRV01);
+    promote(&mut case, row, &agent());
+    assert_eq!(state(&case, row), Some(MarkState::AgentMalicious));
+    changed(&mark_malicious(&mut case, &[row], &analyst()).unwrap()[0]);
+    let detail = row_detail(&case, row).unwrap();
+    assert_eq!(detail.mark, Some(MarkState::MaliciousFlagged));
+    assert_eq!(detail.marked_by.as_deref(), Some("analyst:tester"));
+    // The agent's S finds it marked by the analyst, as the view shows it.
+    let refused = &mark_suspicious(&mut case, &[row], &agent()).unwrap()[0];
+    assert!(!refused.done, "{refused:?}");
+    assert!(
+        refused
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("analyst:tester"),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn an_agent_may_not_store_malicious() {
+    let (_d, mut case) = loaded();
+    let unmarked = n(&case, RCLONE_WS01);
+    let own = n(&case, FAILED_LOGON_WS01);
+    assert!(mark_suspicious(&mut case, &[own], &agent()).unwrap()[0].done);
+    let before = row_mark_history(&case);
+    let batches = n(&case, "select count(*) from ox.agent_batch");
+    let out = mark_malicious(&mut case, &[unmarked, own], &agent()).unwrap();
+    assert_eq!(out.len(), 2);
+    for out in &out {
+        assert!(!out.done, "{out:?}");
+        let reason = out.reason.as_deref().unwrap();
+        assert!(
+            reason.contains("agent") && reason.contains("Malicious"),
+            "{reason}"
+        );
+    }
+    assert_eq!(stored(&case, unmarked), None);
+    assert_eq!(stored(&case, own), pair("suspicious", "agent:claude"));
+    assert_eq!(row_mark_history(&case), before);
+    assert_eq!(n(&case, "select count(*) from ox.agent_batch"), batches);
+}
+
+#[test]
+fn s_downgrades_my_own_flag() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, RCLONE_WS01);
+    changed(&mark_malicious(&mut case, &[row], &analyst()).unwrap()[0]);
+    changed(&mark_suspicious(&mut case, &[row], &analyst()).unwrap()[0]);
+    assert_eq!(stored(&case, row), pair("suspicious", "analyst:tester"));
+    assert_eq!(state(&case, row), Some(MarkState::Suspicious));
+}
+
+#[test]
+fn s_leaves_another_analysts_flag_and_names_them() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, RCLONE_WS01);
+    changed(&mark_malicious(&mut case, &[row], &other_analyst()).unwrap()[0]);
+    let before = row_mark_history(&case);
+    // As S on another analyst's Suspicious mark: done, unchanged, and why.
+    let out = &mark_suspicious(&mut case, &[row], &analyst()).unwrap()[0];
+    assert!(out.done, "{out:?}");
+    assert!(
+        out.reason.as_deref().unwrap().contains("analyst:other"),
+        "{out:?}"
+    );
+    assert_eq!(stored(&case, row), pair("malicious", "analyst:other"));
+    assert_eq!(state(&case, row), Some(MarkState::MaliciousFlagged));
+    assert_eq!(row_mark_history(&case), before);
+    // An agent's S is refused, as on any marked row.
+    assert!(!mark_suspicious(&mut case, &[row], &agent()).unwrap()[0].done);
+}
+
+#[test]
+fn s_on_evidence_is_refused_naming_the_entry() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, RCLONE_WS01);
+    let entry = promote(&mut case, row, &analyst());
+    changed(&mark_malicious(&mut case, &[row], &analyst()).unwrap()[0]);
+    for actor in [analyst(), agent()] {
+        let out = &mark_suspicious(&mut case, &[row], &actor).unwrap()[0];
+        assert!(!out.done, "{out:?}");
+        let reason = out.reason.as_deref().unwrap();
+        assert!(
+            reason.contains(&format!("E-{entry}")) && reason.contains("detach it there"),
+            "{reason}"
+        );
+    }
+    assert_eq!(stored(&case, row), pair("malicious", "analyst:tester"));
+}
+
+#[test]
+fn u_clears_either_stored_mark() {
+    let (_d, mut case) = loaded();
+    let suspicious = n(&case, RCLONE_WS01);
+    let malicious = n(&case, FAILED_LOGON_WS01);
+    let over_agent = n(&case, SHARE_SRV01);
+    assert!(mark_suspicious(&mut case, &[suspicious], &analyst()).unwrap()[0].done);
+    changed(&mark_malicious(&mut case, &[malicious], &other_analyst()).unwrap()[0]);
+    promote(&mut case, over_agent, &agent());
+    changed(&mark_malicious(&mut case, &[over_agent], &analyst()).unwrap()[0]);
+    // An agent may not clear an analyst's flag.
+    let refused = &clear_mark(&mut case, &[malicious], &agent()).unwrap()[0];
+    assert!(!refused.done, "{refused:?}");
+    for out in clear_mark(&mut case, &[suspicious, malicious, over_agent], &analyst()).unwrap() {
+        changed(&out);
+        assert_eq!(stored(&case, out.row_id), None);
+    }
+    assert_eq!(state(&case, suspicious), None);
+    assert_eq!(state(&case, malicious), None);
+    // The agent's entry still holds it.
+    assert_eq!(state(&case, over_agent), Some(MarkState::AgentMalicious));
+    // clear_suspicious is clear_mark.
+    changed(&mark_malicious(&mut case, &[malicious], &analyst()).unwrap()[0]);
+    changed(&clear_suspicious(&mut case, &[malicious], &analyst()).unwrap()[0]);
+    assert_eq!(stored(&case, malicious), None);
+}
+
+#[test]
+fn u_on_evidence_removes_the_flag_under_it_and_says_so() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, RCLONE_WS01);
+    let entry = promote(&mut case, row, &analyst());
+    changed(&mark_malicious(&mut case, &[row], &analyst()).unwrap()[0]);
+    let out = &clear_mark(&mut case, &[row], &analyst()).unwrap()[0];
+    assert!(out.done, "{out:?}");
+    assert!(
+        out.reason
+            .as_deref()
+            .unwrap()
+            .contains(&format!("E-{entry}")),
+        "{out:?}"
+    );
+    assert_eq!(stored(&case, row), None);
+    assert_eq!(state(&case, row), Some(MarkState::Malicious));
+    // With nothing stored under it, U is refused as before.
+    let refused = &clear_mark(&mut case, &[row], &analyst()).unwrap()[0];
+    assert!(!refused.done, "{refused:?}");
+    assert!(
+        refused
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains(&format!("E-{entry}")),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn attaching_keeps_a_stored_malicious_and_drops_a_suspicious() {
+    let (_d, mut case) = loaded();
+    let flagged_row = n(&case, RCLONE_WS01);
+    let suspicious = n(&case, FAILED_LOGON_WS01);
+    changed(&mark_malicious(&mut case, &[flagged_row], &analyst()).unwrap()[0]);
+    assert!(mark_suspicious(&mut case, &[suspicious], &analyst()).unwrap()[0].done);
+    let entry = promote(&mut case, flagged_row, &analyst());
+    let other = promote(&mut case, suspicious, &analyst());
+    assert_eq!(
+        stored(&case, flagged_row),
+        pair("malicious", "analyst:tester")
+    );
+    assert_eq!(stored(&case, suspicious), None);
+    assert_eq!(state(&case, flagged_row), Some(MarkState::Malicious));
+    // The attach recorded clearing the suspicious mark only.
+    assert_eq!(
+        mark_history(&case, flagged_row),
+        [("mark_set".to_string(), None, Some("malicious".to_string()))]
+    );
+    assert_eq!(
+        mark_history(&case, suspicious).last().unwrap().0,
+        "mark_clear"
+    );
+    for e in [entry, other] {
+        delete_entry(&mut case, e, &analyst(), None)
+            .and_then(Outcome::applied)
+            .unwrap();
+    }
+    assert_eq!(state(&case, flagged_row), Some(MarkState::MaliciousFlagged));
+    assert_eq!(state(&case, suspicious), None);
+}
+
+#[test]
+fn a_stored_malicious_follows_its_row_on_rebind() {
+    // The fixture `supersede.rs` uses for a Suspicious mark following its row.
+    const SVCH0ST_WS01: &str = "SELECT _ox_row FROM petriage_timeline \
+                                WHERE ExecutableName = 'SVCH0ST.EXE' AND _triage_host = 'WS01'";
+    let (d, mut case) = loaded();
+    let old_row = n(&case, SVCH0ST_WS01);
+    changed(&mark_malicious(&mut case, &[old_row], &analyst()).unwrap()[0]);
+    let report = load_run(
+        &mut case,
+        &oxl_fixtures::rerun_ws01_prefetch(&d.path().join("b")),
+        &analyst(),
+    )
+    .unwrap();
+    assert_eq!(
+        (report.superseded[0].moved, report.superseded[0].left_behind),
+        (1, 0)
+    );
+    let new_row = n(&case, SVCH0ST_WS01);
+    assert_ne!(new_row, old_row);
+    assert_eq!(stored(&case, old_row), None);
+    assert_eq!(stored(&case, new_row), pair("malicious", "analyst:tester"));
+    assert_eq!(state(&case, new_row), Some(MarkState::MaliciousFlagged));
+    assert_eq!(state(&case, old_row), None);
+    // It clears where it went.
+    changed(&clear_mark(&mut case, &[new_row], &analyst()).unwrap()[0]);
+    assert_eq!(n(&case, "select count(*) from ox.row_mark"), 0);
+}
+
+#[test]
+fn a_mixed_batch_gets_one_outcome_per_row_in_one_transaction() {
+    let (d, mut case) = loaded();
+    let out_of_view = n(
+        &case,
+        "SELECT _ox_row FROM petriage_timeline \
+         WHERE ExecutableName = 'SVCH0ST.EXE' AND _triage_host = 'WS01'",
+    );
+    load_run(
+        &mut case,
+        &oxl_fixtures::rerun_ws01_prefetch(&d.path().join("b")),
+        &analyst(),
+    )
+    .unwrap();
+    let evidence = n(&case, FAILED_LOGON_WS01);
+    let flagged_row = n(&case, RCLONE_WS01);
+    let suspicious = n(
+        &case,
+        &format!("select _ox_row from {PREFETCH} where _triage_host = 'SRV01'"),
+    );
+    let agent_held = n(&case, SHARE_SRV01);
+    let entry = promote(&mut case, evidence, &analyst());
+    changed(&mark_malicious(&mut case, &[flagged_row], &other_analyst()).unwrap()[0]);
+    assert!(mark_suspicious(&mut case, &[suspicious], &analyst()).unwrap()[0].done);
+    promote(&mut case, agent_held, &agent());
+    let rows = [evidence, flagged_row, suspicious, agent_held, out_of_view];
+
+    // X: the refused rows write nothing, the rest one history row each.
+    let before = row_mark_history(&case);
+    let out = mark_malicious(&mut case, &rows, &analyst()).unwrap();
+    assert_eq!(
+        out.iter().map(|o| o.row_id).collect::<Vec<_>>(),
+        rows,
+        "one outcome per row, in order"
+    );
+    changed(&out[0]);
+    assert!(out[1].done && out[1].reason.as_deref().unwrap().contains("already marked"));
+    changed(&out[2]);
+    changed(&out[3]);
+    assert!(!out[4].done && out[4].reason.is_some(), "{:?}", out[4]);
+    assert_eq!(row_mark_history(&case) - before, 3);
+    assert_eq!(
+        rows.map(|r| state(&case, r)),
+        [
+            Some(MarkState::Malicious),
+            Some(MarkState::MaliciousFlagged),
+            Some(MarkState::MaliciousFlagged),
+            Some(MarkState::MaliciousFlagged),
+            None,
+        ]
+    );
+    assert_eq!(stored(&case, out_of_view), None);
+    // One transaction: every history row of the call has one stamp.
+    assert_eq!(
+        n(
+            &case,
+            "select count(distinct \"at\") from ox.history \
+             where target_kind = 'row_mark' and id > (select max(id) - 3 from ox.history)"
+        ),
+        1
+    );
+
+    // U over the same rows: every stored mark goes, the evidence stays.
+    let before = row_mark_history(&case);
+    let out = clear_mark(&mut case, &rows, &analyst()).unwrap();
+    assert_eq!(out.iter().map(|o| o.row_id).collect::<Vec<_>>(), rows);
+    assert!(out[0].done, "{:?}", out[0]);
+    assert!(
+        out[0]
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains(&format!("E-{entry}")),
+        "{:?}",
+        out[0]
+    );
+    changed(&out[1]);
+    changed(&out[2]);
+    changed(&out[3]);
+    assert!(!out[4].done, "{:?}", out[4]);
+    assert_eq!(row_mark_history(&case) - before, 4);
+    assert_eq!(n(&case, "select count(*) from ox.row_mark"), 0);
+    assert_eq!(
+        rows.map(|r| state(&case, r)),
+        [
+            Some(MarkState::Malicious),
+            None,
+            None,
+            Some(MarkState::AgentMalicious),
+            None,
+        ]
+    );
+}
+
+#[test]
+fn history_records_setting_and_clearing_malicious() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, RCLONE_WS01);
+    changed(&mark_malicious(&mut case, &[row], &analyst()).unwrap()[0]);
+    changed(&mark_suspicious(&mut case, &[row], &analyst()).unwrap()[0]);
+    changed(&mark_malicious(&mut case, &[row], &analyst()).unwrap()[0]);
+    changed(&clear_mark(&mut case, &[row], &analyst()).unwrap()[0]);
+    let s = |t: &str| Some(t.to_string());
+    assert_eq!(
+        mark_history(&case, row),
+        [
+            ("mark_set".to_string(), None, s("malicious")),
+            ("mark_change".to_string(), s("malicious"), s("suspicious")),
+            ("mark_change".to_string(), s("suspicious"), s("malicious")),
+            ("mark_clear".to_string(), s("malicious"), None),
+        ]
+    );
+    let by: Vec<String> = history(&case, Some("row_mark"), None, 10, 0)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|h| h.by)
+        .collect();
+    assert!(by.iter().all(|b| b == "analyst:tester"), "{by:?}");
 }

@@ -10,7 +10,9 @@
 
 use super::{check_reason, refuse_agent_decision, REVIEW_FORMAT};
 use crate::actor::Actor;
-use crate::annot::{check_batch, clear_batch, mark_rows, record, record_all, Change, RowOutcome};
+use crate::annot::{
+    check_batch, clear_batch, mark_rows, record, record_all, Change, MarkKind, RowOutcome,
+};
 use crate::case::{stored_zone, Case};
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
@@ -98,12 +100,20 @@ pub fn mark_set_with_reason(
     let at = now_iso();
     let format = case.format();
     let tx = case.conn_mut().transaction()?;
-    let out = mark_rows(&tx, rows, actor, &at, format, |conn, set| {
-        if !actor.is_agent() || set == 0 || format < REVIEW_FORMAT {
-            return Ok(None);
-        }
-        open_batch(conn, actor, &at, reason, set).map(Some)
-    })?;
+    let out = mark_rows(
+        &tx,
+        rows,
+        MarkKind::Suspicious,
+        actor,
+        &at,
+        format,
+        |conn, set| {
+            if !actor.is_agent() || set == 0 || format < REVIEW_FORMAT {
+                return Ok(None);
+            }
+            open_batch(conn, actor, &at, reason, set).map(Some)
+        },
+    )?;
     tx.commit()?;
     Ok(out)
 }
