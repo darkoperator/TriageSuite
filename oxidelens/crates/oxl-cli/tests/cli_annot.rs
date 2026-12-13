@@ -698,11 +698,32 @@ fn at_file_over_the_cap_is_invalid() {
     }
 }
 
+/// A WS01 event row other than `not`, unmarked in a fresh case.
+fn another_ws01_row(p: &str, not: i64) -> i64 {
+    let (c, v) = ox(&["--case", p, "rows", "evtxtriage_events", "--host", "WS01"]);
+    assert_eq!(c, 0, "{v}");
+    v["data"]["row_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_i64().unwrap())
+        .find(|&id| id != not)
+        .expect("a second WS01 row")
+}
+
+/// How many row-mark history entries the case holds.
+fn mark_history_count(p: &str) -> u64 {
+    let (c, v) = ox(&["--case", p, "history", "--kind", "row_mark"]);
+    assert_eq!(c, 0, "{v}");
+    v["data"]["entries"].as_u64().unwrap()
+}
+
 #[test]
 fn cli_mark_set_malicious() {
     let (_d, p) = loaded();
     let p = p.as_str();
-    let r = ws01_4624(p).to_string();
+    let first = ws01_4624(p);
+    let r = first.to_string();
     let (c, v) = ox(&["--case", p, "mark", "set", "--rows", &r, "--malicious"]);
     assert_eq!((c, v["data"]["done"].clone()), (0, json!(1)), "{v}");
     let (_, row) = ox(&["--case", p, "row", &r]);
@@ -711,21 +732,83 @@ fn cli_mark_set_malicious() {
         Some("malicious_flagged"),
         "{row}"
     );
-    // A reason belongs to an agent batch: refused beside --malicious.
+    // A reason belongs to an agent batch: beside --malicious the call is
+    // invalid, exit 2, and a row that was unmarked stays so.
+    let fresh = another_ws01_row(p, first).to_string();
+    let (_, row) = ox(&["--case", p, "row", &fresh]);
+    assert!(row["data"]["mark"].is_null(), "{row}");
+    let history = mark_history_count(p);
     let (c, v) = ox(&[
         "--case",
         p,
         "mark",
         "set",
         "--rows",
-        &r,
+        &fresh,
         "--malicious",
         "--reason",
         "why",
     ]);
-    assert_ne!(c, 0, "{v}");
+    assert_eq!(
+        (c, v["error"]["code"].as_str()),
+        (2, Some("invalid")),
+        "{v}"
+    );
+    let (_, row) = ox(&["--case", p, "row", &fresh]);
+    assert!(row["data"]["mark"].is_null(), "{row}");
+    assert_eq!(mark_history_count(p), history);
+    assert_eq!(ox(&["--case", p, "mark", "list"]).1["data"]["marks"], 1);
     // U clears it.
     assert_eq!(ox(&["--case", p, "mark", "clear", "--rows", &r]).0, 0);
     let (_, row) = ox(&["--case", p, "row", &r]);
     assert_ne!(row["data"]["mark"].as_str(), Some("malicious_flagged"));
+}
+
+/// An agent may never store Malicious: each row comes back not done with
+/// the engine's reason, the call still exits 0, and nothing is written.
+#[test]
+fn an_agents_mark_set_malicious_is_refused_per_row() {
+    let (_d, p) = loaded();
+    let p = p.as_str();
+    let first = ws01_4624(p);
+    let second = another_ws01_row(p, first);
+    let rows = format!("{first},{second}");
+    let (c, v) = ox(&[
+        "--case",
+        p,
+        "--as",
+        "agent:x",
+        "mark",
+        "set",
+        "--rows",
+        &rows,
+        "--malicious",
+    ]);
+    assert_eq!(
+        (
+            c,
+            v["data"]["done"].as_u64(),
+            v["data"]["not_done"].as_u64()
+        ),
+        (0, Some(0), Some(2)),
+        "{v}"
+    );
+    let outcomes = v["data"]["outcomes"].as_array().unwrap();
+    assert_eq!(
+        outcomes
+            .iter()
+            .map(|o| o["row_id"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [first, second]
+    );
+    for o in outcomes {
+        assert_eq!(o["done"], json!(false), "{o}");
+        assert_eq!(
+            o["reason"].as_str(),
+            Some("an agent may not mark a row Malicious"),
+            "{o}"
+        );
+    }
+    assert_eq!(ox(&["--case", p, "mark", "list"]).1["data"]["marks"], 0);
+    assert_eq!(mark_history_count(p), 0);
 }

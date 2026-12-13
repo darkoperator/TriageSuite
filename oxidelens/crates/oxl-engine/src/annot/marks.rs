@@ -16,7 +16,8 @@
 //! removes that flag and names the entry, or with nothing stored is refused.
 //! A row that is evidence only on an agent's unreviewed entries is Agent:
 //! malicious: an agent may not mark it (it is marked), and U on it without
-//! a stored mark names the entry. An analyst's stored `malicious` outranks
+//! a stored mark is done with nothing to do, as on an unmarked row, since
+//! U clears only what is stored. An analyst's stored `malicious` outranks
 //! the agent's entry: the row reads Malicious (flagged), and every decision
 //! here treats it as that mark and not as the entry's. Everything that shows
 //! a mark reads `ox.row_state` (`record::marks_relation`); the decisions
@@ -190,10 +191,12 @@ pub(crate) fn mark_rows(
 /// analyst clears any; an agent only one it set. A row that is evidence on
 /// an analyst's entry keeps reading Malicious: a mark stored under it is
 /// cleared, done, the reason saying so and naming the entry to detach it
-/// from; with none stored it is not done, the reason naming the entry. A
-/// row with no stored mark is not done (an Agent: malicious one names its
-/// entry). A row out of the view may still be cleared: the mark it carries
-/// was left behind there. The whole-call checks are `mark_suspicious`'s.
+/// from; with none stored it is not done, the reason naming the entry. An
+/// active row with nothing stored and no analyst's evidence, unmarked or
+/// Agent: malicious, is done with nothing to do and no reason. A row out of
+/// the view may still be cleared: the mark it carries was left behind
+/// there; with none it is not done, as an unknown row is not. The
+/// whole-call checks are `mark_suspicious`'s.
 pub fn clear_mark(case: &mut Case, rows: &[i64], actor: &Actor) -> Result<Vec<RowOutcome>> {
     let rows = &check_batch(rows, actor)?;
     let at = now_iso();
@@ -360,6 +363,15 @@ impl<'a> MarkBatch<'a> {
             _ => None,
         };
         let Some(existing) = self.marked.get(&row).cloned() else {
+            // Nothing stored: an active row with no analyst's evidence is
+            // already as U leaves it, Agent: malicious or not.
+            let active = self
+                .located
+                .get(&row)
+                .is_some_and(|located| located.standing == Standing::Active);
+            if active && evidence.is_none() {
+                return RowOutcome::already(row);
+            }
             let reason = if let Some(holder) = self.holder(row) {
                 detach_there(holder.entry())
             } else if self.located.contains_key(&row) {
@@ -497,8 +509,9 @@ pub(crate) fn clear_where_allowed(
     let cleared: Vec<i64> = marked.iter().map(|(row, _)| *row).collect();
     per_id_chunk(
         conn,
-        "DELETE FROM ox.row_mark WHERE row_id IN {ids} AND mark = 'suspicious'",
-        &[],
+        // The mark is bound before the ids, as `per_id_chunk` binds them.
+        "DELETE FROM ox.row_mark WHERE mark = ? AND row_id IN {ids}",
+        &[SqlValue::Text(MARK_SUSPICIOUS.to_string())],
         &cleared,
     )?;
     Ok(marked
