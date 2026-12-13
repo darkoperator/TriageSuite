@@ -23,11 +23,12 @@ export const MAX_CHIP_DEPTH = 7;
  * the values the engine's filter compiler takes (`MARK_VALUES` in `oxl-engine/src/filter/compile.rs`).
  */
 export const MARK_COLUMN = "_mark";
-export const MARK_VALUES = ["suspicious", "malicious", "agent_malicious", "none"] as const;
+export const MARK_VALUES = ["suspicious", "malicious", "malicious_flagged", "agent_malicious", "none"] as const;
 export type MarkValue = (typeof MARK_VALUES)[number];
 export const MARK_LABEL: Record<MarkValue, string> = {
   suspicious: "Suspicious",
-  malicious: "Malicious",
+  malicious: "Malicious: on Timeline",
+  malicious_flagged: "Malicious: not on Timeline",
   agent_malicious: "Agent: malicious",
   none: "None",
 };

@@ -9,9 +9,9 @@ import type { RelationMarks } from "../contract/generated/RelationMarks";
 export const MARK_GLYPH: Record<MarkState, string> = {
   suspicious: "●", malicious: "■", malicious_flagged: "□", agent_malicious: "◆",
 };
-/** What a glyph is called to a screen reader. */
+/** What a glyph is called to a screen reader: lower case throughout, the spec's wording (Timeline stays a proper name). */
 export const MARK_LABEL: Record<MarkState, string> = {
-  suspicious: "suspicious", malicious: "malicious", malicious_flagged: "Malicious, not on Timeline", agent_malicious: "agent: malicious",
+  suspicious: "suspicious", malicious: "malicious", malicious_flagged: "malicious, not on Timeline", agent_malicious: "agent: malicious",
 };
 /** The mark's name in a sentence or a heading. */
 export const MARK_NAME: Record<MarkState, string> = {

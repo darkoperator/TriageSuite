@@ -504,7 +504,8 @@ export default function Shell() {
 
   // A mark count in the left pane: the worklist of every row with that mark, across the datasets (a merged tab).
   const openWorklist = useCallback((mark: MarkState) => {
-    const source = { marked: { marks: [mark] } };
+    // The Malicious count includes the rows not on the Timeline, so its worklist does too; the sub-line's is theirs alone.
+    const source = { marked: { marks: mark === "malicious" ? [mark, "malicious_flagged" as const] : [mark] } };
     setTabs((t) => openScoped(t, { id: `worklist:${mark}`, kind: "merged", relation: null, title: `${MARK_NAME[mark]} rows`, merged: { source } }));
   }, []);
 

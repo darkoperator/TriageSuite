@@ -278,10 +278,10 @@ export const viewExport = (id: number, path: string, slot: string, queryId = new
 export const viewImport = (path: string) => call<CommandResult["view_import"]>("view_import", { path } satisfies Args<"view_import">);
 
 // marks, tags and notes on rows (writes: `case-changed` with `marks`, `tags` or `notes`)
-/** S: each row marked Suspicious, or why not. At most 10,000 rows (`gridRowIds` resolves a selection). */
+/** S (Suspicious) or X (`kind` "malicious"): each row marked, or why not. At most 10,000 rows (`gridRowIds` resolves a selection). */
 export const markSet = (rows: number[], kind: MarkKind = "suspicious") =>
   call<CommandResult["mark_set"]>("mark_set", (kind === "suspicious" ? { rows } : { rows, kind }) satisfies Args<"mark_set">);
-/** U: each row's Suspicious mark cleared, or why not. */
+/** U: each row's stored mark, Suspicious or Malicious, cleared, or why not. */
 export const markClear = (rows: number[]) =>
   call<CommandResult["mark_clear"]>("mark_clear", { rows } satisfies Args<"mark_clear">);
 export const tagAdd = (rows: number[], tag: string) =>

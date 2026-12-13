@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { createRef, useEffect, useImperativeHandle, useLayoutEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { caseOpen, caseSummary, settingsGet } from "../api";
+import { caseOpen, caseSummary, markSet, settingsGet } from "../api";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { ColumnLayout } from "../contract/generated/ColumnLayout";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
@@ -470,7 +470,7 @@ describe("glyphs", () => {
   it("a_flag_not_on_the_timeline_is_a_hollow_red_square", () => {
     // Malicious, not on the Timeline: the Malicious square, hollow, in the same reserved red.
     const { unmount } = render(<MarkGlyph mark="malicious_flagged" />);
-    const hollow = screen.getByRole("img", { name: "Malicious, not on Timeline" });
+    const hollow = screen.getByRole("img", { name: "malicious, not on Timeline" });
     expect(hollow.textContent).toBe("□");
     expect(hollow).toHaveClass("mark-malicious");
     unmount();
@@ -483,6 +483,27 @@ describe("glyphs", () => {
 
 // ---- the row detail -------------------------------------------------------------------------------------------------------
 describe("row detail", () => {
+  it("row_detail_says_a_flag_sits_under_evidence", async () => {
+    const user = await openShell();
+    // Row 7 is evidence on E-1 (an analyst's entry): a flag stored under it is shown beside the derived Malicious.
+    await act(async () => {
+      await markSet([7], "malicious");
+    });
+    const seven = await indexOf(7);
+    await user.click(cellOf(rowOf(seven), "Channel"));
+    const marks = await within(rightPane()).findByRole("region", { name: "Marks" });
+    await waitFor(() => expect(marks.textContent).toContain("Also flagged Malicious by analyst:analyst01"));
+    expect(within(marks).getByRole("img", { name: "malicious" })).toBeInTheDocument();
+    // A flag on a row not under evidence is the mark itself: nothing to add.
+    await act(async () => {
+      await markSet([8], "malicious");
+    });
+    const eight = await indexOf(8);
+    await user.click(cellOf(rowOf(eight), "Channel"));
+    await waitFor(() => expect(within(rightPane()).getByRole("region", { name: "Marks" }).textContent).toContain("Malicious, not on Timeline"));
+    expect(within(rightPane()).getByRole("region", { name: "Marks" }).textContent).not.toContain("Also flagged");
+  });
+
   it("row_detail_marks_tags_notes_and_lists_entries", async () => {
     const user = await openShell();
     // Row 5 is Suspicious, tagged "seen" and has a note in the mock.
@@ -598,6 +619,33 @@ describe("left pane", () => {
     const plain = datasetButton("mock_events");
     expect(plain.querySelector(".pane-item-name")!.className).not.toMatch(/mark-/);
     expect(within(plain).queryByLabelText(/marked rows/)).toBeNull();
+  });
+
+  it("left_pane_shows_rows_not_on_the_timeline", async () => {
+    const user = userEvent.setup();
+    const { onOpenWorklist } = await paneWith([{ relation: "mock_events", suspicious: 0, malicious: 1, malicious_flagged: 1, agent_malicious: 0 }]);
+    const marked = screen.getByRole("region", { name: "Marked rows" });
+    // The Malicious count includes the flagged rows; the sub-line names how many of them are not on the Timeline.
+    expect(within(marked).getByRole("button", { name: "Malicious 2" })).toBeInTheDocument();
+    const sub = within(marked).getByRole("button", { name: "1 not on Timeline" });
+    expect(sub.textContent).toBe("1 not on Timeline");
+    await user.click(sub);
+    expect(onOpenWorklist.mock.calls.map((c) => c[0])).toEqual(["malicious_flagged"]);
+  });
+
+  it("the_not_on_timeline_worklist_opens_a_merged_tab_of_flagged_rows", async () => {
+    const user = userEvent.setup();
+    render(<Shell />);
+    await user.click(await screen.findByRole("button", { name: /^\/cases\/acme\.case\.duckdb$/ }));
+    await screen.findByRole("tab", { name: "Overview" });
+    await act(async () => {
+      await markSet([3], "malicious");
+    });
+    const left = screen.getByRole("complementary", { name: "Case" });
+    await user.click(await within(left).findByRole("button", { name: "1 not on Timeline" }));
+    const panel = await screen.findByRole("tabpanel", { name: /Malicious, not on Timeline rows/ });
+    await within(panel).findByRole("checkbox", { name: "Select row 3" });
+    expect(within(panel).getAllByRole("img", { name: "malicious, not on Timeline" })).toHaveLength(1);
   });
 
   it("each_mark_count_opens_its_worklist", async () => {

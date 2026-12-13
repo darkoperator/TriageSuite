@@ -34,6 +34,7 @@ kbd { font: var(--cell-font); color: var(--text-2); background: var(--raised); b
 .pane h3 { margin: 4px 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--faint); }
 .pane-list { list-style: none; margin: 0; padding: 0; }
 .pane-item { display: flex; justify-content: space-between; gap: 8px; width: 100%; background: none; border: 0; padding: 2px 4px; text-align: left; }
+.pane-item-sub { padding-left: 22px; font: var(--cell-font); }
 .pane-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .pane-item-count { color: var(--muted); font: var(--cell-font); }
 .pane-line { display: flex; justify-content: space-between; gap: 8px; margin: 2px 4px; }

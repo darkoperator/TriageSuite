@@ -10,8 +10,8 @@ import { MARK_GLYPH, MARK_LABEL, markClass } from "../records/MarkGlyph";
 import { displaySafe } from "../text";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
-/** The card's order of the marks: ● Suspicious, ■ Malicious, ◆ Agent: malicious. */
-const CARD_MARKS: readonly MarkState[] = ["suspicious", "malicious", "agent_malicious"];
+/** The card's order of the marks: ● Suspicious, ■ Malicious, □ Malicious not on the Timeline, ◆ Agent: malicious. */
+const CARD_MARKS: readonly MarkState[] = ["suspicious", "malicious", "malicious_flagged", "agent_malicious"];
 
 /** The run badge: its text and its token class, picked from the engine's `RunState`. */
 function badge(state: RunState): { text: string; cls: string; title?: string } {

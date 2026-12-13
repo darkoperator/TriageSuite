@@ -26,6 +26,7 @@ import type { IocTypeCount } from "../contract/generated/IocTypeCount";
 import type { Listing } from "../contract/generated/Listing";
 import type { LogonCount } from "../contract/generated/LogonCount";
 import type { LogonSummary } from "../contract/generated/LogonSummary";
+import type { MarkKind } from "../contract/generated/MarkKind";
 import type { MarkState } from "../contract/generated/MarkState";
 import type { Note } from "../contract/generated/Note";
 import type { PromoteOutcome } from "../contract/generated/PromoteOutcome";
@@ -96,8 +97,8 @@ export interface MockRecords {
   tags: Map<number, Map<string, string>>;
   notes: Note[];
   history: HistoryRow[];
-  /** Rows marked Suspicious by S, before evidence derives Malicious over them (S2). */
-  suspicious: Set<number>;
+  /** The mark each row stores (S, X), with who set it, under whatever its evidence derives over it (S2). */
+  stored: Map<number, StoredMark>;
   next: { entry: number; host: number; account: number; ioc: number; note: number; history: number };
 }
 
@@ -122,10 +123,15 @@ function entryBase(id: number, title: string, by: string, time: string | null, s
 }
 
 /** The seeded record. `analyst` is who the analyst's items are by. */
+export interface StoredMark {
+  kind: MarkKind;
+  by: string;
+}
+
 export function seedRecords(rows: Rows, analyst: string, suspicious: Iterable<number>): MockRecords {
   const r: MockRecords = {
     entries: new Map(), evidence: new Map(), hosts: [], accounts: [], iocs: [], links: [], tags: new Map(),
-    notes: [], history: [], suspicious: new Set(suspicious),
+    notes: [], history: [], stored: new Map([...suspicious].map((id): [number, StoredMark] => [id, { kind: "suspicious", by: analyst }])),
     next: { entry: 1, host: 1, account: 1, ioc: 1, note: 1, history: 1 },
   };
   const host = (name: string, by: string, status: RecordStatus, note = "") => {
@@ -548,8 +554,11 @@ export function logonSummary(r: MockRecords, rows: Rows, id: number): LogonSumma
 
 // -------------------------------------------------------------------------------------------------------- writes
 
-/** The mark a row's evidence gives it (S2): Malicious on a live analyst's or reviewed entry, else Agent: malicious on
- *  an agent's unreviewed one, else Suspicious when S marked it; null for none. */
+/**
+ * A row's state, by the precedence of the engine's `ox.row_state`: evidence on a live analyst's or reviewed entry is
+ * Malicious, else a stored Malicious flag is Malicious not on the Timeline, else evidence on an agent's unreviewed
+ * entry is Agent: malicious, else a stored Suspicious mark; null for none.
+ */
 export function derivedMark(r: MockRecords, rowId: number): MarkState | null {
   let agent = false;
   for (const [entry, held] of r.evidence) {
@@ -559,8 +568,10 @@ export function derivedMark(r: MockRecords, rowId: number): MarkState | null {
     if (!e.agent_added || e.status === "reviewed") return "malicious";
     agent = true;
   }
+  const stored = r.stored.get(rowId)?.kind;
+  if (stored === "malicious") return "malicious_flagged";
   if (agent) return "agent_malicious";
-  return r.suspicious.has(rowId) ? "suspicious" : null;
+  return stored === "suspicious" ? "suspicious" : null;
 }
 
 /** The rows that are evidence on `entry`. */
@@ -575,14 +586,38 @@ function analystHolder(r: MockRecords, rowId: number): number | null {
   return null;
 }
 
-export function markSet(r: MockRecords, rows: Rows, ids: number[], set: boolean): RowOutcome[] {
+const detachThere = (entry: number) => `evidence on entry E-${entry}; detach it there`;
+
+/**
+ * S (`kind` "suspicious"), X (`"malicious"`) or U (`"clear"`) by an analyst, as the engine's table has it. S takes an
+ * unmarked row, downgrades the analyst's own flag, and leaves another analyst's flag or mark unchanged with a reason
+ * naming them; X replaces a Suspicious mark, is unchanged on a flag, and stores its flag under analyst evidence; U
+ * removes either stored mark, and under evidence says the row stays Malicious.
+ */
+export function markSet(r: MockRecords, rows: Rows, ids: number[], kind: MarkKind | "clear", by: string): RowOutcome[] {
   return ids.map((row_id) => {
     if (!rows.facts(row_id)) return { row_id, done: false, reason: `no row ${row_id}` };
     const holder = analystHolder(r, row_id);
-    if (holder !== null) return { row_id, done: false, reason: `evidence on entry E-${holder}; detach it there` };
-    if (set) r.suspicious.add(row_id);
-    else r.suspicious.delete(row_id);
-    return { row_id, done: true, reason: null };
+    const existing = r.stored.get(row_id);
+    if (kind === "clear") {
+      if (!existing) return holder !== null ? { row_id, done: false, reason: detachThere(holder) } : { row_id, done: true, reason: null };
+      r.stored.delete(row_id);
+      const reason = holder !== null ? `cleared the ${existing.kind} mark stored under it; still Malicious as ${detachThere(holder)}` : null;
+      return { row_id, done: true, reason };
+    }
+    if (kind === "suspicious" && holder !== null) return { row_id, done: false, reason: detachThere(holder) };
+    if (!existing || (kind === "malicious" && existing.kind === "suspicious")) {
+      r.stored.set(row_id, { kind, by });
+      return { row_id, done: true, reason: null };
+    }
+    if (kind === "malicious") return { row_id, done: true, reason: `already marked Malicious by ${existing.by}` };
+    // S over a stored mark: the analyst's own flag is downgraded; anything else stays its setter's.
+    if (existing.kind === "malicious" && existing.by === by) {
+      r.stored.set(row_id, { kind, by });
+      return { row_id, done: true, reason: null };
+    }
+    const what = existing.kind === "malicious" ? "Malicious " : "";
+    return { row_id, done: true, reason: existing.by === by && !what ? null : `already marked ${what}by ${existing.by}` };
   });
 }
 

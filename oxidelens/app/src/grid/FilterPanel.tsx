@@ -125,7 +125,7 @@ export default function FilterPanel(p: FilterPanelProps): ReactNode {
   );
 }
 
-/** Suspicious / Malicious / Agent: malicious / None: the ticked ones filter to their rows; all or none is no filter (so the chip goes). */
+/** Suspicious / Malicious: on Timeline / Malicious: not on Timeline / Agent: malicious / None: the ticked ones filter to their rows; all or none is no filter (so the chip goes). */
 function MarkTab(p: { chips: readonly Chip[]; applyChips(edit: (chips: Chip[]) => Chip[]): void }): ReactNode {
   const ticked = markSelection(p.chips);
   const toggle = (v: MarkValue) => {

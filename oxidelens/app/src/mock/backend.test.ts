@@ -1158,3 +1158,69 @@ describe("the review queue", () => {
     );
   });
 });
+
+describe("the mock's Mark actions (the spec's table, for an analyst)", () => {
+  const markOf = async (row: number) =>
+    (await mockCall<RowView>("row_view", { queryId: "t", slot: "t", rowId: row, zone: "UTC" })).detail;
+  const set = (rows: number[], kind?: "suspicious" | "malicious") =>
+    mockCall<{ row_id: number; done: boolean; reason: string | null }[]>("mark_set", kind ? { rows, kind } : { rows });
+  const clear = (rows: number[]) => mockCall<{ row_id: number; done: boolean; reason: string | null }[]>("mark_clear", { rows });
+  // Row 3 is unmarked, row 5 Suspicious, row 7 evidence on an analyst's entry and row 12 on an agent's.
+  const open = () => mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" });
+
+  it("x_stores_a_flag_that_reads_malicious_flagged_and_replaces_suspicious", async () => {
+    await open();
+    expect(await set([3, 5], "malicious")).toEqual([
+      { row_id: 3, done: true, reason: null }, { row_id: 5, done: true, reason: null },
+    ]);
+    for (const row of [3, 5]) expect(await markOf(row)).toMatchObject({ mark: "malicious_flagged", stored_mark: "malicious" });
+    // Already flagged: no change, said so.
+    expect(await set([3], "malicious")).toEqual([{ row_id: 3, done: true, reason: expect.stringMatching(/^already marked Malicious by /) }]);
+    // An analyst's flag outranks an agent's entry.
+    expect(await set([12], "malicious")).toEqual([{ row_id: 12, done: true, reason: null }]);
+    expect((await markOf(12)).mark).toBe("malicious_flagged");
+    const counts = (await mockCall<CaseSummary>("case_summary", q("s"))).mark_counts;
+    expect(counts.malicious_flagged).toBe(3);
+    await mockCall("case_close");
+  });
+
+  it("x_on_evidence_stores_the_flag_underneath_and_u_removes_it_leaving_the_row_malicious", async () => {
+    await open();
+    expect(await set([7], "malicious")).toEqual([{ row_id: 7, done: true, reason: null }]);
+    expect(await markOf(7)).toMatchObject({ mark: "malicious", stored_mark: "malicious" });
+    const [out] = await clear([7]);
+    expect(out).toMatchObject({ row_id: 7, done: true });
+    expect(out.reason).toMatch(/still Malicious/);
+    expect(await markOf(7)).toMatchObject({ mark: "malicious", stored_mark: null });
+    // Nothing stored under evidence: U is refused, naming the entry.
+    expect(await clear([7])).toEqual([{ row_id: 7, done: false, reason: expect.stringMatching(/entry E-\d+; detach it there/) }]);
+    await mockCall("case_close");
+  });
+
+  it("s_downgrades_the_analysts_own_flag_and_leaves_another_analysts", async () => {
+    await open();
+    await set([3], "malicious");
+    expect(await set([3])).toEqual([{ row_id: 3, done: true, reason: null }]);
+    expect(await markOf(3)).toMatchObject({ mark: "suspicious", stored_mark: "suspicious" });
+    // Another analyst's flag: unchanged, naming who flagged it.
+    await mockCall("settings_update", { settings: { ...(await mockCall<{ settings: object }>("settings_get")).settings, analyst: "bob" } });
+    await set([4], "malicious");
+    await mockCall("settings_update", { settings: { ...(await mockCall<{ settings: object }>("settings_get")).settings, analyst: "carol" } });
+    const [out] = await set([4]);
+    expect(out.done).toBe(true);
+    expect(out.reason).toBe("already marked Malicious by analyst:bob");
+    expect((await markOf(4)).mark).toBe("malicious_flagged");
+    // S on analyst evidence is refused, as before.
+    expect(await set([7])).toEqual([{ row_id: 7, done: false, reason: expect.stringMatching(/evidence on entry E-\d+; detach it there/) }]);
+    await mockCall("case_close");
+  });
+
+  it("u_clears_either_stored_mark", async () => {
+    await open();
+    await set([3], "malicious");
+    expect(await clear([3, 5])).toEqual([{ row_id: 3, done: true, reason: null }, { row_id: 5, done: true, reason: null }]);
+    expect((await markOf(3)).mark).toBeNull();
+    expect((await markOf(5)).mark).toBeNull();
+    await mockCall("case_close");
+  });
+});

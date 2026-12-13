@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { caseOpen, caseSummary, rowsPromote, settingsGet } from "../api";
+import { caseOpen, caseSummary, markSet, rowsPromote, settingsGet } from "../api";
 import type { Chip } from "../contract/generated/Chip";
 import type { GridState } from "../contract/generated/GridState";
 import { HOSTILE } from "../mock/generated";
@@ -399,7 +399,8 @@ describe("mark pseudo-column", () => {
     await user.click(within(dialog).getByRole("checkbox", { name: "Suspicious" })); // two: either one
     await waitFor(() => expect(chips()[0].filter).toMatchObject({ column: "_mark", op: "in", value: ["suspicious", "none"] }));
     expect(within(chipBar()).getByText("Mark: Suspicious, None")).toBeTruthy();
-    await user.click(within(dialog).getByRole("checkbox", { name: "Malicious" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Malicious: on Timeline" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Malicious: not on Timeline" }));
     await user.click(within(dialog).getByRole("checkbox", { name: "Agent: malicious" })); // every value: no filter
     await waitFor(() => expect(chips()).toEqual([]));
   });
@@ -416,14 +417,28 @@ describe("mark pseudo-column", () => {
     expect(after.malicious).toBe(before.malicious + 2);
     expect(after.agent_malicious).toBeGreaterThan(0);
     const dialog = await openPanel(user, "Mark");
-    await user.click(within(dialog).getByRole("checkbox", { name: "Malicious" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Malicious: on Timeline" }));
     await waitFor(() => expect(chips()[0]).toMatchObject({ filter: { column: "_mark", op: "in", value: ["malicious"] } }));
-    expect(within(chipBar()).getByText("Mark: Malicious")).toBeTruthy();
+    expect(within(chipBar()).getByText("Mark: Malicious: on Timeline")).toBeTruthy();
     await waitFor(() => expect(status()).toMatch(new RegExp(`^${after.malicious} of 5,000 rows`)));
-    await user.click(within(dialog).getByRole("checkbox", { name: "Malicious" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Malicious: on Timeline" }));
     await user.click(within(dialog).getByRole("checkbox", { name: "Agent: malicious" }));
     await waitFor(() => expect(chips()[0].filter).toMatchObject({ value: ["agent_malicious"] }));
     await waitFor(() => expect(status()).toMatch(new RegExp(`^${after.agent_malicious} of 5,000 rows`)));
+  });
+});
+
+describe("the Mark menu's not-on-Timeline state", () => {
+  it("the_mark_menu_lists_not_on_timeline", async () => {
+    const { user } = await mount();
+    await act(async () => {
+      await markSet([100], "malicious");
+    });
+    const dialog = await openPanel(user, "Mark");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Malicious: not on Timeline" }));
+    await waitFor(() => expect(chips()[0]).toMatchObject({ filter: { column: "_mark", op: "in", value: ["malicious_flagged"] } }));
+    await waitFor(() => expect(status()).toMatch(/^1 of 5,000 rows/));
+    expect(within(screen.getByRole("grid")).getAllByRole("img", { name: "malicious, not on Timeline" })).toHaveLength(1);
   });
 });
 

@@ -338,6 +338,11 @@ export default function RowDetail({ rowId, onFilter, onShowRow, onShowEntry }: R
             </>
           )}
         </p>
+        {detail.mark === "malicious" && detail.stored_mark === "malicious" && (
+          <p className="detail-note">
+            {`Also flagged Malicious${detail.stored_by === null ? "" : ` by ${displaySafe(detail.stored_by)}`}: detaching the row from its entries leaves it flagged.`}
+          </p>
+        )}
         <div className="detail-raw-actions">
           <button type="button" disabled={writing} onClick={() => void write(async () => rowRefusals(await markSet([rowId])))}>Mark suspicious (S)</button>
           <button type="button" disabled={writing} onClick={() => void write(async () => rowRefusals(await markClear([rowId])))}>Clear mark (U)</button>

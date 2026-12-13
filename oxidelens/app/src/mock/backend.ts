@@ -378,12 +378,12 @@ function compare(a: string, b: string, numbers: boolean): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** `_mark`: `eq`, `ne` or `in` over the marks (`suspicious`, `malicious`, `agent_malicious`) and `none`, as the engine's filter compiler takes it. */
+/** `_mark`: `eq`, `ne` or `in` over the marks (`suspicious`, `malicious`, `malicious_flagged`, `agent_malicious`) and `none`, as the engine's filter compiler takes it. */
 function markMatches(leaf: Leaf, mark: string | null): boolean {
   const is = (v: unknown) =>
     v === "none" ? mark === null
-    : v === "suspicious" || v === "malicious" || v === "agent_malicious" ? mark === v
-    : fail("invalid", `_mark is "suspicious", "malicious", "agent_malicious" or "none"`);
+    : v === "suspicious" || v === "malicious" || v === "malicious_flagged" || v === "agent_malicious" ? mark === v
+    : fail("invalid", `_mark is "suspicious", "malicious", "malicious_flagged", "agent_malicious" or "none"`);
   switch (leaf.op) {
     case "eq": return is(leaf.value);
     case "ne": return !is(leaf.value);
@@ -1147,9 +1147,9 @@ const handlers: Handlers = {
         detail: {
           row_id: a.rowId, standing: "active", current_row: null, relation: rel.info.name, source_id: 1, host: row[hostIx],
           hash: a.rowId.toString(16).padStart(64, "0"), active: true, fields: cells, mark: theCase().marks.get(a.rowId) ?? null,
-          marked_by: theCase().marks.has(a.rowId) ? "analyst:analyst01" : null,
-          stored_mark: null,
-          stored_by: null,
+          marked_by: theCase().marks.has(a.rowId) ? theCase().records.stored.get(a.rowId)?.by ?? "analyst:analyst01" : null,
+          stored_mark: theCase().records.stored.get(a.rowId)?.kind ?? null,
+          stored_by: theCase().records.stored.get(a.rowId)?.by ?? null,
           tags: rec.rowTags(theCase().records, a.rowId), notes: rec.notesList(theCase().records, a.rowId, 1000, 0).items,
           evidence_path: fileIx >= 0 ? row[fileIx] : null, output_file: row[outIx],
         },
@@ -1311,13 +1311,13 @@ const handlers: Handlers = {
   // marks, tags and notes on rows
   mark_set: (a) =>
     write(MARKS, () => {
-      const out = rec.markSet(theCase().records, mockRows, a.rows, true);
+      const out = rec.markSet(theCase().records, mockRows, a.rows, a.kind ?? "suspicious", analyst());
       syncMarks(a.rows);
       return out;
     }),
   mark_clear: (a) =>
     write(MARKS, () => {
-      const out = rec.markSet(theCase().records, mockRows, a.rows, false);
+      const out = rec.markSet(theCase().records, mockRows, a.rows, "clear", analyst());
       syncMarks(a.rows);
       return out;
     }),

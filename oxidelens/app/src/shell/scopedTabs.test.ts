@@ -90,7 +90,7 @@ describe("group chips", () => {
     expect(groupChip("Channel", null, new Set()).filter).toMatchObject({ op: "is_empty" });
     expect(groupChip("_mark", "suspicious", new Set()).filter).toMatchObject({ column: "_mark", op: "eq", value: "suspicious" });
     expect(groupChip("_mark", null, new Set()).filter).toMatchObject({ column: "_mark", op: "eq", value: "none" });
-    expect(groupChip("_mark", "malicious", new Set())).toMatchObject({ label: "Mark: Malicious", filter: { column: "_mark", op: "eq", value: "malicious" } });
+    expect(groupChip("_mark", "malicious", new Set())).toMatchObject({ label: "Mark: Malicious: on Timeline", filter: { column: "_mark", op: "eq", value: "malicious" } });
     expect(groupChip("_mark", "agent_malicious", new Set()).label).toBe("Mark: Agent: malicious");
   });
 

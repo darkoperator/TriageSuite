@@ -76,24 +76,39 @@ export default function LeftPane({
       <section aria-labelledby="sec-marked">
         <h3 id="sec-marked">Marked rows</h3>
         <ul className="pane-list" role="list">
-          {WORKLIST_ORDER.map((m) => (
-            <li key={m}>
-              <button
-                type="button"
-                className="pane-item"
-                aria-label={`${MARK_NAME[m]} ${fmt(summary.mark_counts[m])}`}
-                title={`Every ${MARK_NAME[m]} row, across the datasets`}
-                onClick={() => onOpenWorklist(m)}
-              >
-                <span className="pane-item-name">
-                  <MarkGlyph mark={m} decorative />
-                  {" "}
-                  <span>{MARK_NAME[m]}</span>
-                </span>
-                <span className={`pane-item-count ${markClass(m)}`}>{fmt(summary.mark_counts[m])}</span>
-              </button>
-            </li>
-          ))}
+          {WORKLIST_ORDER.map((m) => {
+            // Malicious counts the rows flagged but not yet on the Timeline too (their sub-line names them).
+            const flagged = summary.mark_counts.malicious_flagged;
+            const count = m === "malicious" ? summary.mark_counts.malicious + flagged : summary.mark_counts[m];
+            return (
+              <li key={m}>
+                <button
+                  type="button"
+                  className="pane-item"
+                  aria-label={`${MARK_NAME[m]} ${fmt(count)}`}
+                  title={`Every ${MARK_NAME[m]} row, across the datasets`}
+                  onClick={() => onOpenWorklist(m)}
+                >
+                  <span className="pane-item-name">
+                    <MarkGlyph mark={m} decorative />
+                    {" "}
+                    <span>{MARK_NAME[m]}</span>
+                  </span>
+                  <span className={`pane-item-count ${markClass(m)}`}>{fmt(count)}</span>
+                </button>
+                {m === "malicious" && flagged > 0 && (
+                  <button
+                    type="button"
+                    className={`pane-item pane-item-sub ${markClass("malicious_flagged")}`}
+                    title="Every Malicious row not yet on the Timeline, across the datasets"
+                    onClick={() => onOpenWorklist("malicious_flagged")}
+                  >
+                    {`${fmt(flagged)} not on Timeline`}
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </section>
       <section aria-labelledby="sec-datasets">
