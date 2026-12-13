@@ -365,9 +365,11 @@ pub fn execute(cli: &Cli, command: &str, access: CaseAccess) -> Result<Reply> {
         Command::Around(args) => read::around(&ctx, args),
         Command::Row { id } => read::row(&ctx, *id),
         Command::Query { sql, timeout, page } => read::query(&ctx, sql, *timeout, page),
-        Command::Mark(MarkCmd::Set { rows, reason }) => {
-            annot::mark_set(&ctx, &rows.rows, reason.reason.as_deref())
-        }
+        Command::Mark(MarkCmd::Set {
+            rows,
+            malicious,
+            reason,
+        }) => annot::mark_set(&ctx, &rows.rows, *malicious, reason.reason.as_deref()),
         Command::Mark(MarkCmd::Clear(a)) => annot::mark_clear(&ctx, &a.rows),
         Command::Mark(MarkCmd::List { by, page }) => annot::mark_list(&ctx, by.as_deref(), page),
         Command::Tag(TagCmd::Add { rows, tag }) => annot::tag_add(&ctx, &rows.rows, tag),

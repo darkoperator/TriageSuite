@@ -30,8 +30,8 @@ use crate::state::{AppState, Point};
 use oxl_engine::{
     AccountRecord, AccountSpec, Candidate, CandidateKey, Case, Entry, EntryEdit, EntryQuery,
     EntryStatus, Evidence, ExportReport, HistoryRow, HostRecord, HostSpec, IocQuery, IocRecord,
-    IocSpec, IocTypeCount, Listing, LogonSummary, Note, Outcome, PromoteOutcome, RecordKind,
-    RecordStatus, RowOutcome, Sightings, TagInfo,
+    IocSpec, IocTypeCount, Listing, LogonSummary, MarkKind, Note, Outcome, PromoteOutcome,
+    RecordKind, RecordStatus, RowOutcome, Sightings, TagInfo,
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -170,17 +170,25 @@ fn record_of(case: &Case, kind: RecordKind, id: i64) -> oxl_engine::Result<CaseR
 
 // ---- marks, tags and notes on rows ----
 
-/// S on `rows`: each marked Suspicious, or why not (`mark_suspicious`).
-pub fn mark_set(state: &AppState, rows: &[i64]) -> Result<Vec<RowOutcome>, CmdError> {
+/// S or X on `rows`: each marked Suspicious (`kind` absent or `suspicious`,
+/// `mark_suspicious`) or Malicious (`mark_malicious`), or why not.
+pub fn mark_set(
+    state: &AppState,
+    rows: &[i64],
+    kind: Option<MarkKind>,
+) -> Result<Vec<RowOutcome>, CmdError> {
     let actor = state.actor();
-    state.write(MARKS, |c| oxl_engine::mark_suspicious(c, rows, &actor))
+    state.write(MARKS, |c| match kind.unwrap_or(MarkKind::Suspicious) {
+        MarkKind::Suspicious => oxl_engine::mark_suspicious(c, rows, &actor),
+        MarkKind::Malicious => oxl_engine::mark_malicious(c, rows, &actor),
+    })
 }
 
-/// U on `rows`: each Suspicious mark cleared, or why not
-/// (`clear_suspicious`).
+/// U on `rows`: each stored mark, either kind, cleared, or why not
+/// (`clear_mark`).
 pub fn mark_clear(state: &AppState, rows: &[i64]) -> Result<Vec<RowOutcome>, CmdError> {
     let actor = state.actor();
-    state.write(MARKS, |c| oxl_engine::clear_suspicious(c, rows, &actor))
+    state.write(MARKS, |c| oxl_engine::clear_mark(c, rows, &actor))
 }
 
 /// Tag each of `rows` with `tag` (`add_tag`).
@@ -655,15 +663,19 @@ pub mod commands {
     use crate::state::AppState;
     use oxl_engine::{
         Candidate, CandidateKey, Entry, EntryQuery, EntryStatus, Evidence, ExportReport,
-        HistoryRow, IocTypeCount, Listing, LogonSummary, Note, PromoteOutcome, RecordKind,
-        RecordStatus, RowOutcome, Sightings, TagInfo,
+        HistoryRow, IocTypeCount, Listing, LogonSummary, MarkKind, Note, PromoteOutcome,
+        RecordKind, RecordStatus, RowOutcome, Sightings, TagInfo,
     };
     use std::path::PathBuf;
     use tauri::State;
 
     #[tauri::command(async)]
-    pub fn mark_set(app: State<'_, AppState>, rows: Vec<i64>) -> Result<Vec<RowOutcome>, CmdError> {
-        super::mark_set(&app, &rows)
+    pub fn mark_set(
+        app: State<'_, AppState>,
+        rows: Vec<i64>,
+        kind: Option<MarkKind>,
+    ) -> Result<Vec<RowOutcome>, CmdError> {
+        super::mark_set(&app, &rows, kind)
     }
 
     #[tauri::command(async)]
@@ -1106,14 +1118,18 @@ mod tests {
                 .expect("the export wrote its partial file");
             assert!(partial.is_file(), "{name}: no partial file at the pause");
             assert!(!out.exists(), "{name} landed before its rename");
-            assert_eq!(mark_set(&state, &[1]).unwrap_err().code, "busy", "{name}");
+            assert_eq!(
+                mark_set(&state, &[1], None).unwrap_err().code,
+                "busy",
+                "{name}"
+            );
             let note = note_add(&state, 1, "meanwhile");
             assert_eq!(note.unwrap_err().code, "busy", "{name}");
             go.send(()).unwrap();
             let report = done.recv_timeout(LIMIT).expect("the export answered");
             assert_eq!(report.unwrap().path, out, "{name}");
             assert!(out.is_file() && !partial.exists(), "{name}");
-            mark_set(&state, &[1]).expect("a write runs once the export is done");
+            mark_set(&state, &[1], None).expect("a write runs once the export is done");
         }
     }
 

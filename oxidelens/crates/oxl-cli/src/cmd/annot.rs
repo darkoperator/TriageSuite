@@ -68,8 +68,21 @@ pub(super) fn outcomes_reply(outcomes: Vec<RowOutcome>) -> Reply {
     }))
 }
 
-pub fn mark_set(ctx: &Ctx, rows: &str, reason: Option<&str>) -> Result<Reply> {
+pub fn mark_set(ctx: &Ctx, rows: &str, malicious: bool, reason: Option<&str>) -> Result<Reply> {
     let rows = parse_rows(rows)?;
+    if malicious {
+        if reason.is_some() {
+            return Err(EngineError::Invalid(
+                "--reason goes with an agent's suspicious batch; a malicious mark takes none"
+                    .into(),
+            ));
+        }
+        return ctx.write(|case| {
+            Ok(outcomes_reply(oxl_engine::mark_malicious(
+                case, &rows, &ctx.actor,
+            )?))
+        });
+    }
     ctx.write(|case| {
         Ok(outcomes_reply(oxl_engine::mark_set_with_reason(
             case, &rows, reason, &ctx.actor,
@@ -80,7 +93,7 @@ pub fn mark_set(ctx: &Ctx, rows: &str, reason: Option<&str>) -> Result<Reply> {
 pub fn mark_clear(ctx: &Ctx, rows: &str) -> Result<Reply> {
     let rows = parse_rows(rows)?;
     ctx.write(|case| {
-        Ok(outcomes_reply(oxl_engine::clear_suspicious(
+        Ok(outcomes_reply(oxl_engine::clear_mark(
             case, &rows, &ctx.actor,
         )?))
     })

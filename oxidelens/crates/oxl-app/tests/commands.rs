@@ -1282,7 +1282,7 @@ fn sql_run_works_while_the_app_holds_the_case() {
     );
     assert_eq!(slow.unwrap_err().code, "invalid");
     // Writes go on beside it: the app still holds the case read-write.
-    cmd::record::mark_set(&l.state, &[first_event(&l)]).unwrap();
+    cmd::record::mark_set(&l.state, &[first_event(&l)], None).unwrap();
     // The check says whether the text would run, running nothing.
     let ok = cmd::sql::sql_check(&l.state, at("sql:check"), "SELECT 1").unwrap();
     assert!(ok.ok && ok.message.is_none(), "{ok:?}");
@@ -1434,4 +1434,43 @@ fn notebook_writes_emit_case_changed() {
     let bad = cmd::notebook::notebook_add(&l.state, "", "SELECT 1", "");
     assert_eq!(bad.unwrap_err().code, "invalid");
     assert!(l.events.names().is_empty());
+}
+
+#[test]
+fn mark_set_with_kind_malicious_flags_rows() {
+    let l = loaded();
+    let before = case::case_summary(&l.state, at("summary")).unwrap();
+    let row = first_event(&l);
+    let out =
+        cmd::record::mark_set(&l.state, &[row], Some(oxl_engine::MarkKind::Malicious)).unwrap();
+    assert!(out.iter().all(|o| o.done), "{out:?}");
+    let after = case::case_summary(&l.state, at("summary")).unwrap();
+    assert_eq!(
+        after.mark_counts.malicious_flagged,
+        before.mark_counts.malicious_flagged + 1
+    );
+    assert_eq!(after.mark_counts.suspicious, before.mark_counts.suspicious);
+    // U clears either mark.
+    cmd::record::mark_clear(&l.state, &[row]).unwrap();
+    let cleared = case::case_summary(&l.state, at("summary")).unwrap();
+    assert_eq!(
+        cleared.mark_counts.malicious_flagged,
+        before.mark_counts.malicious_flagged
+    );
+}
+
+#[test]
+fn mark_set_without_kind_is_suspicious() {
+    let l = loaded();
+    let before = case::case_summary(&l.state, at("summary")).unwrap();
+    cmd::record::mark_set(&l.state, &[first_event(&l)], None).unwrap();
+    let after = case::case_summary(&l.state, at("summary")).unwrap();
+    assert_eq!(
+        after.mark_counts.suspicious,
+        before.mark_counts.suspicious + 1
+    );
+    assert_eq!(
+        after.mark_counts.malicious_flagged,
+        before.mark_counts.malicious_flagged
+    );
 }

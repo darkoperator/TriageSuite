@@ -41,11 +41,11 @@ use oxl_engine::{
     AppliedView, Candidate, CandidateKey, CellValue, CheckRun, Chip, ColourRule, ColumnMeta,
     Coverage, Entry, EntryQuery, EntryStatus, Evidence, ExportReport, FileOptions, FindRequest,
     FindResult, GridCounts, GridPage, GridState, GroupView, Histogram, HistoryRow, HostCards,
-    HostZone, ImportReport, IocType, IocTypeCount, Listing, LoadReport, LogonSummary, MatchPos,
-    MatchingView, MergedSource, MergedView, Note, NotebookQuery, PageOptions, PromoteOutcome,
-    Proposal, RecordKind, RecordStatus, ReviewCounts, ReviewItem, ReviewKind, ReviewRef,
-    RowOutcome, RowView, SavedView, Session, Sightings, SqlCheck, SqlResult, Stack, StackOrder,
-    TagInfo, ValueCount, ValueOrder, ViewDoc, ViewKind, ViewListing, WindowTotal,
+    HostZone, ImportReport, IocType, IocTypeCount, Listing, LoadReport, LogonSummary, MarkKind,
+    MatchPos, MatchingView, MergedSource, MergedView, Note, NotebookQuery, PageOptions,
+    PromoteOutcome, Proposal, RecordKind, RecordStatus, ReviewCounts, ReviewItem, ReviewKind,
+    ReviewRef, RowOutcome, RowView, SavedView, Session, Sightings, SqlCheck, SqlResult, Stack,
+    StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc, ViewKind, ViewListing, WindowTotal,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -423,7 +423,10 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         read!(c, view_apply(id: i64, relation: String) -> AppliedView),
         read!(c, view_export(id: i64, path: String) -> ()),
         cmd!(c, view_import(path: String) -> SavedView),
-        cmd!(c, mark_set(rows: Vec<i64>) -> Vec<RowOutcome>),
+        cmd!(
+            c,
+            mark_set(rows: Vec<i64>, kind: Option<MarkKind>) -> Vec<RowOutcome>
+        ),
         cmd!(c, mark_clear(rows: Vec<i64>) -> Vec<RowOutcome>),
         cmd!(c, tag_add(rows: Vec<i64>, tag: String) -> Vec<RowOutcome>),
         cmd!(

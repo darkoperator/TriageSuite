@@ -697,3 +697,35 @@ fn at_file_over_the_cap_is_invalid() {
         assert_eq!((code, v["error"]["code"].as_str()), (2, Some("invalid")));
     }
 }
+
+#[test]
+fn cli_mark_set_malicious() {
+    let (_d, p) = loaded();
+    let p = p.as_str();
+    let r = ws01_4624(p).to_string();
+    let (c, v) = ox(&["--case", p, "mark", "set", "--rows", &r, "--malicious"]);
+    assert_eq!((c, v["data"]["done"].clone()), (0, json!(1)), "{v}");
+    let (_, row) = ox(&["--case", p, "row", &r]);
+    assert_eq!(
+        row["data"]["mark"].as_str(),
+        Some("malicious_flagged"),
+        "{row}"
+    );
+    // A reason belongs to an agent batch: refused beside --malicious.
+    let (c, v) = ox(&[
+        "--case",
+        p,
+        "mark",
+        "set",
+        "--rows",
+        &r,
+        "--malicious",
+        "--reason",
+        "why",
+    ]);
+    assert_ne!(c, 0, "{v}");
+    // U clears it.
+    assert_eq!(ox(&["--case", p, "mark", "clear", "--rows", &r]).0, 0);
+    let (_, row) = ox(&["--case", p, "row", &r]);
+    assert_ne!(row["data"]["mark"].as_str(), Some("malicious_flagged"));
+}

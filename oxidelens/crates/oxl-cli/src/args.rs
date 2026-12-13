@@ -411,10 +411,14 @@ pub struct ReasonArg {
 
 #[derive(Subcommand, Debug)]
 pub enum MarkCmd {
-    /// Mark rows suspicious. An agent's call is one batch for the analyst to review.
+    /// Mark rows suspicious, or malicious with --malicious. An agent's call is one batch for the
+    /// analyst to review.
     Set {
         #[command(flatten)]
         rows: RowsArg,
+        /// Store a Malicious mark (an analyst's call; not with --reason).
+        #[arg(long)]
+        malicious: bool,
         #[command(flatten)]
         reason: ReasonArg,
     },

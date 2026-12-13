@@ -189,7 +189,7 @@ fn every_write_emits_case_changed() {
         called.push((name, kinds.to_vec()));
     };
 
-    r::mark_set(st, &[rclone]).unwrap();
+    r::mark_set(st, &[rclone], None).unwrap();
     expect("mark_set", &["marks"], &s);
     r::mark_clear(st, &[rclone]).unwrap();
     expect("mark_clear", &["marks"], &s);
@@ -568,7 +568,7 @@ fn records_of_every_kind_round_trip() {
 fn row_annotations_and_history_read_back() {
     let s = setup();
     let row = row_with(&s, "rclone.exe");
-    let done = r::mark_set(&s.state, &[row, 999_999]).unwrap();
+    let done = r::mark_set(&s.state, &[row, 999_999], None).unwrap();
     assert_eq!(
         done.iter().map(|o| o.done).collect::<Vec<_>>(),
         [true, false]
@@ -807,7 +807,7 @@ fn the_record_commands_need_a_case() {
     let (o1, o2, o3) = (out.clone(), out.clone(), out.clone());
     let host = || host_spec(None, "WS01", "");
     let calls: Vec<(&str, Call)> = vec![
-        ("mark_set", Box::new(|s| ok(r::mark_set(s, &[1])))),
+        ("mark_set", Box::new(|s| ok(r::mark_set(s, &[1], None)))),
         ("mark_clear", Box::new(|s| ok(r::mark_clear(s, &[1])))),
         ("tag_add", Box::new(|s| ok(r::tag_add(s, &[1], "triage")))),
         (

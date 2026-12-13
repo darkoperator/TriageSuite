@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { AppEvent, Command, CommandArgs, CommandResult, EventPayload } from "./contract/generated/commands";
 import type { ActivityRow } from "./contract/generated/ActivityRow";
 import type { CandidateKey } from "./contract/generated/CandidateKey";
+import type { MarkKind } from "./contract/generated/MarkKind";
 import type { CaseChanged } from "./contract/generated/CaseChanged";
 import type { DamagedSettings } from "./contract/generated/DamagedSettings";
 import type { EntryChanges } from "./contract/generated/EntryChanges";
@@ -278,7 +279,8 @@ export const viewImport = (path: string) => call<CommandResult["view_import"]>("
 
 // marks, tags and notes on rows (writes: `case-changed` with `marks`, `tags` or `notes`)
 /** S: each row marked Suspicious, or why not. At most 10,000 rows (`gridRowIds` resolves a selection). */
-export const markSet = (rows: number[]) => call<CommandResult["mark_set"]>("mark_set", { rows } satisfies Args<"mark_set">);
+export const markSet = (rows: number[], kind: MarkKind = "suspicious") =>
+  call<CommandResult["mark_set"]>("mark_set", (kind === "suspicious" ? { rows } : { rows, kind }) satisfies Args<"mark_set">);
 /** U: each row's Suspicious mark cleared, or why not. */
 export const markClear = (rows: number[]) =>
   call<CommandResult["mark_clear"]>("mark_clear", { rows } satisfies Args<"mark_clear">);

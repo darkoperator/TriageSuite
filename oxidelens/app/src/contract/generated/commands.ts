@@ -42,6 +42,7 @@ import type { JobStarted } from "./JobStarted";
 import type { Listing } from "./Listing";
 import type { LoadReport } from "./LoadReport";
 import type { LogonSummary } from "./LogonSummary";
+import type { MarkKind } from "./MarkKind";
 import type { MatchPos } from "./MatchPos";
 import type { MatchingView } from "./MatchingView";
 import type { MergedSource } from "./MergedSource";
@@ -244,7 +245,7 @@ export type CommandArgs = {
   view_apply: { queryId: string; slot: string; id: number; relation: string };
   view_export: { queryId: string; slot: string; id: number; path: string };
   view_import: { path: string };
-  mark_set: { rows: Array<number> };
+  mark_set: { rows: Array<number>; kind?: MarkKind | null };
   mark_clear: { rows: Array<number> };
   tag_add: { rows: Array<number>; tag: string };
   tag_remove: { rows: Array<number>; tag: string };

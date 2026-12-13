@@ -805,7 +805,7 @@ fn record_walk(
         );
         let n = SUSPICIOUS;
         let ids = first_ids(state, &st, n);
-        let outcomes = r::mark_set(state, &ids).unwrap();
+        let outcomes = r::mark_set(state, &ids, None).unwrap();
         assert!(outcomes.iter().all(|o| o.done), "{outcomes:?}");
         ids
     });
@@ -1973,7 +1973,7 @@ fn focus_walk(
         Ok(ids) => {
             // A row is named once, though it may hit in two columns.
             assert!(ids.len() as u64 <= subnet_rows);
-            let outcomes = r::mark_set(state, &ids).unwrap();
+            let outcomes = r::mark_set(state, &ids, None).unwrap();
             assert!(outcomes.iter().all(|o| o.done), "{outcomes:?}");
             Ok(ids.len())
         }

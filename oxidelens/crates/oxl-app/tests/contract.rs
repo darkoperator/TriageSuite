@@ -206,6 +206,7 @@ fn sample(cmd: &str, arg: &str, dir: &Path) -> Value {
     let record = cmd.starts_with("record") || cmd == "records_list";
     match arg {
         "kind" if cmd == "review_queue" => json!("proposal"),
+        "kind" if cmd == "mark_set" => json!("suspicious"),
         "agent" => json!("claude"),
         "item" => json!({ "kind": "entry", "id": "E-1" }),
         "editedAfter" => json!(r#"{"title":"sample"}"#),
