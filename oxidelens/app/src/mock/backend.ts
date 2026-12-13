@@ -330,7 +330,7 @@ function summary(): CaseSummary {
   const c = theCase();
   const template = fx.caseSummary();
   return {
-    // The recorded summary's format: the engine's own, which the recorded review data needs (format 5).
+    // The recorded summary's format: the engine's own (format 6), which the recorded review data needs (format 5 or later).
     path: c.path, name: c.name, case_id: MOCK_CASE_ID, format: template.format, display_zone: c.displayZone,
     hosts: ["SRV01", "WS01"], relations: relations().map((r) => r.info), sources: template.sources,
     mark_counts: markCounts(),
@@ -342,15 +342,18 @@ function markCounts(): MarkCounts {
   const marks = theCase().marks;
   const by_relation: RelationMarks[] = [];
   for (const rel of [...relations()].sort((x, y) => (x.info.name < y.info.name ? -1 : x.info.name > y.info.name ? 1 : 0))) {
-    const counts: RelationMarks = { relation: rel.info.name, suspicious: 0, malicious: 0, agent_malicious: 0 };
+    const counts: RelationMarks = { relation: rel.info.name, suspicious: 0, malicious: 0, malicious_flagged: 0, agent_malicious: 0 };
     for (let i = 0; i < rel.rows.length; i++) {
       const mark = marks.get(rowIdOf(rel, i));
       if (mark) counts[mark] += 1;
     }
-    if (counts.suspicious + counts.malicious + counts.agent_malicious > 0) by_relation.push(counts);
+    if (counts.suspicious + counts.malicious + counts.malicious_flagged + counts.agent_malicious > 0) by_relation.push(counts);
   }
   const total = (k: MarkState) => by_relation.reduce((n, r) => n + r[k], 0);
-  return { suspicious: total("suspicious"), malicious: total("malicious"), agent_malicious: total("agent_malicious"), by_relation };
+  return {
+    suspicious: total("suspicious"), malicious: total("malicious"), malicious_flagged: total("malicious_flagged"),
+    agent_malicious: total("agent_malicious"), by_relation,
+  };
 }
 
 // --------------------------------------------------------------------------------------------- filters, sorts, rows

@@ -17,6 +17,7 @@
       "marks": {
         "suspicious": 0,
         "malicious": 0,
+        "malicious_flagged": 0,
         "agent_malicious": 0
       }
     },
@@ -37,6 +38,7 @@
       "marks": {
         "suspicious": 1,
         "malicious": 0,
+        "malicious_flagged": 0,
         "agent_malicious": 0
       }
     }

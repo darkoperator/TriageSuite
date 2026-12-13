@@ -26,7 +26,7 @@ use super::page::clip_text;
 use super::sql::{interruptible, is_interrupt, sql_export, SQL_TEXT_MAX};
 use super::{
     check_offset, find_column, mark_sql, scope, GridQuery, Scope, MARK_AGENT_MALICIOUS,
-    MARK_MALICIOUS, MARK_SUSPICIOUS, ROW_ALIAS,
+    MARK_MALICIOUS, MARK_MALICIOUS_FLAGGED, MARK_SUSPICIOUS, ROW_ALIAS,
 };
 use crate::case::Case;
 use crate::catalog::{ColumnInfo, TimeSemantics};
@@ -116,6 +116,7 @@ pub struct StackRow {
 pub struct StackMarks {
     pub suspicious: u64,
     pub malicious: u64,
+    pub malicious_flagged: u64,
     pub agent_malicious: u64,
 }
 
@@ -213,12 +214,13 @@ pub fn stack(
         let marks = StackMarks {
             suspicious: as_count(row.get(n + 4)?),
             malicious: as_count(row.get(n + 5)?),
-            agent_malicious: as_count(row.get(n + 6)?),
+            malicious_flagged: as_count(row.get(n + 6)?),
+            agent_malicious: as_count(row.get(n + 7)?),
         };
         let (first, last): (Option<String>, Option<String>) = (row.get(n + 2)?, row.get(n + 3)?);
         out.push(StackRow {
             kinds: values.iter().map(value_kind).collect(),
-            key: row.get(n + 7)?,
+            key: row.get(n + 8)?,
             values,
             count: as_count(row.get(n)?),
             hosts: as_count(row.get(n + 1)?),
@@ -229,6 +231,7 @@ pub fn stack(
             suspicious: marks
                 .suspicious
                 .saturating_add(marks.malicious)
+                .saturating_add(marks.malicious_flagged)
                 .saturating_add(marks.agent_malicious),
             marks,
         });
@@ -250,9 +253,10 @@ pub fn stack(
 /// The stack of `by` over the rows `state` selects, as one SELECT an
 /// analyst can keep and run (ruling Q7): every combination, not a page, in
 /// `stack`'s order, with the columns `by…`, `count`, `hosts`, `first`,
-/// `last`, `suspicious`, `malicious` and `agent_malicious`. It reads the
-/// relation's view (`main."<relation>"`) and `ox.row_state`, as `stack`
-/// does, and gives `stack`'s rows through `query_sql_on`.
+/// `last`, `suspicious`, `malicious`, `malicious_flagged` and
+/// `agent_malicious`. It reads the relation's view (`main."<relation>"`)
+/// and `ox.row_state`, as `stack` does, and gives `stack`'s rows through
+/// `query_sql_on`.
 ///
 /// The state's values (chips, hosts, a filter-mode search) are written as
 /// escaped literals (`literal_sql`), never as text spliced from the state;
@@ -537,7 +541,7 @@ const MARK: &str = "_ox_mark";
 /// The SELECT of every combination of `by_cols` over `scope`, in `order`
 /// (count, then the values ascending with NULL last), with no LIMIT. Its
 /// `?`s are the scope's, in order. Each row's mark is read once, in a
-/// subquery over the scope, so the three mark counts do not each look it
+/// subquery over the scope, so the four mark counts do not each look it
 /// up again. `with_key` adds the combination's key (`key_sql`) last, which
 /// `stack` reads and the SQL an analyst keeps leaves out.
 fn stack_select(
@@ -555,15 +559,20 @@ fn stack_select(
     let (first, last) = first_last_sql(&scope.relation.primary_time, &scope.all);
     let mark = format!("{ROW_ALIAS}.{}", quote_ident(MARK));
     // The marks are the engine's constants, never values.
-    let counts: Vec<String> = [MARK_SUSPICIOUS, MARK_MALICIOUS, MARK_AGENT_MALICIOUS]
-        .iter()
-        .map(|m| {
-            format!(
-                "count(*) FILTER (WHERE {mark} = '{m}') AS {}",
-                quote_ident(m)
-            )
-        })
-        .collect();
+    let counts: Vec<String> = [
+        MARK_SUSPICIOUS,
+        MARK_MALICIOUS,
+        MARK_MALICIOUS_FLAGGED,
+        MARK_AGENT_MALICIOUS,
+    ]
+    .iter()
+    .map(|m| {
+        format!(
+            "count(*) FILTER (WHERE {mark} = '{m}') AS {}",
+            quote_ident(m)
+        )
+    })
+    .collect();
     let direction = match order {
         StackOrder::Rarest => "ASC",
         StackOrder::Commonest => "DESC",

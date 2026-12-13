@@ -1909,7 +1909,7 @@
       "schema": "ox",
       "name": "row_state",
       "kind": "view",
-      "comment": "One row per marked row: malicious when it is evidence on a live entry an analyst created or reviewed; else agent_malicious when it is evidence only on live unreviewed agent entries; else the stored mark from ox.row_mark (suspicious; any other value is a damaged case).",
+      "comment": "One row per marked row: malicious when it is evidence on a live entry an analyst created or reviewed; else malicious_flagged when ox.row_mark stores malicious for it (an analyst's flag outranks an agent's entry); else agent_malicious when it is evidence only on live unreviewed agent entries; else the stored mark from ox.row_mark (suspicious; any other value is a damaged case).",
       "rows": null,
       "columns": [
         {
@@ -1921,13 +1921,13 @@
         {
           "name": "mark",
           "sql_type": "VARCHAR",
-          "comment": "malicious, agent_malicious or suspicious.",
+          "comment": "malicious, malicious_flagged, agent_malicious or suspicious.",
           "time_semantics": null
         },
         {
           "name": "by",
           "sql_type": "VARCHAR",
-          "comment": "Who the mark is from (actor label): the creator of the lowest-numbered entry that gives it, or the setter of the suspicious mark.",
+          "comment": "Who the mark is from (actor label): the creator of the lowest-numbered entry that gives it, or the setter of the stored mark.",
           "time_semantics": null
         }
       ]

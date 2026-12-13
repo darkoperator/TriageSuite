@@ -44,6 +44,7 @@
           "marks": {
             "suspicious": 1,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -65,6 +66,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         }
@@ -73,7 +75,7 @@
       "cells_clipped": false,
       "time_semantics": "utc"
     },
-    "sql": "SELECT CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE (TRUE)) AS ox_r GROUP BY CAST(ox_r.\"Channel\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST",
+    "sql": "SELECT CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious_flagged') AS \"malicious_flagged\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE (TRUE)) AS ox_r GROUP BY CAST(ox_r.\"Channel\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST",
     "opens": [
       {
         "key": "df0e0e7363a327bb179986b9dceff95572f5d616f588567797a67c281fec0469",
@@ -174,6 +176,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -195,6 +198,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -216,6 +220,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -237,6 +242,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -258,6 +264,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         }
@@ -266,7 +273,7 @@
       "cells_clipped": false,
       "time_semantics": "utc"
     },
-    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST",
+    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious_flagged') AS \"malicious_flagged\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST",
     "opens": [
       {
         "key": "0392ca6a3aa5c84117c69c8c1941c3764f737feaaac9f63af733907693e1852b",
@@ -418,6 +425,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -439,6 +447,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -460,6 +469,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -481,6 +491,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -502,6 +513,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         }
@@ -510,7 +522,7 @@
       "cells_clipped": false,
       "time_semantics": "utc"
     },
-    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR) ORDER BY count(*) DESC, 1 ASC NULLS LAST",
+    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious_flagged') AS \"malicious_flagged\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR) ORDER BY count(*) DESC, 1 ASC NULLS LAST",
     "opens": [
       {
         "key": "3da414d469887d724db832f8ccdf0de35bd021ab44246c69e15c07987aa4165f",
@@ -666,6 +678,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -689,6 +702,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -712,6 +726,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -735,6 +750,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -758,6 +774,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         }
@@ -766,7 +783,7 @@
       "cells_clipped": false,
       "time_semantics": "utc"
     },
-    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR), CAST(ox_r.\"Channel\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST, 2 ASC NULLS LAST",
+    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious_flagged') AS \"malicious_flagged\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR), CAST(ox_r.\"Channel\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST, 2 ASC NULLS LAST",
     "opens": [
       {
         "key": "659f2bc0ada5c0ecc55b651965beaee838302cf37a87be776f7d8f6e77bfc098",
@@ -986,6 +1003,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -1011,6 +1029,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -1036,6 +1055,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -1061,6 +1081,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -1086,6 +1107,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -1111,6 +1133,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         }
@@ -1119,7 +1142,7 @@
       "cells_clipped": false,
       "time_semantics": "utc"
     },
-    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", CAST(ox_r.\"Computer\" AS VARCHAR) AS \"Computer\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR), CAST(ox_r.\"Channel\" AS VARCHAR), CAST(ox_r.\"Computer\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST",
+    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", CAST(ox_r.\"Computer\" AS VARCHAR) AS \"Computer\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious_flagged') AS \"malicious_flagged\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR), CAST(ox_r.\"Channel\" AS VARCHAR), CAST(ox_r.\"Computer\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST",
     "opens": [
       {
         "key": "138caca32761d07a45d74222a2693e3784aca3be366c065dd75565443cd27548",
@@ -1444,6 +1467,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -1471,6 +1495,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -1498,6 +1523,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -1525,6 +1551,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -1552,6 +1579,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         },
@@ -1579,6 +1607,7 @@
           "marks": {
             "suspicious": 0,
             "malicious": 0,
+            "malicious_flagged": 0,
             "agent_malicious": 0
           }
         }
@@ -1587,7 +1616,7 @@
       "cells_clipped": false,
       "time_semantics": "utc"
     },
-    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", CAST(ox_r.\"Computer\" AS VARCHAR) AS \"Computer\", CAST(ox_r.\"UserName\" AS VARCHAR) AS \"UserName\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR), CAST(ox_r.\"Channel\" AS VARCHAR), CAST(ox_r.\"Computer\" AS VARCHAR), CAST(ox_r.\"UserName\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST",
+    "sql": "SELECT CAST(ox_r.\"EventId__text\" AS VARCHAR) AS \"EventId\", CAST(ox_r.\"Channel\" AS VARCHAR) AS \"Channel\", CAST(ox_r.\"Computer\" AS VARCHAR) AS \"Computer\", CAST(ox_r.\"UserName\" AS VARCHAR) AS \"UserName\", count(*) AS \"count\", count(DISTINCT NULLIF(CAST(ox_r.\"_triage_host\" AS VARCHAR), '')) AS \"hosts\", strftime(min(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"first\", strftime(max(ox_r.\"TimeCreated\"), '%Y-%m-%dT%H:%M:%S.%fZ') AS \"last\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'suspicious') AS \"suspicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious') AS \"malicious\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'malicious_flagged') AS \"malicious_flagged\", count(*) FILTER (WHERE ox_r.\"_ox_mark\" = 'agent_malicious') AS \"agent_malicious\" FROM (SELECT ox_r.*, (SELECT max(ox_pm.mark) FROM ox.row_state AS ox_pm WHERE ox_pm.row_id = ox_r._ox_row) AS \"_ox_mark\" FROM (SELECT \"_triage_run_id\", \"_triage_host\", \"_triage_identity\", \"_triage_output_file\", \"TimeCreated__text\", \"TimeCreated\", \"EventId__text\", \"EventId\", \"Channel\", \"Computer\", \"UserName\", \"RemoteHost\", \"MapDescription\", \"PayloadData1\", \"SourceFile\", _ox_row FROM main.\"evtxtriage_events\") AS ox_r WHERE ((COALESCE(\"Channel\" = 'Security', FALSE)))) AS ox_r GROUP BY CAST(ox_r.\"EventId__text\" AS VARCHAR), CAST(ox_r.\"Channel\" AS VARCHAR), CAST(ox_r.\"Computer\" AS VARCHAR), CAST(ox_r.\"UserName\" AS VARCHAR) ORDER BY count(*) ASC, 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST",
     "opens": [
       {
         "key": "4b5c6f712480ff24a8cfc3506e37dd6a4bc238b3f6dbe5d81260797e72b05f25",

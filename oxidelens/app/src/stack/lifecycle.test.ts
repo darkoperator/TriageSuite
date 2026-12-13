@@ -9,7 +9,7 @@ import { drawnIsCurrent, drawnOf, IDLE, PAGE, runOf, step, type Command, type Li
 const request = (column = "Channel"): Request => ({ state: initialGridState("evtxtriage_events"), by: [column], order: "rarest" });
 const row = (value: string, i: number): StackRow => ({
   values: [value], kinds: ["text"], key: `${value}-${i}`, count: i + 1, hosts: 1, first: null, last: null, first_shown: null,
-  last_shown: null, suspicious: 0, marks: { suspicious: 0, malicious: 0, agent_malicious: 0 },
+  last_shown: null, suspicious: 0, marks: { suspicious: 0, malicious: 0, malicious_flagged: 0, agent_malicious: 0 },
 });
 /** A page of `n` combinations whose values name `tag`, so two runs' rows never look alike. */
 const page = (tag: string, n: number, truncated: boolean): Stack => ({

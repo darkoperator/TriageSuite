@@ -618,9 +618,10 @@ fn stack_counts_marks_per_value() {
             ],
             "{v:?}"
         );
+        assert_eq!(m.malicious_flagged, 0, "{v:?}");
         assert_eq!(
             row.suspicious,
-            m.suspicious + m.malicious + m.agent_malicious
+            m.suspicious + m.malicious + m.malicious_flagged + m.agent_malicious
         );
         totals[0] += m.suspicious;
         totals[1] += m.malicious;
@@ -638,6 +639,99 @@ fn stack_counts_marks_per_value() {
     assert_eq!(of("Network share accessed").agent_malicious, 1);
 }
 
+/// A row with a stored `malicious` mark (format 6) is counted as
+/// `malicious_flagged`, apart from a Malicious row on the Timeline, and is
+/// in the stack row's any-mark total; a flag over an agent's entry counts
+/// as flagged, not as Agent: malicious. The oracle is the `_mark` filter.
+/// The flag is stored by SQL: there is no write path for it yet.
+#[test]
+fn stack_counts_malicious_flagged_rows() {
+    let (_d, mut case) = loaded();
+    let failed = n(
+        &case,
+        "select _ox_row from evtxtriage_events where MapDescription = 'Failed logon'",
+    );
+    let share = n(
+        &case,
+        "select _ox_row from evtxtriage_events where MapDescription = 'Network share accessed'",
+    );
+    let rclone = n(
+        &case,
+        "select _ox_row from evtxtriage_events \
+         where PayloadData1 = 'rclone.exe' and _triage_host = 'WS01'",
+    );
+    let rclone_description = case
+        .scalar_text(&format!(
+            "select MapDescription from evtxtriage_events where _ox_row = {rclone}"
+        ))
+        .unwrap();
+    assert!(promote_rows(&mut case, &[failed], &analyst(), None).unwrap()[0].created);
+    assert!(promote_rows(&mut case, &[share], &common::agent(), None).unwrap()[0].created);
+    let path = case.path().to_path_buf();
+    drop(case);
+    {
+        let conn = duckdb::Connection::open(&path).unwrap();
+        for row in [share, rclone] {
+            conn.execute(
+                "INSERT INTO ox.row_mark (row_id, mark, marked_by, marked_at) \
+                 VALUES (?, 'malicious', 'analyst:tester', '2026-01-01T00:00:00.000000Z')",
+                [row],
+            )
+            .unwrap();
+        }
+    }
+    let case = oxl_engine::Case::open(&path).unwrap();
+    let only_flagged = GridQuery {
+        filter: Some(
+            parse_filter(r#"{"column": "_mark", "op": "eq", "value": "malicious_flagged"}"#)
+                .unwrap(),
+        ),
+        ..q(EVENTS)
+    };
+    assert_eq!(oxl_engine::count(&case, &only_flagged).unwrap(), 2);
+
+    let by = s(&["MapDescription"]);
+    let st = stack(&case, &q(EVENTS), &by, StackOrder::Commonest, 50, 0, "UTC").unwrap();
+    let mut totals = [0u64; 4];
+    for row in &st.rows {
+        let m = &row.marks;
+        assert_eq!(
+            row.suspicious,
+            m.suspicious + m.malicious + m.malicious_flagged + m.agent_malicious,
+            "{:?}",
+            row.values
+        );
+        totals[0] += m.suspicious;
+        totals[1] += m.malicious;
+        totals[2] += m.malicious_flagged;
+        totals[3] += m.agent_malicious;
+    }
+    assert_eq!(totals, [0, 1, 2, 0]);
+    let of = |d: Option<&str>| {
+        st.rows
+            .iter()
+            .find(|r| r.values[0].as_deref() == d)
+            .unwrap()
+    };
+    assert_eq!(of(Some("Failed logon")).marks.malicious, 1);
+    let share_row = of(Some("Network share accessed"));
+    assert_eq!(
+        (
+            share_row.marks.malicious_flagged,
+            share_row.marks.agent_malicious
+        ),
+        (1, 0)
+    );
+    assert!(share_row.suspicious >= 1);
+    let rclone_row = of(rclone_description.as_deref());
+    assert!(rclone_row.marks.malicious_flagged >= 1);
+    assert!(rclone_row.suspicious >= rclone_row.marks.malicious_flagged);
+
+    // The stack's SQL an analyst keeps has the column too.
+    let sql = stack_sql(&case, &grid(EVENTS), &by, StackOrder::Commonest).unwrap();
+    assert!(sql.contains("\"malicious_flagged\""), "{sql}");
+}
+
 /// The stack's own rows as `query_sql_on` gives a result: text cells, in
 /// the stack's order.
 fn as_text(st: &oxl_engine::Stack) -> Vec<Vec<Option<String>>> {
@@ -652,6 +746,7 @@ fn as_text(st: &oxl_engine::Stack) -> Vec<Vec<Option<String>>> {
             for v in [
                 r.marks.suspicious,
                 r.marks.malicious,
+                r.marks.malicious_flagged,
                 r.marks.agent_malicious,
             ] {
                 row.push(Some(v.to_string()));
@@ -721,7 +816,7 @@ fn stack_sql_reproduces_the_stack() {
             let cancel = AtomicBool::new(false);
             let got = query_sql_on(case, &sql, 1000, 0, SQL_TIME_LIMIT, &cancel).unwrap();
             assert_eq!(got.rows, as_text(&st), "{sql}");
-            assert_eq!(got.columns.len(), by.len() + 7);
+            assert_eq!(got.columns.len(), by.len() + 8);
             assert_eq!(&got.columns[..by.len()], by.as_slice());
         }
     }
@@ -1029,7 +1124,7 @@ fn stack_export_writes_every_combination() {
     let mut lines = written.lines();
     assert_eq!(
         lines.next(),
-        Some("b,a,count,hosts,first,last,suspicious,malicious,agent_malicious")
+        Some("b,a,count,hosts,first,last,suspicious,malicious,malicious_flagged,agent_malicious")
     );
     assert_eq!(lines.count(), 1_500);
 

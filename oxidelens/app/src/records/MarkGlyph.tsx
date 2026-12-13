@@ -1,20 +1,32 @@
-// The three marks as the screens draw them: amber ● Suspicious, red ■ Malicious, purple ◆ Agent: malicious. The glyphs
-// and their colours are reserved (theme tokens `--suspicious`, `--malicious`, `--agent`); a colour rule never reaches
+// The marks as the screens draw them: amber ● Suspicious, red ■ Malicious, red □ (the same square, hollow) Malicious
+// not on the Timeline, purple ◆ Agent: malicious. The glyphs and their colours are reserved (theme tokens `--suspicious`, `--malicious`, `--agent`); a colour rule never reaches
 // them. The class is picked from a literal map by the engine's `MarkState`, never built from a string.
 import type { ReactNode } from "react";
 import type { MarkCounts } from "../contract/generated/MarkCounts";
 import type { MarkState } from "../contract/generated/MarkState";
 import type { RelationMarks } from "../contract/generated/RelationMarks";
 
-export const MARK_GLYPH: Record<MarkState, string> = { suspicious: "●", malicious: "■", agent_malicious: "◆" };
+export const MARK_GLYPH: Record<MarkState, string> = {
+  suspicious: "●", malicious: "■", malicious_flagged: "□", agent_malicious: "◆",
+};
 /** What a glyph is called to a screen reader. */
-export const MARK_LABEL: Record<MarkState, string> = { suspicious: "suspicious", malicious: "malicious", agent_malicious: "agent: malicious" };
+export const MARK_LABEL: Record<MarkState, string> = {
+  suspicious: "suspicious", malicious: "malicious", malicious_flagged: "Malicious, not on Timeline", agent_malicious: "agent: malicious",
+};
 /** The mark's name in a sentence or a heading. */
-export const MARK_NAME: Record<MarkState, string> = { suspicious: "Suspicious", malicious: "Malicious", agent_malicious: "Agent: malicious" };
-const MARK_CLASS: Record<MarkState, string> = { suspicious: "mark-suspicious", malicious: "mark-malicious", agent_malicious: "mark-agent" };
+export const MARK_NAME: Record<MarkState, string> = {
+  suspicious: "Suspicious", malicious: "Malicious", malicious_flagged: "Malicious, not on Timeline", agent_malicious: "Agent: malicious",
+};
+// The hollow square keeps the filled one's red: both are Malicious.
+const MARK_CLASS: Record<MarkState, string> = {
+  suspicious: "mark-suspicious", malicious: "mark-malicious", malicious_flagged: "mark-malicious", agent_malicious: "mark-agent",
+};
 
-/** Most severe first (ruling S12): Malicious, then Agent: malicious, then Suspicious. */
-export const MARK_STATES: readonly MarkState[] = ["malicious", "agent_malicious", "suspicious"];
+/**
+ * Most severe first (ruling S12): Malicious, then Malicious not on the Timeline (an analyst's flag outranks an agent's
+ * entry), then Agent: malicious, then Suspicious.
+ */
+export const MARK_STATES: readonly MarkState[] = ["malicious", "malicious_flagged", "agent_malicious", "suspicious"];
 
 const own = (k: unknown): k is MarkState => typeof k === "string" && Object.hasOwn(MARK_CLASS, k);
 

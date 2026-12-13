@@ -3,4 +3,4 @@
 /**
  * A stack row's rows by mark, as `ox.row_state` spells it.
  */
-export type StackMarks = { suspicious: number, malicious: number, agent_malicious: number, };
+export type StackMarks = { suspicious: number, malicious: number, malicious_flagged: number, agent_malicious: number, };

@@ -13,6 +13,7 @@ import type { ColumnLayout } from "../contract/generated/ColumnLayout";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
 import type { GridPage } from "../contract/generated/GridPage";
 import type { GridState } from "../contract/generated/GridState";
+import type { MarkState } from "../contract/generated/MarkState";
 import type { MergedSource } from "../contract/generated/MergedSource";
 import Grid from "../grid/Grid";
 import { initialGridState } from "../grid/gridState";
@@ -22,6 +23,7 @@ import { HAYABUSA_FIRST_ID, hayabusaRows } from "../mock/generated";
 import { mockCall, setMockMarks } from "../mock/backend";
 import { ShellCtx, type ShellContext } from "../shell/context";
 import LeftPane from "../shell/LeftPane";
+import MarkGlyph, { mostSevere } from "./MarkGlyph";
 import Shell from "../shell/Shell";
 import type { Tab } from "../shell/tabs";
 import { callsOf, overrideCommand } from "../test/backend";
@@ -465,6 +467,18 @@ describe("glyphs", () => {
     expect(gridCss).not.toMatch(/\.mark-(malicious|agent|suspicious)[^{]*\{[^}]*--rule-/);
     expect(gridCss).not.toMatch(/\.rule-[a-z-]+[^{]*\.mark-/);
   });
+  it("a_flag_not_on_the_timeline_is_a_hollow_red_square", () => {
+    // Malicious, not on the Timeline: the Malicious square, hollow, in the same reserved red.
+    const { unmount } = render(<MarkGlyph mark="malicious_flagged" />);
+    const hollow = screen.getByRole("img", { name: "Malicious, not on Timeline" });
+    expect(hollow.textContent).toBe("□");
+    expect(hollow).toHaveClass("mark-malicious");
+    unmount();
+    // An analyst's flag outranks an agent's entry, and the evidence of an analyst's entry outranks the flag.
+    const counts = { suspicious: 1, malicious: 0, malicious_flagged: 1, agent_malicious: 1 };
+    expect(mostSevere(counts)).toBe("malicious_flagged");
+    expect(mostSevere({ ...counts, malicious: 1 })).toBe("malicious");
+  });
 });
 
 // ---- the row detail -------------------------------------------------------------------------------------------------------
@@ -539,10 +553,13 @@ describe("left pane", () => {
   const paneWith = async (by: CaseSummary["mark_counts"]["by_relation"]) => {
     await caseOpen("/cases/x.duckdb");
     const base = await caseSummary("t");
-    const total = (k: "suspicious" | "malicious" | "agent_malicious") => by.reduce((n, r) => n + r[k], 0);
+    const total = (k: MarkState) => by.reduce((n, r) => n + r[k], 0);
     const summary: CaseSummary = {
       ...base,
-      mark_counts: { suspicious: total("suspicious"), malicious: total("malicious"), agent_malicious: total("agent_malicious"), by_relation: by },
+      mark_counts: {
+        suspicious: total("suspicious"), malicious: total("malicious"), malicious_flagged: total("malicious_flagged"),
+        agent_malicious: total("agent_malicious"), by_relation: by,
+      },
     };
     const onOpenWorklist = vi.fn();
     const settings = (await settingsGet()).settings;
@@ -563,8 +580,8 @@ describe("left pane", () => {
   it("marked_datasets_are_coloured_with_their_count", async () => {
     // mock_events: malicious, agent and suspicious rows, so malicious wins; mock_hayabusa: agent beats suspicious.
     const { unmount } = await paneWith([
-      { relation: "mock_events", suspicious: 3, malicious: 1, agent_malicious: 1 },
-      { relation: "mock_hayabusa", suspicious: 4, malicious: 0, agent_malicious: 2 },
+      { relation: "mock_events", suspicious: 3, malicious: 1, malicious_flagged: 0, agent_malicious: 1 },
+      { relation: "mock_hayabusa", suspicious: 4, malicious: 0, malicious_flagged: 0, agent_malicious: 2 },
     ]);
     const events = datasetButton("mock_events");
     expect(events.querySelector(".pane-item-name")).toHaveClass("mark-malicious");
@@ -575,7 +592,7 @@ describe("left pane", () => {
     unmount();
 
     // Suspicious alone is amber; a dataset with no marked rows has no mark colour and no marked count.
-    await paneWith([{ relation: "mock_hayabusa", suspicious: 2, malicious: 0, agent_malicious: 0 }]);
+    await paneWith([{ relation: "mock_hayabusa", suspicious: 2, malicious: 0, malicious_flagged: 0, agent_malicious: 0 }]);
     expect(datasetButton("mock_hayabusa").querySelector(".pane-item-name")).toHaveClass("mark-suspicious");
     expect(within(datasetButton("mock_hayabusa")).getByLabelText("2 marked rows")).toHaveClass("mark-suspicious");
     const plain = datasetButton("mock_events");
@@ -585,7 +602,7 @@ describe("left pane", () => {
 
   it("each_mark_count_opens_its_worklist", async () => {
     const user = userEvent.setup();
-    const { onOpenWorklist } = await paneWith([{ relation: "mock_events", suspicious: 3, malicious: 1, agent_malicious: 2 }]);
+    const { onOpenWorklist } = await paneWith([{ relation: "mock_events", suspicious: 3, malicious: 1, malicious_flagged: 0, agent_malicious: 2 }]);
     const marked = screen.getByRole("region", { name: "Marked rows" });
     await user.click(within(marked).getByRole("button", { name: "Suspicious 3" }));
     await user.click(within(marked).getByRole("button", { name: "Malicious 1" }));
