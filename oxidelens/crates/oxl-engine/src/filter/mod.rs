@@ -81,8 +81,8 @@ pub const MAX_IN: usize = 10_000;
 pub const MAX_REGEX: usize = 1_000;
 
 /// The pseudo-column that filters on a row's mark (`ox.row_state`): `eq`,
-/// `ne` or `in` with `"suspicious"`, `"malicious"`, `"agent_malicious"` or
-/// `"none"`.
+/// `ne` or `in` with `"suspicious"`, `"malicious"`, `"malicious_flagged"`,
+/// `"agent_malicious"` or `"none"`.
 pub const MARK_COLUMN: &str = "_mark";
 
 /// Parse a filter document. `Invalid` on any malformed or over-cap document.

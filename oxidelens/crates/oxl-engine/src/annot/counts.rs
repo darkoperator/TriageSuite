@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 pub struct MarkCounts {
     pub suspicious: u64,
     pub malicious: u64,
+    pub malicious_flagged: u64,
     pub agent_malicious: u64,
     /// Each relation with a marked row in its view, by name.
     pub by_relation: Vec<RelationMarks>,
@@ -28,6 +29,7 @@ pub struct RelationMarks {
     pub relation: String,
     pub suspicious: u64,
     pub malicious: u64,
+    pub malicious_flagged: u64,
     pub agent_malicious: u64,
 }
 
@@ -36,6 +38,7 @@ impl RelationMarks {
         match mark {
             MarkState::Suspicious => self.suspicious += 1,
             MarkState::Malicious => self.malicious += 1,
+            MarkState::MaliciousFlagged => self.malicious_flagged += 1,
             MarkState::AgentMalicious => self.agent_malicious += 1,
         }
     }
@@ -74,6 +77,7 @@ pub fn mark_counts(case: &Case) -> Result<MarkCounts> {
                 relation: row.relation.clone(),
                 suspicious: 0,
                 malicious: 0,
+                malicious_flagged: 0,
                 agent_malicious: 0,
             })
             .add(mark);
@@ -83,6 +87,7 @@ pub fn mark_counts(case: &Case) -> Result<MarkCounts> {
     Ok(MarkCounts {
         suspicious: total(|r| r.suspicious),
         malicious: total(|r| r.malicious),
+        malicious_flagged: total(|r| r.malicious_flagged),
         agent_malicious: total(|r| r.agent_malicious),
         by_relation,
     })

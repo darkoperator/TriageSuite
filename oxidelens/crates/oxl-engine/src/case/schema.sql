@@ -1,8 +1,9 @@
--- OxideLens case file, format 5: the case tables in schema ox. An older
+-- OxideLens case file, format 6: the case tables in schema ox. An older
 -- case is brought to this in one transaction: format 1 (step 1) by
 -- upgrade_1_2.sql, format 2 (step 2) by upgrade_2_3.sql, format 3 (step 3)
--- by upgrade_3_4.sql, then format 4 (step 4) by upgrade_4_5.sql, which
--- must make the same tables; tests/case_upgrade.rs compares the catalogs.
+-- by upgrade_3_4.sql, format 4 (step 4) by upgrade_4_5.sql, then format 5
+-- by upgrade_5_6.sql, which must make the same tables;
+-- tests/case_upgrade.rs compares the catalogs.
 --
 -- Every table, view and column carries a COMMENT, because an analyst or an
 -- agent reading the case with plain SQL has nothing else to go on. Every
@@ -493,6 +494,8 @@ COMMENT ON COLUMN ox.entry_ioc.linked_at IS 'When they were linked (UTC text).';
 -- Ruling S2: one row per marked row, the most severe state winning. An
 -- entry is an analyst's when an analyst created it (its creator is not an
 -- agent:<name> label) or it is reviewed, which only an analyst does.
+-- Format 6 added malicious_flagged, a stored malicious mark on a row that
+-- is not evidence on an analyst's live entry (upgrade_5_6.sql).
 CREATE VIEW ox.row_state AS
 WITH live_evidence AS (
     SELECT v.row_id,
@@ -510,22 +513,33 @@ evidence_state AS (
            arg_min(created_by, entry_id) AS agent_by
     FROM live_evidence
     GROUP BY row_id
+),
+flag AS (
+    SELECT row_id, marked_by FROM ox.row_mark WHERE mark = 'malicious'
 )
-SELECT row_id,
-       CASE WHEN analysts THEN 'malicious' ELSE 'agent_malicious' END AS mark,
-       CASE WHEN analysts THEN analyst_by ELSE agent_by END AS "by"
-FROM evidence_state
+SELECT s.row_id,
+       CASE WHEN s.analysts THEN 'malicious'
+            WHEN f.row_id IS NOT NULL THEN 'malicious_flagged'
+            ELSE 'agent_malicious' END AS mark,
+       CASE WHEN s.analysts THEN s.analyst_by
+            WHEN f.row_id IS NOT NULL THEN f.marked_by
+            ELSE s.agent_by END AS "by"
+FROM evidence_state AS s
+LEFT JOIN flag AS f ON f.row_id = s.row_id
 UNION ALL
--- The stored mark as it is, not a constant: the engine writes only
--- suspicious, so any other value is a damaged case, which the readers
+-- The stored mark as it is, not a constant, except that a stored malicious
+-- reads malicious_flagged: the engine writes only suspicious and
+-- malicious, so any other value is a damaged case, which the readers
 -- report instead of showing the row unmarked.
-SELECT m.row_id, m.mark, m.marked_by AS "by"
+SELECT m.row_id,
+       CASE WHEN m.mark = 'malicious' THEN 'malicious_flagged' ELSE m.mark END AS mark,
+       m.marked_by AS "by"
 FROM ox.row_mark AS m
 WHERE NOT EXISTS (SELECT 1 FROM evidence_state AS s WHERE s.row_id = m.row_id);
-COMMENT ON VIEW ox.row_state IS 'One row per marked row: malicious when it is evidence on a live entry an analyst created or reviewed; else agent_malicious when it is evidence only on live unreviewed agent entries; else the stored mark from ox.row_mark (suspicious; any other value is a damaged case).';
+COMMENT ON VIEW ox.row_state IS 'One row per marked row: malicious when it is evidence on a live entry an analyst created or reviewed; else malicious_flagged when ox.row_mark stores malicious for it (an analyst''s flag outranks an agent''s entry); else agent_malicious when it is evidence only on live unreviewed agent entries; else the stored mark from ox.row_mark (suspicious; any other value is a damaged case).';
 COMMENT ON COLUMN ox.row_state.row_id IS 'The marked row''s _ox_row.';
-COMMENT ON COLUMN ox.row_state.mark IS 'malicious, agent_malicious or suspicious.';
-COMMENT ON COLUMN ox.row_state."by" IS 'Who the mark is from (actor label): the creator of the lowest-numbered entry that gives it, or the setter of the suspicious mark.';
+COMMENT ON COLUMN ox.row_state.mark IS 'malicious, malicious_flagged, agent_malicious or suspicious.';
+COMMENT ON COLUMN ox.row_state."by" IS 'Who the mark is from (actor label): the creator of the lowest-numbered entry that gives it, or the setter of the stored mark.';
 
 -- Format 4: the notebook and the conversion counts.
 

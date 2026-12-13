@@ -1,17 +1,22 @@
 //! Case format 5: the storage of the agent's review items. A format-4 case
 //! (`Case::create_at_format_4`, step 4's tables made by the upgrade chain)
-//! is upgraded in place to format 5 when opened to change it: proposals
-//! (`ox.proposal`), mark batches (`ox.agent_batch`), a mark's `batch_id`
-//! and the `agent_reason` of entries and records. The `1 → 5` chain is one
-//! transaction.
+//! is upgraded in place, through format 5, when opened to change it:
+//! proposals (`ox.proposal`), mark batches (`ox.agent_batch`), a mark's
+//! `batch_id` and the `agent_reason` of entries and records. The `1 → 6`
+//! chain is one transaction.
+//!
+//! Case format 6: `ox.row_state` reads a stored `malicious` mark as
+//! `malicious_flagged` (what it derives is tested in `derived_marks.rs`). A
+//! format-5 case (`Case::create_at_format_5`) is upgraded in place with its
+//! marks unchanged.
 
 mod common;
 
 use common::{agent, analyst, n};
 use oxl_engine::Outcome;
 use oxl_engine::{
-    history, load_run, mark_suspicious, promote_rows, upsert_account, upsert_host, upsert_ioc,
-    AccountSpec, Case, HostSpec, IocSpec, IocType,
+    history, load_run, mark_suspicious, marks, promote_rows, upsert_account, upsert_host,
+    upsert_ioc, AccountSpec, Case, HostSpec, IocSpec, IocType,
 };
 use std::path::Path;
 
@@ -185,9 +190,9 @@ fn step4_case(dir: &Path) -> std::path::PathBuf {
 }
 
 /// A format-4 case with two runs loaded, marks, entries and records opens
-/// as format 5: no proposal and no batch, every mark it had without a
-/// batch, every entry and record it had without an agent's reason, and one
-/// `case_upgrade` history row from 4 to 5.
+/// as format 6: no proposal and no batch, every mark it had without a
+/// batch, every entry and record it had without an agent's reason, and a
+/// `case_upgrade` history row from 4 to 5, then one from 5 to 6.
 #[test]
 fn a_format_4_case_upgrades_to_5() {
     let d = tempfile::tempdir().unwrap();
@@ -203,8 +208,8 @@ fn a_format_4_case_upgrades_to_5() {
         || o.contains("batch_id")));
 
     let case = Case::open(&path).unwrap();
-    assert_eq!(case.format(), 5);
-    assert_eq!(case.info().unwrap().format, 5);
+    assert_eq!(case.format(), 6);
+    assert_eq!(case.info().unwrap().format, 6);
     assert_eq!(n(&case, "SELECT count(*) FROM ox.proposal"), 0);
     assert_eq!(n(&case, "SELECT count(*) FROM ox.agent_batch"), 0);
     assert_eq!(n(&case, "SELECT count(*) FROM ox.row_mark"), 3);
@@ -245,12 +250,20 @@ fn a_format_4_case_upgrades_to_5() {
                 u.after.clone()
             ))
             .collect::<Vec<_>>(),
-        [(
-            "case_upgrade",
-            id.as_str(),
-            Some(serde_json::json!({ "format": 4 })),
-            Some(serde_json::json!({ "format": 5 }))
-        )]
+        [
+            (
+                "case_upgrade",
+                id.as_str(),
+                Some(serde_json::json!({ "format": 5 })),
+                Some(serde_json::json!({ "format": 6 }))
+            ),
+            (
+                "case_upgrade",
+                id.as_str(),
+                Some(serde_json::json!({ "format": 4 })),
+                Some(serde_json::json!({ "format": 5 }))
+            ),
+        ]
     );
     drop(case);
     assert_eq!(
@@ -258,16 +271,16 @@ fn a_format_4_case_upgrades_to_5() {
             .unwrap()
             .parse::<i64>()
             .unwrap(),
-        history_before.unwrap().parse::<i64>().unwrap() + 1
+        history_before.unwrap().parse::<i64>().unwrap() + 2
     );
-    // Opened again: already format 5, nothing more is done.
+    // Opened again: already format 6, nothing more is done.
     let case = Case::open(&path).unwrap();
     assert_eq!(
         history(&case, Some("case"), None, 50, 0)
             .unwrap()
             .items
             .len(),
-        1
+        2
     );
 }
 
@@ -287,12 +300,12 @@ fn fault_history_step(path: &Path, n: i64) {
     .unwrap();
 }
 
-/// A step 1 case goes `1 → 2 → 3 → 4 → 5` in one transaction: a fault in
-/// the `4 → 5` step, after its tables and columns and its format change,
+/// A step 1 case goes `1 → 2 → 3 → 4 → 5 → 6` in one transaction: a fault
+/// in the `4 → 5` step, after its tables and columns and its format change,
 /// leaves the file at format 1 with nothing of any later format; without
-/// the fault the same case opens at format 5 with four `case_upgrade` rows.
+/// the fault the same case opens at format 6 with five `case_upgrade` rows.
 #[test]
-fn format_1_upgrades_through_to_5_in_one_transaction() {
+fn format_1_upgrades_through_to_6_in_one_transaction() {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("v1.case.duckdb");
     let mut case = Case::create_at_format_1(&path, SCHEMA_V1, "IR-1", &analyst()).unwrap();
@@ -340,14 +353,14 @@ fn format_1_upgrades_through_to_5_in_one_transaction() {
         marks_before
     );
 
-    // Without the fault, the same chain ends at format 5.
+    // Without the fault, the same chain ends at format 6.
     {
         let conn = duckdb::Connection::open(&path).unwrap();
         conn.execute("DELETE FROM ox.history WHERE action = 'fault'", [])
             .unwrap();
     }
     let case = Case::open(&path).unwrap();
-    assert_eq!(case.format(), 5);
+    assert_eq!(case.format(), 6);
     let steps: Vec<_> = history(&case, Some("case"), None, 50, 0)
         .unwrap()
         .items
@@ -358,6 +371,7 @@ fn format_1_upgrades_through_to_5_in_one_transaction() {
     assert_eq!(
         steps,
         [
+            (format(5), format(6)),
             (format(4), format(5)),
             (format(3), format(4)),
             (format(2), format(3)),
@@ -383,7 +397,7 @@ fn every_new_object_has_a_comment() {
     let from_4 = d.path().join("v4.case.duckdb");
     drop(Case::create_at_format_4(&from_4, "IR-1", &analyst()).unwrap());
     let upgraded = Case::open(&from_4).unwrap();
-    assert_eq!(upgraded.format(), 5);
+    assert_eq!(upgraded.format(), 6);
     for case in [&fresh, &upgraded] {
         for (table, columns) in NEW_TABLES {
             let comment = case
@@ -470,20 +484,20 @@ fn an_agent_cannot_upgrade_the_case() {
     );
     assert_eq!(Case::open_read_only(&path).unwrap().format(), 4);
 
-    assert_eq!(Case::open_by(&path, &analyst()).unwrap().format(), 5);
-    assert_eq!(Case::open_by(&path, &agent()).unwrap().format(), 5);
+    assert_eq!(Case::open_by(&path, &analyst()).unwrap().format(), 6);
+    assert_eq!(Case::open_by(&path, &agent()).unwrap().format(), 6);
 }
 
 /// An upgrade's history rows name the analyst who opened the case, not the
 /// operating system user: `open_by` with `--as analyst:examiner` records
-/// the format-4 to 5 step under `analyst:examiner`.
+/// the format-4 to 5 and 5 to 6 steps under `analyst:examiner`.
 #[test]
 fn an_upgrade_is_recorded_under_the_opening_analyst() {
     let d = tempfile::tempdir().unwrap();
     let path = step4_case(d.path());
     let examiner = oxl_engine::Actor::Analyst("examiner".into());
     let case = Case::open_by(&path, &examiner).unwrap();
-    assert_eq!(case.format(), 5);
+    assert_eq!(case.format(), 6);
     let upgrades: Vec<(String, String)> = history(&case, Some("case"), None, 50, 0)
         .unwrap()
         .items
@@ -493,6 +507,78 @@ fn an_upgrade_is_recorded_under_the_opening_analyst() {
         .collect();
     assert_eq!(
         upgrades,
-        [("case_upgrade".to_string(), "analyst:examiner".to_string())]
+        [
+            ("case_upgrade".to_string(), "analyst:examiner".to_string()),
+            ("case_upgrade".to_string(), "analyst:examiner".to_string())
+        ]
+    );
+}
+
+/// A format-5 case at `dir/v5.case.duckdb` (`Case::create_at_format_5`):
+/// the two-host run loaded and three rows marked suspicious. Closed again;
+/// returns its path.
+fn step5_case(dir: &Path) -> std::path::PathBuf {
+    let path = dir.join("v5.case.duckdb");
+    let mut case = Case::create_at_format_5(&path, "IR-1", &analyst()).unwrap();
+    assert_eq!(case.format(), 5);
+    load_run(
+        &mut case,
+        &oxl_fixtures::two_hosts(&dir.join("a")),
+        &analyst(),
+    )
+    .unwrap();
+    for k in 0..3 {
+        let row = n(
+            &case,
+            &format!("SELECT _ox_row FROM petriage_timeline ORDER BY _ox_row LIMIT 1 OFFSET {k}"),
+        );
+        assert!(mark_suspicious(&mut case, &[row], &analyst()).unwrap()[0].done);
+    }
+    path
+}
+
+/// Format 6 changes only `ox.row_state` (a stored `malicious` mark reads
+/// `malicious_flagged`): a format-5 case's Suspicious marks read the same
+/// once it is upgraded, with one `case_upgrade` history row from 5 to 6.
+#[test]
+fn a_format_5_case_upgrades_to_6_with_marks_unchanged() {
+    let d = tempfile::tempdir().unwrap();
+    let path = step5_case(d.path());
+    let listed = |case: &Case| {
+        marks(case, None, 50, 0)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|m| (m.row_id, m.mark, m.marked_by, m.marked_at, m.active))
+            .collect::<Vec<_>>()
+    };
+    let read = Case::open_read_only(&path).unwrap();
+    assert_eq!(read.format(), 5);
+    let before = listed(&read);
+    assert_eq!(before.len(), 3);
+    drop(read);
+
+    let case = Case::open(&path).unwrap();
+    assert_eq!(case.format(), 6);
+    assert_eq!(case.info().unwrap().format, 6);
+    assert_eq!(listed(&case), before);
+    let id = case.case_id().unwrap();
+    let upgrades = history(&case, Some("case"), None, 50, 0).unwrap().items;
+    assert_eq!(
+        upgrades
+            .iter()
+            .map(|u| (
+                u.action.as_str(),
+                u.target_id.as_str(),
+                u.before.clone(),
+                u.after.clone()
+            ))
+            .collect::<Vec<_>>(),
+        [(
+            "case_upgrade",
+            id.as_str(),
+            Some(serde_json::json!({ "format": 5 })),
+            Some(serde_json::json!({ "format": 6 }))
+        )]
     );
 }

@@ -2,9 +2,10 @@
 //!
 //! `ox.row_state` holds one row per marked row: `malicious` when the row is
 //! evidence on a live entry an analyst created or reviewed, else
-//! `agent_malicious` when it is evidence only on live unreviewed agent
-//! entries, else the mark `ox.row_mark` stores (`suspicious`; any other
-//! value is a damaged case, which `read_mark` reports as `Internal`).
+//! `malicious_flagged` when `ox.row_mark` stores `malicious` for it (format
+//! 6), else `agent_malicious` when it is evidence only on live unreviewed
+//! agent entries, else the mark `ox.row_mark` stores (`suspicious`; any
+//! other value is a damaged case, which `read_mark` reports as `Internal`).
 //! Every query that reads a mark (a page, the `_mark` filter, a group key, the Values tab, the
 //! histogram's and a stack's marked counts, the merged list, the counts,
 //! the marks listing, the row detail) reads it through `marks_relation`, so

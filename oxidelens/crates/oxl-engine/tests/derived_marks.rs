@@ -2,16 +2,19 @@
 //! every reader of a row's mark reads the one view, `ox.row_state`; S and U
 //! keep off a row that is evidence; the counts carry every state and each
 //! relation's share; the worklist lists every marked row across relations.
+//! A stored `malicious` mark (format 6) reads `malicious_flagged` unless the
+//! row is evidence on an analyst's live entry; until the write path exists,
+//! these tests store it by SQL.
 
 mod common;
 
 use common::{agent, analyst, loaded, n};
 use oxl_engine::Outcome;
 use oxl_engine::{
-    clear_suspicious, count, detach_row, groups, histogram, load_run, mark_counts, mark_suspicious,
-    marks, merged_rows, page, page_view, parse_filter, promote_rows, relations, row_detail,
-    set_entry_status, values, Actor, Case, EntryStatus, GridQuery, GridState, MarkState,
-    MergedSource, PageOptions, ValueOrder,
+    clear_suspicious, count, delete_entry, detach_row, groups, histogram, load_run, mark_counts,
+    mark_suspicious, marks, merged_rows, page, page_view, parse_filter, promote_rows, relations,
+    row_detail, set_entry_status, values, Actor, Case, EntryStatus, GridQuery, GridState,
+    MarkState, MergedSource, PageOptions, ValueOrder,
 };
 use std::collections::BTreeMap;
 
@@ -606,5 +609,129 @@ fn an_analysts_s_on_an_agent_malicious_row_is_kept_under_it() {
             .unwrap()
             .row_ids,
         [row]
+    );
+}
+
+/// Store a `malicious` mark on each of `rows`, set by the test's analyst, by
+/// SQL on the closed case file (there is no write path for it yet), and
+/// open the case again.
+fn flagged(case: Case, rows: &[i64]) -> Case {
+    let path = case.path().to_path_buf();
+    drop(case);
+    {
+        let conn = duckdb::Connection::open(&path).unwrap();
+        for row in rows {
+            conn.execute(
+                "INSERT INTO ox.row_mark (row_id, mark, marked_by, marked_at) \
+                 VALUES (?, 'malicious', 'analyst:tester', '2026-01-01T00:00:00.000000Z')",
+                [row],
+            )
+            .unwrap();
+        }
+    }
+    Case::open(&path).unwrap()
+}
+
+#[test]
+fn a_stored_malicious_row_is_malicious_flagged() {
+    let (_d, case) = loaded();
+    let row = n(&case, RCLONE_WS01);
+    let case = flagged(case, &[row]);
+    let detail = row_detail(&case, row).unwrap();
+    assert_eq!(detail.mark, Some(MarkState::MaliciousFlagged));
+    assert_eq!(detail.marked_by.as_deref(), Some("analyst:tester"));
+    let p = page(&case, &q(EVENTS), 1000, 0).unwrap();
+    assert_eq!(
+        marked(&p.row_ids, &p.marks),
+        BTreeMap::from([(row, MarkState::MaliciousFlagged)])
+    );
+    assert_eq!(
+        serde_json::to_value(MarkState::MaliciousFlagged).unwrap(),
+        "malicious_flagged"
+    );
+}
+
+#[test]
+fn evidence_on_an_analyst_entry_hides_the_stored_flag() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, RCLONE_WS01);
+    let entry = promote(&mut case, row, &analyst());
+    let mut case = flagged(case, &[row]);
+    assert_eq!(
+        row_detail(&case, row).unwrap().mark,
+        Some(MarkState::Malicious)
+    );
+
+    delete_entry(&mut case, entry, &analyst(), None)
+        .and_then(Outcome::applied)
+        .unwrap();
+    assert_eq!(
+        row_detail(&case, row).unwrap().mark,
+        Some(MarkState::MaliciousFlagged)
+    );
+}
+
+#[test]
+fn an_analysts_flag_outranks_an_agents_entry() {
+    let (_d, mut case) = loaded();
+    let row = n(&case, SHARE_SRV01);
+    promote(&mut case, row, &agent());
+    assert_eq!(
+        row_detail(&case, row).unwrap().mark,
+        Some(MarkState::AgentMalicious)
+    );
+    let case = flagged(case, &[row]);
+    let detail = row_detail(&case, row).unwrap();
+    assert_eq!(detail.mark, Some(MarkState::MaliciousFlagged));
+    assert_eq!(detail.marked_by.as_deref(), Some("analyst:tester"));
+}
+
+#[test]
+fn mark_filter_accepts_malicious_flagged() {
+    let (_d, mut case) = loaded();
+    let on_timeline = n(&case, FAILED_LOGON_WS01);
+    promote(&mut case, on_timeline, &analyst());
+    let row = n(&case, RCLONE_WS01);
+    let case = flagged(case, &[row]);
+    let only = GridQuery {
+        filter: Some(
+            parse_filter(r#"{"column": "_mark", "op": "in", "value": ["malicious_flagged"]}"#)
+                .unwrap(),
+        ),
+        ..q(EVENTS)
+    };
+    assert_eq!(page(&case, &only, 10, 0).unwrap().row_ids, [row]);
+    assert_eq!(
+        page(&case, &with_mark(EVENTS, "eq", "malicious"), 10, 0)
+            .unwrap()
+            .row_ids,
+        [on_timeline]
+    );
+}
+
+#[test]
+fn counts_split_flagged_from_on_timeline() {
+    let (_d, mut case) = loaded();
+    let on_timeline = n(&case, FAILED_LOGON_WS01);
+    promote(&mut case, on_timeline, &analyst());
+    let row = n(&case, RCLONE_WS01);
+    let case = flagged(case, &[row]);
+    let counts = mark_counts(&case).unwrap();
+    assert_eq!(
+        (
+            counts.suspicious,
+            counts.malicious,
+            counts.malicious_flagged,
+            counts.agent_malicious
+        ),
+        (0, 1, 1, 0)
+    );
+    assert_eq!(
+        counts
+            .by_relation
+            .iter()
+            .map(|r| (r.relation.as_str(), r.malicious, r.malicious_flagged))
+            .collect::<Vec<_>>(),
+        [(EVENTS, 1, 1)]
     );
 }

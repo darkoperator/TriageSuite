@@ -5,7 +5,7 @@ import type { RelationMarks } from "./RelationMarks";
  * Marked rows that are in their relation's view, by the mark
  * `ox.row_state` gives them.
  */
-export type MarkCounts = { suspicious: number, malicious: number, agent_malicious: number, 
+export type MarkCounts = { suspicious: number, malicious: number, malicious_flagged: number, agent_malicious: number, 
 /**
  * Each relation with a marked row in its view, by name.
  */

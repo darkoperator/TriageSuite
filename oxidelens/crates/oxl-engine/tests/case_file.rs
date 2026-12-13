@@ -168,7 +168,7 @@ fn create_then_open_round_trips_info() {
     let info = Case::open(&p).unwrap().info().unwrap();
     assert_eq!(
         (info.name.as_str(), info.format, info.created_by.as_str()),
-        ("IR-1", 5, "analyst:tester")
+        ("IR-1", 6, "analyst:tester")
     );
     assert_eq!(info.path, p);
     assert!(
@@ -296,7 +296,7 @@ fn a_newer_format_needs_upgrade() {
     drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
     {
         let conn = duckdb::Connection::open(&p).unwrap();
-        conn.execute("UPDATE ox.meta SET value = '6' WHERE key = 'format'", [])
+        conn.execute("UPDATE ox.meta SET value = '7' WHERE key = 'format'", [])
             .unwrap();
     }
     match Case::open(&p) {
@@ -305,12 +305,12 @@ fn a_newer_format_needs_upgrade() {
             assert!(matches!(
                 e,
                 oxl_engine::EngineError::NeedsUpgrade {
-                    found: 6,
-                    expected: 5
+                    found: 7,
+                    expected: 6
                 }
             ));
         }
-        Ok(_) => panic!("a format-6 case opened under format 5"),
+        Ok(_) => panic!("a format-7 case opened under format 6"),
     }
 }
 

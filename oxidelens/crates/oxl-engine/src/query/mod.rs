@@ -41,7 +41,10 @@ pub use group::{group_filter, groups, GroupRow};
 pub use histogram::{histogram, Bucket, Histogram, BUCKET_LADDER};
 pub(crate) use page::clip_text;
 pub use page::{count, page, Cell, MarkState, Page, CELL_CAP, DEFAULT_LIMIT, MAX_LIMIT};
-pub(crate) use page::{mark_sql, read_mark, MARK_AGENT_MALICIOUS, MARK_MALICIOUS, MARK_SUSPICIOUS};
+pub(crate) use page::{
+    mark_sql, read_mark, MARK_AGENT_MALICIOUS, MARK_MALICIOUS, MARK_MALICIOUS_FLAGGED,
+    MARK_SUSPICIOUS,
+};
 #[cfg(feature = "test-support")]
 pub use sql::describe_case_bounded;
 pub use sql::{

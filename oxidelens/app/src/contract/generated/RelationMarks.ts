@@ -3,4 +3,4 @@
 /**
  * One relation's marked rows in its view.
  */
-export type RelationMarks = { relation: string, suspicious: number, malicious: number, agent_malicious: number, };
+export type RelationMarks = { relation: string, suspicious: number, malicious: number, malicious_flagged: number, agent_malicious: number, };

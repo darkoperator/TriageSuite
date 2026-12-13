@@ -770,8 +770,8 @@ the app accepted is never one the next start refuses as too large. A file that c
 window hears `settings-damaged`, and every settings reply names the damaged
 file until a save succeeds.
 
-**Opening a case from step 1 to 4** (format 1 to 4) upgrades it in place to
-format 5, `1 → 2 → 3 → 4 → 5` in one transaction, with a `case_upgrade`
+**Opening a case from step 1 to 4, or of format 5** (format 1 to 5) upgrades
+it in place to format 6, `1 → 2 → 3 → 4 → 5 → 6` in one transaction, with a `case_upgrade`
 history row per step; every source, relation, mark, tag, note, saved view and
 record is unchanged, a run whose sessions were lost by an earlier upgrade has
 them read again, and every source's conversion failures are counted. The app

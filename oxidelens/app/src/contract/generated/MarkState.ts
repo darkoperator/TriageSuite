@@ -4,4 +4,4 @@
  * A row's mark, as `ox.row_state` spells it: the most severe one the row
  * has (ruling S2).
  */
-export type MarkState = "suspicious" | "malicious" | "agent_malicious";
+export type MarkState = "suspicious" | "malicious" | "malicious_flagged" | "agent_malicious";

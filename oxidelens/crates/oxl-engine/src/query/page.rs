@@ -22,6 +22,10 @@ pub(crate) const MARK_SUSPICIOUS: &str = "suspicious";
 /// The mark `ox.row_state` derives for a row that is evidence on a live
 /// entry an analyst created or reviewed (`schema.sql`, `upgrade_2_3.sql`).
 pub(crate) const MARK_MALICIOUS: &str = "malicious";
+/// The mark `ox.row_state` derives for a row `ox.row_mark` stores as
+/// `malicious` that is not evidence on an analyst's live entry: Malicious,
+/// not on the Timeline (`schema.sql`, `upgrade_5_6.sql`).
+pub(crate) const MARK_MALICIOUS_FLAGGED: &str = "malicious_flagged";
 /// The mark `ox.row_state` derives for a row that is evidence only on live
 /// unreviewed agent entries.
 pub(crate) const MARK_AGENT_MALICIOUS: &str = "agent_malicious";
@@ -34,6 +38,7 @@ pub(crate) const MARK_AGENT_MALICIOUS: &str = "agent_malicious";
 pub enum MarkState {
     Suspicious,
     Malicious,
+    MaliciousFlagged,
     AgentMalicious,
 }
 
@@ -42,6 +47,7 @@ impl MarkState {
         match text {
             MARK_SUSPICIOUS => Some(MarkState::Suspicious),
             MARK_MALICIOUS => Some(MarkState::Malicious),
+            MARK_MALICIOUS_FLAGGED => Some(MarkState::MaliciousFlagged),
             MARK_AGENT_MALICIOUS => Some(MarkState::AgentMalicious),
             _ => None,
         }
@@ -53,6 +59,7 @@ impl MarkState {
         match self {
             MarkState::Suspicious => MARK_SUSPICIOUS,
             MarkState::Malicious => MARK_MALICIOUS,
+            MarkState::MaliciousFlagged => MARK_MALICIOUS_FLAGGED,
             MarkState::AgentMalicious => MARK_AGENT_MALICIOUS,
         }
     }

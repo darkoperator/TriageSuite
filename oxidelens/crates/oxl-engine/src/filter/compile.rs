@@ -17,7 +17,7 @@
 use super::{check_caps, FilterNode, Leaf, Op, MARK_COLUMN};
 use crate::catalog::{ColumnInfo, SqlType};
 use crate::error::{EngineError, Result};
-use crate::query::{MARK_AGENT_MALICIOUS, MARK_MALICIOUS, MARK_SUSPICIOUS};
+use crate::query::{MARK_AGENT_MALICIOUS, MARK_MALICIOUS, MARK_MALICIOUS_FLAGGED, MARK_SUSPICIOUS};
 use crate::record::CURRENT_MARKS;
 use crate::time::parse_utc_text;
 use duckdb::types::Value as SqlValue;
@@ -37,9 +37,10 @@ pub struct SqlFragment {
 pub(crate) const MARK_NONE: &str = "none";
 
 /// Every value a `_mark` condition takes.
-const MARK_VALUES: [&str; 4] = [
+const MARK_VALUES: [&str; 5] = [
     MARK_SUSPICIOUS,
     MARK_MALICIOUS,
+    MARK_MALICIOUS_FLAGGED,
     MARK_AGENT_MALICIOUS,
     MARK_NONE,
 ];
@@ -456,7 +457,7 @@ fn mark_sql(leaf: &Leaf, marks: &str, params: &mut Vec<SqlValue>) -> Result<Stri
         );
         match value {
             MARK_NONE => Ok(format!("NOT {exists})")),
-            MARK_SUSPICIOUS | MARK_MALICIOUS | MARK_AGENT_MALICIOUS => {
+            MARK_SUSPICIOUS | MARK_MALICIOUS | MARK_MALICIOUS_FLAGGED | MARK_AGENT_MALICIOUS => {
                 params.push(SqlValue::Text(value.into()));
                 Ok(format!("{exists} AND ox_m.mark = ?)"))
             }

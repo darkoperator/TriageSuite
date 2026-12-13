@@ -89,6 +89,7 @@ use triage_core::output::duckdb::sql::quote_ident;
 pub struct HostMarks {
     pub suspicious: u64,
     pub malicious: u64,
+    pub malicious_flagged: u64,
     pub agent_malicious: u64,
 }
 
@@ -1196,6 +1197,7 @@ fn host_marks(case: &Case, kept: &[String]) -> Result<BTreeMap<String, HostMarks
         let slot = match mark {
             MarkState::Suspicious => &mut counts.suspicious,
             MarkState::Malicious => &mut counts.malicious,
+            MarkState::MaliciousFlagged => &mut counts.malicious_flagged,
             MarkState::AgentMalicious => &mut counts.agent_malicious,
         };
         *slot += as_count(n);

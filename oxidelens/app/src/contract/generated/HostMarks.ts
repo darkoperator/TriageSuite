@@ -3,4 +3,4 @@
 /**
  * A host's marked rows in the relations' views, by mark.
  */
-export type HostMarks = { suspicious: number, malicious: number, agent_malicious: number, };
+export type HostMarks = { suspicious: number, malicious: number, malicious_flagged: number, agent_malicious: number, };

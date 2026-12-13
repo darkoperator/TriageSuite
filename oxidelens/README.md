@@ -272,14 +272,15 @@ tag, note, entry, evidence link, record or record link writes one `history`
 row in the same transaction (who, when, before, after); nothing changes or
 deletes history.
 
-**Case format 5.** A command that writes as an analyst (and the app) opens a
-format 1 to 4 case and upgrades it in place, `1 → 2 → 3 → 4 → 5` in one
+**Case format 6.** A command that writes as an analyst (and the app) opens a
+format 1 to 5 case and upgrades it in place, `1 → 2 → 3 → 4 → 5 → 6` in one
 transaction, with one `case_upgrade` history row per step; every source,
 relation, mark, tag, note, saved view and record is kept, a run whose
 sessions an earlier upgrade lost has them read again, and every source's
 conversion failures are counted (`ox.conversion_count`). Format 5 adds the
 review: proposals (`ox.proposal`), mark batches (`ox.agent_batch`, and each
-agent mark's batch) and the agent's reasons. An agent never upgrades a case:
+agent mark's batch) and the agent's reasons. Format 6 reads a stored Malicious
+mark in `ox.row_state` as `malicious_flagged`. An agent never upgrades a case:
 its write to an older one is `refused` until an analyst opens it. A read-only
 command reads an older case as it is: below format 3 it has no entries or
 records, and its marks are the Suspicious marks it holds; below format 4 it
@@ -433,7 +434,7 @@ of `between`) accept depends on the column:
 
 `conversion_failed` needs a typed column. The pseudo-column `_mark` filters on a row's mark
 as `ox.row_state` gives it: `eq`, `ne` or `in` with `"suspicious"`, `"malicious"`,
-`"agent_malicious"` or `"none"`.
+`"malicious_flagged"`, `"agent_malicious"` or `"none"`.
 
 ## Search syntax
 

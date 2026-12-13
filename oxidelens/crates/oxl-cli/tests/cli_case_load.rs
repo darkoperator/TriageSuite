@@ -34,7 +34,7 @@ fn case_new_info_and_load_run() {
     let (code, v) = ox(&["--case", p, "case", "info"]);
     assert_eq!(
         (code, v["ok"].as_bool(), v["data"]["format"].as_u64()),
-        (0, Some(true), Some(5))
+        (0, Some(true), Some(6))
     );
     assert_eq!(inner(&v["data"]["untrusted"])["name"], "IR-1");
     let (code, v) = ox(&["--case", p, "load", "run", &run]);
@@ -258,12 +258,12 @@ fn errors_use_the_envelope_and_exit_codes() {
 /// 6, and a message saying it is of a newer format, by a read and by a
 /// command that would change it.
 #[test]
-fn a_format_5_case_refuses_older_binaries_politely() {
+fn a_newer_case_refuses_older_binaries_politely() {
     let (_d, p, run) = setup();
     assert_eq!(ox(&["case", "new", &p, "--name", "IR-1"]).0, 0);
     {
         let conn = duckdb::Connection::open(&p).unwrap();
-        conn.execute("UPDATE ox.meta SET value = '6' WHERE key = 'format'", [])
+        conn.execute("UPDATE ox.meta SET value = '7' WHERE key = 'format'", [])
             .unwrap();
     }
     for args in [
@@ -337,7 +337,7 @@ fn capabilities_needs_no_case_and_lists_limits() {
     let (code, v) = ox(&["capabilities"]);
     assert_eq!(code, 0);
     assert_eq!(v["data"]["limits"]["rows_max"], 1000);
-    assert_eq!(v["data"]["case_format"], 5);
+    assert_eq!(v["data"]["case_format"], 6);
     assert!(!v["data"]["commands"].as_array().unwrap().is_empty());
     assert!(v["data"]["untrusted_wrapper"]
         .as_str()
@@ -513,7 +513,7 @@ fn an_agent_neither_loads_nor_upgrades_an_older_case() {
     let (code, _) = ox(&["--case", p, "mark", "set", "--rows", &row.to_string()]);
     assert_eq!(code, 0);
     let after = snapshot(p);
-    assert_eq!((after.0.as_str(), after.1), ("5", before.1 + 2));
+    assert_eq!((after.0.as_str(), after.1), ("6", before.1 + 3));
     let (code, v) = agent(&["mark", "clear", "--rows", &row.to_string()]);
     assert_eq!(code, 0, "{v}");
 }
