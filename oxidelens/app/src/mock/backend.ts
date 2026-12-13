@@ -375,9 +375,12 @@ function compare(a: string, b: string, numbers: boolean): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** `_mark`: `eq`, `ne` or `in` over `suspicious` / `none`, as the engine's filter compiler takes it. */
+/** `_mark`: `eq`, `ne` or `in` over the marks (`suspicious`, `malicious`, `agent_malicious`) and `none`, as the engine's filter compiler takes it. */
 function markMatches(leaf: Leaf, mark: string | null): boolean {
-  const is = (v: unknown) => (v === "none" ? mark === null : v === "suspicious" ? mark === "suspicious" : fail("invalid", `_mark is "suspicious" or "none"`));
+  const is = (v: unknown) =>
+    v === "none" ? mark === null
+    : v === "suspicious" || v === "malicious" || v === "agent_malicious" ? mark === v
+    : fail("invalid", `_mark is "suspicious", "malicious", "agent_malicious" or "none"`);
   switch (leaf.op) {
     case "eq": return is(leaf.value);
     case "ne": return !is(leaf.value);

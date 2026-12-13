@@ -18,11 +18,20 @@ export const MAX_CHIPS = 50;
 export const MAX_CHIP_LABEL = 200;
 /** A chip's own filter may be this deep: the grid wraps the enabled chips in one AND and the engine allows 8. */
 export const MAX_CHIP_DEPTH = 7;
-/** The pseudo-column that filters on a row's mark: `eq`, `ne` or `in` with `suspicious` or `none`. */
+/**
+ * The pseudo-column that filters on a row's mark: `eq`, `ne` or `in` with a mark as `ox.row_state` spells it or `none`,
+ * the values the engine's filter compiler takes (`MARK_VALUES` in `oxl-engine/src/filter/compile.rs`).
+ */
 export const MARK_COLUMN = "_mark";
-export const MARK_VALUES = ["suspicious", "none"] as const;
+export const MARK_VALUES = ["suspicious", "malicious", "agent_malicious", "none"] as const;
 export type MarkValue = (typeof MARK_VALUES)[number];
-export const MARK_LABEL: Record<MarkValue, string> = { suspicious: "Suspicious", none: "None" };
+export const MARK_LABEL: Record<MarkValue, string> = {
+  suspicious: "Suspicious",
+  malicious: "Malicious",
+  agent_malicious: "Agent: malicious",
+  none: "None",
+};
+const isMarkValue = (v: unknown): v is MarkValue => (MARK_VALUES as readonly unknown[]).includes(v);
 
 /** Operators the Text tab offers, in the order shown. `takesValue` false means the filter carries no value. */
 export const TEXT_OPS: readonly { op: Op; label: string; takesValue: boolean }[] = [
@@ -181,17 +190,21 @@ export function readValuesChip(c: Chip): { mode: ValuesMode; values: (string | n
 }
 
 // ---- the Mark column ----------------------------------------------------------------------------------------------
-/** Ticking one of Suspicious / None filters to it; ticking both or neither is no filter, so no chip. */
+/**
+ * The ticked mark values filter to the rows holding any of them, in `MARK_VALUES` order; ticking every value or none is
+ * no filter, so no chip.
+ */
 export function markChip(selected: readonly MarkValue[]): Chip | null {
-  if (selected.length !== 1) return null;
-  const v = selected[0];
-  return { id: MARK_CHIP_ID, label: `Mark: ${MARK_LABEL[v]}`, enabled: true, origin: "values", filter: leaf(MARK_COLUMN, "in", [v]) };
+  const values = MARK_VALUES.filter((v) => selected.includes(v));
+  if (values.length === 0 || values.length === MARK_VALUES.length) return null;
+  const label = `Mark: ${values.map((v) => MARK_LABEL[v]).join(", ")}`;
+  return { id: MARK_CHIP_ID, label, enabled: true, origin: "values", filter: leaf(MARK_COLUMN, "in", values) };
 }
 
 export function markSelection(chips: readonly Chip[]): MarkValue[] {
   const f = chips.find((c) => c.id === MARK_CHIP_ID)?.filter;
   if (!f || !("op" in f) || !Array.isArray(f.value)) return [];
-  return (f.value as string[]).filter((v): v is MarkValue => (MARK_VALUES as readonly string[]).includes(v));
+  return (f.value as unknown[]).filter(isMarkValue);
 }
 
 // ---- editing the list ---------------------------------------------------------------------------------------------
@@ -226,8 +239,8 @@ export function describe(node: FilterNode): string {
 /**
  * The chip that selects exactly one group's rows, as the engine's `group_filter` does: a key is a case-sensitive `eq` on
  * the whole key (pass `full_key ?? key`), a missing key is `is_empty`; the `_mark` pseudo-column takes `eq` with the mark
- * (`suspicious`) or `none`. The id is `gr-` and a hash of the column, with `-n` when that id is taken: a key (any text)
- * never reaches an id. The label goes through `displaySafe` and is cut at the cap.
+ * as `ox.row_state` spells it or `none`. The id is `gr-` and a hash of the column, with `-n` when that id is taken: a key
+ * (any text) never reaches an id. The label goes through `displaySafe` and is cut at the cap.
  */
 export function groupChip(column: string, key: string | null, taken: ReadonlySet<string>): Chip {
   const empty = key === null || key === "";
@@ -235,7 +248,8 @@ export function groupChip(column: string, key: string | null, taken: ReadonlySet
   for (let n = 1; taken.has(id); n++) id = `gr-${hash(column)}-${n}`;
   if (column === MARK_COLUMN) {
     const mark = empty ? "none" : key;
-    return { id, label: clipLabel(displaySafe(`Mark: ${mark === "none" ? "None" : mark === "suspicious" ? "Suspicious" : mark}`)), enabled: true, origin: "group", filter: leaf(column, "eq", mark, true) };
+    const shown = isMarkValue(mark) ? MARK_LABEL[mark] : mark;
+    return { id, label: clipLabel(displaySafe(`Mark: ${shown}`)), enabled: true, origin: "group", filter: leaf(column, "eq", mark, true) };
   }
   const label = empty ? `${column} is empty` : `${column} = ${quote(key)}`;
   return {

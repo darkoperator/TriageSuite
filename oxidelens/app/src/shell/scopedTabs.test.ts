@@ -63,12 +63,13 @@ describe("restoring a seed", () => {
           ...cases.map(([id, chip]) => withChip(`scoped:${id}`, chip)),
           withChip("scoped:ok", leaf({ op: "between", value: [1, "z"] })),
           withChip("scoped:okmark", leaf({ column: "_mark", op: "eq", value: "none" })),
+          withChip("scoped:okmal", leaf({ column: "_mark", op: "in", value: ["malicious", "agent_malicious"] })),
           withChip("scoped:ok2",{ ...good, id: "g2", filter: { not: leaf({ op: "is_empty", value: null }).filter } }),
         ],
       }),
     );
     const back = loadTabs("c3", ["mock_events"]);
-    expect(back.state.tabs.map((t) => t.id)).toEqual(["overview", ...PINNED, "scoped:ok", "scoped:okmark", "scoped:ok2"]);
+    expect(back.state.tabs.map((t) => t.id)).toEqual(["overview", ...PINNED, "scoped:ok", "scoped:okmark", "scoped:okmal", "scoped:ok2"]);
     expect(back.state.active).toBe("scoped:ok");
   });
 
@@ -89,6 +90,8 @@ describe("group chips", () => {
     expect(groupChip("Channel", null, new Set()).filter).toMatchObject({ op: "is_empty" });
     expect(groupChip("_mark", "suspicious", new Set()).filter).toMatchObject({ column: "_mark", op: "eq", value: "suspicious" });
     expect(groupChip("_mark", null, new Set()).filter).toMatchObject({ column: "_mark", op: "eq", value: "none" });
+    expect(groupChip("_mark", "malicious", new Set())).toMatchObject({ label: "Mark: Malicious", filter: { column: "_mark", op: "eq", value: "malicious" } });
+    expect(groupChip("_mark", "agent_malicious", new Set()).label).toBe("Mark: Agent: malicious");
   });
 
   it("have ids of the allowed alphabet, unique even for a repeated column, and a label within the cap", () => {

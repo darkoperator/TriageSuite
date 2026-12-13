@@ -87,12 +87,19 @@ describe("chips", () => {
     expect(orderedValue(null, "10")).toBe("10"); // untyped: text compare, as the user typed it
   });
 
-  it("mark_chip_is_in_with_one_value_or_nothing", () => {
+  it("mark_chip_is_in_with_the_ticked_values_or_nothing", () => {
     expect(markChip(["suspicious"])!.filter).toEqual({ column: "_mark", op: "in", value: ["suspicious"], case_sensitive: false });
     expect(markChip(["none"])!.filter).toMatchObject({ value: ["none"] });
+    expect(markChip(["malicious"])!.filter).toMatchObject({ value: ["malicious"] });
+    expect(markChip(["agent_malicious"])!.label).toBe("Mark: Agent: malicious");
     expect(markChip([])).toBeNull();
-    expect(markChip(["suspicious", "none"])).toBeNull();
+    // Several ticked: any of them, in MARK_VALUES order whatever order they were ticked in.
+    expect(markChip(["agent_malicious", "malicious"])!.filter).toMatchObject({ value: ["malicious", "agent_malicious"] });
+    expect(markChip(["none", "suspicious"])!.label).toBe("Mark: Suspicious, None");
+    // Every value ticked is every row: no filter.
+    expect(markChip(["suspicious", "malicious", "agent_malicious", "none"])).toBeNull();
     expect(markSelection([markChip(["none"])!])).toEqual(["none"]);
+    expect(markSelection([markChip(["malicious", "agent_malicious"])!])).toEqual(["malicious", "agent_malicious"]);
   });
 
   it("upsert_remove_toggle", () => {

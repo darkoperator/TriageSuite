@@ -1,5 +1,6 @@
 // The column filter panel (screen 02, left), opened from a header's ▾, the header menu's Filter…, or `+ filter`: tabs
-// Text, Values and (for a TIMESTAMP column) Date range. The Mark pseudo-column has one tab with Suspicious and None.
+// Text, Values and (for a TIMESTAMP column) Date range. The Mark pseudo-column has one tab: Suspicious, Malicious,
+// Agent: malicious and None.
 // It builds chips and hands them to the grid; it holds no filter rules and never sees SQL.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Chip } from "../contract/generated/Chip";
@@ -124,7 +125,7 @@ export default function FilterPanel(p: FilterPanelProps): ReactNode {
   );
 }
 
-/** Suspicious / None: one ticked filters to it, both or neither is no filter (so the chip goes). */
+/** Suspicious / Malicious / Agent: malicious / None: the ticked ones filter to their rows; all or none is no filter (so the chip goes). */
 function MarkTab(p: { chips: readonly Chip[]; applyChips(edit: (chips: Chip[]) => Chip[]): void }): ReactNode {
   const ticked = markSelection(p.chips);
   const toggle = (v: MarkValue) => {

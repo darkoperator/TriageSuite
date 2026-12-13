@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { caseOpen, caseSummary, settingsGet } from "../api";
+import { caseOpen, caseSummary, rowsPromote, settingsGet } from "../api";
 import type { Chip } from "../contract/generated/Chip";
 import type { GridState } from "../contract/generated/GridState";
 import { HOSTILE } from "../mock/generated";
@@ -396,8 +396,34 @@ describe("mark pseudo-column", () => {
     await user.click(within(dialog).getByRole("checkbox", { name: "Suspicious" }));
     await user.click(within(dialog).getByRole("checkbox", { name: "None" }));
     await waitFor(() => expect(chips()[0].filter).toMatchObject({ column: "_mark", op: "in", value: ["none"] }));
-    await user.click(within(dialog).getByRole("checkbox", { name: "Suspicious" })); // both: no filter
+    await user.click(within(dialog).getByRole("checkbox", { name: "Suspicious" })); // two: either one
+    await waitFor(() => expect(chips()[0].filter).toMatchObject({ column: "_mark", op: "in", value: ["suspicious", "none"] }));
+    expect(within(chipBar()).getByText("Mark: Suspicious, None")).toBeTruthy();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Malicious" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Agent: malicious" })); // every value: no filter
     await waitFor(() => expect(chips()).toEqual([]));
+  });
+
+  it("mark_pseudo_column_filters_malicious_rows", async () => {
+    const { user } = await mount();
+    // The mock case's own entries already make some rows Malicious and Agent: malicious; rows 100 and 200 of mock_events
+    // (ids from 1) become evidence on new analyst entries, which adds two Malicious rows.
+    const before = (await caseSummary("t")).mark_counts;
+    await act(async () => {
+      await rowsPromote([100, 200]);
+    });
+    const after = (await caseSummary("t")).mark_counts;
+    expect(after.malicious).toBe(before.malicious + 2);
+    expect(after.agent_malicious).toBeGreaterThan(0);
+    const dialog = await openPanel(user, "Mark");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Malicious" }));
+    await waitFor(() => expect(chips()[0]).toMatchObject({ filter: { column: "_mark", op: "in", value: ["malicious"] } }));
+    expect(within(chipBar()).getByText("Mark: Malicious")).toBeTruthy();
+    await waitFor(() => expect(status()).toMatch(new RegExp(`^${after.malicious} of 5,000 rows`)));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Malicious" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Agent: malicious" }));
+    await waitFor(() => expect(chips()[0].filter).toMatchObject({ value: ["agent_malicious"] }));
+    await waitFor(() => expect(status()).toMatch(new RegExp(`^${after.agent_malicious} of 5,000 rows`)));
   });
 });
 

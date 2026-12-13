@@ -204,7 +204,7 @@ function readFilter(n: unknown, depth: number): FilterNode | null {
   if (typeof n.column !== "string" || !has(OPS, n.op) || typeof n.case_sensitive !== "boolean") return null;
   const value = leafValue(n.op, n.value);
   if (value === null) return null;
-  // The `_mark` pseudo-column takes only eq, ne and in with suspicious or none (filter/compile.rs). Rules that need the
+  // The `_mark` pseudo-column takes only eq, ne and in with a mark value or none (filter/compile.rs). Rules that need the
   // catalog (a typed column's ordered operators, an unknown column) cannot be checked at load: the engine answers
   // `invalid` when the restored tab first queries, and the grid shows it.
   if (n.column === MARK_COLUMN) {
