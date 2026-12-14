@@ -856,13 +856,17 @@ profile, *Only tools* and *Skip tools* (tool keys), jobs, heavy jobs and
 *Skip hashes*. The options are fixed while the item is in preflight, running
 or importing. A run uses the saved options only: while the form holds typed
 options that are not saved, it says so and offers *Discard changes*, and
-*Run queue* and *Retry* wait until they are saved or discarded. Below them, a table per collected host (keyed by the run's
-`output_id`, so one machine collected twice is two tables) with each tool's
-status, duration, rows and latest message, from the run's progress stream
-(announced to the window at most four times a second); Hayabusa's several
-invocations fold into one row, which keeps the worst status. Last, the log:
-the last 256 KiB of `run.log`, re-read every second while the item runs and
-the tab is shown.
+*Run queue* and *Retry* wait until they are saved or discarded.
+
+Below the options (above them while the item is in preflight, running or
+importing, so what it is doing comes first): a table per collected host
+(keyed by the run's `output_id`, so one machine collected twice is two
+tables) with each tool's status, duration, rows and message (on one line),
+from the run's progress stream (announced to the window at most four times a
+second); Hayabusa's several invocations fold into one row, which keeps the
+worst status and the message of the first invocation that reached it. Then
+the log: the last 256 KiB of `run.log`, re-read every second while the item
+runs and the tab is shown.
 
 *Open process logs* opens the run's `out/process_logs` in the file manager
 (through the same Rust-side opener). *Remove* takes an item off the queue
