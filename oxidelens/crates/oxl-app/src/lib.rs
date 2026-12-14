@@ -18,6 +18,7 @@ pub mod cmd;
 pub mod contract;
 pub mod error;
 pub mod events;
+pub mod processing;
 pub mod queries;
 pub mod settings;
 pub mod state;
@@ -143,6 +144,8 @@ handlers![
     [cmd::settings::commands] settings_update,
     [cmd::settings::commands] recent_clear,
     [cmd::settings::commands] recent_remove,
+    [cmd::processing::commands] processing_check_binary,
+    [cmd::processing::commands] processing_check_config,
     [cmd::commands] query_cancel,
     [cmd::review::commands] review_queue,
     [cmd::review::commands] review_counts,

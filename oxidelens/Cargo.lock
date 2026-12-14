@@ -3095,6 +3095,7 @@ dependencies = [
  "tauri-plugin-mcp-bridge",
  "tempfile",
  "triage-core",
+ "triage-testkit",
  "ts-rs",
 ]
 

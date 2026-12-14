@@ -643,10 +643,13 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
     settings: {
       version: 1, theme: "dark", font_size: 12, left_pane: "open", right_pane: "open", histogram: true,
       analyst: "analyst01", recent: [], layouts: {}, colour_rules: {},
+      processing: { binary: null, config: null, profile: null, output_by_case: {} },
     },
   },
   recent_clear: {},
   recent_remove: { path: "/cases/acme.case.duckdb" },
+  processing_check_binary: { path: "/tools/TriageSuite" },
+  processing_check_config: { binary: "/tools/TriageSuite", config: "/tools/triage.toml", profile: null },
   query_cancel: { queryIds: ["nothing"] },
   review_queue: { ...q("review"), kind: null, agent: null, limit: 50, offset: 0 },
   review_counts: q("review:counts"),

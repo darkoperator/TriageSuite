@@ -11,6 +11,9 @@
 //! returning it, because a fixture that cannot be written is a broken test
 //! environment, not a case a test should handle.
 
+mod fake_suite_path;
+pub use fake_suite_path::fake_suite;
+
 use oxl_engine::{load_run, Actor, Case};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

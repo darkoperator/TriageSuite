@@ -33,7 +33,12 @@ serde_json.workspace = true
 chrono.workspace = true
 
 [dev-dependencies]
+# Synthetic runs, and `fake_suite`: the scripted stand-in for TriageSuite the
+# processing tests run.
 oxl-fixtures.workspace = true
+# `boundary::assert_total`: the progress and report decoders are swept over
+# the inputs that break arithmetic.
+triage-testkit.workspace = true
 tempfile.workspace = true
 # The mock runtime, so a test can call every command through Tauri's own IPC
 # with the argument names the TypeScript contract gives.

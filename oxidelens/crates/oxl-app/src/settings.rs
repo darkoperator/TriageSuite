@@ -77,6 +77,27 @@ pub struct Settings {
     pub layouts: BTreeMap<String, ColumnLayout>,
     /// Colour rules by dataset (relation) name, in order.
     pub colour_rules: BTreeMap<String, Vec<ColourRule>>,
+    /// What the Processing tab runs TriageSuite with.
+    pub processing: ProcessingSettings,
+}
+
+/// What the Processing tab runs TriageSuite with (ruling P14: additive to
+/// settings version 1, every field defaulted). Each path is as the analyst
+/// chose it; the binary and the config are checked by running the suite
+/// (`processing::suite`), not here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(default)]
+pub struct ProcessingSettings {
+    /// The TriageSuite binary.
+    pub binary: Option<String>,
+    /// The TOML a run gets as `--config`; none runs without one.
+    pub config: Option<String>,
+    /// The `[profiles.<name>]` a run gets as `--profile`.
+    pub profile: Option<String>,
+    /// The folder each case's processed runs go under, by case id: the
+    /// case's `case_id` (32 lowercase hex digits, `CaseSummary.case_id`),
+    /// the id the window keys its tabs by (`oxl.tabs.v1.<caseId>`).
+    pub output_by_case: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -92,7 +113,71 @@ impl Default for Settings {
             recent: Vec::new(),
             layouts: BTreeMap::new(),
             colour_rules: BTreeMap::new(),
+            processing: ProcessingSettings::default(),
         }
+    }
+}
+
+/// Whether `path` is a path the settings keep: 1 to `MAX_PATH_CHARS`
+/// characters.
+fn path_fits(path: &str) -> bool {
+    !path.is_empty() && path.chars().count() <= MAX_PATH_CHARS
+}
+
+/// Whether `id` is a case id: 32 lowercase hex digits, as the engine makes
+/// them (`Case::case_id`).
+fn is_case_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+impl ProcessingSettings {
+    /// Refuse a value this build would not write: an empty or over-long
+    /// path or profile, an output folder keyed by anything but a case id.
+    fn check(&self) -> Result<(), CmdError> {
+        let invalid = |m: String| Err(CmdError::invalid(m));
+        for (what, path) in [("binary", &self.binary), ("config", &self.config)] {
+            if path.as_deref().is_some_and(|p| !path_fits(p)) {
+                return invalid(format!(
+                    "the TriageSuite {what} path is 1 to {MAX_PATH_CHARS} characters"
+                ));
+            }
+        }
+        if self
+            .profile
+            .as_deref()
+            .is_some_and(|p| p.is_empty() || p.chars().count() > MAX_KEY_CHARS)
+        {
+            return invalid(format!("a profile name is 1 to {MAX_KEY_CHARS} characters"));
+        }
+        if self.output_by_case.keys().any(|k| !is_case_id(k)) {
+            return invalid("an output folder is keyed by a case id".to_string());
+        }
+        if self.output_by_case.values().any(|p| !path_fits(p)) {
+            return invalid(format!(
+                "an output folder path is 1 to {MAX_PATH_CHARS} characters"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Read from a file: each value `check` would refuse is dropped.
+    fn normalised(mut self) -> ProcessingSettings {
+        if !self.binary.as_deref().is_some_and(path_fits) {
+            self.binary = None;
+        }
+        if !self.config.as_deref().is_some_and(path_fits) {
+            self.config = None;
+        }
+        if self
+            .profile
+            .as_deref()
+            .is_some_and(|p| p.is_empty() || p.chars().count() > MAX_KEY_CHARS)
+        {
+            self.profile = None;
+        }
+        self.output_by_case
+            .retain(|k, p| is_case_id(k) && path_fits(p));
+        self
     }
 }
 
@@ -181,7 +266,7 @@ impl Settings {
         if self.colour_rules.values().any(|r| r.len() > MAX_RULES) {
             return invalid(format!("at most {MAX_RULES} colour rules per dataset"));
         }
-        Ok(())
+        self.processing.check()
     }
 
     /// The bytes the settings file holds for these settings, once `check`
@@ -230,6 +315,7 @@ impl Settings {
         for rules in self.colour_rules.values_mut() {
             rules.truncate(MAX_RULES);
         }
+        self.processing = self.processing.normalised();
         self
     }
 
@@ -569,6 +655,105 @@ mod tests {
         store.save(&Settings::default()).unwrap();
         assert_eq!(store.damaged(), None);
         assert_eq!(std::fs::read(&moved).unwrap(), b"{not json");
+    }
+
+    /// A version 1 settings file written before processing existed: every
+    /// field it has is kept, and `processing` is its default.
+    #[test]
+    fn settings_without_processing_load_with_defaults() {
+        let d = tempfile::tempdir().unwrap();
+        let before = r#"{
+  "version": 1,
+  "theme": "light",
+  "font_size": 14,
+  "left_pane": "open",
+  "right_pane": "rail",
+  "histogram": false,
+  "analyst": "jdoe",
+  "recent": ["C:\\cases\\one.duckdb"],
+  "layouts": {},
+  "colour_rules": {}
+}"#;
+        std::fs::write(d.path().join(SETTINGS_FILE), before).unwrap();
+        let (store, damaged) = SettingsStore::load(d.path());
+        assert_eq!(damaged, None);
+        let s = store.get();
+        assert_eq!(s.version, SETTINGS_VERSION);
+        assert_eq!((s.theme, s.font_size), (Theme::Light, 14));
+        assert_eq!(s.processing, ProcessingSettings::default());
+        assert_eq!(
+            s.processing,
+            ProcessingSettings {
+                binary: None,
+                config: None,
+                profile: None,
+                output_by_case: BTreeMap::new(),
+            }
+        );
+        // Saved, the processing object is written and read back.
+        let case = "0123456789abcdef0123456789abcdef".to_string();
+        let mut next = s.clone();
+        next.processing.binary = Some("C:\\tools\\TriageSuite.exe".into());
+        next.processing.profile = Some("quick".into());
+        next.processing
+            .output_by_case
+            .insert(case.clone(), "D:\\processed".into());
+        store.save(&next).unwrap();
+        let (again, _) = SettingsStore::load(d.path());
+        assert_eq!(again.get(), next);
+        let text = std::fs::read_to_string(d.path().join(SETTINGS_FILE)).unwrap();
+        assert!(text.contains("\"output_by_case\""), "{text}");
+        // A processing object missing fields takes their defaults.
+        std::fs::write(
+            d.path().join(SETTINGS_FILE),
+            r#"{"processing": {"profile": "quick", "later": true}}"#,
+        )
+        .unwrap();
+        let (partial, damaged) = SettingsStore::load(d.path());
+        assert_eq!(damaged, None);
+        assert_eq!(partial.get().processing.profile.as_deref(), Some("quick"));
+        assert_eq!(partial.get().processing.binary, None);
+    }
+
+    #[test]
+    fn processing_settings_are_checked_and_normalised() {
+        let store = SettingsStore::in_memory();
+        let case = "0123456789abcdef0123456789abcdef";
+        let bad: [fn(&mut ProcessingSettings); 6] = [
+            |p| p.binary = Some(String::new()),
+            |p| p.config = Some("x".repeat(MAX_PATH_CHARS + 1)),
+            |p| p.profile = Some(String::new()),
+            |p| {
+                p.output_by_case
+                    .insert("not-a-case-id".into(), "D:\\out".into());
+            },
+            |p| {
+                p.output_by_case
+                    .insert("0123456789ABCDEF0123456789ABCDEF".into(), "D:\\out".into());
+            },
+            |p| {
+                p.output_by_case
+                    .insert("0123456789abcdef0123456789abcdef".into(), String::new());
+            },
+        ];
+        for (n, change) in bad.iter().enumerate() {
+            let mut s = Settings::default();
+            change(&mut s.processing);
+            assert_eq!(store.save(&s).unwrap_err().code, "invalid", "change {n}");
+            // Read from a file, the same values are dropped, not refused.
+            let fixed = s.normalised();
+            assert_eq!(
+                fixed.processing,
+                ProcessingSettings::default(),
+                "change {n}"
+            );
+        }
+        let mut s = Settings::default();
+        s.processing
+            .output_by_case
+            .insert(case.into(), "D:\\out".into());
+        s.processing.config = Some("C:\\triage.toml".into());
+        assert_eq!(store.save(&s).unwrap(), s);
     }
 
     #[test]

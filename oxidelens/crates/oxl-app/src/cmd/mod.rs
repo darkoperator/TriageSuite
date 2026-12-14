@@ -15,6 +15,7 @@ pub mod grid;
 pub mod load;
 pub mod notebook;
 pub mod overview;
+pub mod processing;
 pub mod record;
 pub mod review;
 pub mod row;

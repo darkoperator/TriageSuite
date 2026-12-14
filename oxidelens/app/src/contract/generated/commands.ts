@@ -2,6 +2,7 @@
 // `OXL_WRITE_CONTRACT=1 cargo test -p oxl-app --test contract` rewrites it.
 import type { ActivityRow } from "./ActivityRow";
 import type { AppliedView } from "./AppliedView";
+import type { BinaryCheck } from "./BinaryCheck";
 import type { BridgeStatus } from "./BridgeStatus";
 import type { Candidate } from "./Candidate";
 import type { CandidateKey } from "./CandidateKey";
@@ -14,6 +15,7 @@ import type { Chip } from "./Chip";
 import type { CmdError } from "./CmdError";
 import type { ColourRule } from "./ColourRule";
 import type { ColumnMeta } from "./ColumnMeta";
+import type { ConfigReport } from "./ConfigReport";
 import type { Coverage } from "./Coverage";
 import type { DamagedSettings } from "./DamagedSettings";
 import type { Entry } from "./Entry";
@@ -184,6 +186,8 @@ export const COMMANDS = [
   "settings_update",
   "recent_clear",
   "recent_remove",
+  "processing_check_binary",
+  "processing_check_config",
   "query_cancel",
   "review_queue",
   "review_counts",
@@ -304,6 +308,8 @@ export type CommandArgs = {
   settings_update: { settings: Settings };
   recent_clear: Record<string, never>;
   recent_remove: { path: string };
+  processing_check_binary: { path: string };
+  processing_check_config: { binary: string; config: string; profile?: string | null };
   query_cancel: { queryIds: Array<string> };
   review_queue: { queryId: string; slot: string; kind?: ReviewKind | null; agent?: string | null; limit: number; offset: number };
   review_counts: { queryId: string; slot: string };
@@ -421,6 +427,8 @@ export type CommandResult = {
   settings_update: SettingsReply;
   recent_clear: SettingsReply;
   recent_remove: SettingsReply;
+  processing_check_binary: BinaryCheck;
+  processing_check_config: ConfigReport;
   query_cancel: null;
   review_queue: Listing<ReviewItem>;
   review_counts: ReviewCounts;

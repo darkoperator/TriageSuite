@@ -36,6 +36,7 @@ use crate::events::{
     CaseChanged, FindProgress, JobFinished, JobStarted, AGENT_ACTIVITY, CASE_CHANGED,
     FIND_PROGRESS, JOB_FINISHED, JOB_STARTED, SETTINGS_DAMAGED,
 };
+use crate::processing::suite::{BinaryCheck, ConfigReport};
 use crate::settings::{DamagedSettings, Settings, SettingsReply};
 use oxl_engine::{
     AppliedView, Candidate, CandidateKey, CellValue, CheckRun, Chip, ColourRule, ColumnMeta,
@@ -155,6 +156,8 @@ pub const COMMANDS: &[&str] = &[
     "settings_update",
     "recent_clear",
     "recent_remove",
+    "processing_check_binary",
+    "processing_check_config",
     "query_cancel",
     "review_queue",
     "review_counts",
@@ -583,6 +586,15 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         cmd!(c, settings_update(settings: Settings) -> SettingsReply),
         cmd!(c, recent_clear() -> SettingsReply),
         cmd!(c, recent_remove(path: String) -> SettingsReply),
+        cmd!(c, processing_check_binary(path: String) -> BinaryCheck),
+        cmd!(
+            c,
+            processing_check_config(
+                binary: String,
+                config: String,
+                profile: Option<String>,
+            ) -> ConfigReport
+        ),
         cmd!(c, query_cancel(queryIds: Vec<String>) -> ()),
         read!(
             c,

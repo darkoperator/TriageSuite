@@ -53,8 +53,8 @@ fn capabilities(script: &Value) {
     let doc = json!({
         "protocol": script["protocol"],
         "version": script["version"],
-        "commands": ["capabilities", "validate", "config", "run"],
-        "run_flags": ["out", "progress-json", "cancel-on-stdin-eof", "config"],
+        "commands": ["run", "validate", "config check", "capabilities", "duckdb regenerate"],
+        "run_flags": ["progress-json", "cancel-on-stdin-eof"],
         "validate_flags": ["json"],
     });
     println!("{doc}");

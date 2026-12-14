@@ -2,6 +2,7 @@
 import type { ColourRule } from "./ColourRule";
 import type { ColumnLayout } from "./ColumnLayout";
 import type { PaneState } from "./PaneState";
+import type { ProcessingSettings } from "./ProcessingSettings";
 import type { Theme } from "./Theme";
 
 /**
@@ -37,4 +38,8 @@ layouts: { [key in string]: ColumnLayout },
 /**
  * Colour rules by dataset (relation) name, in order.
  */
-colour_rules: { [key in string]: Array<ColourRule> }, };
+colour_rules: { [key in string]: Array<ColourRule> }, 
+/**
+ * What the Processing tab runs TriageSuite with.
+ */
+processing: ProcessingSettings, };

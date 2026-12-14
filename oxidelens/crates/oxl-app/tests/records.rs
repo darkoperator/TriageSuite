@@ -158,6 +158,9 @@ const OTHER_NON_READS: &[&str] = &[
     "settings_update",
     "recent_clear",
     "recent_remove",
+    // The processing checks run the TriageSuite binary and touch no case.
+    "processing_check_binary",
+    "processing_check_config",
     "query_cancel",
     // The bridge's log and status: neither reads nor writes the case
     // (tests/bridge.rs).

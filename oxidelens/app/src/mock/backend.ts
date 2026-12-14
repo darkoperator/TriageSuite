@@ -203,6 +203,7 @@ function defaultSettings(): Settings {
   return {
     version: 1, theme: "dark", font_size: 12, left_pane: "open", right_pane: "open", histogram: true,
     analyst: "analyst01", recent: ["/cases/acme.case.duckdb"], layouts: {}, colour_rules: {},
+    processing: { binary: null, config: null, profile: null, output_by_case: {} },
   };
 }
 
@@ -1548,6 +1549,16 @@ const handlers: Handlers = {
   recent_remove: (a) => {
     settings = { ...settings, recent: settings.recent.filter((p) => p !== a.path) };
     return { settings, damaged: null, actor: analyst() };
+  },
+
+  // processing checks (the mock has no suite: a current binary, and a clean config)
+  processing_check_binary: (a) => {
+    if (a.path === "") fail("invalid", "the TriageSuite binary path is 1 to 4096 characters");
+    return { ok: true, version: "0.3.0-mock", protocol: 1, message: null };
+  },
+  processing_check_config: (a) => {
+    if (a.binary === "" || a.config === "") fail("invalid", "the config path is 1 to 4096 characters");
+    return { config: a.config, profile: a.profile ?? null, profiles: [], findings: [], tools: [] };
   },
 
   // cancelling

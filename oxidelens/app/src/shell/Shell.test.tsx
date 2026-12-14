@@ -126,6 +126,7 @@ describe("welcome", () => {
       settings: {
         version: 1, theme: "dark", font_size: 12, left_pane: "open", right_pane: "open", histogram: true,
         analyst: null, recent: [], layouts: {}, colour_rules: {},
+        processing: { binary: null, config: null, profile: null, output_by_case: {} },
       },
       damaged: { file: "settings.json.bad", reason: "expected value at line 1" },
     }));

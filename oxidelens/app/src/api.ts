@@ -476,6 +476,17 @@ export const recentClear = () => call<CommandResult["recent_clear"]>("recent_cle
 export const recentRemove = (path: string) =>
   call<CommandResult["recent_remove"]>("recent_remove", { path } satisfies Args<"recent_remove">);
 
+// processing checks
+/** What the TriageSuite binary at `path` says about itself: ok, too old, or why it could not say. */
+export const processingCheckBinary = (path: string) =>
+  call<CommandResult["processing_check_binary"]>("processing_check_binary", { path } satisfies Args<"processing_check_binary">);
+/** The suite's `config check` of `config` under `profile`; rejects with `suite_failed` when it gave no report. */
+export const processingCheckConfig = (binary: string, config: string, profile: string | null) =>
+  call<CommandResult["processing_check_config"]>(
+    "processing_check_config",
+    { binary, config, profile } satisfies Args<"processing_check_config">,
+  );
+
 // cancelling
 export const queryCancel = (queryIds: string[]) =>
   call<CommandResult["query_cancel"]>("query_cancel", { queryIds } satisfies Args<"query_cancel">);

@@ -4,7 +4,8 @@
 //! cause; `message` is for a person. The codes are every
 //! `EngineError::code()` plus the app's own: `no_case` (no case is open),
 //! `busy` (a write is already running), `superseded` (a newer query took the
-//! slot) and `interrupted` (the query was cancelled).
+//! slot), `interrupted` (the query was cancelled) and `suite_failed` (the
+//! TriageSuite binary gave no answer to a check).
 
 use oxl_engine::EngineError;
 
@@ -16,6 +17,9 @@ pub const BUSY: &str = "busy";
 pub const SUPERSEDED: &str = "superseded";
 /// `query_cancel` named this query.
 pub const INTERRUPTED: &str = "interrupted";
+/// The TriageSuite binary could not be run, did not answer in time, or
+/// answered with something that is not its report.
+pub const SUITE_FAILED: &str = "suite_failed";
 
 /// What a command that fails rejects with.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
