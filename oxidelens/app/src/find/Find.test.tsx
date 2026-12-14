@@ -229,15 +229,18 @@ describe("find everywhere", () => {
   it("f_on_a_cell_opens_find_for_its_value", async () => {
     const user = await openCase();
     await openGrid(user);
-    const cell = cellOf(rowOf(0), "SourceIp");
-    const value = cell.textContent!;
-    expect(value).not.toBe("");
 
     // Keys are inactive while a text field has focus: F typed into the grid's search box is text.
     const search = screen.getByRole("searchbox", { name: "Search" });
     await user.click(search);
     await user.keyboard("f");
     expect(screen.queryByRole("tab", { name: /^Find/ })).toBeNull();
+    // That "f" is a search the grid submits once typing stops, then re-reads its rows: wait for that read before taking
+    // a cell, or a loaded run clicks a cell the re-read has replaced (the flake seen under check.sh).
+    await waitFor(() => expect((callsOf("grid_page").at(-1)!.args as { state: GridState }).state.search.text).toBe("f"));
+    await waitFor(() => expect(cellOf(rowOf(0), "SourceIp").textContent).not.toBe(""));
+    const cell = cellOf(rowOf(0), "SourceIp");
+    const value = cell.textContent!;
 
     await user.click(cell);
     await user.keyboard("f");
