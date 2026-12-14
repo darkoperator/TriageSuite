@@ -19,9 +19,15 @@ export default defineConfig(({ command, mode }) => ({
     manifest: true,
     rolldownOptions: {
       output: {
-        // React is a chunk of its own beside the window's code, loaded with it: the window's chunk alone stays under
-        // Vite's 500 kB warning. The SQL tab is split off by its `import()` (`shell/slots.tsx`).
-        codeSplitting: { groups: [{ name: "react", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] },
+        // React and TanStack (the grid's table and virtualizer) are chunks of their own beside the window's code,
+        // loaded with it: the window's chunk alone stays under Vite's 500 kB warning. The SQL tab is split off by its
+        // `import()` (`shell/slots.tsx`).
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: "tanstack", test: /[\\/]node_modules[\\/]@tanstack[\\/]/ },
+          ],
+        },
       },
     },
   },
