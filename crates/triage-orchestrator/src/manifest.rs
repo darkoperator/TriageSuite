@@ -347,12 +347,15 @@ pub fn archive_entries(
     entries
 }
 
-pub fn write(manifest: &Manifest, out_root: &Path) -> Result<(), String> {
+/// Write `run_manifest_<run_id>.json` (never replaced) and
+/// `run_manifest.json` (the latest), returning the first one's path.
+pub fn write(manifest: &Manifest, out_root: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(out_root).map_err(|e| e.to_string())?;
     let json = serde_json::to_string_pretty(manifest).map_err(|e| e.to_string())?;
     let immutable = out_root.join(format!("run_manifest_{}.json", manifest.run_id));
     atomic_write(&immutable, json.as_bytes(), false)?;
-    atomic_write(&out_root.join("run_manifest.json"), json.as_bytes(), true)
+    atomic_write(&out_root.join("run_manifest.json"), json.as_bytes(), true)?;
+    Ok(immutable)
 }
 
 fn atomic_write(path: &Path, bytes: &[u8], replace: bool) -> Result<(), String> {
@@ -445,7 +448,13 @@ mod tests {
             archives: Vec::new(),
             hosts: vec![host],
         };
-        write(&m, td.path()).unwrap();
+        let written = write(&m, td.path()).unwrap();
+        assert_eq!(
+            written,
+            td.path().join("run_manifest_20260710120000000.json"),
+            "write names the immutable copy it wrote"
+        );
+        assert!(written.is_file());
         let text = std::fs::read_to_string(td.path().join("run_manifest.json")).unwrap();
         assert!(text.contains("\"capture_type\": \"velociraptor\""));
         assert!(text.contains("\"schema_version\": 3"));

@@ -195,27 +195,32 @@ or cannot be created, is never truncated or appended to: the run stops with exit
 touching the input, and writes no manifest. Once the file is open, a failed write to it is
 ignored; the stream never changes a run's outcome.
 
+Point `<path>` outside both the capture and `--out`. Inside the capture it is a file written into
+the evidence tree; inside `--out` it lands among the run's output, where a Velo collection's
+`CaseInfo/*_OutputHashes.txt` walk can pick it up while it is still being written. Nothing checks
+this.
+
 Every line has `"v"` (the protocol revision, `1`), `"event"` and `"at"` (UTC, the suite's ISO
 8601 form, e.g. `2026-12-14T09:30:00.1234567Z`), then the event's fields:
 
 - `run_started {inputs:[path], out, layout}`
 - `extract_started {archive}` / `extract_finished {archive, status}`. Status values are kebab-case, as in the manifest's `ArchiveStatus`.
-- `host_started {host, capture_type}`
-- `tool_started {host, tool}`, where `tool` is the `--only`/`--skip` key (`evtx`, `hayabusa`, …)
-- `tool_finished {host, tool, status: "ok"|"failed"|"skipped"|"not_found"|"cancelled", rows: u64|null, duration_ms: u64, message: string|null}`
-- `host_finished {host, status: "ok"|"partial"|"failed"|"cancelled", run_dir}`
+- `host_started {host, output_id, capture_type}`
+- `tool_started {host, output_id, tool}`, where `tool` is the `--only`/`--skip` key (`evtx`, `hayabusa`, …)
+- `tool_finished {host, output_id, tool, status: "ok"|"failed"|"skipped"|"not_found"|"cancelled", rows: u64|null, duration_ms: u64, message: string|null}`
+- `host_finished {host, output_id, status: "ok"|"partial"|"failed"|"cancelled", run_dir}`
 - `run_finished {exit_code: i32, manifest: string|null}`
 
 ```json
 {"v":1,"event":"run_started","at":"2026-12-14T09:30:00.0000000Z","inputs":["cases/WS01.zip"],"out":"out","layout":"velo"}
 {"v":1,"event":"extract_started","at":"2026-12-14T09:30:00.0010000Z","archive":"cases/WS01.zip"}
 {"v":1,"event":"extract_finished","at":"2026-12-14T09:30:04.0000000Z","archive":"cases/WS01.zip","status":"extracted"}
-{"v":1,"event":"host_started","at":"2026-12-14T09:30:04.0100000Z","host":"WS01","capture_type":"velociraptor"}
-{"v":1,"event":"tool_started","at":"2026-12-14T09:30:04.0200000Z","host":"WS01","tool":"evtx"}
-{"v":1,"event":"tool_finished","at":"2026-12-14T09:30:09.0000000Z","host":"WS01","tool":"evtx","status":"ok","rows":48211,"duration_ms":4980,"message":null}
-{"v":1,"event":"tool_finished","at":"2026-12-14T09:30:09.1000000Z","host":"WS01","tool":"hayabusa","status":"not_found","rows":null,"duration_ms":0,"message":"binary not found: hayabusa"}
-{"v":1,"event":"tool_finished","at":"2026-12-14T09:30:09.1000000Z","host":"WS01","tool":"takajo","status":"skipped","rows":null,"duration_ms":0,"message":"skipped: hayabusa did not produce a JSONL timeline for this host"}
-{"v":1,"event":"host_finished","at":"2026-12-14T09:30:10.0000000Z","host":"WS01","status":"ok","run_dir":"out/Processed-WS01-2026-12-14T093000Z"}
+{"v":1,"event":"host_started","at":"2026-12-14T09:30:04.0100000Z","host":"WS01","output_id":"WS01","capture_type":"velociraptor"}
+{"v":1,"event":"tool_started","at":"2026-12-14T09:30:04.0200000Z","host":"WS01","output_id":"WS01","tool":"evtx"}
+{"v":1,"event":"tool_finished","at":"2026-12-14T09:30:09.0000000Z","host":"WS01","output_id":"WS01","tool":"evtx","status":"ok","rows":48211,"duration_ms":4980,"message":null}
+{"v":1,"event":"tool_finished","at":"2026-12-14T09:30:09.1000000Z","host":"WS01","output_id":"WS01","tool":"hayabusa","status":"not_found","rows":null,"duration_ms":0,"message":"binary not found: hayabusa"}
+{"v":1,"event":"tool_finished","at":"2026-12-14T09:30:09.1000000Z","host":"WS01","output_id":"WS01","tool":"takajo","status":"skipped","rows":null,"duration_ms":0,"message":"skipped: hayabusa did not produce a JSONL timeline for this host"}
+{"v":1,"event":"host_finished","at":"2026-12-14T09:30:10.0000000Z","host":"WS01","output_id":"WS01","status":"ok","run_dir":"out/Processed-WS01-2026-12-14T093000Z"}
 {"v":1,"event":"run_finished","at":"2026-12-14T09:30:10.2000000Z","exit_code":0,"manifest":"out/run_manifest_20261214093000000.json"}
 ```
 
@@ -223,7 +228,10 @@ The stream is append-only. A consumer ignores events and fields it does not know
 stream with no `run_finished` means the process died.
 
 - Paths are as given on the command line (relative ones stay relative), as are `inputs` and
-  `out`. `host` is the manifest's `host`; `capture_type` the manifest's.
+  `out`. `host` is the manifest's `host` and `output_id` its `output_id`; `capture_type` the
+  manifest's. `host` repeats when one machine is collected twice in a run, so a consumer keys a
+  host's events by `output_id`, which is unique per collection (`WS01_20260724T045726` beside
+  `WS01_20260728T110213`; see "Repeated hostnames").
 - `extract_started` precedes an archive being unpacked. Every archive gets an
   `extract_finished`, with the status its manifest entry starts from; a `reused` or `skipped`
   archive gets only that. An archive the pre-flight gate rejects later still reads `extracted`

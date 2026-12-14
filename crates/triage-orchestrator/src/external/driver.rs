@@ -212,6 +212,7 @@ pub fn run_external_tools_for_host(
         let finished =
             |status: ToolStatus, duration_ms: u64, message: Option<String>| Event::ToolFinished {
                 host: host.host.clone(),
+                output_id: host.output_id.clone(),
                 tool: tool.key().to_string(),
                 status,
                 rows: None,
@@ -250,6 +251,7 @@ pub fn run_external_tools_for_host(
             let outputs = &inv.outputs;
             progress_json::emit(progress, || Event::ToolStarted {
                 host: host.host.clone(),
+                output_id: host.output_id.clone(),
                 tool: tool.key().to_string(),
             });
             let started = std::time::Instant::now();
@@ -698,6 +700,7 @@ mod tests {
         assert_eq!(events[0]["tool"], "hayabusa");
         assert_eq!(events[0]["status"], "not_found");
         assert_eq!(events[0]["host"], "H");
+        assert_eq!(events[0]["output_id"], "H");
         assert!(events[0]["rows"].is_null());
         assert_eq!(events[1]["tool"], "takajo");
         assert_eq!(events[1]["status"], "skipped");

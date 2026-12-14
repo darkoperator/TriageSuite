@@ -5,7 +5,7 @@ use triage_core::output::duckdb::build::{ExternalOutputs, HostOutputs, ToolOutpu
 use triage_orchestrator::capture::{CaptureType, HostCapture};
 use triage_orchestrator::config_check;
 use triage_orchestrator::duckdb;
-use triage_orchestrator::execute::{self, OutputOpts, ToolRunResult};
+use triage_orchestrator::execute::{self, ExitTally, OutputOpts};
 use triage_orchestrator::external::{self, ExternalConfig, ResolvedConfig};
 use triage_orchestrator::file_name_lossy;
 use triage_orchestrator::input::{self, PrepareOptions, EXTRACTED_DIR};
@@ -383,31 +383,6 @@ struct RunContext<'a> {
     progress: Option<ProgressJson>,
 }
 
-/// Run-wide artifact counts that decide the final exit status.
-#[derive(Default)]
-struct Totals {
-    successful: u64,
-    failed: u64,
-    terminal: Option<RunExit>,
-}
-
-impl Totals {
-    fn absorb(&mut self, r: &ToolRunResult) {
-        self.successful += r.parsed;
-        self.failed += r.failed;
-        if r.error.is_some() {
-            self.failed += 1;
-        }
-        if matches!(r.exit, Some(RunExit::OutputFailure)) {
-            self.terminal = Some(RunExit::OutputFailure);
-        }
-    }
-
-    fn exit(&self) -> RunExit {
-        execute::aggregate_exit(self.successful, self.failed, self.terminal)
-    }
-}
-
 /// Record a failed write in one collection's output-compat pipeline -- the
 /// VeloResults copy, the source hash log, the SysInfo report, the Timeline
 /// Explorer sessions, the output hash walk.
@@ -426,7 +401,7 @@ impl Totals {
 /// output is transient and the manifest is the chain-of-custody record: a
 /// `final_exit_status: 4` with two normal-looking host entries says the run
 /// failed without saying which collection's output is incomplete.
-fn output_failed(totals: &mut Totals, host_errors: &mut Vec<String>, message: String) {
+fn output_failed(totals: &mut ExitTally, host_errors: &mut Vec<String>, message: String) {
     eprintln!("Error: {message}");
     totals.terminal = Some(RunExit::OutputFailure);
     host_errors.push(message);
@@ -546,7 +521,7 @@ fn run(args: RunArgs) -> RunExit {
         gate_collections(prepared.hosts, &mut skipped)
     };
 
-    let mut totals = Totals::default();
+    let mut totals = ExitTally::default();
     let (hosts, tool_outputs): (Vec<HostEntry>, Vec<HostOutputs>) = to_run
         .iter()
         .map(|host| {
@@ -592,14 +567,13 @@ fn run(args: RunArgs) -> RunExit {
 /// `run_manifest_<run_id>.json` copy. A failed write is fatal (exit 4) and
 /// ends the progress stream first, with no manifest to name.
 fn write_manifest(manifest: &Manifest, out: &Path, progress: Option<&ProgressJson>) -> PathBuf {
-    if let Err(e) = manifest::write(manifest, out) {
+    manifest::write(manifest, out).unwrap_or_else(|e| {
         run_finished(progress, RunExit::OutputFailure, None);
         die(
             format!("cannot write manifest: {e}"),
             RunExit::OutputFailure,
-        );
-    }
-    out.join(format!("run_manifest_{}.json", manifest.run_id))
+        )
+    })
 }
 
 /// The stream's last event.
@@ -769,12 +743,13 @@ fn run_host(
     ctx: &RunContext,
     host: &HostCapture,
     capture_type: CaptureType,
-    totals: &mut Totals,
+    totals: &mut ExitTally,
 ) -> HostRun {
     ctx.ui.host_header(&host.host, &host.os);
     let progress = ctx.progress.as_ref();
     progress_json::emit(progress, || Event::HostStarted {
         host: host.host.clone(),
+        output_id: host.output_id.clone(),
         capture_type,
     });
     // Failures in this collection's output-compat writes, collected for its
@@ -936,6 +911,7 @@ fn run_host(
     // native per-host root `<out>/<output_id>`.
     progress_json::emit(progress, || Event::HostFinished {
         host: host.host.clone(),
+        output_id: host.output_id.clone(),
         status: HostStatus::of_results(&results, !output_errors.is_empty()),
         run_dir: progress_json::path_text(
             &collection_dir

@@ -12,8 +12,8 @@
 //! opened, a failed write is dropped rather than reported, so a full disk
 //! under the stream cannot fail a run whose evidence and manifest are fine.
 
-use crate::capture::CaptureType;
-use crate::execute::ToolRunResult;
+use crate::capture::{CaptureType, HostCapture};
+use crate::execute::{ExitTally, ToolRunResult};
 use crate::manifest::ArchiveStatus;
 use serde::Serialize;
 use std::fs::File;
@@ -40,7 +40,7 @@ pub enum ToolStatus {
 
 impl ToolStatus {
     /// An in-process tool's status: `failed` exactly when the tool adds to
-    /// the run's failure count (`Totals::absorb` in `main.rs`) -- a run-level
+    /// the run's failure count (`ExitTally::absorb`) -- a run-level
     /// error, or any artifact that failed -- so the failed tools of an exit-5
     /// run are the ones reported `failed` here. A tool that found nothing to
     /// parse is `ok` with zero rows, as the exit code treats it.
@@ -71,17 +71,14 @@ impl HostStatus {
     /// External tools do not enter into it, as they do not enter into the
     /// exit code.
     pub fn of_results(results: &[ToolRunResult], output_failed: bool) -> Self {
-        let mut successful = 0u64;
-        let mut failed = 0u64;
-        let mut terminal = output_failed.then_some(RunExit::OutputFailure);
+        let mut tally = ExitTally {
+            terminal: output_failed.then_some(RunExit::OutputFailure),
+            ..ExitTally::default()
+        };
         for r in results {
-            successful += r.parsed;
-            failed += r.failed + u64::from(r.error.is_some());
-            if matches!(r.exit, Some(RunExit::OutputFailure)) {
-                terminal = Some(RunExit::OutputFailure);
-            }
+            tally.absorb(r);
         }
-        match crate::execute::aggregate_exit(successful, failed, terminal) {
+        match tally.exit() {
             RunExit::Success => HostStatus::Ok,
             RunExit::Partial => HostStatus::Partial,
             _ => HostStatus::Failed,
@@ -107,14 +104,17 @@ pub enum Event {
     },
     HostStarted {
         host: String,
+        output_id: String,
         capture_type: CaptureType,
     },
     ToolStarted {
         host: String,
+        output_id: String,
         tool: String,
     },
     ToolFinished {
         host: String,
+        output_id: String,
         tool: String,
         status: ToolStatus,
         rows: Option<u64>,
@@ -123,6 +123,7 @@ pub enum Event {
     },
     HostFinished {
         host: String,
+        output_id: String,
         status: HostStatus,
         run_dir: String,
     },
@@ -150,14 +151,19 @@ impl Event {
     /// `tool_finished` for an in-process tool: `tool` is its `--only` key,
     /// `rows` its record count, and `message` the run-level error or, for
     /// artifact failures, the count the console summary prints.
-    pub fn in_process_tool_finished(host: &str, result: &ToolRunResult, took: Duration) -> Self {
+    pub fn in_process_tool_finished(
+        host: &HostCapture,
+        result: &ToolRunResult,
+        took: Duration,
+    ) -> Self {
         let message = match (&result.error, result.failed) {
             (Some(error), _) => Some(error.clone()),
             (None, 0) => None,
             (None, failed) => Some(format!("{failed} artifact(s) failed")),
         };
         Event::ToolFinished {
-            host: host.to_string(),
+            host: host.host.clone(),
+            output_id: host.output_id.clone(),
             tool: result.key.clone(),
             status: ToolStatus::of_result(result),
             rows: Some(result.records),
@@ -264,6 +270,7 @@ mod tests {
         let progress = ProgressJson::create(&path).unwrap();
         progress.emit(Event::ToolStarted {
             host: "WS01".into(),
+            output_id: "WS01".into(),
             tool: "evtx".into(),
         });
         progress.clone().emit(Event::RunFinished {
@@ -318,6 +325,7 @@ mod tests {
                     for i in 0..50 {
                         progress.emit(Event::ToolStarted {
                             host: format!("WS{t:02}"),
+                            output_id: format!("WS{t:02}"),
                             tool: format!("tool{i}"),
                         });
                     }
@@ -349,29 +357,32 @@ mod tests {
         assert_eq!(
             body(Event::HostStarted {
                 host: "WS01".into(),
+                output_id: "WS01_2".into(),
                 capture_type: CaptureType::Velociraptor,
             }),
-            serde_json::json!({"host":"WS01","capture_type":"velociraptor"})
+            serde_json::json!({"host":"WS01","output_id":"WS01_2","capture_type":"velociraptor"})
         );
         assert_eq!(
             body(Event::ToolFinished {
                 host: "WS01".into(),
+                output_id: "WS01_2".into(),
                 tool: "hayabusa".into(),
                 status: ToolStatus::NotFound,
                 rows: None,
                 duration_ms: 0,
                 message: None,
             }),
-            serde_json::json!({"host":"WS01","tool":"hayabusa","status":"not_found",
+            serde_json::json!({"host":"WS01","output_id":"WS01_2","tool":"hayabusa","status":"not_found",
                 "rows":null,"duration_ms":0,"message":null})
         );
         assert_eq!(
             body(Event::HostFinished {
                 host: "WS01".into(),
+                output_id: "WS01_2".into(),
                 status: HostStatus::Partial,
-                run_dir: "out/WS01".into(),
+                run_dir: "out/WS01_2".into(),
             }),
-            serde_json::json!({"host":"WS01","status":"partial","run_dir":"out/WS01"})
+            serde_json::json!({"host":"WS01","output_id":"WS01_2","status":"partial","run_dir":"out/WS01_2"})
         );
         let spell = |s: ToolStatus| serde_json::to_value(s).unwrap();
         assert_eq!(spell(ToolStatus::Ok), "ok");
@@ -401,14 +412,14 @@ mod tests {
     #[test]
     fn in_process_tool_finished_carries_rows_and_the_failure() {
         let e = Event::in_process_tool_finished(
-            "WS01",
+            &crate::capture::test_host(Path::new("root")),
             &result(None, 3, 1),
             Duration::from_millis(1500),
         );
         assert_eq!(e.name(), "tool_finished");
         assert_eq!(
             serde_json::to_value(&e).unwrap(),
-            serde_json::json!({"host":"WS01","tool":"evtx","status":"failed","rows":7,
+            serde_json::json!({"host":"H","output_id":"H","tool":"evtx","status":"failed","rows":7,
                 "duration_ms":1500,"message":"1 artifact(s) failed"})
         );
     }

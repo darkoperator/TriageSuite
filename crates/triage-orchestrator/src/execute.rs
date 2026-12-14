@@ -225,6 +225,37 @@ pub fn aggregate_exit(successful: u64, failed: u64, terminal: Option<RunExit>) -
     }
 }
 
+/// Artifact counts that decide an exit status: the run's (`main.rs`), and
+/// one host's for its `--progress-json` status
+/// (`progress_json::HostStatus::of_results`). The one place a tool result is
+/// counted, so the two cannot disagree.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ExitTally {
+    pub successful: u64,
+    pub failed: u64,
+    pub terminal: Option<RunExit>,
+}
+
+impl ExitTally {
+    /// Count one tool's result: its parsed artifacts as successes, its failed
+    /// artifacts plus a run-level error as failures, and an output failure as
+    /// terminal.
+    pub fn absorb(&mut self, r: &ToolRunResult) {
+        self.successful += r.parsed;
+        self.failed += r.failed;
+        if r.error.is_some() {
+            self.failed += 1;
+        }
+        if matches!(r.exit, Some(RunExit::OutputFailure)) {
+            self.terminal = Some(RunExit::OutputFailure);
+        }
+    }
+
+    pub fn exit(&self) -> RunExit {
+        aggregate_exit(self.successful, self.failed, self.terminal)
+    }
+}
+
 /// Run a single tool over a single host's shared discovery index. Filters
 /// `index` down to this tool's files, confirms each with `tool.validate()`,
 /// builds a per-host `OutputRouter` rooted at `<csv_root>/<output_id>` (and
@@ -751,6 +782,7 @@ pub fn run_tools_bounded(
                         crate::progress_json::emit(progress, || {
                             crate::progress_json::Event::ToolStarted {
                                 host: host.host.clone(),
+                                output_id: host.output_id.clone(),
                                 tool: keys[i].clone(),
                             }
                         });
@@ -768,7 +800,7 @@ pub fn run_tools_bounded(
                 }
                 crate::progress_json::emit(progress, || {
                     crate::progress_json::Event::in_process_tool_finished(
-                        &host.host,
+                        host,
                         &result,
                         started.elapsed(),
                     )
@@ -830,6 +862,27 @@ mod tests {
         csv_only: false,
         override_suffix: None,
     }];
+
+    /// The one place a tool result is counted towards an exit code: the
+    /// run's exit (`main.rs`) and each host's progress status both use it.
+    #[test]
+    fn exit_tally_counts_parsed_failed_errors_and_output_failures() {
+        let mut tally = ExitTally::default();
+        assert_eq!(tally.exit(), RunExit::Success);
+
+        let mut errored = ToolRunResult::fatal("pe", "PETriage", "boom".into());
+        errored.parsed = 2;
+        errored.failed = 3;
+        tally.absorb(&errored);
+        assert_eq!((tally.successful, tally.failed), (2, 4));
+        assert_eq!(tally.exit(), RunExit::Partial);
+
+        let mut output = ToolRunResult::new("mft", "MFTriage");
+        output.exit = Some(RunExit::OutputFailure);
+        tally.absorb(&output);
+        assert_eq!(tally.terminal, Some(RunExit::OutputFailure));
+        assert_eq!(tally.exit(), RunExit::OutputFailure);
+    }
 
     #[test]
     fn aggregate_exit_distinguishes_partial_and_all_failed() {

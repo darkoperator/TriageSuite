@@ -81,6 +81,99 @@ fn carries_duration(line: &str) -> bool {
         })
 }
 
+/// A per-host identity: the manifest's `host` and its unique `output_id`.
+fn identity(e: &Value) -> (String, String) {
+    let field = |k: &str| {
+        e[k].as_str()
+            .unwrap_or_else(|| panic!("{k} must be a string: {e}"))
+            .to_string()
+    };
+    (field("host"), field("output_id"))
+}
+
+/// The structural checks shared by every run: tool pairs match, and the
+/// hosts and per-host tool sets equal the manifest's, keyed by `output_id`
+/// because `host` repeats when one machine is collected twice.
+fn assert_stream_matches_manifest(evs: &[Value], m: &Value) {
+    // Every tool_started has a later tool_finished for the same collection
+    // and tool.
+    for (i, started) in evs.iter().enumerate() {
+        if started["event"] != "tool_started" {
+            continue;
+        }
+        assert!(
+            evs[i + 1..].iter().any(|e| e["event"] == "tool_finished"
+                && identity(e) == identity(started)
+                && e["tool"] == started["tool"]),
+            "no tool_finished for {started}"
+        );
+    }
+    for finished in named(evs, "tool_finished") {
+        let status = finished["status"].as_str().unwrap();
+        assert!(
+            ["ok", "failed", "skipped", "not_found", "cancelled"].contains(&status),
+            "{finished}"
+        );
+        assert!(finished["duration_ms"].is_u64(), "{finished}");
+        assert!(
+            finished["rows"].is_u64() || finished["rows"].is_null(),
+            "{finished}"
+        );
+        assert!(
+            finished["message"].is_string() || finished["message"].is_null(),
+            "{finished}"
+        );
+    }
+
+    // Hosts equal the manifest's, each started once and finished once.
+    let hosts = m["hosts"].as_array().unwrap();
+    let manifest_hosts: BTreeSet<(String, String)> = hosts.iter().map(identity).collect();
+    assert_eq!(manifest_hosts.len(), hosts.len(), "output_id is unique");
+    for event in ["host_started", "host_finished"] {
+        let streamed: Vec<(String, String)> = named(evs, event).into_iter().map(identity).collect();
+        assert_eq!(streamed.len(), hosts.len(), "one {event} per host");
+        let streamed: BTreeSet<(String, String)> = streamed.into_iter().collect();
+        assert_eq!(streamed, manifest_hosts, "{event}");
+    }
+    for e in named(evs, "host_started") {
+        assert_eq!(e["capture_type"], m["capture_type"], "{e}");
+    }
+    for e in named(evs, "host_finished") {
+        let status = e["status"].as_str().unwrap();
+        assert!(
+            ["ok", "partial", "failed", "cancelled"].contains(&status),
+            "{e}"
+        );
+    }
+
+    // Tools per host equal the manifest's: in-process keys, plus each
+    // external report folded to its `--skip` key (`takajo-automagic` is
+    // Takajo's).
+    for host in hosts {
+        let id = identity(host);
+        let mut expected: BTreeSet<String> = host["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["key"].as_str().unwrap().to_string())
+            .collect();
+        for ext in host["external_tools"].as_array().unwrap() {
+            let report = ext["tool"].as_str().unwrap();
+            let key = ["hayabusa", "takajo"]
+                .into_iter()
+                .find(|k| report == *k || report.starts_with(&format!("{k}-")))
+                .unwrap_or_else(|| panic!("unknown external report {report}"));
+            expected.insert(key.to_string());
+        }
+        let streamed: BTreeSet<String> = named(evs, "tool_finished")
+            .into_iter()
+            .filter(|e| identity(e) == id)
+            .map(|e| e["tool"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(streamed, expected, "collection {id:?}");
+    }
+}
+
 #[test]
 fn progress_stream_matches_the_manifest() {
     let td = TempDir::new().unwrap();
@@ -128,100 +221,26 @@ fn progress_stream_matches_the_manifest() {
     assert_eq!(last["exit_code"], code, "{last}");
     let m = manifest(&out);
     let run_id = m["run_id"].as_str().unwrap();
+    let named_manifest = Path::new(last["manifest"].as_str().unwrap());
     assert_eq!(
-        Path::new(last["manifest"].as_str().unwrap()),
+        named_manifest,
         out.join(format!("run_manifest_{run_id}.json")),
         "{last}"
     );
+    assert!(named_manifest.is_file(), "{last}");
     assert_eq!(named(&evs, "run_started").len(), 1);
     assert_eq!(named(&evs, "run_finished").len(), 1);
 
-    // Every tool_started has a later tool_finished for the same host and tool.
-    for (i, started) in evs.iter().enumerate() {
-        if started["event"] != "tool_started" {
-            continue;
-        }
-        assert!(
-            evs[i + 1..].iter().any(|e| e["event"] == "tool_finished"
-                && e["host"] == started["host"]
-                && e["tool"] == started["tool"]),
-            "no tool_finished for {started}"
-        );
-    }
-    for finished in named(&evs, "tool_finished") {
-        let status = finished["status"].as_str().unwrap();
-        assert!(
-            ["ok", "failed", "skipped", "not_found", "cancelled"].contains(&status),
-            "{finished}"
-        );
-        assert!(finished["duration_ms"].is_u64(), "{finished}");
-        assert!(
-            finished["rows"].is_u64() || finished["rows"].is_null(),
-            "{finished}"
-        );
-        assert!(
-            finished["message"].is_string() || finished["message"].is_null(),
-            "{finished}"
-        );
-    }
-
-    // Hosts equal the manifest's, each started once and finished once.
-    let manifest_hosts: BTreeSet<&str> = m["hosts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|h| h["host"].as_str().unwrap())
-        .collect();
-    let started_hosts: BTreeSet<&str> = named(&evs, "host_started")
-        .iter()
-        .map(|e| e["host"].as_str().unwrap())
-        .collect();
-    let finished_hosts: BTreeSet<&str> = named(&evs, "host_finished")
-        .iter()
-        .map(|e| e["host"].as_str().unwrap())
-        .collect();
-    assert_eq!(started_hosts, manifest_hosts);
-    assert_eq!(finished_hosts, manifest_hosts);
-    for e in named(&evs, "host_started") {
-        assert_eq!(e["capture_type"], m["capture_type"], "{e}");
-    }
+    assert_stream_matches_manifest(&evs, &m);
     for e in named(&evs, "host_finished") {
-        let status = e["status"].as_str().unwrap();
-        assert!(
-            ["ok", "partial", "failed", "cancelled"].contains(&status),
-            "{e}"
-        );
         let run_dir = Path::new(e["run_dir"].as_str().unwrap());
         assert_eq!(run_dir, out.join(format!("Processed-WS01-{STAMP}")), "{e}");
     }
-
-    // Tools per host equal the manifest's: in-process keys, plus each
-    // external report folded to its `--skip` key (`takajo-automagic` is
-    // Takajo's).
-    for host in m["hosts"].as_array().unwrap() {
-        let name = host["host"].as_str().unwrap();
-        let mut expected: BTreeSet<String> = host["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["key"].as_str().unwrap().to_string())
-            .collect();
-        for ext in host["external_tools"].as_array().unwrap() {
-            let report = ext["tool"].as_str().unwrap();
-            let key = ["hayabusa", "takajo"]
-                .into_iter()
-                .find(|k| report == *k || report.starts_with(&format!("{k}-")))
-                .unwrap_or_else(|| panic!("unknown external report {report}"));
-            expected.insert(key.to_string());
-        }
-        let streamed: BTreeSet<String> = named(&evs, "tool_finished")
-            .iter()
-            .filter(|e| e["host"] == name)
-            .map(|e| e["tool"].as_str().unwrap().to_string())
-            .collect();
-        assert_eq!(streamed, expected, "host {name}");
-        assert!(expected.contains("evtx") && expected.contains("mft"));
-    }
+    assert!(m["hosts"][0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t["key"] == "evtx"));
     let status_of = |tool: &str| -> String {
         named(&evs, "tool_finished")
             .into_iter()
@@ -249,6 +268,44 @@ fn progress_stream_matches_the_manifest() {
         timeless_lines(&plain.stderr, &plain_out),
     );
     assert!(!timeless_lines(&o.stderr, &out).is_empty());
+}
+
+/// One machine collected twice in one run: both collections report `host`
+/// `WS01`, and only `output_id` tells their events apart.
+#[test]
+fn a_machine_collected_twice_streams_two_output_ids() {
+    let td = TempDir::new().unwrap();
+    let folder = td.path().join("captures");
+    write_collection(&folder.join("Collection-WS01-a"), "WS01");
+    write_collection(&folder.join("Collection-WS01-b"), "WS01");
+    let config = missing_hayabusa_config(td.path());
+    let out = td.path().join("out");
+    let stream = td.path().join("progress.jsonl");
+
+    let o = run(&[
+        "run",
+        "--no-validate",
+        folder.to_str().unwrap(),
+        "--out",
+        out.to_str().unwrap(),
+        "--only",
+        "evtx",
+        "--config",
+        config.to_str().unwrap(),
+        "--progress-json",
+        stream.to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(0), "{o:?}");
+
+    let evs = events(&stream);
+    let m = manifest(&out);
+    assert_eq!(m["hosts"].as_array().unwrap().len(), 2);
+    assert_stream_matches_manifest(&evs, &m);
+    let ids: BTreeSet<String> = named(&evs, "host_finished")
+        .into_iter()
+        .map(|e| identity(e).1)
+        .collect();
+    assert_eq!(ids.len(), 2, "{ids:?}");
 }
 
 #[test]
@@ -318,10 +375,12 @@ fn a_rejected_input_still_finishes_the_stream() {
     assert_eq!(last["event"], "run_finished", "{last}");
     assert_eq!(last["exit_code"], 3);
     let run_id = manifest(&out)["run_id"].as_str().unwrap().to_string();
+    let named_manifest = Path::new(last["manifest"].as_str().unwrap());
     assert_eq!(
-        Path::new(last["manifest"].as_str().unwrap()),
+        named_manifest,
         out.join(format!("run_manifest_{run_id}.json"))
     );
+    assert!(named_manifest.is_file());
     assert!(named(&evs, "host_started").is_empty());
 }
 
