@@ -20,6 +20,7 @@ import type { Proposal } from "../contract/generated/Proposal";
 import type { ReviewCounts } from "../contract/generated/ReviewCounts";
 import type { ReviewItem } from "../contract/generated/ReviewItem";
 import type { Settings } from "../contract/generated/Settings";
+import type { QueueView } from "../contract/generated/QueueView";
 import {
   MOCK_COMMANDS, advanceMockProcessing, mockCall, mockOn, moreCodePointsThan, resetMock, setMockFindDelay, setMockLatency, setMockMarks,
   setMockRecorded, utcMicros,
@@ -702,6 +703,49 @@ describe("the case record", () => {
     }
     if (cmd === "processing_cancel") advanceMockProcessing(1); // validated: queued
   }
+
+  /** A fresh mock with the case open and a binary set, and the output folder when `output`. */
+  async function freshProcessingCase(output: boolean) {
+    resetMock();
+    setMockLatency(0);
+    await open();
+    const { settings } = await mockCall<{ settings: Settings }>("settings_get");
+    await mockCall("settings_update", { settings: { ...settings, processing: { ...settings.processing, binary: "/tools/TriageSuite" } } });
+    if (output) await mockCall("processing_set_output", { parent: "/cases/processed" });
+  }
+
+  it("processing_quit_drops_queued_and_validating_items_and_the_worker_stops", async () => {
+    // As Rust's `quit_confirmed`: queued and validating items are discarded, the busy one cancelled, nothing new starts.
+    await freshProcessingCase(true);
+    await mockCall("processing_add", { paths: ["/captures/A.zip", "/captures/B.zip"] });
+    await mockCall("processing_run_queue", {});
+    advanceMockProcessing(1); // both queued, A in preflight
+    await mockCall("processing_add", { paths: ["/captures/C.zip"] }); // validating
+    await mockCall("processing_quit_confirmed", {});
+    let q = await mockCall<QueueView>("processing_state", {});
+    expect(q.items.map((i) => `${i.name}:${i.state.kind}`)).toEqual(["A.zip:preflight"]);
+    advanceMockProcessing(3);
+    q = await mockCall<QueueView>("processing_state", {});
+    expect(q.items.map((i) => `${i.name}:${i.state.kind}`)).toEqual(["A.zip:cancelled"]);
+    expect(q.running).toBe(false);
+    await mockCall("processing_add", { paths: ["/captures/D.zip"] });
+    await mockCall("processing_run_queue", {});
+    advanceMockProcessing(3);
+    q = await mockCall<QueueView>("processing_state", {});
+    expect(q.items.map((i) => `${i.name}:${i.state.kind}`)).toEqual(["A.zip:cancelled", "D.zip:queued"]);
+    expect(q.running).toBe(false);
+  });
+
+  it("processing_run_queue_without_an_output_folder_blocks_at_preflight", async () => {
+    // As Rust: the queue starts, and preflight blocks the item with its finding; no folder is made.
+    await freshProcessingCase(false);
+    await mockCall("processing_add", { paths: ["/captures/A.zip"] });
+    await expect(mockCall("processing_run_queue", {})).resolves.toBeNull();
+    advanceMockProcessing(2);
+    const q = await mockCall<QueueView>("processing_state", {});
+    expect(q.items[0].state).toEqual({ kind: "blocked", findings: ["choose an output folder for this case"] });
+    expect(q.items[0].item_dir).toBeNull();
+  });
 
   it("mock_answers_every_api_call", async () => {
     expect(Object.keys(SAMPLES).sort()).toEqual([...COMMANDS].sort());

@@ -1657,7 +1657,8 @@ const handlers: Handlers = {
   },
   processing_run_queue: () => {
     theCase();
-    if (outputParent() === null) fail("invalid", "choose the folder this case's runs go under first");
+    // As Rust: the queue starts without an output folder; preflight blocks each item until one is chosen.
+    processing.parent = outputParent();
     processing.run();
     return null;
   },

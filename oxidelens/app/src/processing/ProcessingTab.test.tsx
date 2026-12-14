@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as dialogs from "../dialogs";
 import { advanceMockProcessing, appendMockProcessingLog, mockCall, mockEmit } from "../mock/backend";
+import type { QueueView } from "../contract/generated/QueueView";
 import type { Settings } from "../contract/generated/Settings";
 import type { SettingsReply } from "../contract/generated/SettingsReply";
 import Shell from "../shell/Shell";
@@ -203,8 +204,8 @@ describe("the Processing tab", () => {
     await user.click(within(detail()).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(callsOf("processing_retry").map((c) => c.args)).toEqual([{ id: 1, failedOnly: false }]));
     await waitFor(() => expect(states()).toEqual(["WS02.zip:queued"]));
-    await step();
-    await waitFor(() => expect(states()).toEqual(["WS02.zip:preflight"]));
+    await step(2); // preflight, then running in the folder preflight made
+    await waitFor(() => expect(states()).toEqual(["WS02.zip:running"]));
     await waitFor(() => expect(folder()).toMatch(/^\/out\/WS02-/));
     expect(folder()).not.toBe(first);
   });
@@ -267,7 +268,7 @@ describe("the Processing tab", () => {
     const user = userEvent.setup();
     act(() => mockEmit("processing-quit-requested", { reason: "quit" }));
     let dialog = await screen.findByRole("alertdialog", { name: "Quit OxideLens?" });
-    expect(dialog).toHaveTextContent("A run is in progress; quitting cancels it.");
+    expect(dialog).toHaveTextContent("Processing is in progress; quitting cancels it");
     await user.click(within(dialog).getByRole("button", { name: "Keep running" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(callsOf("processing_quit_confirmed")).toHaveLength(0);
@@ -316,6 +317,51 @@ describe("the Processing tab", () => {
     expect(callsOf("processing_cancel").map((c) => c.args)).toEqual([{ id: 1 }]);
     const at = (cmd: string) => callLog.findIndex((c) => c.cmd === cmd);
     expect(at("processing_cancel")).toBeLessThan(at("case_close"));
+  });
+
+  it("closing_the_case_asks_when_the_queue_cannot_be_read", async () => {
+    const user = await openProcessing();
+    overrideCommand("processing_state", () => Promise.reject({ code: "io", message: "the queue could not be read" }));
+    await user.click(screen.getByRole("button", { name: "Close case" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Close the case?" });
+    expect(screen.getByRole("alert")).toHaveTextContent("the queue could not be read");
+    expect(callsOf("case_close")).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "Close case" }));
+    await screen.findByRole("button", { name: /^\/cases\/acme\.case\.duckdb$/ });
+    expect(callsOf("case_close")).toHaveLength(1);
+  });
+
+  it("closing_the_case_twice_sends_one_close", async () => {
+    const user = await openProcessing();
+    const answer = held<null>();
+    overrideCommand("case_close", () => answer.promise.then(() => mockCall("case_close", {})));
+    const close = screen.getByRole("button", { name: "Close case" });
+    await user.click(close);
+    await user.click(close);
+    await settle();
+    expect(callsOf("case_close")).toHaveLength(1);
+    await act(async () => answer.release(null));
+    await screen.findByRole("button", { name: /^\/cases\/acme\.case\.duckdb$/ });
+    expect(callsOf("case_close")).toHaveLength(1);
+  });
+
+  it("a_failed_run_message_ends_in_one_period", async () => {
+    const user = await openProcessing();
+    await runQueue(user, ["/captures/WS02-fail.zip"]);
+    await step(5);
+    await waitFor(() => expect(states()).toEqual(["WS02-fail.zip:failed"]));
+    // The suite's exit message has no stop of its own: one is added.
+    expect(within(detail()).getByText(/^TriageSuite exited 6: every/).textContent).toBe(
+      "TriageSuite exited 6: every artifact failed. Nothing was loaded; the output stays on disk.",
+    );
+    // A message that already ends in a period (an import refusal, say) gets no second one.
+    overrideCommand("processing_state", async () => {
+      const q = await mockCall<QueueView>("processing_state", {});
+      return { ...q, items: q.items.map((i) => ({ ...i, state: { kind: "failed", exit_code: null, message: "the run could not be added: disk full." } })) };
+    });
+    act(() => mockEmit("processing-changed", { seq: 999 }));
+    const line = await within(detail()).findByText(/^the run could not be added/);
+    expect(line.textContent).toBe("the run could not be added: disk full. Nothing was loaded; the output stays on disk.");
   });
 
   it("closing_the_case_with_the_queue_idle_does_not_ask", async () => {

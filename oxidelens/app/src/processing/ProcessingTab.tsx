@@ -50,6 +50,9 @@ const messageOf = (e: unknown) => (isCmdError(e) ? e.message : e instanceof Erro
 /** A read that lost to a newer one, or to the case closing, is not an error to show. */
 const isQuiet = (e: unknown) => isCmdError(e) && (e.code === "superseded" || e.code === "interrupted" || e.code === "no_case");
 
+/** `text` ended as a sentence: a period added unless it already ends in one (or another stop). */
+const sentence = (text: string): string => ([".", "!", "?"].some((stop) => text.endsWith(stop)) ? text : `${text}.`);
+
 function stateLine(item: ItemView): string {
   const s = item.state;
   switch (s.kind) {
@@ -62,7 +65,7 @@ function stateLine(item: ItemView): string {
     case "importing": return "Adding the run to the case…";
     case "done": return "Loaded into the case.";
     case "partial": return `Loaded into the case, partial: these tools failed: ${s.failed.join(", ")}.`;
-    case "failed": return `${s.message}. Nothing was loaded; the output stays on disk.`;
+    case "failed": return `${sentence(s.message)} Nothing was loaded; the output stays on disk.`;
     case "cancelled": return "Cancelled: nothing was loaded; the output stays on disk.";
   }
 }

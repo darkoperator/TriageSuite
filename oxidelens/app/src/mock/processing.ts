@@ -155,10 +155,11 @@ export class MockQueue {
     this.item(id).log += text;
   }
 
-  /** A confirmed quit: nothing new starts, the queued items are dropped and the run is cancelled. */
+  /** A confirmed quit (Rust's `quit_confirmed`): nothing new starts, queued and validating items are dropped, the run
+   *  is cancelled, and the worker stops once it has ended. */
   quit(): void {
     this.quitting = true;
-    this.items = this.items.filter((i) => i.view.state.kind !== "queued");
+    this.items = this.items.filter((i) => i.view.state.kind !== "queued" && i.view.state.kind !== "validating");
     for (const i of this.items) if (BUSY.has(i.view.state.kind)) i.cancel = true;
     this.notify();
   }
@@ -191,10 +192,14 @@ export class MockQueue {
   private work(): boolean {
     const active = this.items.find((i) => BUSY.has(i.view.state.kind));
     if (!active) {
-      const next = this.items.find((i) => i.view.state.kind === "queued");
+      // After a confirmed quit nothing new starts: the worker ends with the run it was on.
+      const next = this.quitting ? undefined : this.items.find((i) => i.view.state.kind === "queued");
       if (next) {
         next.view.state = { kind: "preflight" };
-        next.view.item_dir = this.freshDir(next);
+        return true;
+      }
+      if (this.quitting) {
+        this.working = false;
         return true;
       }
       // The worker waits for a capture still being validated, then ends.
@@ -205,9 +210,13 @@ export class MockQueue {
     const v = active.view;
     if (v.state.kind === "preflight") {
       if (active.cancel) v.state = { kind: "cancelled" };
+      // As Rust's preflight: no output folder blocks the item (the queue itself starts without one).
+      else if (this.parent === null) v.state = { kind: "blocked", findings: ["choose an output folder for this case"] };
       else if (has(active, "blocked"))
         v.state = { kind: "blocked", findings: ["the config has no profile quick", "hayabusa: the rules folder is not there"] };
       else {
+        // Preflight made the run's own folder.
+        v.item_dir = this.freshDir(active);
         v.state = { kind: "running" };
         active.phase = 0;
         const host = this.hostOf(active);
@@ -261,8 +270,7 @@ export class MockQueue {
 
   /** A new item folder under the case's output parent: every run gets its own. */
   private freshDir(item: MockItem): string {
-    const parent = this.parent ?? "/mock/out";
-    const base = `${parent}/${item.view.name.replace(/\.zip$/i, "")}-${STAMP}`;
+    const base = `${this.parent}/${item.view.name.replace(/\.zip$/i, "")}-${STAMP}`;
     let dir = base;
     for (let n = 1; this.dirs.has(dir); n++) dir = `${base}-${n}`;
     this.dirs.add(dir);

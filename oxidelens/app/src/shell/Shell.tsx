@@ -294,7 +294,8 @@ export default function Shell() {
   const [settingsOpen, setSettingsOpen] = useState<HTMLElement | null>(null);
 
   // ---- leaving while the processing queue works (ruling P13) --------------------------------------------------------
-  // The window's close is held by the backend while the queue works, which asks here (`processing-quit-requested`).
+  // The window's close is held by the backend while the queue works (a run, or waiting on a capture still being
+  // validated), which asks here (`processing-quit-requested`).
   // A confirmed quit cancels the run and exits once it has ended: up to about a minute when an import is under way, so
   // the dialog stays up, saying so, with its buttons off.
   const [quit, setQuit] = useState<"ask" | "quitting" | null>(null);
@@ -412,6 +413,8 @@ export default function Shell() {
     }
   };
 
+  // One close at a time: a second click while one is on its way (or while the queue is read first) does nothing.
+  const closing = useRef(false);
   const close = async () => {
     try {
       await caseClose();
@@ -425,20 +428,32 @@ export default function Shell() {
     }
   };
 
-  /** *Close case*: asks first while the processing queue works; the queue belongs to the case and goes with it. */
+  /**
+   * *Close case*: asks first while the processing queue works, or when the queue cannot be read (it may be working);
+   * the queue belongs to the case and goes with it. Only one close is under way at a time.
+   */
   const requestClose = async () => {
-    let running = false;
+    if (closing.current) return;
+    closing.current = true;
     try {
-      running = (await processingState()).running;
-    } catch {
-      // The queue could not be read: the case closes as asked (closing it cancels any run it has).
+      let ask = false;
+      try {
+        ask = (await processingState()).running;
+      } catch (e) {
+        reportError(e);
+        ask = true;
+      }
+      if (ask) setCloseAsk("ask");
+      else await close();
+    } finally {
+      closing.current = false;
     }
-    if (running) setCloseAsk("ask");
-    else await close();
   };
 
   /** Confirmed: the item being run is cancelled, then the case closes, which discards the queued items. */
   const confirmClose = async () => {
+    if (closing.current) return;
+    closing.current = true;
     setCloseAsk("closing");
     try {
       const q = await processingState();
@@ -448,8 +463,12 @@ export default function Shell() {
       // The item moved on meanwhile (it ended, or is importing): closing the case stops what still runs.
       if (!(isCmdError(e) && (e.code === "invalid" || e.code === "not_found"))) reportError(e);
     }
-    await close();
-    setCloseAsk(null);
+    try {
+      await close();
+    } finally {
+      closing.current = false;
+      setCloseAsk(null);
+    }
   };
 
   const runLoad = async (pick: () => Promise<string | null>, load: (path: string) => Promise<unknown>) => {
@@ -608,7 +627,7 @@ export default function Shell() {
   const quitDialog = quit !== null && (
     <ConfirmDialog
       title="Quit OxideLens?"
-      body="A run is in progress; quitting cancels it. Nothing more is added to the case, and what the run wrote stays on disk."
+      body="Processing is in progress; quitting cancels it and discards the queued captures. Nothing more is added to the case, and what a run wrote stays on disk."
       confirm="Quit" keep="Keep running"
       pending={quit === "quitting" ? "Quitting… the run is being cancelled. If it is being added to the case, this can take up to a minute." : null}
       onConfirm={confirmQuit} onKeep={() => setQuit(null)}
