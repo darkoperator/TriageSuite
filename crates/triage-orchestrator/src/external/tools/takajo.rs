@@ -110,6 +110,10 @@ pub fn takajo_automagic_args(
 ) -> Vec<OsString> {
     let mut args = vec![
         os("automagic"),
+        // `--skipProgressBar`: the bar's cursor calls need a console on
+        // Windows and raise "The handle is invalid" when stdout is piped,
+        // which it always is here (the output goes to the process log).
+        os("-s"),
         os("-t"),
         os(timeline_jsonl),
         os("-o"),
@@ -138,10 +142,14 @@ mod tests {
             .iter()
             .map(|s| s.to_string_lossy().into_owned())
             .collect();
+        // `-s` (`--skipProgressBar`) is always passed: on Windows the
+        // progress bar fails with "The handle is invalid" when stdout is a
+        // pipe rather than a console, and the suite always pipes it.
         assert_eq!(
             strs,
             vec![
                 "automagic",
+                "-s",
                 "-t",
                 "/out/Hayabusa/timeline.jsonl",
                 "-o",

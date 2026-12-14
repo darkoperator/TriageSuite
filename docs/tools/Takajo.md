@@ -98,9 +98,9 @@ these 4 fields; unset overlay fields fall through to the base `[takajo]` table's
 
 ## Execution requirements discovered via live testing
 
-Two real requirements were found by running the orchestrator against the actual `takajo`
-binary (Takajo 2.16.1) — neither is documented in Takajo's own `--help` text in an obvious way.
-Both are handled automatically by the orchestrator; they matter to you only if you plan to
+Three real requirements were found by running the orchestrator against the actual `takajo`
+binary (Takajo 2.16.1) — none is documented in Takajo's own `--help` text in an obvious way.
+All are handled automatically by the orchestrator; they matter to you only if you plan to
 invoke Takajo by hand outside of TriageSuite.
 
 1. **Working directory must be Takajo's own install directory.** Takajo checks that its own
@@ -119,6 +119,12 @@ invoke Takajo by hand outside of TriageSuite.
    (`<out>/<output_id>/`) that folder will live under, and lets Takajo create the `Takajo/` leaf
    itself. If you run `automagic -o` manually, make sure the target directory does not already
    exist.
+
+3. **The progress bar needs a console on Windows.** While scanning the timeline Takajo draws a
+   progress bar, whose cursor and erase calls fail with "The handle is invalid" (exit 1) when
+   stdout is not a console. The orchestrator always pipes a tool's stdout into its process log,
+   so it always passes `-s` (`--skipProgressBar`), and the run then completes. If you redirect
+   Takajo's output by hand on Windows, pass `-s` too.
 
 ## Output layout
 
