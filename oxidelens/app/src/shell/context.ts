@@ -124,6 +124,8 @@ export interface ShellContext {
   caseEpoch?(): number;
   /** Gives an open tab a new title (a Find tab, when it searches another value). */
   renameTab?(tabId: string, title: string): void;
+  /** Opens the Settings dialog; focus goes back to `from` when it closes (the Processing tab's *Open Settings*). */
+  openSettings?(from: HTMLElement): void;
 }
 
 export const ShellCtx = createContext<ShellContext | null>(null);

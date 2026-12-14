@@ -102,3 +102,25 @@ export async function pickConfigSavePath(): Promise<string | null> {
   if (__OXL_MOCK__) return "/mock/new-triage.toml";
   return save({ title: "Create config from example", filters: TOML_FILTER, defaultPath: "triage.toml" });
 }
+
+const many = (r: string | string[] | null): string[] => (r === null ? [] : Array.isArray(r) ? r : [r]);
+
+/** Capture folders to process (one or more); empty when the analyst cancels. */
+export async function pickCaptureFolders(): Promise<string[]> {
+  if (__OXL_MOCK__) return ["/mock/captures/WS02"];
+  return many(await open({ title: "Add capture folders", multiple: true, directory: true }));
+}
+
+/** Capture archives (`.zip`) to process; empty when the analyst cancels. */
+export async function pickCaptureZips(): Promise<string[]> {
+  if (__OXL_MOCK__) return ["/mock/captures/WS01.zip"];
+  return many(
+    await open({ title: "Add capture archives", multiple: true, directory: false, filters: [{ name: "Capture archive", extensions: ["zip"] }] }),
+  );
+}
+
+/** The folder the open case's processed runs go under. */
+export async function pickOutputFolder(): Promise<string | null> {
+  if (__OXL_MOCK__) return "/mock/out";
+  return single(await open({ title: "Output folder for processed runs", multiple: false, directory: true }));
+}

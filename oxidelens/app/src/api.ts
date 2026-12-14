@@ -11,6 +11,8 @@ import type { ItemOptions } from "./contract/generated/ItemOptions";
 import type { OpenKind } from "./contract/generated/OpenKind";
 import type { CaseChanged } from "./contract/generated/CaseChanged";
 import type { DamagedSettings } from "./contract/generated/DamagedSettings";
+import type { ProcessingChanged } from "./contract/generated/ProcessingChanged";
+import type { QuitRequested } from "./contract/generated/QuitRequested";
 import type { EntryChanges } from "./contract/generated/EntryChanges";
 import type { SqlType } from "./contract/generated/SqlType";
 import type { TimeSemantics } from "./contract/generated/TimeSemantics";
@@ -140,6 +142,35 @@ export function onFindProgress(f: (p: FindProgress) => void): Promise<() => void
  */
 export function onAgentActivity(f: (p: ActivityRow) => void): Promise<() => void> {
   return on("agent-activity", f);
+}
+
+/** The open case's processing queue changed: re-read it (`processingState`). Resolves to the function that stops listening. */
+export function onProcessingChanged(f: (p: ProcessingChanged) => void): Promise<() => void> {
+  return on("processing-changed", f);
+}
+
+/**
+ * The window's close was held because the processing queue works (ruling PF5): ask the analyst, and on yes call
+ * `processingQuitConfirmed`. Resolves to the function that stops listening.
+ */
+export function onProcessingQuitRequested(f: (p: QuitRequested) => void): Promise<() => void> {
+  return on("processing-quit-requested", f);
+}
+
+/** Tauri's own event for files and folders dropped on the window (the webview's native drag and drop). */
+export const DRAG_DROP_EVENT = "tauri://drag-drop";
+
+/**
+ * Paths dropped on the window from the file manager: what the operating system handed over, unchecked (the backend
+ * checks each path it is given). Resolves to the function that stops listening.
+ */
+export async function onPathsDropped(f: (paths: string[]) => void): Promise<() => void> {
+  const take = (payload: unknown) => {
+    const paths = typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>).paths : null;
+    if (Array.isArray(paths)) f(paths.filter((p): p is string => typeof p === "string"));
+  };
+  if (__OXL_MOCK__) return (await import("./mock/backend")).mockOn(DRAG_DROP_EVENT as AppEvent, take as never);
+  return listen<unknown>(DRAG_DROP_EVENT, (e) => take(e.payload));
 }
 
 /** The settings file was unreadable and the defaults are in use. */

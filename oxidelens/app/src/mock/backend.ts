@@ -67,6 +67,7 @@ import * as fx from "../test/fixtures";
 import { EVENT_COLUMNS, EVENT_ROWS, HAYABUSA_COLUMNS, HAYABUSA_FIRST_ID, HAYABUSA_ROWS, eventRows, hayabusaRows } from "./generated";
 import * as rec from "./records";
 import * as rev from "./review";
+import { MockQueue } from "./processing";
 
 type CmdCode = "not_found" | "invalid" | "refused" | "no_case" | "busy" | "superseded" | "interrupted" | "internal";
 const fail = (code: CmdCode, message: string): never => {
@@ -220,6 +221,13 @@ let writing = false;
 const slotQuery = new Map<string, string>();
 const cancelled = new Set<string>();
 const listeners = new Map<AppEvent, Set<(payload: never) => void>>();
+/** The processing queue's announcements (`processing-changed`): `seq` rises with each. */
+let processingSeq = 0;
+/** How often the processing queue steps by itself under `npm run dev:mock`; tests step it by hand (`null`). */
+const PROCESSING_STEP_MS = 700;
+const newQueue = (stepMs: number | null) =>
+  new MockQueue(() => mockEmit("processing-changed", { seq: ++processingSeq }), fail, stepMs);
+let processing = newQueue(PROCESSING_STEP_MS);
 
 /** Back to a fresh app with no case open: tests call it before each test. */
 export function resetMock(): void {
@@ -232,6 +240,9 @@ export function resetMock(): void {
   slotQuery.clear();
   cancelled.clear();
   listeners.clear();
+  processing.dispose();
+  processing = newQueue(null);
+  processingSeq = 0;
   latencyMs = 25;
   findDelayMs = FIND_DELAY_MS;
   recorded = recordedFrom(fx.FIXTURES.overview_relations());
@@ -244,6 +255,21 @@ export function setMockMarks(marks: ReadonlyArray<readonly [number, MarkState]>)
 }
 
 // ----------------------------------------------------------------------------------------------------------- events
+
+/** Moves the processing queue `n` steps (tests: the queue moves only when told). */
+export function advanceMockProcessing(n = 1): void {
+  for (let i = 0; i < n; i++) processing.advance();
+}
+
+/** Appends `text` to item `id`'s run log without a queue event, as a running suite writing its log does (tests). */
+export function appendMockProcessingLog(id: number, text: string): void {
+  processing.appendLog(id, text);
+}
+
+/** How often the processing queue steps by itself (`null`: only when `advanceMockProcessing` is called). */
+export function setMockProcessingStep(ms: number | null): void {
+  processing.setStep(ms);
+}
 
 /** The mock's event bus: `api.ts`'s `onCaseChanged` and `onJob` listen here under `__OXL_MOCK__`. */
 export function mockOn<E extends AppEvent>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
@@ -305,6 +331,7 @@ function openMock(path: string, name: string): CaseSummary {
   const base = path.split(/[\\/]/).pop() ?? path;
   // Opening closes the case before: as `case_close`, nothing registered on it keeps its slot.
   slotQuery.clear();
+  processing.dispose();
   const suspicious = [5, 41, 902];
   current = {
     path, name: name || base.replace(/\.duckdb$/, "").replace(/\.case$/, ""), displayZone: "UTC",
@@ -879,6 +906,9 @@ const handlers: Handlers = {
     current = null;
     generation += 1;
     slotQuery.clear();
+    // The queue belongs to the case: its items are discarded and its run cancelled.
+    processing.dispose();
+    processing.notify();
     return null;
   },
   case_summary: (a) => read(a.slot, a.queryId, summary),
@@ -1592,7 +1622,7 @@ const handlers: Handlers = {
     }
     if (!current) return fail("no_case", "no case is open");
     if (a.id === undefined || a.id === null) return fail("invalid", "process logs are an item's: name the item");
-    // Like the other item commands here, a no-op over the mock's empty queue (the Processing tab's mock replaces it).
+    if (processing.itemDir(a.id) === null) return fail("not_found", "the item has no output folder yet");
     return null;
   },
   processing_create_config_from_example: (a) => {
@@ -1604,18 +1634,38 @@ const handlers: Handlers = {
     return null;
   },
 
-  // the processing queue: the mock runs no TriageSuite, so its queue stays empty and every item
-  // command is a no-op (the Processing tab's own mock replaces this)
-  processing_state: () => emptyQueue(),
-  processing_add: () => emptyQueue(),
-  processing_set_options: () => emptyQueue(),
-  processing_set_output: (a) => ({ ...emptyQueue(), output_parent: a.parent }),
-  processing_run_queue: () => null,
-  processing_cancel: () => null,
-  processing_retry: () => null,
-  processing_remove: () => null,
-  processing_log_tail: () => "",
-  processing_quit_confirmed: () => null,
+  // the processing queue: the open case's, scripted by `processing.ts` (no TriageSuite runs)
+  processing_state: () => queueView(),
+  processing_add: (a) => {
+    theCase();
+    const binary = settings.processing.binary;
+    if (binary === null) return fail("invalid", "choose the TriageSuite binary in Settings before adding a capture");
+    processing.add(a.paths, settings.processing.profile);
+    return queueView();
+  },
+  processing_set_options: (a) => (theCase(), processing.setOptions(a.id, a.options), queueView()),
+  processing_set_output: (a) => {
+    theCase();
+    if (!/^(\/|[A-Za-z]:[\\/]|\\\\)/.test(a.parent)) fail("invalid", "the output folder must be an absolute path");
+    settings = {
+      ...settings,
+      processing: { ...settings.processing, output_by_case: { ...settings.processing.output_by_case, [MOCK_CASE_ID]: a.parent } },
+    };
+    processing.parent = a.parent;
+    processing.notify();
+    return queueView();
+  },
+  processing_run_queue: () => {
+    theCase();
+    if (outputParent() === null) fail("invalid", "choose the folder this case's runs go under first");
+    processing.run();
+    return null;
+  },
+  processing_cancel: (a) => (theCase(), processing.cancel(a.id), null),
+  processing_retry: (a) => (theCase(), processing.retry(a.id, a.failedOnly), null),
+  processing_remove: (a) => (theCase(), processing.remove(a.id), null),
+  processing_log_tail: (a) => (theCase(), processing.logTail(a.id)),
+  processing_quit_confirmed: () => (processing.quit(), null),
 
   // cancelling
   query_cancel: (a) => {
@@ -1638,8 +1688,15 @@ const handlers: Handlers = {
   bridge_status: () => ({ serving: false, port: null, agent_working: null, last_agent: null }),
 };
 
-function emptyQueue(): QueueView {
-  return { output_parent: null, running: false, items: [] };
+function outputParent(): string | null {
+  return current ? (settings.processing.output_by_case[MOCK_CASE_ID] ?? null) : null;
+}
+
+/** The open case's queue; empty with no case open, as the app's. */
+function queueView(): QueueView {
+  if (!current) return { output_parent: null, running: false, items: [] };
+  processing.parent = outputParent();
+  return processing.view(outputParent());
 }
 
 /** Every command the mock answers: sorted, and (by the type of `handlers`) every command of the contract. */

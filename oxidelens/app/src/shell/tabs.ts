@@ -32,7 +32,7 @@ export const sheetTabId = (kind: SheetKind) => `sheet:${kind}`;
 
 export interface Tab {
   id: string;
-  kind: "overview" | "sheet" | "review" | "dataset" | "merged" | "find" | "sql" | "stack";
+  kind: "overview" | "sheet" | "review" | "processing" | "dataset" | "merged" | "find" | "sql" | "stack";
   /** A pinned case sheet: which one. It is never saved (the sheets always exist) and never closed. */
   sheet?: SheetKind;
   /** The relation a dataset tab shows; `null` for the Overview. */
@@ -71,7 +71,7 @@ export interface SqlOpening {
 }
 
 export interface TabsState {
-  /** The Overview, the four pinned case sheets, the Review tab, then dataset tabs in the order they were opened. */
+  /** The Overview, the four pinned case sheets, the Review and Processing tabs, then dataset tabs in the order opened. */
   tabs: Tab[];
   active: string;
 }
@@ -86,10 +86,16 @@ export const datasetTabId = (relation: string) => `dataset:${relation}`;
 export const REVIEW_ID = "review";
 const REVIEW: Tab = { id: REVIEW_ID, kind: "review", relation: null, title: "Review" };
 
-const PINNED: Tab[] = [...SHEETS.map((s): Tab => ({ id: sheetTabId(s.kind), kind: "sheet", relation: null, sheet: s.kind })), REVIEW];
+/** The Processing tab (step 6), pinned after Review: the open case's processing queue. Tabs exist only with a case open. */
+export const PROCESSING_ID = "processing";
+const PROCESSING: Tab = { id: PROCESSING_ID, kind: "processing", relation: null, title: "Processing" };
 
-/** The Overview, the sheets and the Review tab stay open for good. */
-export const isPinned = (t: Tab): boolean => t.kind === "overview" || t.kind === "sheet" || t.kind === "review";
+const PINNED: Tab[] = [
+  ...SHEETS.map((s): Tab => ({ id: sheetTabId(s.kind), kind: "sheet", relation: null, sheet: s.kind })), REVIEW, PROCESSING,
+];
+
+/** The Overview, the sheets, the Review and the Processing tabs stay open for good. */
+export const isPinned = (t: Tab): boolean => t.kind === "overview" || t.kind === "sheet" || t.kind === "review" || t.kind === "processing";
 
 export const initialTabs = (): TabsState => ({ tabs: [OVERVIEW, ...PINNED], active: OVERVIEW_ID });
 

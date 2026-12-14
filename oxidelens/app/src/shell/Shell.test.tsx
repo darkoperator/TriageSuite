@@ -356,7 +356,7 @@ describe("the open case", () => {
     localStorage.setItem(storageKey(caseSummaryId()), '{"v":1,"tabs":[{"relation":"gone"},7,null],"active":"dataset:gone","scroll":{"a":"x"}}');
     await openRecent();
     expect(screen.getByRole("tab", { name: "Overview", selected: true })).toBeInTheDocument();
-    expect(screen.getAllByRole("tab")).toHaveLength(6); // the Overview, the four pinned sheets and the Review tab
+    expect(screen.getAllByRole("tab")).toHaveLength(7); // the Overview, the four pinned sheets, the Review and Processing tabs
   });
 
   it("case_changed_rereads_without_losing_tabs", async () => {
@@ -386,7 +386,7 @@ describe("the open case", () => {
     expect(within(screen.getByRole("complementary", { name: "Case" })).getByText("9")).toBeInTheDocument();
     // The tab strip is untouched: both tabs, and the same one active.
     expect(screen.getByRole("tab", { name: /mock_hayabusa/, selected: true })).toBeInTheDocument();
-    expect(screen.getAllByRole("tab")).toHaveLength(7);
+    expect(screen.getAllByRole("tab")).toHaveLength(8);
   });
 });
 
@@ -474,7 +474,7 @@ describe("pinned sheet tabs", () => {
     const entries = (await mockCall<{ items: unknown[] }>("entries_list", { queryId: "c", slot: "c", query: { status: [], host: null, tactic: null, text: null, row: null, order: null }, limit: 1000, offset: 0 })).items.length;
     expect(hosts).toBeGreaterThan(0);
     const waiting = (await mockCall<{ total: number }>("review_counts", { queryId: "c", slot: "c" })).total;
-    await waitFor(() => expect(names()).toEqual(["Overview", `Timeline ${entries}`, `Hosts ${hosts}`, `Accounts ${accounts}`, `IOCs ${iocs}`, `Review · ${waiting}`]));
+    await waitFor(() => expect(names()).toEqual(["Overview", `Timeline ${entries}`, `Hosts ${hosts}`, `Accounts ${accounts}`, `IOCs ${iocs}`, `Review · ${waiting}`, "Processing"]));
 
     // Never closed: no close button, and Delete on the focused tab does nothing.
     for (const n of SHEETS) expect(screen.queryByRole("button", { name: new RegExp(`^Close ${n}`) })).toBeNull();
@@ -482,12 +482,16 @@ describe("pinned sheet tabs", () => {
     await user.click(tl);
     expect(tl).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{Delete}");
-    expect(screen.getAllByRole("tab")).toHaveLength(6);
+    expect(screen.getAllByRole("tab")).toHaveLength(7);
     const review = screen.getByRole("tab", { name: /^Review/ });
     await user.click(review);
     await user.keyboard("{Delete}");
-    expect(screen.getAllByRole("tab")).toHaveLength(6);
+    expect(screen.getAllByRole("tab")).toHaveLength(7);
     expect(screen.queryByRole("button", { name: /^Close Review/ })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Processing" }));
+    await user.keyboard("{Delete}");
+    expect(screen.getAllByRole("tab")).toHaveLength(7);
+    expect(screen.queryByRole("button", { name: /^Close Processing/ })).toBeNull();
     // Dataset tabs follow the pinned ones.
     await user.click(screen.getByRole("tab", { name: "Overview" }));
     await user.click(within(screen.getByRole("complementary", { name: "Case" })).getByRole("button", { name: /mock_hayabusa/ }));

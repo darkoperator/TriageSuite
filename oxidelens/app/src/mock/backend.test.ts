@@ -19,8 +19,9 @@ import type { PromoteOutcome } from "../contract/generated/PromoteOutcome";
 import type { Proposal } from "../contract/generated/Proposal";
 import type { ReviewCounts } from "../contract/generated/ReviewCounts";
 import type { ReviewItem } from "../contract/generated/ReviewItem";
+import type { Settings } from "../contract/generated/Settings";
 import {
-  MOCK_COMMANDS, mockCall, mockOn, moreCodePointsThan, resetMock, setMockFindDelay, setMockLatency, setMockMarks,
+  MOCK_COMMANDS, advanceMockProcessing, mockCall, mockOn, moreCodePointsThan, resetMock, setMockFindDelay, setMockLatency, setMockMarks,
   setMockRecorded, utcMicros,
 } from "./backend";
 import type { RowView } from "../contract/generated/RowView";
@@ -681,6 +682,27 @@ describe("the case record", () => {
     await mockCall("case_open", { path: "/cases/acme.case.duckdb" });
   }
 
+  /**
+   * The processing queue's commands act on item 1 of a case whose binary and output folder are set: the item is added,
+   * and moved where the command takes it (running, with a folder, for `processing_open`; cancelled for a retry; queued
+   * for a cancel).
+   */
+  async function prepareProcessing(cmd: Command) {
+    if (!cmd.startsWith("processing_") || cmd.startsWith("processing_check") || cmd === "processing_create_config_from_example") return;
+    const { settings } = await mockCall<{ settings: Settings }>("settings_get");
+    await mockCall("settings_update", { settings: { ...settings, processing: { ...settings.processing, binary: "/tools/TriageSuite" } } });
+    await mockCall("processing_set_output", { parent: "/cases/processed" });
+    if (cmd === "processing_add" || cmd === "processing_set_output" || cmd === "processing_state") return;
+    await mockCall("processing_add", { paths: ["/captures/Collection-WS01.zip"] });
+    if (cmd === "processing_open" || cmd === "processing_retry") {
+      await mockCall("processing_run_queue", {});
+      advanceMockProcessing(2); // validated, then preflight made its folder
+      if (cmd === "processing_retry") await mockCall("processing_cancel", { id: 1 });
+      advanceMockProcessing(1);
+    }
+    if (cmd === "processing_cancel") advanceMockProcessing(1); // validated: queued
+  }
+
   it("mock_answers_every_api_call", async () => {
     expect(Object.keys(SAMPLES).sort()).toEqual([...COMMANDS].sort());
     for (const cmd of COMMANDS) {
@@ -689,6 +711,7 @@ describe("the case record", () => {
       setMockLatency(0);
       setMockFindDelay(0);
       await open();
+      await prepareProcessing(cmd);
       const answer = await mockCall(cmd, SAMPLES[cmd] as Record<string, unknown>).then(
         (value) => ({ ok: true as const, value }),
         (error: unknown) => ({ ok: false as const, error }),

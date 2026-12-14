@@ -3,8 +3,8 @@
 // keeps: the settings, the case summary, the open tabs, the job line. Screens inside it read `useShell()`.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  caseClose, caseSummary, exportReport, exportTimeline, exportWorkbook, isCmdError, newQueryId, loadFile, loadRun, onJob, onSettingsDamaged, queryCancel, recentClear, recentRemove,
-  sessions as readSessions, settingsGet, settingsUpdate,
+  caseClose, caseSummary, exportReport, exportTimeline, exportWorkbook, isCmdError, newQueryId, loadFile, loadRun, onJob, onProcessingQuitRequested, onSettingsDamaged,
+  processingCancel, processingQuitConfirmed, processingState, queryCancel, recentClear, recentRemove, sessions as readSessions, settingsGet, settingsUpdate,
 } from "../api";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
 import { MAX_HIGHLIGHTS } from "../contract/generated/limits";
@@ -17,6 +17,7 @@ import type { Session } from "../contract/generated/Session";
 import type { Settings as SettingsData } from "../contract/generated/Settings";
 import type { SettingsReply } from "../contract/generated/SettingsReply";
 import { pickCsvFile, pickRecordExportPath, pickRunFolder, type RecordExport } from "../dialogs";
+import ConfirmDialog from "../processing/ConfirmDialog";
 import Settings, { type SettingsPatch } from "../settings/Settings";
 import { displaySafe } from "../text";
 import { applyAppearance } from "../theme/appearance";
@@ -292,6 +293,31 @@ export default function Shell() {
 
   const [settingsOpen, setSettingsOpen] = useState<HTMLElement | null>(null);
 
+  // ---- leaving while the processing queue works (ruling P13) --------------------------------------------------------
+  // The window's close is held by the backend while the queue works, which asks here (`processing-quit-requested`).
+  // A confirmed quit cancels the run and exits once it has ended: up to about a minute when an import is under way, so
+  // the dialog stays up, saying so, with its buttons off.
+  const [quit, setQuit] = useState<"ask" | "quitting" | null>(null);
+  useEffect(() => {
+    let live = true;
+    let stop: (() => void) | null = null;
+    void onProcessingQuitRequested(() => live && setQuit((q) => q ?? "ask")).then((s) => (live ? (stop = s) : s()));
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, []);
+  const confirmQuit = () => {
+    setQuit("quitting");
+    processingQuitConfirmed().catch((e) => {
+      setQuit(null);
+      reportError(e);
+    });
+  };
+  // Closing the case while the queue works asks first. `running` is also true while the queue waits on a capture
+  // still being validated, so the question names processing, not a run.
+  const [closeAsk, setCloseAsk] = useState<"ask" | "closing" | null>(null);
+
   // ---- the case ---------------------------------------------------------------------------------------------------
   const readSessionsNow = useCallback(() => {
     const seq = ++readSeq.current;
@@ -397,6 +423,33 @@ export default function Shell() {
     } catch (e) {
       reportError(e);
     }
+  };
+
+  /** *Close case*: asks first while the processing queue works; the queue belongs to the case and goes with it. */
+  const requestClose = async () => {
+    let running = false;
+    try {
+      running = (await processingState()).running;
+    } catch {
+      // The queue could not be read: the case closes as asked (closing it cancels any run it has).
+    }
+    if (running) setCloseAsk("ask");
+    else await close();
+  };
+
+  /** Confirmed: the item being run is cancelled, then the case closes, which discards the queued items. */
+  const confirmClose = async () => {
+    setCloseAsk("closing");
+    try {
+      const q = await processingState();
+      const busy = q.items.find((i) => i.state.kind === "preflight" || i.state.kind === "running");
+      if (busy) await processingCancel(busy.id);
+    } catch (e) {
+      // The item moved on meanwhile (it ended, or is importing): closing the case stops what still runs.
+      if (!(isCmdError(e) && (e.code === "invalid" || e.code === "not_found"))) reportError(e);
+    }
+    await close();
+    setCloseAsk(null);
   };
 
   const runLoad = async (pick: () => Promise<string | null>, load: (path: string) => Promise<unknown>) => {
@@ -536,10 +589,10 @@ export default function Shell() {
         ? {
             summary, settings, change, openDataset: openTab, openScoped: openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setGridStatus, setRightPane, setGrouped, rightPane, scroll, reportError, reportNote: setNote, saveLayout, saveColourRules, setHistogram,
             activeTab: tabs.tabs.find((t) => t.id === tabs.active) ?? null, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport,
-            highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpoch: caseEpochNow,
+            highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpoch: caseEpochNow, openSettings: setSettingsOpen,
           }
         : null,
-    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setRightPane, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpochNow],
+    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setRightPane, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpochNow, setSettingsOpen],
   );
 
   const dismissNote = damaged && (
@@ -552,10 +605,30 @@ export default function Shell() {
     </div>
   );
 
+  const quitDialog = quit !== null && (
+    <ConfirmDialog
+      title="Quit OxideLens?"
+      body="A run is in progress; quitting cancels it. Nothing more is added to the case, and what the run wrote stays on disk."
+      confirm="Quit" keep="Keep running"
+      pending={quit === "quitting" ? "Quitting… the run is being cancelled. If it is being added to the case, this can take up to a minute." : null}
+      onConfirm={confirmQuit} onKeep={() => setQuit(null)}
+    />
+  );
+  const closeDialog = closeAsk !== null && summary !== null && (
+    <ConfirmDialog
+      title="Close the case?"
+      body="Processing is in progress; closing the case cancels the capture being run and discards the queued ones. What a run wrote stays on disk."
+      confirm="Close case" keep="Keep open"
+      pending={closeAsk === "closing" ? "Closing… the run is being cancelled." : null}
+      onConfirm={() => void confirmClose()} onKeep={() => setCloseAsk(null)}
+    />
+  );
+
   if (!summary || !ctx) {
     return (
       <div className="shell shell-welcome">
         {dismissNote}
+        {quitDialog}
         <Welcome
           recent={settings?.recent ?? []}
           onOpened={enterCase}
@@ -586,6 +659,8 @@ export default function Shell() {
     <ShellCtx.Provider value={ctx}>
       <div className="shell">
         {dismissNote}
+        {quitDialog}
+        {closeDialog}
         <TopBar
           summary={summary}
           analyst={settings!.analyst}
@@ -594,7 +669,7 @@ export default function Shell() {
           onExport={(kind) => void runRecordExport(kind)}
           onLoadRun={() => void runLoad(pickRunFolder, loadRun)}
           onOpenCsv={() => void runLoad(pickCsvFile, (p) => loadFile(p))}
-          onClose={() => void close()}
+          onClose={() => void requestClose()}
           onFind={() => openFind("")}
           onSql={() => openSql()}
           onSettings={setSettingsOpen}

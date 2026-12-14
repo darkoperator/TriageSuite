@@ -65,7 +65,7 @@ const RECORD_KEYS: KeyLine = [
 /** The keys live on a tab of `kind`, in the order the key strip shows them: only what works there. A grouped grid
  *  (`grouped`) takes the row keys, I, F and K on its focused data row, and none of the flat grid's other cell keys; the Timeline
  *  sheet (`timeline`) has its own, the record sheets (`sheet`) theirs, and the Review tab (`review`) its own. */
-export function keyStrip(kind: "overview" | "sheet" | "timeline" | "review" | "dataset" | "merged" | "find" | "sql" | "stack" | "grouped" | null): KeyLine {
+export function keyStrip(kind: "overview" | "sheet" | "timeline" | "review" | "processing" | "dataset" | "merged" | "find" | "sql" | "stack" | "grouped" | null): KeyLine {
   if (kind === "sql") return [...SQL_KEYS, ...PANE_KEYS];
   if (kind === "timeline") return [...TIMELINE_KEYS, ...PANE_KEYS];
   if (kind === "dataset") return [...ROW_KEYS, ...CELL_KEYS, ...PANE_KEYS];
