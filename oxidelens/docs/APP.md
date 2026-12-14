@@ -890,7 +890,7 @@ argument vector and never a shell, with no console window.
 
 | Exit | The item | The case |
 |---|---|---|
-| 0 | **Done** | The run is loaded |
+| 0 | **Done**, or **Done · `<tools>` failed** when Hayabusa or Takajo failed | The run is loaded |
 | 5 (some artifacts failed) | **Partial · `<tools>` failed** | The run is loaded; the Overview marks it partial. *Retry failed tools* is offered |
 | 7, or cancelled from the tab | **Cancelled** | Nothing is loaded |
 | any other (2, 3, 4, 6, or the process was killed) | **Failed**, with the exit code and its meaning | Nothing is loaded |
@@ -899,8 +899,9 @@ Whatever loads or not, the item folder stays on disk. A run that loaded but
 whose import failed (the case was closed, or another write held it for 10
 minutes) is **Failed** with the import's reason. Hayabusa's and Takajo's
 failures never change the suite's exit code: a run in which only they failed
-exits 0 and its item reads **Done**, with the failed tool's row in the
-progress table marked failed and the failure recorded in the manifest. The
+exits 0 and its item reads **Done · `<tools>` failed**, with a warning that
+names them, the failed tool's row in the progress table marked failed and the
+failure recorded in the manifest. The
 Overview lists a failed external tool only in a run that is partial already
 (exit 5 for an in-process failure), beside the in-process tools that
 failed.

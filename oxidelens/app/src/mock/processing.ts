@@ -9,6 +9,8 @@
 //   `blocked`              preflight finds reasons not to run (`blocked`)
 //   `partial`              the run exits 5: `srum` failed (`partial`, imported)
 //   `fail`                 the run exits 6 (`failed`, nothing imported)
+//   `hayabusa`             `hayabusa` fails but the run exits 0, as an external tool never changes the exit code
+//                          (`done` naming it, with Rust's warning)
 //   `twice`                one machine collected twice: two hosts named alike, told apart by their output ids
 //   `ws01` / `srv01`       the host is that one, which the mock case holds: the re-processing note (ruling P12)
 // Anything else runs and exits 0 on host `WS02`. A run's three tools finish one per step (evtx 1234 ms, srum 850 ms,
@@ -44,6 +46,8 @@ interface MockItem {
   log: string;
 }
 
+/** The external tools (`EXTERNAL_TOOLS` in `manager.rs`): their failure never changes the suite's exit code. */
+const EXTERNAL: ReadonlySet<string> = new Set(["hayabusa", "takajo"]);
 const emptyProgress = (): RunProgress => ({ archives: [], hosts: [], exit_code: null, manifest: null });
 const has = (item: MockItem, word: string) => item.view.name.toLowerCase().includes(word);
 const BUSY: ReadonlySet<ItemState["kind"]> = new Set(["preflight", "running", "importing"]);
@@ -136,6 +140,8 @@ export class MockQueue {
     item.view.state = { kind: "queued" };
     item.view.item_dir = null;
     item.view.progress = emptyProgress();
+    // Rust clears the run's warnings on a retry; the mock's warnings are all the run's.
+    item.view.warnings = [];
     item.phase = 0;
     item.cancel = false;
     item.log = failedOnly ? "retry of the failed tools\n" : "";
@@ -241,7 +247,8 @@ export class MockQueue {
         return true;
       }
       const done = TOOLS[active.phase];
-      const failed = (done.tool === "srum" && has(active, "partial")) || has(active, "fail");
+      const failed =
+        (done.tool === "srum" && has(active, "partial")) || (done.tool === "hayabusa" && has(active, "hayabusa")) || has(active, "fail");
       for (const h of v.progress.hosts) {
         const t = h.tools[active.phase];
         const finished: ToolProgress = {
@@ -255,7 +262,8 @@ export class MockQueue {
       active.log += `${done.tool}: ${failed ? "failed" : "ok"}\n`;
       active.phase += 1;
       if (active.phase < TOOLS.length) return true;
-      const anyFailed = v.progress.hosts.some((h) => h.tools.some((t) => t.status === "failed"));
+      // An external tool's failure never changes the exit code (the suite's own rule).
+      const anyFailed = v.progress.hosts.some((h) => h.tools.some((t) => t.status === "failed" && !EXTERNAL.has(t.tool)));
       const exit = has(active, "fail") ? 6 : anyFailed ? 5 : 0;
       for (const h of v.progress.hosts) h.status = exit === 0 ? "ok" : exit === 5 ? "partial" : "failed";
       v.progress.exit_code = exit;
@@ -264,7 +272,12 @@ export class MockQueue {
     }
     // importing
     const failed = [...new Set(v.progress.hosts.flatMap((h) => h.tools.filter((t) => t.status === "failed").map((t) => t.tool)))].sort();
-    v.state = failed.length > 0 ? { kind: "partial", failed } : { kind: "done" };
+    if (v.progress.exit_code === 5) v.state = { kind: "partial", failed };
+    else {
+      v.state = { kind: "done", failed };
+      // Rust's `done_warning` (`crates/oxl-app/src/processing/queue.rs`).
+      if (failed.length > 0) v.warnings.push(`these tools failed: ${failed.join(", ")} (see their rows; the run still exited 0)`);
+    }
     return true;
   }
 

@@ -46,7 +46,13 @@ pub enum ItemState {
     /// The run ended with exit 0 or 5 and its output is being added to the
     /// case.
     Importing,
-    Done,
+    /// The run exited 0 and its output is in the case. `failed` names the
+    /// external tools (`hayabusa`, `takajo`) that failed anyway: they never
+    /// change the suite's exit code, so the run is still Done (ruling P17),
+    /// but it is not silent about them.
+    Done {
+        failed: Vec<String>,
+    },
     /// The run exited 5 and its output is in the case; these tools (their
     /// `--only` keys) failed.
     Partial {
@@ -81,8 +87,8 @@ pub enum ItemEvent {
         exit_code: Option<i32>,
         cancelled: bool,
     },
-    /// The run's output is in the case. `partial` when it exited 5, with
-    /// the tools that failed.
+    /// The run's output is in the case. `partial` when it exited 5; with
+    /// the tools that failed either way.
     Loaded { partial: bool, failed: Vec<String> },
     /// The run could not be started, or its output could not be added.
     Fail {
@@ -131,7 +137,7 @@ pub fn step(state: &ItemState, event: ItemEvent) -> Option<ItemState> {
             if partial {
                 S::Partial { failed }
             } else {
-                S::Done
+                S::Done { failed }
             }
         }
         (S::Blocked { .. } | S::Failed { .. } | S::Partial { .. } | S::Cancelled, E::Retry) => {
@@ -159,6 +165,17 @@ pub fn exit_message(exit_code: Option<i32>) -> String {
             format!("TriageSuite exited {code}: {why}")
         }
     }
+}
+
+/// The warning a Done item carries when tools failed in a run that still
+/// exited 0 (`failed` from `ItemState::Done`); `None` when none did.
+pub fn done_warning(failed: &[String]) -> Option<String> {
+    (!failed.is_empty()).then(|| {
+        format!(
+            "these tools failed: {} (see their rows; the run still exited 0)",
+            failed.join(", ")
+        )
+    })
 }
 
 /// How the item's run is set up. Each field is the run flag of the same
@@ -233,6 +250,10 @@ mod tests {
         }
     }
 
+    fn done() -> S {
+        S::Done { failed: vec![] }
+    }
+
     fn partial() -> S {
         S::Partial {
             failed: vec!["evtx".into()],
@@ -250,7 +271,10 @@ mod tests {
             blocked(),
             S::Running,
             S::Importing,
-            S::Done,
+            done(),
+            S::Done {
+                failed: vec!["takajo".into()],
+            },
             partial(),
             failed(),
             S::Cancelled,
@@ -363,7 +387,17 @@ mod tests {
                     partial: false,
                     failed: vec![],
                 },
-                S::Done,
+                done(),
+            ),
+            (
+                S::Importing,
+                E::Loaded {
+                    partial: false,
+                    failed: vec!["takajo".into()],
+                },
+                S::Done {
+                    failed: vec!["takajo".into()],
+                },
             ),
             (
                 S::Importing,
@@ -406,13 +440,32 @@ mod tests {
         // Three that are refused, by name.
         assert_eq!(step(&S::Running, E::Start), None, "Running → Queued");
         assert_eq!(step(&S::Running, E::Retry), None, "Running → Queued");
-        assert_eq!(step(&S::Done, E::Spawned), None, "Done → Running");
-        assert_eq!(step(&S::Done, E::Retry), None, "Done → Queued");
+        assert_eq!(step(&done(), E::Spawned), None, "Done → Running");
+        assert_eq!(step(&done(), E::Retry), None, "Done → Queued");
         let invalid = S::Invalid {
             reason: "empty".into(),
         };
         assert_eq!(step(&invalid, E::Start), None, "Invalid → Preflight");
         assert_eq!(step(&invalid, E::Retry), None, "Invalid → Queued");
+    }
+
+    /// Exit 0 with an external tool failed is still Done (ruling P17), but
+    /// the item names the tool instead of hiding it.
+    #[test]
+    fn exit_0_with_a_failed_external_tool_warns() {
+        let loaded = E::Loaded {
+            partial: false,
+            failed: vec!["hayabusa".into(), "takajo".into()],
+        };
+        let Some(S::Done { failed }) = step(&S::Importing, loaded) else {
+            panic!("exit 0 is Done");
+        };
+        assert_eq!(failed, ["hayabusa", "takajo"]);
+        assert_eq!(
+            done_warning(&failed).as_deref(),
+            Some("these tools failed: hayabusa, takajo (see their rows; the run still exited 0)")
+        );
+        assert_eq!(done_warning(&[]), None);
     }
 
     #[test]

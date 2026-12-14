@@ -37,7 +37,9 @@
 //! `Arc<AppState>`) alike.
 
 use super::events::{RunProgress, ToolStatus};
-use super::queue::{step, ItemEvent, ItemOptions, ItemState, ItemView, QueueView, EXIT_PARTIAL};
+use super::queue::{
+    done_warning, step, ItemEvent, ItemOptions, ItemState, ItemView, QueueView, EXIT_PARTIAL,
+};
 use super::runner::{self, RunCanceller, RunLimits, RunOutcome, RunSpec};
 use super::suite::{self, ConfigSeverity, Suite};
 use crate::error::{CmdError, BUSY};
@@ -1532,7 +1534,11 @@ fn start_run<A: AppAccess>(app: &A, shared: &Arc<Shared>, job: &Job, spec: RunSp
     };
     if importing {
         let event = import(app, shared, job, &out, &outcome);
-        shared.apply(epoch, id, event, |_| {});
+        shared.apply(epoch, id, event, |item| {
+            if let ItemState::Done { failed } = &item.state {
+                item.run_warnings.extend(done_warning(failed));
+            }
+        });
     }
 }
 
@@ -1574,14 +1580,12 @@ fn import<A: AppAccess>(
         match loaded {
             None => return failed("the app is closing".to_string()),
             Some(Ok(_)) => {
+                // Exit 0 can still hold failed external tools (they never
+                // change the exit code); Done names them too.
                 return ItemEvent::Loaded {
                     partial,
-                    failed: if partial {
-                        failed_keys(progress)
-                    } else {
-                        Vec::new()
-                    },
-                }
+                    failed: failed_keys(progress),
+                };
             }
             Some(Err(e)) if e.code == BUSY && Instant::now() < deadline => {
                 let inner = lock(&shared.inner);

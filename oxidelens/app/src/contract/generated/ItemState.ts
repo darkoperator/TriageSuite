@@ -3,4 +3,4 @@
 /**
  * Where one item of the queue is, tagged with its `kind`.
  */
-export type ItemState = { "kind": "validating" } | { "kind": "invalid", reason: string, } | { "kind": "queued" } | { "kind": "preflight" } | { "kind": "blocked", findings: Array<string>, } | { "kind": "running" } | { "kind": "importing" } | { "kind": "done" } | { "kind": "partial", failed: Array<string>, } | { "kind": "failed", exit_code: number | null, message: string, } | { "kind": "cancelled" };
+export type ItemState = { "kind": "validating" } | { "kind": "invalid", reason: string, } | { "kind": "queued" } | { "kind": "preflight" } | { "kind": "blocked", findings: Array<string>, } | { "kind": "running" } | { "kind": "importing" } | { "kind": "done", failed: Array<string>, } | { "kind": "partial", failed: Array<string>, } | { "kind": "failed", exit_code: number | null, message: string, } | { "kind": "cancelled" };

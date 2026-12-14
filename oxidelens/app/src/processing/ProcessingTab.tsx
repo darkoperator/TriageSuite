@@ -63,16 +63,21 @@ function stateLine(item: ItemView): string {
     case "blocked": return "Preflight found reasons not to run:";
     case "running": return "Running.";
     case "importing": return "Adding the run to the case…";
-    case "done": return "Loaded into the case.";
+    case "done":
+      return s.failed.length > 0 ? `Loaded into the case; these tools failed: ${s.failed.join(", ")}.` : "Loaded into the case.";
     case "partial": return `Loaded into the case, partial: these tools failed: ${s.failed.join(", ")}.`;
     case "failed": return `${sentence(s.message)} Nothing was loaded; the output stays on disk.`;
     case "cancelled": return "Cancelled: nothing was loaded; the output stays on disk.";
   }
 }
 
-/** An item's line in the queue: its state, and for a partial run the tools that failed. */
+/** An item's line in the queue: its state, and for a partial run, or a done one with a failed external tool, the
+ *  tools that failed. */
 function itemLabel(item: ItemView): string {
-  return item.state.kind === "partial" ? `Partial · ${item.state.failed.join(", ")} failed` : LABEL[item.state.kind];
+  const s = item.state;
+  if (s.kind === "partial") return `Partial · ${s.failed.join(", ")} failed`;
+  if (s.kind === "done" && s.failed.length > 0) return `Done · ${s.failed.join(", ")} failed`;
+  return LABEL[s.kind];
 }
 
 // ---- the options ------------------------------------------------------------------------------------------------------

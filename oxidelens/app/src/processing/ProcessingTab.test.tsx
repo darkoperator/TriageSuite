@@ -227,6 +227,21 @@ describe("the Processing tab", () => {
     await waitFor(() => expect(states()[0]).toBe("WS02-partial.zip:queued"));
   });
 
+  it("done_names_a_failed_external_tool", async () => {
+    // Hayabusa fails but the run exits 0 (an external tool never changes the exit code): the item is Done, and says so.
+    const user = await openProcessing();
+    await runQueue(user, ["/captures/WS02-hayabusa.zip"]);
+    await step(8);
+    await waitFor(() => expect(states()).toEqual(["WS02-hayabusa.zip:done"]));
+    expect(itemNamed("WS02-hayabusa.zip")).toHaveTextContent("Done · hayabusa failed");
+    await select(user, "WS02-hayabusa.zip");
+    expect(within(detail()).getByText("Loaded into the case; these tools failed: hayabusa.")).toBeInTheDocument();
+    const warnings = within(detail()).getByRole("list", { name: "Warnings" });
+    expect(within(warnings).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "these tools failed: hayabusa (see their rows; the run still exited 0)",
+    ]);
+  });
+
   it("blocked_shows_findings", async () => {
     const user = await openProcessing();
     await runQueue(user, ["/captures/WS02-blocked.zip"]);

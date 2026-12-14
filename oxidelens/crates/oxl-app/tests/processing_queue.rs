@@ -272,6 +272,44 @@ fn preflight_rechecks_the_binary_each_item() {
     assert!(!second_pid.exists(), "the too-old binary was run");
 }
 
+/// Exit 0 with an external tool failed: the run is loaded and the item is
+/// Done (ruling P17), but it names the tool and carries a warning. Turns red
+/// if a Done item hides a failed tool again.
+#[test]
+fn exit_0_with_a_failed_external_tool_is_done_and_warns() {
+    let b = bench(false);
+    let fixture = oxl_fixtures::two_hosts_with_manifest(&b.dir.path().join("fixture"));
+    b.script(json!({
+        "events": [host_started(), tool_finished("evtx", "ok"), tool_finished("takajo", "failed"), run_finished(0)],
+        "copy_run_from": fixture,
+        "exit": 0,
+    }));
+    let id = b.add();
+    processing_run_queue(&b.state).unwrap();
+    let item = b.wait(id, |s| {
+        matches!(
+            s,
+            ItemState::Done { .. } | ItemState::Failed { .. } | ItemState::Partial { .. }
+        )
+    });
+    assert_eq!(
+        item.state,
+        ItemState::Done {
+            failed: vec!["takajo".to_string()]
+        },
+        "{item:?}"
+    );
+    assert!(
+        item.warnings
+            .iter()
+            .any(|w| w == "these tools failed: takajo (see their rows; the run still exited 0)"),
+        "{:?}",
+        item.warnings
+    );
+    b.idle();
+    assert_eq!(b.sources(), 1);
+}
+
 /// Exit 0: the run's `out/` is loaded into the open case as a `load_run`
 /// job, and the item is done. The item folder is
 /// `<parent>/<capture name>-<stamp>/` with the run's log, progress stream
@@ -292,10 +330,10 @@ fn exit_0_loads_the_run_into_the_case() {
     let item = b.wait(id, |s| {
         matches!(
             s,
-            ItemState::Done | ItemState::Failed { .. } | ItemState::Partial { .. }
+            ItemState::Done { .. } | ItemState::Failed { .. } | ItemState::Partial { .. }
         )
     });
-    assert_eq!(item.state, ItemState::Done, "{item:?}");
+    assert_eq!(item.state, ItemState::Done { failed: vec![] }, "{item:?}");
     b.idle();
     assert_eq!(b.sources(), 1);
 
@@ -358,9 +396,9 @@ fn process_logs_opens_the_items_out_process_logs() {
 
     processing_run_queue(&b.state).unwrap();
     let item = b.wait(id, |s| {
-        matches!(s, ItemState::Done | ItemState::Failed { .. })
+        matches!(s, ItemState::Done { .. } | ItemState::Failed { .. })
     });
-    assert_eq!(item.state, ItemState::Done, "{item:?}");
+    assert_eq!(item.state, ItemState::Done { failed: vec![] }, "{item:?}");
     b.idle();
     let logs = PathBuf::from(item.item_dir.unwrap())
         .join("out")
@@ -399,7 +437,7 @@ fn exit_5_loads_and_reads_partial() {
     let item = b.wait(id, |s| {
         matches!(
             s,
-            ItemState::Done | ItemState::Failed { .. } | ItemState::Partial { .. }
+            ItemState::Done { .. } | ItemState::Failed { .. } | ItemState::Partial { .. }
         )
     });
     assert_eq!(
