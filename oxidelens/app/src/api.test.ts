@@ -66,10 +66,10 @@ describe("isCmdError", () => {
     for (const code of CMD_ERROR_CODES) expect(isCmdError({ code, message: "m" })).toBe(true);
   });
 
-  it("names the twelve codes the app answers with", () => {
+  it("names the thirteen codes the app answers with", () => {
     expect([...CMD_ERROR_CODES]).toEqual([
       "not_found", "invalid", "refused", "case_locked", "needs_upgrade", "engine",
-      "io", "internal", "no_case", "busy", "superseded", "interrupted",
+      "io", "internal", "no_case", "busy", "superseded", "interrupted", "suite_failed",
     ]);
   });
 });

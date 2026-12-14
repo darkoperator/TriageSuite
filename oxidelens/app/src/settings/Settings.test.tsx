@@ -455,6 +455,87 @@ describe("settings: processing", () => {
     await waitFor(() => expect(status).toHaveTextContent("already exists"));
     expect(lastProcessing().config).toBe("/cases/new-triage.toml");
   });
+
+  it("open_in_editor_waits_for_the_typed_path", async () => {
+    await presetProcessing({ config: "/mock/triage.toml" });
+    const { user } = await openSettings();
+    // The settings write the typed path rides is held: Open must not ask the backend before it has landed.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    overrideCommand("settings_update", async (args) => {
+      await gate;
+      return mockCall("settings_update", args);
+    });
+    let configWhenOpened: string | null = "(not opened)";
+    overrideCommand("processing_open", async (args) => {
+      configWhenOpened = (await mockCall<{ settings: SettingsData }>("settings_get")).settings.processing.config;
+      return mockCall("processing_open", args);
+    });
+    const field = screen.getByRole("textbox", { name: "Config (TOML)" });
+    await user.clear(field);
+    await user.type(field, "/cases/new-triage.toml");
+    await user.click(screen.getByRole("button", { name: "Open in editor" })); // the blur saves; the write is held
+    await new Promise((r) => setTimeout(r, 50));
+    expect(callsOf("processing_open")).toHaveLength(0);
+    release();
+    await waitFor(() => expect(callsOf("processing_open")).toHaveLength(1));
+    expect(configWhenOpened).toBe("/cases/new-triage.toml");
+  });
+
+  it("a_refused_path_write_is_shown_and_not_opened", async () => {
+    await presetProcessing({ config: "/mock/triage.toml" });
+    const { user } = await openSettings();
+    overrideCommand("settings_update", () => {
+      throw { code: "invalid", message: "the TriageSuite config path is 1 to 4096 characters" };
+    });
+    const field = screen.getByRole("textbox", { name: "Config (TOML)" });
+    await user.clear(field);
+    await user.type(field, "/cases/too-long.toml");
+    await user.click(screen.getByRole("button", { name: "Open in editor" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 to 4096 characters");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(callsOf("processing_open")).toHaveLength(0); // the path typed was not saved, so nothing is opened
+    await waitFor(() => expect(field).toHaveValue("/mock/triage.toml")); // the saved path is put back
+  });
+
+  it("create_from_example_rechecks_the_new_config", async () => {
+    await presetProcessing({ binary: "/tools/TriageSuite", config: "/mock/triage.toml" });
+    const { user } = await openSettings();
+    await waitFor(() => expect(configArgs()).toHaveLength(1));
+    vi.mocked(dialogs.pickConfigSavePath).mockResolvedValue("/cases/new-triage.toml");
+    await user.click(screen.getByRole("button", { name: "Create from example" }));
+    await waitFor(() => expect(configArgs()).toHaveLength(2));
+    expect(configArgs()[1]).toEqual({ binary: "/tools/TriageSuite", config: "/cases/new-triage.toml", profile: null });
+    await waitFor(() => expect(screen.getByRole("status", { name: "Config check" })).toHaveTextContent("No problems found"));
+  });
+
+  it("an_older_check_answer_does_not_replace_a_newer_one", async () => {
+    await presetProcessing({ binary: "/tools/TriageSuite", config: "/mock/triage.toml" });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let first = true;
+    const report = (message: string | null) => ({
+      config: "/mock/triage.toml", profile: null, profiles: [], tools: [],
+      findings: message === null ? [] : [{ severity: "error", code: "old_answer", tool: null, key: null, message }],
+    });
+    overrideCommand("processing_check_config", async () => {
+      if (first) {
+        first = false;
+        await gate;
+        return report("the first check's answer");
+      }
+      return report(null);
+    });
+    const { user } = await openSettings();
+    await waitFor(() => expect(configArgs()).toHaveLength(1)); // held
+    await user.click(screen.getByRole("button", { name: "Check config" }));
+    const status = screen.getByRole("status", { name: "Config check" });
+    await waitFor(() => expect(status).toHaveTextContent("No problems found"));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(status).toHaveTextContent("No problems found");
+    expect(screen.queryByText("the first check's answer")).toBeNull();
+  });
 });
 
 describe("the light theme", () => {

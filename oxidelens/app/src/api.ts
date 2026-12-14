@@ -53,6 +53,7 @@ export const CMD_ERROR_CODES = [
   "busy",
   "superseded",
   "interrupted",
+  "suite_failed",
 ] as const;
 
 export interface CmdError {
@@ -482,7 +483,10 @@ export const recentRemove = (path: string) =>
 /** What the TriageSuite binary at `path` says about itself: ok, too old, or why it could not say. */
 export const processingCheckBinary = (path: string) =>
   call<CommandResult["processing_check_binary"]>("processing_check_binary", { path } satisfies Args<"processing_check_binary">);
-/** The suite's `config check` of `config` under `profile`; rejects with `suite_failed` when it gave no report. */
+/**
+ * The suite's `config check` of `config` under `profile`; rejects with `suite_failed` (in `CMD_ERROR_CODES`) when the
+ * binary gave no report: it could not be started, did not answer in time, or printed something else.
+ */
 export const processingCheckConfig = (binary: string, config: string, profile: string | null) =>
   call<CommandResult["processing_check_config"]>(
     "processing_check_config",

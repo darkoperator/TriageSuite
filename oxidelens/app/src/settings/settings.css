@@ -17,5 +17,5 @@
 .settings-finding-severity { flex: none; min-width: 56px; font-weight: 600; }
 .settings-finding.is-error .settings-finding-severity { color: var(--malicious); }
 .settings-finding.is-warning .settings-finding-severity { color: var(--text); }
-.settings-finding.is-info, .settings-finding.is-unknown .settings-finding-severity { color: var(--muted); }
+.settings-finding.is-info, .settings-finding.is-unknown, .settings-finding.is-info .settings-finding-severity, .settings-finding.is-unknown .settings-finding-severity { color: var(--muted); }
 .settings-finding code { color: var(--muted); }

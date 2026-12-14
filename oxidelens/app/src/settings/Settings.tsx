@@ -115,7 +115,7 @@ export default function Settings({
           <button type="button" disabled={settings.recent.length === 0} onClick={onForgetRecent}>Forget recent cases</button>
         </div>
 
-        <ProcessingSettings processing={settings.processing} update={update} />
+        <ProcessingSettings processing={settings.processing} save={save} />
 
         <div className="settings-buttons">
           <button type="button" onClick={onClose}>Close</button>

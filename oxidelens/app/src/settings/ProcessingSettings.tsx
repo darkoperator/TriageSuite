@@ -3,7 +3,8 @@
 // edited here: *Open in editor* asks the backend to open the configured file (`processing_open("config")`, which names
 // no path), and *Create from example* has it write the public example to a new file, which then becomes the config.
 //
-// Every change is a whole `processing` object through the shell's settings queue (`update`). A typed path is saved,
+// Every change is a whole `processing` object through the shell's settings queue (`save`, whose refusal is shown
+// here, and whose landing *Open in editor* waits for, so it opens the path just typed). A typed path is saved,
 // and so checked, once it has settled for `SETTLE_MS` (or on Enter, on leaving the field, or when the dialog closes):
 // a check runs the suite, so it never runs per keystroke. A change to the binary checks the binary and the config
 // (the config is checked by that binary); a change to the config or the profile checks the config. *Check* re-runs
@@ -16,6 +17,7 @@ import type { ConfigReport } from "../contract/generated/ConfigReport";
 import type { ProcessingSettings as Processing } from "../contract/generated/ProcessingSettings";
 import { pickConfigFile, pickConfigSavePath, pickSuiteBinary } from "../dialogs";
 import { displaySafe } from "../text";
+import type { SettingsReply } from "../contract/generated/SettingsReply";
 import type { SettingsPatch } from "./Settings";
 
 /** How long a typed path must stay unchanged before it is saved and checked. */
@@ -68,22 +70,36 @@ function useCheck<T>(key: string | null, check: () => Promise<T>): Result<T> | n
   return result;
 }
 
-export default function ProcessingSettings({ processing, update }: { processing: Processing; update(patch: SettingsPatch): void }) {
+export default function ProcessingSettings({ processing, save }: { processing: Processing; save(patch: SettingsPatch): Promise<SettingsReply> }) {
   // The latest processing settings, for a change made before the next render (a settled path after a pick).
   const latest = useRef(processing);
   useEffect(() => {
     latest.current = processing;
   }, [processing]);
 
+  // The latest processing write: true once it has landed, false when it was refused (the shell then puts the saved
+  // settings back, and `refusal` says why).
+  const lastWrite = useRef<Promise<boolean>>(Promise.resolve(true));
+  const [refusal, setRefusal] = useState<string | null>(null);
   const change = useCallback(
     (next: Partial<Processing>) => {
       const merged = { ...latest.current, ...next };
       if (merged.binary === latest.current.binary && merged.config === latest.current.config && merged.profile === latest.current.profile)
         return;
       latest.current = merged;
-      update({ processing: merged });
+      const write = save({ processing: merged }).then(
+        () => {
+          if (lastWrite.current === write) setRefusal(null);
+          return true;
+        },
+        (e: unknown) => {
+          if (lastWrite.current === write) setRefusal(messageOf(e));
+          return false;
+        },
+      );
+      lastWrite.current = write;
     },
-    [update],
+    [save],
   );
 
   // What the path fields show: the saved path, or what is being typed. A saved path that changes (a pick, *Create
@@ -158,6 +174,9 @@ export default function ProcessingSettings({ processing, update }: { processing:
 
   const openInEditor = async () => {
     setNote(null);
+    // A typed path not yet saved is saved first, and the backend asked only once it holds it.
+    flush();
+    if (!(await lastWrite.current)) return;
     try {
       await processingOpen("config", null);
     } catch (e) {
@@ -200,6 +219,7 @@ export default function ProcessingSettings({ processing, update }: { processing:
   return (
     <section className="settings-section" aria-labelledby="settings-processing-title">
       <h3 id="settings-processing-title" className="settings-subtitle">Processing</h3>
+      {refusal !== null && <div className="settings-error" role="alert">{displaySafe(refusal)}</div>}
 
       <div className="settings-row">
         <label htmlFor="settings-binary">TriageSuite binary</label>
