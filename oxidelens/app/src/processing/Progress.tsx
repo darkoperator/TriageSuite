@@ -18,6 +18,10 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
+/** A tool's message on one line: a multi-line message (an external tool's stderr) has its line breaks, and the
+ *  space around them, folded to one space, rather than shown as escapes. */
+export const oneLine = (text: string): string => text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+
 const HOST_STATUS: Record<HostProgress["status"], string> = {
   running: "running", ok: "ok", partial: "partial", failed: "failed", cancelled: "cancelled", unknown: "unknown",
 };
@@ -55,7 +59,7 @@ function HostTable({ host }: { host: HostProgress }) {
             <td className={TONE[t.status]}>{TOOL_STATUS[t.status]}</td>
             <td>{t.status === "running" ? "" : formatDuration(t.duration_ms)}</td>
             <td>{t.rows === null ? "" : String(t.rows)}</td>
-            <td className="proc-message">{t.message === null ? "" : displaySafe(t.message)}</td>
+            <td className="proc-message">{t.message === null ? "" : displaySafe(oneLine(t.message))}</td>
           </tr>
         ))}
       </tbody>

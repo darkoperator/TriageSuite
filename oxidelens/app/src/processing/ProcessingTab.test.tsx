@@ -13,7 +13,7 @@ import type { Settings } from "../contract/generated/Settings";
 import type { SettingsReply } from "../contract/generated/SettingsReply";
 import Shell from "../shell/Shell";
 import { callLog, callsOf, overrideCommand } from "../test/backend";
-import { formatDuration } from "./Progress";
+import Progress, { formatDuration } from "./Progress";
 
 vi.mock("../grid/measure", () => ({ measureText: vi.fn(() => 50) }));
 vi.mock("../dialogs", async (original) => ({
@@ -147,6 +147,24 @@ describe("the Processing tab", () => {
     expect(seen[secondStarted][0]).toBe("WS02.zip:done");
     await waitFor(() => expect(states()).toEqual(["WS02.zip:done", "WS03.zip:done"]));
     expect(within(panel()).queryByText("Processing…")).toBeNull();
+  });
+
+  it("a_multi_line_tool_message_is_one_line", () => {
+    // An external tool's stderr arrives with line breaks: one line in the cell, not `\u{000A}` escapes.
+    render(
+      <Progress
+        progress={{
+          archives: [], exit_code: null, manifest: null,
+          hosts: [{
+            output_id: "WS02", host: "WS02", capture_type: "kape", status: "running", run_dir: null,
+            tools: [{ tool: "takajo", status: "failed", duration_ms: 5, rows: null, message: "exit 1:\r\n  The handle is invalid\n" }],
+          }],
+        }}
+      />,
+    );
+    const row = screen.getByRole("row", { name: /^takajo / });
+    expect(within(row).getByText("exit 1: The handle is invalid")).toBeInTheDocument();
+    expect(row.textContent).not.toContain("\\u{");
   });
 
   it("progress_shows_hosts_and_tools_with_durations", async () => {
