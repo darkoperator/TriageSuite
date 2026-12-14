@@ -806,8 +806,9 @@ on Enter, on leaving the field, or when the dialog closes; *Check* re-runs a
 check by hand (after rebuilding the binary or editing the TOML). The TOML is
 never edited in the app. *Open in editor* asks the backend to open the
 configured file (`processing_open("config")`): the window names what to open,
-never a path, the path is resolved in Rust, and only a `.toml` file is opened,
-with the operating system's default for that type. The window holds no
+never a path, the path is resolved in Rust, and the configured file must be a
+`.toml` (anything else is refused), since it is opened with the operating
+system's default for that type. The window holds no
 `opener:*` permission of its own. *Create from example* writes the public
 `triage.example.toml` (embedded in the build) to a new `.toml` path from the
 save dialog, refuses to overwrite a file, and makes it the configured TOML.
@@ -897,9 +898,12 @@ argument vector and never a shell, with no console window.
 Whatever loads or not, the item folder stays on disk. A run that loaded but
 whose import failed (the case was closed, or another write held it for 10
 minutes) is **Failed** with the import's reason. Hayabusa's and Takajo's
-failures do not change the suite's exit code; the manifest records them, and
-the Overview reads a run of exit 5 whose failed tools are external as partial
-too.
+failures never change the suite's exit code: a run in which only they failed
+exits 0 and its item reads **Done**, with the failed tool's row in the
+progress table marked failed and the failure recorded in the manifest. The
+Overview lists a failed external tool only in a run that is partial already
+(exit 5 for an in-process failure), beside the in-process tools that
+failed.
 
 **Retry** (offered on blocked, failed, partial and cancelled items) queues the
 item again for a run into a new folder, and starts the queue. *Retry failed
@@ -910,8 +914,11 @@ a new generation of that host in the case, as any later run is.
 
 ### Cancelling
 
-*Cancel* on a queued item takes it off at once. On a running item it is
-graceful, then forced:
+*Cancel* on a queued item marks it **Cancelled** at once; it stays in the
+list, where it can be retried or removed. On an item in preflight, the checks
+run to their end and then the item is **Cancelled** instead of starting;
+nothing is spawned, though the item folder preflight made may be left empty on
+disk. On a running item it is graceful, then forced:
 
 1. The app closes the suite's stdin. With `--cancel-on-stdin-eof` that is the
    suite's cancel: no further host, archive or in-process tool starts, a
