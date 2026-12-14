@@ -109,8 +109,27 @@ const count = (s: string): number | null | undefined => {
   return Number.isSafeInteger(n) ? n : undefined;
 };
 
-function OptionsForm({ item, zone, disabled, onSave }: { item: ItemView; zone: string; disabled: boolean; onSave(o: ItemOptions): void }) {
+/** Whether two drafts hold the same text. */
+const sameDraft = (a: Draft, b: Draft) => (Object.keys(a) as (keyof Draft)[]).every((k) => a[k] === b[k]);
+
+function OptionsForm({ item, zone, disabled, onSave, onDirty }: {
+  item: ItemView; zone: string; disabled: boolean; onSave(o: ItemOptions): void;
+  /** Told whether the form holds typed options that are not saved: a run would not use them. */
+  onDirty(dirty: boolean): void;
+}) {
   const [d, setD] = useState<Draft>(() => draftOf(item.options));
+  // The saved options, as the backend checked them: the form shows them again once they change (after a save).
+  const saved = JSON.stringify(item.options);
+  const [shown, setShown] = useState(saved);
+  if (shown !== saved) {
+    setShown(saved);
+    setD(draftOf(item.options));
+  }
+  const dirty = !disabled && !sameDraft(d, draftOf(item.options));
+  useEffect(() => {
+    onDirty(dirty);
+  }, [dirty, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
   const [notNumber, setNotNumber] = useState(false);
   const set = (patch: Partial<Draft>) => setD((prev) => ({ ...prev, ...patch }));
   const id = (field: string) => `proc-${item.id}-${field}`;
@@ -162,6 +181,12 @@ function OptionsForm({ item, zone, disabled, onSave }: { item: ItemView; zone: s
       </fieldset>
       <div className="proc-buttons">
         <button type="submit" disabled={disabled}>Save options</button>
+        {dirty && (
+          <>
+            <span className="proc-error" role="status">Unsaved options: a run uses the saved ones.</span>
+            <button type="button" onClick={() => setD(draftOf(item.options))}>Discard changes</button>
+          </>
+        )}
         {disabled && <span className="proc-muted">The options are fixed while the item is processed.</span>}
         {notNumber && <span className="proc-error" role="alert">Jobs and heavy jobs are whole numbers.</span>}
       </div>
@@ -179,11 +204,13 @@ interface Actions {
   saveOptions(id: number, o: ItemOptions): void;
 }
 
-function ItemDetail({ item, zone, active, act }: { item: ItemView; zone: string; active: boolean; act: Actions }) {
+function ItemDetail({ item, zone, active, act, unsaved, onDirty }: {
+  item: ItemView; zone: string; active: boolean; act: Actions; unsaved: boolean; onDirty(dirty: boolean): void;
+}) {
   const kind = item.state.kind;
   const dirLabel = `proc-${item.id}-dir`;
   const form = (
-    <OptionsForm key={`options-${item.id}`} item={item} zone={zone} disabled={BUSY.has(kind) || kind === "validating"} onSave={(o) => act.saveOptions(item.id, o)} />
+    <OptionsForm key={`options-${item.id}`} item={item} zone={zone} disabled={BUSY.has(kind) || kind === "validating"} onSave={(o) => act.saveOptions(item.id, o)} onDirty={onDirty} />
   );
   const progress = <Progress key="progress" progress={item.progress} />;
   const log = <LogView key="log" id={item.id} running={kind === "running"} hasDir={item.item_dir !== null} active={active} />;
@@ -216,8 +243,8 @@ function ItemDetail({ item, zone, active, act }: { item: ItemView; zone: string;
       )}
       <div className="proc-buttons">
         {CANCELLABLE.has(kind) && <button type="button" onClick={() => act.cancel(item.id)}>Cancel</button>}
-        {RETRYABLE.has(kind) && <button type="button" onClick={() => act.retry(item.id, false)}>Retry</button>}
-        {kind === "partial" && <button type="button" onClick={() => act.retry(item.id, true)}>Retry failed tools</button>}
+        {RETRYABLE.has(kind) && <button type="button" disabled={unsaved} onClick={() => act.retry(item.id, false)}>Retry</button>}
+        {kind === "partial" && <button type="button" disabled={unsaved} onClick={() => act.retry(item.id, true)}>Retry failed tools</button>}
         {!BUSY.has(kind) && <button type="button" onClick={() => act.remove(item.id)}>Remove</button>}
         {item.item_dir !== null && <button type="button" onClick={() => act.openLogs(item.id)}>Open process logs</button>}
       </div>
@@ -236,6 +263,8 @@ export default function ProcessingTab({ active }: TabBodyProps) {
   const { summary, settings, openSettings } = useShell();
   const [queue, setQueue] = useState<QueueView | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  // The selected item's options form holds typed options that are not saved.
+  const [unsaved, setUnsaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Every read and every answer that carries the queue takes a number; only the latest one's queue is drawn.
   const seq = useRef(0);
@@ -347,7 +376,8 @@ export default function ProcessingTab({ active }: TabBodyProps) {
   const binary = settings.processing.binary;
   const parent = queue?.output_parent ?? null;
   const waiting = items.some((i) => i.state.kind === "queued" || i.state.kind === "validating");
-  const canRun = binary !== null && parent !== null && waiting;
+  // Typed options not yet saved would be silently ignored by the run: save or discard them first.
+  const canRun = binary !== null && parent !== null && waiting && !unsaved;
 
   return (
     <div className="proc-tab">
@@ -357,6 +387,7 @@ export default function ProcessingTab({ active }: TabBodyProps) {
         <span className="proc-muted">or drop captures on this tab</span>
         <span className="proc-spacer" />
         {queue?.running && <span className="proc-tone-running" role="status">Processing…</span>}
+        {unsaved && <span className="proc-muted">Save or discard the item's options first</span>}
         <button type="button" className="proc-primary" disabled={!canRun} onClick={() => void send(processingRunQueue)}>Run queue</button>
       </div>
       <div className="proc-output">
@@ -391,7 +422,7 @@ export default function ProcessingTab({ active }: TabBodyProps) {
         {current === null ? (
           <p className="proc-empty">No captures yet. Add a capture folder or .zip, or drop one here.</p>
         ) : (
-          <ItemDetail item={current} zone={summary.display_zone} active={active} act={act} />
+          <ItemDetail item={current} zone={summary.display_zone} active={active} act={act} unsaved={unsaved} onDirty={setUnsaved} />
         )}
       </div>
     </div>

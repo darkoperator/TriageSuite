@@ -854,7 +854,9 @@ display-zone clock, converted to UTC for `--start`/`--end`; it filters
 EvtxTriage and Hayabusa only and overrides the TOML's timeline bounds), the
 profile, *Only tools* and *Skip tools* (tool keys), jobs, heavy jobs and
 *Skip hashes*. The options are fixed while the item is in preflight, running
-or importing. Below them, a table per collected host (keyed by the run's
+or importing. A run uses the saved options only: while the form holds typed
+options that are not saved, it says so and offers *Discard changes*, and
+*Run queue* and *Retry* wait until they are saved or discarded. Below them, a table per collected host (keyed by the run's
 `output_id`, so one machine collected twice is two tables) with each tool's
 status, duration, rows and latest message, from the run's progress stream
 (announced to the window at most four times a second); Hayabusa's several

@@ -221,6 +221,30 @@ describe("the Processing tab", () => {
     expect(args.options.end).toBeNull();
   });
 
+  it("unsaved_options_hold_run_queue", async () => {
+    // Typed options a run would not use: Run queue waits until they are saved or discarded, rather than ignoring them.
+    const user = await openProcessing();
+    await addZips(user, ["/captures/WS02.zip"]);
+    await step();
+    await chooseOutput(user);
+    const run = () => within(panel()).getByRole("button", { name: "Run queue" });
+    expect(run()).toBeEnabled();
+    const start = within(detail()).getByRole("textbox", { name: /^Start/ });
+    await user.type(start, "2026-01-02 03:04:05");
+    expect(run()).toBeDisabled();
+    expect(within(panel()).getByText("Save or discard the item's options first")).toBeInTheDocument();
+    await user.click(within(detail()).getByRole("button", { name: "Discard changes" }));
+    expect(start).toHaveValue("");
+    expect(run()).toBeEnabled();
+
+    await user.type(start, "2026-01-02 03:04:05");
+    expect(run()).toBeDisabled();
+    await user.click(within(detail()).getByRole("button", { name: "Save options" }));
+    await waitFor(() => expect(run()).toBeEnabled());
+    expect(start).toHaveValue("2026-01-02 03:04:05");
+    expect(within(detail()).queryByText(/^Unsaved options/)).toBeNull();
+  });
+
   it("cancel_then_retry_uses_a_new_folder", async () => {
     const user = await openProcessing();
     await runQueue(user, ["/captures/WS02.zip"]);
