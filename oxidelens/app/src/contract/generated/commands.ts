@@ -52,6 +52,7 @@ import type { MergedSource } from "./MergedSource";
 import type { MergedView } from "./MergedView";
 import type { Note } from "./Note";
 import type { NotebookQuery } from "./NotebookQuery";
+import type { OpenKind } from "./OpenKind";
 import type { PageOptions } from "./PageOptions";
 import type { ProcessingChanged } from "./ProcessingChanged";
 import type { PromoteOutcome } from "./PromoteOutcome";
@@ -192,6 +193,8 @@ export const COMMANDS = [
   "recent_remove",
   "processing_check_binary",
   "processing_check_config",
+  "processing_open",
+  "processing_create_config_from_example",
   "processing_state",
   "processing_add",
   "processing_set_options",
@@ -324,6 +327,8 @@ export type CommandArgs = {
   recent_remove: { path: string };
   processing_check_binary: { path: string };
   processing_check_config: { binary: string; config: string; profile?: string | null };
+  processing_open: { kind: OpenKind; id?: number | null };
+  processing_create_config_from_example: { path: string };
   processing_state: Record<string, never>;
   processing_add: { paths: Array<string> };
   processing_set_options: { id: number; options: ItemOptions };
@@ -453,6 +458,8 @@ export type CommandResult = {
   recent_remove: SettingsReply;
   processing_check_binary: BinaryCheck;
   processing_check_config: ConfigReport;
+  processing_open: null;
+  processing_create_config_from_example: null;
   processing_state: QueueView;
   processing_add: QueueView;
   processing_set_options: QueueView;

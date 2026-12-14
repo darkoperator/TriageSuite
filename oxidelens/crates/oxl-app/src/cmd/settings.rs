@@ -16,9 +16,11 @@ pub fn settings_get(state: &AppState) -> Result<SettingsReply, CmdError> {
 }
 
 /// Check `settings`, save them, and answer what was saved; `invalid`
-/// (nothing saved) for a value out of range. The `recent` list sent is
-/// ignored and the stored one kept: the backend owns it (opening a case adds
-/// to it, `recent_remove` and `recent_clear` take from it).
+/// (nothing saved) for a value out of range. The `recent` list and the
+/// output folders (`processing.output_by_case`) sent are ignored and the
+/// stored ones kept: the backend owns them (opening a case adds to the list,
+/// `recent_remove` and `recent_clear` take from it; `processing_set_output`
+/// sets a folder).
 pub fn settings_update(state: &AppState, settings: Settings) -> Result<SettingsReply, CmdError> {
     let settings = state.settings.save_keeping_recent(&settings)?;
     Ok(SettingsReply {

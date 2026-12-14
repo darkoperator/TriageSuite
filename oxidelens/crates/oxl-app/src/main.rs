@@ -19,6 +19,15 @@ fn main() {
     );
     builder
         .plugin(tauri_plugin_dialog::init())
+        // The opener (ruling P16): used from Rust only, by `processing_open`,
+        // which resolves the path itself. The window holds no `opener:*`
+        // permission, and the plugin injects no script that would send a
+        // clicked link to the browser.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let events = Arc::new(TauriSink(app.handle().clone()));

@@ -11,9 +11,9 @@ mod common;
 
 use common::Recorder;
 use oxl_app::cmd::processing::{
-    processing_add, processing_cancel, processing_log_tail, processing_quit_confirmed,
-    processing_retry, processing_run_queue, processing_set_options, processing_set_output,
-    processing_state,
+    processing_add, processing_cancel, processing_log_tail, processing_open,
+    processing_quit_confirmed, processing_retry, processing_run_queue, processing_set_options,
+    processing_set_output, processing_state, OpenKind,
 };
 use oxl_app::cmd::At;
 use oxl_app::processing::queue::{ItemOptions, ItemState, ItemView};
@@ -332,6 +332,46 @@ fn exit_0_loads_the_run_into_the_case() {
     assert_eq!(changed.len(), 1, "{changed:?}");
     assert_eq!(changed[0]["kinds"], json!(["sources"]));
     assert!(!b.events.named("processing-changed").is_empty());
+}
+
+/// *Open process logs* (ruling P16): the path is the item's own
+/// `out/process_logs`, resolved in Rust from the queue, and refused while
+/// it is not on disk. Turns red if any other folder reaches the opener.
+#[test]
+fn process_logs_opens_the_items_out_process_logs() {
+    let b = bench(false);
+    let fixture = oxl_fixtures::two_hosts_with_manifest(&b.dir.path().join("fixture"));
+    b.script(json!({
+        "events": [host_started(), tool_finished("evtx", "ok"), run_finished(0)],
+        "copy_run_from": fixture,
+        "exit": 0,
+    }));
+    let id = b.add();
+    let seen = Mutex::new(Vec::<PathBuf>::new());
+    let open = |p: &Path| {
+        seen.lock().unwrap().push(p.to_path_buf());
+        Ok(())
+    };
+    // Before it has run, the item has no folder.
+    let e = processing_open(&b.state, OpenKind::ProcessLogs, Some(id), open).unwrap_err();
+    assert_eq!(e.code, "not_found", "{e:?}");
+
+    processing_run_queue(&b.state).unwrap();
+    let item = b.wait(id, |s| {
+        matches!(s, ItemState::Done | ItemState::Failed { .. })
+    });
+    assert_eq!(item.state, ItemState::Done, "{item:?}");
+    b.idle();
+    let logs = PathBuf::from(item.item_dir.unwrap())
+        .join("out")
+        .join("process_logs");
+    if !logs.exists() {
+        let e = processing_open(&b.state, OpenKind::ProcessLogs, Some(id), open).unwrap_err();
+        assert_eq!(e.code, "not_found", "{e:?}");
+        std::fs::create_dir_all(&logs).unwrap();
+    }
+    processing_open(&b.state, OpenKind::ProcessLogs, Some(id), open).unwrap();
+    assert_eq!(*seen.lock().unwrap(), vec![logs]);
 }
 
 /// Exit 5: the run is loaded the same way and reads `Partial` with the tools

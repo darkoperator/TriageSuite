@@ -6,12 +6,16 @@ import * as dialogs from "../dialogs";
 import { mockCall } from "../mock/backend";
 import { callsOf, overrideCommand } from "../test/backend";
 import Shell from "../shell/Shell";
+import type { Settings as SettingsData } from "../contract/generated/Settings";
 
 vi.mock("../dialogs", () => ({
   pickNewCasePath: vi.fn(),
   pickCaseFile: vi.fn(),
   pickRunFolder: vi.fn(),
   pickCsvFile: vi.fn(),
+  pickSuiteBinary: vi.fn(),
+  pickConfigFile: vi.fn(),
+  pickConfigSavePath: vi.fn(),
 }));
 
 const root = document.documentElement;
@@ -21,6 +25,9 @@ beforeEach(() => {
   root.style.removeProperty("--row-h");
   root.style.removeProperty("--cell-size");
   vi.mocked(dialogs.pickCsvFile).mockReset();
+  vi.mocked(dialogs.pickSuiteBinary).mockReset();
+  vi.mocked(dialogs.pickConfigFile).mockReset();
+  vi.mocked(dialogs.pickConfigSavePath).mockReset();
   // jsdom has no layout; the grid's scroller needs a size to draw rows.
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 440 });
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 1200 });
@@ -281,6 +288,172 @@ describe("settings dialog", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
     expect(document.activeElement).toBe(gear);
+  });
+});
+
+/** Puts `processing` into the mock's settings file before the window reads it. */
+async function presetProcessing(processing: Partial<SettingsData["processing"]>) {
+  const s = await mockCall<{ settings: SettingsData }>("settings_get");
+  await mockCall("settings_update", { settings: { ...s.settings, processing: { ...s.settings.processing, ...processing } } });
+}
+
+const lastProcessing = () => lastSent().processing as SettingsData["processing"];
+const configArgs = () => callsOf("processing_check_config").map((c) => c.args as { binary: string; config: string; profile: string | null });
+
+describe("settings: processing", () => {
+  it("binary_check_shows_version_or_too_old", async () => {
+    const { user } = await openSettings();
+    const binary = screen.getByRole("textbox", { name: "TriageSuite binary" });
+    const status = screen.getByRole("status", { name: "Binary check" });
+    expect(callsOf("processing_check_binary")).toHaveLength(0); // nothing configured, nothing checked
+    await user.type(binary, "/tools/TriageSuite");
+    // Typed text is saved and checked once it settles, not per keystroke.
+    await waitFor(() => expect(status).toHaveTextContent("TriageSuite 0.3.0-mock"), { timeout: 3000 });
+    expect(lastProcessing().binary).toBe("/tools/TriageSuite");
+    expect(callsOf("processing_check_binary").map((c) => c.args)).toEqual([{ path: "/tools/TriageSuite" }]);
+
+    // Too old: the backend's copy, shown as it is (through displaySafe), with no version.
+    const tooOld = "TriageSuite at /tools/TriageSuite is too old for this OxideLens; rebuild it";
+    overrideCommand("processing_check_binary", () => ({ ok: false, version: "0.1.0", protocol: 0, message: tooOld + "\u202e" }));
+    await user.click(screen.getByRole("button", { name: "Check TriageSuite binary" }));
+    await waitFor(() => expect(status).toHaveTextContent(tooOld + "\\u{202E}"));
+    expect(status).not.toHaveTextContent("TriageSuite 0.1.0");
+    expect(callsOf("processing_check_binary")).toHaveLength(2);
+
+    // A binary that cannot be asked at all: the command's own refusal.
+    overrideCommand("processing_check_binary", () => {
+      throw { code: "invalid", message: "the TriageSuite binary path is 1 to 4096 characters" };
+    });
+    await user.click(screen.getByRole("button", { name: "Check TriageSuite binary" }));
+    await waitFor(() => expect(status).toHaveTextContent("1 to 4096 characters"));
+  });
+
+  it("config_check_lists_errors_and_warnings_inline", async () => {
+    await presetProcessing({ binary: "/tools/TriageSuite", config: "/mock/triage.toml" });
+    overrideCommand("processing_check_config", (a) => ({
+      config: (a as { config: string }).config, profile: null, profiles: ["quick"], tools: [],
+      findings: [
+        { severity: "error", code: "threads_zero", tool: "hayabusa", key: "threads", message: "threads = 0 is passed through as --threads 0" },
+        { severity: "warning", code: "rules_old", tool: "hayabusa", key: "rules", message: "the rules are 400 days old\u202e" },
+        { severity: "info", code: "tool_version", tool: "takajo", key: null, message: "takajo 2.8.0" },
+        { severity: "unknown", code: "from_the_future", tool: null, key: null, message: "a finding this build does not know" },
+      ],
+    }));
+    await openSettings();
+    const list = await screen.findByRole("list", { name: "Config findings" });
+    const items = await waitFor(() => {
+      const found = within(list).getAllByRole("listitem");
+      expect(found).toHaveLength(4);
+      return found;
+    });
+    expect(items[0]).toHaveTextContent("Error");
+    expect(items[0]).toHaveTextContent("threads = 0 is passed through as --threads 0");
+    expect(items[0]).toHaveTextContent("hayabusa.threads");
+    expect(items[0]).toHaveClass("is-error");
+    expect(items[1]).toHaveTextContent("Warning");
+    expect(items[1]).toHaveTextContent("the rules are 400 days old\\u{202E}");
+    expect(items[1]).toHaveClass("is-warning");
+    expect(items[2]).toHaveClass("is-info");
+    expect(items[3]).toHaveClass("is-unknown");
+    expect(items[3]).not.toHaveTextContent(/Error|Warning/);
+    const status = screen.getByRole("status", { name: "Config check" });
+    expect(status).toHaveTextContent("1 error, 1 warning");
+
+    // A clean config says so, and lists nothing.
+    overrideCommand("processing_check_config", () => ({ config: "/mock/triage.toml", profile: null, profiles: [], findings: [], tools: [] }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Check config" }));
+    await waitFor(() => expect(status).toHaveTextContent("No problems found"));
+    expect(screen.queryByRole("list", { name: "Config findings" })).toBeNull();
+  });
+
+  it("changing_binary_config_or_profile_rechecks", async () => {
+    await presetProcessing({ binary: "/tools/TriageSuite", config: "/mock/triage.toml" });
+    const { user } = await openSettings();
+    await waitFor(() => expect(configArgs()).toEqual([{ binary: "/tools/TriageSuite", config: "/mock/triage.toml", profile: null }]));
+    expect(callsOf("processing_check_binary")).toHaveLength(1);
+
+    // The profile picker offers the TOML's profiles; choosing one saves it and checks the config under it.
+    const profile = screen.getByRole("combobox", { name: "Default profile" });
+    await waitFor(() => expect(within(profile).getByRole("option", { name: "quick" })).toBeInTheDocument());
+    await user.selectOptions(profile, "quick");
+    await waitFor(() => expect(configArgs()).toHaveLength(2));
+    expect(configArgs()[1]).toEqual({ binary: "/tools/TriageSuite", config: "/mock/triage.toml", profile: "quick" });
+    await waitFor(() => expect(lastProcessing().profile).toBe("quick"));
+    expect(callsOf("processing_check_binary")).toHaveLength(1); // the binary did not change
+
+    // A typed config path: one check once it settles, not one per keystroke.
+    const config = screen.getByRole("textbox", { name: "Config (TOML)" });
+    await user.clear(config);
+    await user.type(config, "/cases/acme.toml");
+    await waitFor(() => expect(configArgs()).toHaveLength(3), { timeout: 3000 });
+    expect(configArgs()[2]).toEqual({ binary: "/tools/TriageSuite", config: "/cases/acme.toml", profile: "quick" });
+    expect(lastProcessing().config).toBe("/cases/acme.toml");
+    await new Promise((r) => setTimeout(r, 700));
+    expect(configArgs()).toHaveLength(3);
+
+    // A binary chosen with the picker: the binary is checked, and the config again with it.
+    vi.mocked(dialogs.pickSuiteBinary).mockResolvedValue("/tools/v2/TriageSuite");
+    await user.click(screen.getByRole("button", { name: "Choose TriageSuite binary" }));
+    await waitFor(() => expect(callsOf("processing_check_binary")).toHaveLength(2));
+    expect(callsOf("processing_check_binary")[1].args).toEqual({ path: "/tools/v2/TriageSuite" });
+    await waitFor(() => expect(configArgs()).toHaveLength(4));
+    expect(configArgs()[3].binary).toBe("/tools/v2/TriageSuite");
+    expect(lastProcessing()).toMatchObject({ binary: "/tools/v2/TriageSuite", config: "/cases/acme.toml", profile: "quick" });
+
+    // Emptying the profile goes back to none.
+    await user.selectOptions(profile, "");
+    await waitFor(() => expect(configArgs()).toHaveLength(5));
+    expect(configArgs()[4].profile).toBeNull();
+    await waitFor(() => expect(lastProcessing().profile).toBeNull());
+  });
+
+  it("open_in_editor_calls_processing_open_config", async () => {
+    const { user } = await openSettings();
+    const open = screen.getByRole("button", { name: "Open in editor" });
+    expect(open).toBeDisabled(); // no TOML configured
+    await user.type(screen.getByRole("textbox", { name: "Config (TOML)" }), "/mock/triage.toml");
+    await waitFor(() => expect(open).toBeEnabled(), { timeout: 3000 });
+    await user.click(open);
+    await waitFor(() => expect(callsOf("processing_open")).toHaveLength(1));
+    // The window names what to open, never a path: Rust resolves the configured TOML.
+    expect(callsOf("processing_open")[0].args).toEqual({ kind: "config", id: null });
+
+    overrideCommand("processing_open", () => {
+      throw { code: "not_found", message: "the TOML at /mock/triage.toml is not there" };
+    });
+    await user.click(open);
+    const status = screen.getByRole("status", { name: "Config check" });
+    await waitFor(() => expect(status).toHaveTextContent("the TOML at /mock/triage.toml is not there"));
+  });
+
+  it("create_from_example_refuses_an_existing_file", async () => {
+    const { user } = await openSettings();
+    const create = screen.getByRole("button", { name: "Create from example" });
+    const status = screen.getByRole("status", { name: "Config check" });
+
+    // The mock already holds /mock/triage.toml: refused, and the setting is not changed.
+    vi.mocked(dialogs.pickConfigSavePath).mockResolvedValue("/mock/triage.toml");
+    await user.click(create);
+    await waitFor(() => expect(status).toHaveTextContent("already exists"));
+    expect(callsOf("processing_create_config_from_example").map((c) => c.args)).toEqual([{ path: "/mock/triage.toml" }]);
+    expect(callsOf("settings_update")).toHaveLength(0);
+    expect(screen.getByRole("textbox", { name: "Config (TOML)" })).toHaveValue("");
+
+    // Cancelling the dialog does nothing.
+    vi.mocked(dialogs.pickConfigSavePath).mockResolvedValue(null);
+    await user.click(create);
+    expect(callsOf("processing_create_config_from_example")).toHaveLength(1);
+
+    // A new file: written, made the configured TOML, and checked once a binary is set.
+    vi.mocked(dialogs.pickConfigSavePath).mockResolvedValue("/cases/new-triage.toml");
+    await user.click(create);
+    await waitFor(() => expect(lastProcessing().config).toBe("/cases/new-triage.toml"));
+    expect(screen.getByRole("textbox", { name: "Config (TOML)" })).toHaveValue("/cases/new-triage.toml");
+    expect(status).not.toHaveTextContent("already exists");
+    // ...and a second time it is refused, since it is there now.
+    await user.click(create);
+    await waitFor(() => expect(status).toHaveTextContent("already exists"));
+    expect(lastProcessing().config).toBe("/cases/new-triage.toml");
   });
 });
 

@@ -8,6 +8,7 @@ import type { ActivityRow } from "./contract/generated/ActivityRow";
 import type { CandidateKey } from "./contract/generated/CandidateKey";
 import type { MarkKind } from "./contract/generated/MarkKind";
 import type { ItemOptions } from "./contract/generated/ItemOptions";
+import type { OpenKind } from "./contract/generated/OpenKind";
 import type { CaseChanged } from "./contract/generated/CaseChanged";
 import type { DamagedSettings } from "./contract/generated/DamagedSettings";
 import type { EntryChanges } from "./contract/generated/EntryChanges";
@@ -486,6 +487,18 @@ export const processingCheckConfig = (binary: string, config: string, profile: s
   call<CommandResult["processing_check_config"]>(
     "processing_check_config",
     { binary, config, profile } satisfies Args<"processing_check_config">,
+  );
+/**
+ * Opens the configured TOML (`config`) in the OS editor, or item `id`'s `out/process_logs` (`process_logs`) in the
+ * file manager. The window names what to open, never a path: the backend resolves it and refuses one not on disk.
+ */
+export const processingOpen = (kind: OpenKind, id: number | null) =>
+  call<CommandResult["processing_open"]>("processing_open", { kind, id } satisfies Args<"processing_open">);
+/** Writes the public example TOML to `path`, a new file; refuses (`refused`) a file that is already there. */
+export const processingCreateConfigFromExample = (path: string) =>
+  call<CommandResult["processing_create_config_from_example"]>(
+    "processing_create_config_from_example",
+    { path } satisfies Args<"processing_create_config_from_example">,
   );
 
 // the processing queue (the open case's): every change is announced as `processing-changed`, after which the window

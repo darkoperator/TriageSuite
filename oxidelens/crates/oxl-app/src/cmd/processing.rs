@@ -2,7 +2,10 @@
 //! `capabilities`, the config's `config check`), and the open case's queue
 //! (`processing::manager`): what it holds, adding captures, their options,
 //! the output folder, running, cancelling, retrying and removing, a run's
-//! log, and the quit the window confirmed.
+//! log, and the quit the window confirmed. And the two that reach the
+//! analyst's files: *Open in editor* / *Open process logs*
+//! (`processing_open`, ruling P16) and *Create from example*
+//! (`processing_create_config_from_example`, ruling P15).
 //!
 //! Window only: these are Tauri commands, and the agent bridge serves the
 //! `oxidelens` CLI's commands, none of which reaches processing. An agent
@@ -14,7 +17,28 @@ use crate::processing::queue::{ItemOptions, QueueView};
 use crate::processing::suite::{self, BinaryCheck, ConfigReport, Suite};
 use crate::settings::{MAX_KEY_CHARS, MAX_PATH_CHARS};
 use crate::state::AppState;
-use std::path::Path;
+use serde::{Deserialize, Serialize};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+/// The public `triage.example.toml` at the repository root, as this build
+/// was made with it: what *Create from example* writes (ruling P15).
+pub const EXAMPLE_CONFIG: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../triage.example.toml"
+));
+
+/// What `processing_open` opens (ruling P16): a name, never a path. The
+/// path is the app's own: the configured TOML, or an item's
+/// `out/process_logs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenKind {
+    /// The TOML in the processing settings, in the OS editor for `.toml`.
+    Config,
+    /// Item `id`'s `out/process_logs` folder, in the OS file manager.
+    ProcessLogs,
+}
 
 fn check_text(what: &str, text: &str, max: usize) -> Result<(), CmdError> {
     if text.is_empty() || text.chars().count() > max {
@@ -48,6 +72,131 @@ pub fn processing_check_config(
     }
     suite::check_config(&Suite::new(binary), Path::new(config), profile, &[], &[])
         .map_err(|m| CmdError::new(SUITE_FAILED, m))
+}
+
+/// Whether `path` names a `.toml` file (any case).
+fn is_toml(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("toml"))
+}
+
+/// Where `kind` is, refused unless it is on disk: the configured TOML (a
+/// `.toml` file: it is opened with the OS default for its type), or the open case's item `id`'s `out/process_logs` (a folder).
+pub fn processing_open_path(
+    state: &AppState,
+    kind: OpenKind,
+    id: Option<u32>,
+) -> Result<PathBuf, CmdError> {
+    match kind {
+        OpenKind::Config => {
+            let Some(config) = state.settings.get().processing.config else {
+                return Err(CmdError::invalid("no TOML is configured"));
+            };
+            let path = PathBuf::from(config);
+            // Opened with the OS default for its type: a file of any other
+            // type could be a program, which "open" would run.
+            if !is_toml(&path) {
+                return Err(CmdError::invalid(format!(
+                    "Open in editor opens a .toml file; {} is not one",
+                    path.display()
+                )));
+            }
+            if !path.is_file() {
+                return Err(CmdError::new(
+                    "not_found",
+                    format!("the TOML at {} is not there", path.display()),
+                ));
+            }
+            Ok(path)
+        }
+        OpenKind::ProcessLogs => {
+            state.current()?;
+            let Some(id) = id else {
+                return Err(CmdError::invalid(
+                    "process logs are an item's: name the item",
+                ));
+            };
+            let Some(dir) = state.processing().item_dir(id)? else {
+                return Err(CmdError::new(
+                    "not_found",
+                    format!("item {id} has not run, so it has no process logs"),
+                ));
+            };
+            let path = dir.join("out").join("process_logs");
+            if !path.is_dir() {
+                return Err(CmdError::new(
+                    "not_found",
+                    format!("item {id}'s run wrote no process logs ({})", path.display()),
+                ));
+            }
+            Ok(path)
+        }
+    }
+}
+
+/// Open `kind` with `open` (the OS default for it, in the app): the window
+/// names what to open, and the path is resolved here, never taken from it.
+/// `open`'s failure is `io`.
+pub fn processing_open(
+    state: &AppState,
+    kind: OpenKind,
+    id: Option<u32>,
+    open: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), CmdError> {
+    let path = processing_open_path(state, kind, id)?;
+    open(&path)
+        .map_err(|e| CmdError::new("io", format!("{} could not be opened: {e}", path.display())))
+}
+
+/// Write `EXAMPLE_CONFIG` to `path`, an absolute `.toml` path to a file
+/// that does not exist yet: never over a file (`refused`), and never into a folder
+/// that is not there (`io`). Setting it as the configured TOML is the
+/// window's, through the settings like any other change.
+pub fn processing_create_config_from_example(path: &str) -> Result<(), CmdError> {
+    check_text("config path", path, MAX_PATH_CHARS)?;
+    let target = Path::new(path);
+    if !target.is_absolute() {
+        return Err(CmdError::invalid(
+            "the config path must be an absolute path",
+        ));
+    }
+    if !is_toml(target) {
+        return Err(CmdError::invalid(
+            "the config path must end in .toml, so Open in editor can open it",
+        ));
+    }
+    // create_new: the check that the file is not there and the creation are
+    // one step, so nothing written in between is overwritten.
+    let mut file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(CmdError::new(
+                "refused",
+                format!(
+                    "{} already exists; Create from example does not overwrite a file",
+                    target.display()
+                ),
+            ))
+        }
+        Err(e) => {
+            return Err(CmdError::new(
+                "io",
+                format!("{} could not be created: {e}", target.display()),
+            ))
+        }
+    };
+    file.write_all(EXAMPLE_CONFIG.as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|e| {
+            CmdError::new(
+                "io",
+                format!("{} could not be written: {e}", target.display()),
+            )
+        })
 }
 
 /// The open case's processing queue; empty with no case open.
@@ -132,6 +281,7 @@ pub fn processing_quit_confirmed(state: &AppState) -> Result<(), CmdError> {
 }
 
 pub mod commands {
+    use super::OpenKind;
     use crate::error::CmdError;
     use crate::processing::queue::{ItemOptions, QueueView};
     use crate::processing::suite::{BinaryCheck, ConfigReport};
@@ -150,6 +300,25 @@ pub mod commands {
         profile: Option<String>,
     ) -> Result<ConfigReport, CmdError> {
         super::processing_check_config(&binary, &config, profile.as_deref())
+    }
+
+    /// Opens through `tauri-plugin-opener`'s Rust function, which checks no
+    /// scope: the path is the app's own (`processing_open_path`), and the
+    /// window holds no `opener:*` permission of its own.
+    #[tauri::command(async)]
+    pub fn processing_open(
+        state: State<'_, AppState>,
+        kind: OpenKind,
+        id: Option<u32>,
+    ) -> Result<(), CmdError> {
+        super::processing_open(&state, kind, id, |path| {
+            tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())
+        })
+    }
+
+    #[tauri::command(async)]
+    pub fn processing_create_config_from_example(path: String) -> Result<(), CmdError> {
+        super::processing_create_config_from_example(&path)
     }
 
     #[tauri::command(async)]

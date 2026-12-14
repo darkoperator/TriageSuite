@@ -543,6 +543,18 @@ impl ProcessingManager {
         }
     }
 
+    /// Item `id`'s folder (`None` before its first run made one);
+    /// `not_found` for an item not in the queue.
+    pub(crate) fn item_dir(&self, id: u32) -> Result<Option<PathBuf>, CmdError> {
+        let inner = lock(&self.shared.inner);
+        inner
+            .items
+            .iter()
+            .find(|i| i.id == id)
+            .map(|i| i.item_dir.clone())
+            .ok_or_else(|| not_found(id))
+    }
+
     /// The last `LOG_TAIL_BYTES` of item `id`'s `run.log`; empty before it
     /// has one.
     pub(crate) fn log_tail(&self, id: u32) -> Result<String, CmdError> {

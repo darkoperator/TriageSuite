@@ -161,6 +161,10 @@ const OTHER_NON_READS: &[&str] = &[
     // The processing checks run the TriageSuite binary and touch no case.
     "processing_check_binary",
     "processing_check_config",
+    // Opening the TOML or process logs, and writing the example TOML, touch
+    // the analyst's files, never the case (processing_open.rs).
+    "processing_open",
+    "processing_create_config_from_example",
     // The processing queue: its import is a `load_run` job, pinned with its
     // `case-changed` in processing_queue.rs; nothing else writes the case.
     "processing_state",

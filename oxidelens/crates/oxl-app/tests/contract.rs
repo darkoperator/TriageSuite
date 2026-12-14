@@ -207,6 +207,7 @@ fn sample(cmd: &str, arg: &str, dir: &Path) -> Value {
     match arg {
         "kind" if cmd == "review_queue" => json!("proposal"),
         "kind" if cmd == "mark_set" => json!("suspicious"),
+        "kind" if cmd == "processing_open" => json!("config"),
         "agent" => json!("claude"),
         "item" => json!({ "kind": "entry", "id": "E-1" }),
         "editedAfter" => json!(r#"{"title":"sample"}"#),
@@ -229,6 +230,9 @@ fn sample(cmd: &str, arg: &str, dir: &Path) -> Value {
         "targetKind" | "targetId" => Value::Null,
         "queryId" => json!("contract-q"),
         "slot" => json!("contract"),
+        "path" if cmd == "processing_create_config_from_example" => {
+            json!(dir.join("from-example.toml"))
+        }
         "path" => json!(dir.join("sample.duckdb")),
         "name" => json!("sample"),
         "options" => json!({}),

@@ -26,6 +26,7 @@ triage-core = { workspace = true, features = ["zones"] }
 duckdb.workspace = true
 tauri.workspace = true
 tauri-plugin-dialog.workspace = true
+tauri-plugin-opener.workspace = true
 tauri-plugin-mcp-bridge.workspace = true
 serde.workspace = true
 serde_json.workspace = true

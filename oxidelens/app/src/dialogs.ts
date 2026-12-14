@@ -82,3 +82,23 @@ export async function pickRecordExportPath(kind: RecordExport, caseName: string)
   if (__OXL_MOCK__) return `/mock/${name}`;
   return save({ title: f.title, filters: [f.filter, { name: "All files", extensions: ["*"] }], defaultPath: name });
 }
+
+const TOML_FILTER = [{ name: "TOML", extensions: ["toml"] }, { name: "All files", extensions: ["*"] }];
+
+/** The TriageSuite binary to process captures with. */
+export async function pickSuiteBinary(): Promise<string | null> {
+  if (__OXL_MOCK__) return "/mock/TriageSuite";
+  return single(await open({ title: "TriageSuite binary", multiple: false, directory: false }));
+}
+
+/** An existing TriageSuite config (TOML). */
+export async function pickConfigFile(): Promise<string | null> {
+  if (__OXL_MOCK__) return "/mock/triage.toml";
+  return single(await open({ title: "TriageSuite config", multiple: false, directory: false, filters: TOML_FILTER }));
+}
+
+/** Where *Create from example* writes a new TOML (a save dialog); `null` when the analyst cancels. */
+export async function pickConfigSavePath(): Promise<string | null> {
+  if (__OXL_MOCK__) return "/mock/new-triage.toml";
+  return save({ title: "Create config from example", filters: TOML_FILTER, defaultPath: "triage.toml" });
+}

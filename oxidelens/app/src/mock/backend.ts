@@ -53,6 +53,7 @@ import type { MarkState } from "../contract/generated/MarkState";
 import type { MergedView } from "../contract/generated/MergedView";
 import type { NotebookQuery } from "../contract/generated/NotebookQuery";
 import type { QueueView } from "../contract/generated/QueueView";
+import type { ConfigReport } from "../contract/generated/ConfigReport";
 import type { RelationInfo } from "../contract/generated/RelationInfo";
 import type { RelationMarks } from "../contract/generated/RelationMarks";
 import type { SavedView } from "../contract/generated/SavedView";
@@ -209,6 +210,9 @@ function defaultSettings(): Settings {
 }
 
 let settings = defaultSettings();
+/** The files the mock's processing commands see on disk: the example TOML, and every one *Create from example* wrote. */
+const MOCK_FILES = ["/mock/triage.toml"];
+const mockFiles = new Set(MOCK_FILES);
 let current: MockCase | null = null;
 let generation = 0;
 let writing = false;
@@ -220,6 +224,8 @@ const listeners = new Map<AppEvent, Set<(payload: never) => void>>();
 /** Back to a fresh app with no case open: tests call it before each test. */
 export function resetMock(): void {
   settings = defaultSettings();
+  mockFiles.clear();
+  for (const f of MOCK_FILES) mockFiles.add(f);
   current = null;
   generation = 0;
   writing = false;
@@ -1539,8 +1545,12 @@ const handlers: Handlers = {
     // The same refusal as the backend's `Settings::check`.
     if (a.settings.analyst !== null && !/^[A-Za-z0-9._-]{1,64}$/.test(a.settings.analyst))
       fail("invalid", "an analyst name is 1 to 64 characters of A-Z a-z 0-9 . _ -");
-    // As the backend: the recent list is its own, so the one sent is ignored.
-    settings = { ...a.settings, recent: settings.recent };
+    // As the backend: the recent list and the output folders are its own, so the ones sent are ignored.
+    settings = {
+      ...a.settings,
+      recent: settings.recent,
+      processing: { ...a.settings.processing, output_by_case: settings.processing.output_by_case },
+    };
     return { settings, damaged: null, actor: analyst() };
   },
   recent_clear: () => {
@@ -1552,15 +1562,46 @@ const handlers: Handlers = {
     return { settings, damaged: null, actor: analyst() };
   },
 
-  // processing checks (the mock has no suite: a current binary, and a clean config)
+  // processing checks (the mock has no suite: a current binary unless its path names an old one, and a config with
+  // two profiles whose only finding is a profile it does not have)
   processing_check_binary: (a) => {
     if (a.path === "") fail("invalid", "the TriageSuite binary path is 1 to 4096 characters");
+    if (/old/i.test(a.path))
+      return { ok: false, version: "0.1.0", protocol: 0, message: `TriageSuite at ${a.path} is too old for this OxideLens; rebuild it` };
     return { ok: true, version: "0.3.0-mock", protocol: 1, message: null };
   },
   processing_check_config: (a) => {
     if (a.binary === "") fail("invalid", "the TriageSuite binary path is 1 to 4096 characters");
     if (a.config === "") fail("invalid", "the config path is 1 to 4096 characters");
-    return { config: a.config, profile: a.profile ?? null, profiles: [], findings: [], tools: [] };
+    const profiles = ["full", "quick"];
+    const profile = a.profile ?? null;
+    const findings: ConfigReport["findings"] =
+      profile !== null && !profiles.includes(profile)
+        ? [{ severity: "error", code: "unknown_profile", tool: null, key: "profile", message: `the config has no profile ${profile}` }]
+        : [];
+    return { config: a.config, profile, profiles, findings, tools: [] };
+  },
+  // The mock opens nothing; it refuses the config the backend would.
+  processing_open: (a) => {
+    if (a.kind === "config") {
+      const config = settings.processing.config;
+      if (config === null) return fail("invalid", "no TOML is configured");
+      if (!/\.toml$/i.test(config)) return fail("invalid", `Open in editor opens a .toml file; ${config} is not one`);
+      if (!mockFiles.has(config)) return fail("not_found", `the TOML at ${config} is not there`);
+      return null;
+    }
+    if (!current) return fail("no_case", "no case is open");
+    if (a.id === undefined || a.id === null) return fail("invalid", "process logs are an item's: name the item");
+    // Like the other item commands here, a no-op over the mock's empty queue (the Processing tab's mock replaces it).
+    return null;
+  },
+  processing_create_config_from_example: (a) => {
+    if (a.path === "") fail("invalid", "the config path is 1 to 4096 characters");
+    if (!/^(\/|[A-Za-z]:[\\/]|\\\\)/.test(a.path)) fail("invalid", "the config path must be an absolute path");
+    if (!/\.toml$/i.test(a.path)) fail("invalid", "the config path must end in .toml, so Open in editor can open it");
+    if (mockFiles.has(a.path)) fail("refused", `${a.path} already exists; Create from example does not overwrite a file`);
+    mockFiles.add(a.path);
+    return null;
   },
 
   // the processing queue: the mock runs no TriageSuite, so its queue stays empty and every item

@@ -1,5 +1,6 @@
 // The settings dialog, opened from the top bar's gear: theme, cell font size, analyst name (and the actor label the
-// app records changes under), the histogram switch and *Forget recent cases*. Every write goes through the shell's one
+// app records changes under), the histogram switch, *Forget recent cases*, and the Processing section
+// (`ProcessingSettings`: the TriageSuite binary, the config and the default profile). Every write goes through the shell's one
 // settings queue: `update` for plain changes, `save` for the analyst name, whose refusal it shows beside the field.
 // The recent cases are the exception: the list is the backend's, and *Forget recent cases* asks it (`recent_clear`).
 import { useRef, useState, type KeyboardEvent } from "react";
@@ -8,6 +9,7 @@ import type { Settings as SettingsData } from "../contract/generated/Settings";
 import type { SettingsReply } from "../contract/generated/SettingsReply";
 import { trapTab, useDialogFocus } from "../grid/dialogFocus";
 import { displaySafe } from "../text";
+import ProcessingSettings from "./ProcessingSettings";
 import "./settings.css";
 
 export const FONT_SIZE_CHOICES = [10, 11, 12, 13, 14, 15, 16];
@@ -112,6 +114,8 @@ export default function Settings({
         <div className="settings-row">
           <button type="button" disabled={settings.recent.length === 0} onClick={onForgetRecent}>Forget recent cases</button>
         </div>
+
+        <ProcessingSettings processing={settings.processing} update={update} />
 
         <div className="settings-buttons">
           <button type="button" onClick={onClose}>Close</button>

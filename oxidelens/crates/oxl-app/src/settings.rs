@@ -417,18 +417,23 @@ impl SettingsStore {
         self.commit(true, |s| *s = settings.clone())
     }
 
-    /// `save`, but with the stored `recent` list in place of the one in
-    /// `settings`: the recent cases are the backend's (a case opened adds
-    /// one, `recent_clear` empties them), so a whole-settings save from the
-    /// window that was in flight when a case opened cannot put back an older
-    /// list. The stored list is read under the same lock the save holds.
+    /// `save`, but with the stored `recent` list and output folders
+    /// (`processing.output_by_case`) in place of the ones in `settings`:
+    /// both are the backend's (a case opened adds a recent one,
+    /// `recent_clear` empties them, `processing_set_output` sets a folder),
+    /// so a whole-settings save from the window, made from settings it read
+    /// before, cannot put back an older list or map. The stored ones are
+    /// read under the same lock the save holds.
     pub fn save_keeping_recent(&self, settings: &Settings) -> Result<Settings, CmdError> {
         self.commit(true, |s| {
             let recent = std::mem::take(&mut s.recent);
-            *s = Settings {
+            let output_by_case = std::mem::take(&mut s.processing.output_by_case);
+            let mut next = Settings {
                 recent,
                 ..settings.clone()
             };
+            next.processing.output_by_case = output_by_case;
+            *s = next;
         })
     }
 
@@ -853,6 +858,41 @@ mod tests {
         assert_eq!(store.damaged(), None);
         let (again, _) = SettingsStore::load(d.path());
         assert_eq!(again.get(), saved);
+    }
+
+    /// The output folders are the backend's too (`processing_set_output`
+    /// writes them): a whole-settings save from the window, made from
+    /// settings it read before a folder was set, keeps the stored map. Turns
+    /// red if a theme change after *Set output folder* forgets the folder.
+    #[test]
+    fn whole_settings_saves_keep_the_backends_output_folders() {
+        let store = SettingsStore::in_memory();
+        let window = store.get();
+        let case = "0123456789abcdef0123456789abcdef".to_string();
+        store
+            .update(|s| {
+                s.processing
+                    .output_by_case
+                    .insert(case.clone(), "C:\\processed".into());
+            })
+            .unwrap();
+        let mut change = window.clone();
+        change.theme = Theme::Light;
+        change.processing.binary = Some("C:\\tools\\TriageSuite.exe".into());
+        let saved = store.save_keeping_recent(&change).unwrap();
+        assert_eq!(saved.theme, Theme::Light);
+        assert_eq!(
+            saved.processing.binary.as_deref(),
+            Some("C:\\tools\\TriageSuite.exe")
+        );
+        assert_eq!(
+            saved
+                .processing
+                .output_by_case
+                .get(&case)
+                .map(String::as_str),
+            Some("C:\\processed")
+        );
     }
 
     #[test]

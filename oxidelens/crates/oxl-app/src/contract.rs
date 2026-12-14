@@ -29,6 +29,7 @@
 use crate::activity::ActivityRow;
 use crate::bridge::BridgeStatus;
 use crate::cmd::case::CaseSummary;
+use crate::cmd::processing::OpenKind;
 use crate::cmd::record::{CaseRecord, EntryChanges, RecordQuery, RecordSpec};
 use crate::cmd::sql::SchemaListing;
 use crate::error::CmdError;
@@ -160,6 +161,8 @@ pub const COMMANDS: &[&str] = &[
     "recent_remove",
     "processing_check_binary",
     "processing_check_config",
+    "processing_open",
+    "processing_create_config_from_example",
     "processing_state",
     "processing_add",
     "processing_set_options",
@@ -609,6 +612,8 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
                 profile: Option<String>,
             ) -> ConfigReport
         ),
+        cmd!(c, processing_open(kind: OpenKind, id: Option<u32>) -> ()),
+        cmd!(c, processing_create_config_from_example(path: String) -> ()),
         cmd!(c, processing_state() -> QueueView),
         cmd!(c, processing_add(paths: Vec<String>) -> QueueView),
         cmd!(
