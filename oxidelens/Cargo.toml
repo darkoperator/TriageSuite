@@ -59,6 +59,12 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 assert_cmd = "2"
 predicates = "3"
 tempfile = "3"
+# The processing runner starts TriageSuite in its own process group (unix) or
+# job object (Windows), so a cancel or a dropped run takes the whole tree.
+command-group = "5"
+# Tests only: a runner test checks through the process table that a dropped
+# run's grandchild is gone. The suite's own pin, process listing only.
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 # Search-box regexes are checked with it before DuckDB (RE2) runs them.
 regex = "1"
 # The untrusted-data boundary must be unpredictable to whoever wrote the

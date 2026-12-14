@@ -80,11 +80,36 @@ impl Suite {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            /// `CREATE_NO_WINDOW` (winbase.h): the child gets no console.
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
         cmd
+    }
+}
+
+/// `CREATE_NO_WINDOW` (winbase.h): the child gets no console.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Start `cmd` as the first process of its own job object (Windows) or
+/// process group (unix), so `GroupChild::kill` takes everything it started
+/// too. On Windows the job is kill-on-close (`kill_on_drop`): when the
+/// `GroupChild` is dropped, or this process ends, whatever is left in the
+/// job is killed. `group_spawn()` alone does not set that. The group
+/// builder sets the creation flags itself, replacing any set on `cmd`, so
+/// `CREATE_NO_WINDOW` is given to it again here. On unix nothing is killed
+/// on drop; the runner does that (`runner::RunHandle`).
+pub fn spawn_group(cmd: &mut Command) -> std::io::Result<command_group::GroupChild> {
+    use command_group::CommandGroup;
+    #[cfg(windows)]
+    {
+        cmd.group()
+            .kill_on_drop(true)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+    }
+    #[cfg(not(windows))]
+    {
+        cmd.group_spawn()
     }
 }
 
@@ -189,15 +214,19 @@ pub fn too_old(path: &Path) -> String {
 
 /// Run `cmd` to its end within `timeout`, its stdin closed and its output
 /// collected up to `MAX_OUTPUT_BYTES` each. A child still running at the
-/// deadline is killed. The error is a phrase that follows the binary's
-/// name ("did not answer within 10 s").
+/// deadline is killed, with whatever it started (`spawn_group`). The error
+/// is a phrase that follows the binary's name ("did not answer within
+/// 10 s").
 pub fn output_within(mut cmd: Command, timeout: Duration) -> Result<Output, String> {
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("could not be started: {e}"))?;
+    // In its own job or group: a check killed at its deadline takes what it
+    // started with it, so no grandchild keeps the pipes (and the threads
+    // reading them) alive.
+    let mut child = spawn_group(
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .map_err(|e| format!("could not be started: {e}"))?;
     // Each pipe is read on its own thread, so a child filling one while we
     // wait on the other cannot stall, and a pipe a grandchild still holds
     // open cannot hold the answer past `PIPE_GRACE`.
@@ -206,6 +235,7 @@ pub fn output_within(mut cmd: Command, timeout: Duration) -> Result<Output, Stri
         (
             0,
             child
+                .inner()
                 .stdout
                 .take()
                 .map(|p| Box::new(p) as Box<dyn Read + Send>),
@@ -213,6 +243,7 @@ pub fn output_within(mut cmd: Command, timeout: Duration) -> Result<Output, Stri
         (
             1,
             child
+                .inner()
                 .stderr
                 .take()
                 .map(|p| Box::new(p) as Box<dyn Read + Send>),

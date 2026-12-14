@@ -31,7 +31,13 @@ fn build() -> PathBuf {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let out = Command::new(cargo)
-        .args(["build", "--message-format=json", "--bin", "oxl-fake-suite"])
+        .args([
+            "build",
+            "--quiet",
+            "--message-format=json",
+            "--bin",
+            "oxl-fake-suite",
+        ])
         .arg("--manifest-path")
         .arg(&manifest)
         .env_remove("CARGO_BUILD_TARGET")

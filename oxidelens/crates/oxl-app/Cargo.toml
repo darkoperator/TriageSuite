@@ -31,6 +31,8 @@ serde.workspace = true
 serde_json.workspace = true
 # The stamp a damaged settings file is set aside under.
 chrono.workspace = true
+# A run's job object (Windows) or process group (unix), killed as one.
+command-group.workspace = true
 
 [dev-dependencies]
 oxl-fixtures.workspace = true
@@ -41,6 +43,8 @@ oxl-fake-suite.workspace = true
 # the inputs that break arithmetic.
 triage-testkit.workspace = true
 tempfile.workspace = true
+# Whether a dropped run's grandchild is still alive (`processing_runner`).
+sysinfo.workspace = true
 # The mock runtime, so a test can call every command through Tauri's own IPC
 # with the argument names the TypeScript contract gives.
 tauri = { workspace = true, features = ["test"] }
