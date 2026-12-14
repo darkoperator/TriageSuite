@@ -202,6 +202,24 @@ fn unmapped_drive() -> String {
         .expect("a free drive letter")
 }
 
+/// The output folder is stored in its normal form: on Windows a typed `/`
+/// becomes `\` and `..` is resolved, so the run folders shown under it have
+/// one kind of separator. Turns red if the folder is stored as typed again.
+#[test]
+fn the_output_folder_is_stored_normalised() {
+    let b = bench(false);
+    let typed = format!("{}/sub/../runs", b.out.display());
+    let view = processing_set_output(&b.state, &typed).unwrap();
+    let stored = view.output_parent.unwrap();
+    #[cfg(windows)]
+    {
+        assert!(!stored.contains('/'), "{stored}");
+        assert_eq!(stored, b.out.join("runs").display().to_string());
+    }
+    #[cfg(not(windows))]
+    assert_eq!(stored, typed, "unix keeps `..`: absolute() reads nothing");
+}
+
 /// Review focus 4: an output folder on a drive that is not there (a folder
 /// under `/proc`, where nothing can be made, on unix) blocks the item in
 /// preflight with a plain reason, and no run is started. Turns red if

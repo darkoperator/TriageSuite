@@ -231,11 +231,20 @@ pub fn processing_set_output(state: &AppState, parent: &str) -> Result<QueueView
             "the output folder must be an absolute path",
         ));
     }
+    // Stored in its normal form: on Windows `std::path::absolute` turns `/`
+    // into `\` and resolves `..`, so the folders shown under it have one
+    // kind of separator and preflight's inside-the-capture check sees a
+    // clean path. It reads nothing on disk.
+    let parent = std::path::absolute(parent)
+        .map_err(|e| CmdError::invalid(format!("the output folder path: {e}")))?
+        .to_string_lossy()
+        .into_owned();
+    check_text("output folder path", &parent, MAX_PATH_CHARS)?;
     let open = state.current()?;
     state.settings.update(|s| {
         s.processing
             .output_by_case
-            .insert(open.case_id.clone(), parent.to_string());
+            .insert(open.case_id.clone(), parent);
     })?;
     state.processing().touch();
     Ok(manager::queue_view(state))
