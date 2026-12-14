@@ -9,6 +9,7 @@ pub mod execute;
 pub mod external;
 pub mod input;
 pub mod manifest;
+pub mod progress_json;
 pub mod progress_ui;
 pub mod protocol;
 pub mod registry;

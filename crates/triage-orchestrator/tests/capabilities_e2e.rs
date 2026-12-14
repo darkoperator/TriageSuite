@@ -36,8 +36,10 @@ fn capabilities_json_lists_protocol_and_flags() {
         strings("validate_flags").iter().any(|f| f == "json"),
         "got {caps}"
     );
-    // Lists only what exists: the run flags arrive with their own tasks.
-    assert!(strings("run_flags").is_empty(), "got {caps}");
+    assert!(
+        strings("run_flags").iter().any(|f| f == "progress-json"),
+        "run --progress-json must be advertised: {caps}"
+    );
 }
 
 /// Without `--json` the same facts print as `key: value` lines.

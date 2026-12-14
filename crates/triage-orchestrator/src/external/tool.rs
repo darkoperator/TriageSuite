@@ -143,9 +143,9 @@ pub trait ExternalTool: Sync {
         None
     }
 
-    /// Slots this tool's `plan()` may publish. Declarative, and consulted only by
-    /// the registry's ordering test — `plan()` remains the source of truth at
-    /// runtime.
+    /// Slots this tool's `plan()` may publish. Declarative: the registry's
+    /// ordering test and `config check` read it, while `plan()` remains what a
+    /// run actually publishes.
     fn publishable_slots(&self) -> &'static [&'static str] {
         &[]
     }

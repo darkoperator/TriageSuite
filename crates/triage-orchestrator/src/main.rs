@@ -10,6 +10,7 @@ use triage_orchestrator::external::{self, ExternalConfig, ResolvedConfig};
 use triage_orchestrator::file_name_lossy;
 use triage_orchestrator::input::{self, PrepareOptions, EXTRACTED_DIR};
 use triage_orchestrator::manifest::{self, HostEntry, Manifest};
+use triage_orchestrator::progress_json::{self, Event, HostStatus, ProgressJson};
 use triage_orchestrator::progress_ui::{self, ProgressUi};
 use triage_orchestrator::protocol;
 use triage_orchestrator::registry::{self, ToolEntry, ToolOptions};
@@ -173,6 +174,11 @@ struct RunArgs {
     /// above; `--end` before `--start` is a usage error (exit 2).
     #[arg(long)]
     end: Option<String>,
+    /// Write run, host and tool progress events to this file, one JSON
+    /// object per line (see docs/tools/TriageSuite.md, "run --progress-json").
+    /// The file must not exist yet.
+    #[arg(long, value_name = "PATH")]
+    progress_json: Option<PathBuf>,
 }
 
 /// Parse `--start`/`--end` as ISO 8601 UTC and reject `end < start`.
@@ -374,6 +380,7 @@ struct RunContext<'a> {
     jobs: usize,
     heavy_jobs: usize,
     ui: ProgressUi,
+    progress: Option<ProgressJson>,
 }
 
 /// Run-wide artifact counts that decide the final exit status.
@@ -470,6 +477,24 @@ fn run(args: RunArgs) -> RunExit {
     } else {
         (args.csv, args.json)
     };
+    // The cheap validation is done, so a usage error has already exited
+    // without a stream. From here on every return path ends the stream with
+    // `run_finished`.
+    let progress = args.progress_json.as_deref().map(|path| {
+        ProgressJson::create(path).unwrap_or_else(|e| {
+            die(
+                format!("cannot create progress stream {}: {e}", path.display()),
+                RunExit::OutputFailure,
+            )
+        })
+    });
+    progress_json::emit(progress.as_ref(), || Event::RunStarted {
+        inputs: vec![progress_json::path_text(&args.capture)],
+        out: progress_json::path_text(&args.out),
+        layout: clap::ValueEnum::to_possible_value(&args.layout)
+            .map(|v| v.get_name().to_string())
+            .unwrap_or_default(),
+    });
     let run_id = manifest::run_id();
     let started = manifest::now_iso();
     let ctx = RunContext {
@@ -491,15 +516,19 @@ fn run(args: RunArgs) -> RunExit {
         jobs,
         heavy_jobs: args.heavy_jobs,
         ui: ProgressUi::new(args.no_progress),
+        progress,
     };
 
     let prep_opts = PrepareOptions {
         reuse_existing: !args.overwrite,
+        progress: ctx.progress.clone(),
         ..Default::default()
     };
     let prepared = match input::prepare(&args.capture, &args.out, &prep_opts, &ctx.ui) {
         Ok(prepared) => prepared,
-        Err(rejection) => return reject_input(&args, run_id, started, rejection),
+        Err(rejection) => {
+            return reject_input(&args, run_id, started, rejection, ctx.progress.as_ref())
+        }
     };
 
     // Pre-flight gate: catch a collection missing whole artifact classes (or
@@ -521,7 +550,7 @@ fn run(args: RunArgs) -> RunExit {
     let (hosts, tool_outputs): (Vec<HostEntry>, Vec<HostOutputs>) = to_run
         .iter()
         .map(|host| {
-            let run = run_host(&ctx, host, &mut totals);
+            let run = run_host(&ctx, host, prepared.capture_type, &mut totals);
             (run.entry, run.outputs)
         })
         .unzip();
@@ -550,17 +579,35 @@ fn run(args: RunArgs) -> RunExit {
         ),
         hosts,
     };
-    if let Err(e) = manifest::write(&manifest, &args.out) {
+    let manifest_path = write_manifest(&manifest, &args.out, ctx.progress.as_ref());
+    // Best-effort and deliberately after the manifest: this is derived
+    // convenience data, not evidence, and a failure here must not change the
+    // run's exit status or touch run_manifest.json.
+    emit_duckdb_views(&args.out, &manifest.run_id, &manifest.hosts, &tool_outputs);
+    run_finished(ctx.progress.as_ref(), exit, Some(&manifest_path));
+    exit
+}
+
+/// Write the run manifest and return the path of its immutable
+/// `run_manifest_<run_id>.json` copy. A failed write is fatal (exit 4) and
+/// ends the progress stream first, with no manifest to name.
+fn write_manifest(manifest: &Manifest, out: &Path, progress: Option<&ProgressJson>) -> PathBuf {
+    if let Err(e) = manifest::write(manifest, out) {
+        run_finished(progress, RunExit::OutputFailure, None);
         die(
             format!("cannot write manifest: {e}"),
             RunExit::OutputFailure,
         );
     }
-    // Best-effort and deliberately after the manifest: this is derived
-    // convenience data, not evidence, and a failure here must not change the
-    // run's exit status or touch run_manifest.json.
-    emit_duckdb_views(&args.out, &manifest.run_id, &manifest.hosts, &tool_outputs);
-    exit
+    out.join(format!("run_manifest_{}.json", manifest.run_id))
+}
+
+/// The stream's last event.
+fn run_finished(progress: Option<&ProgressJson>, exit: RunExit, manifest: Option<&Path>) {
+    progress_json::emit(progress, || Event::RunFinished {
+        exit_code: exit.code(),
+        manifest: manifest.map(progress_json::path_text),
+    });
 }
 
 /// Build and write the DuckDB view layer. Never fails the run.
@@ -613,6 +660,7 @@ fn reject_input(
     run_id: String,
     started: String,
     rejection: input::PrepareRejection,
+    progress: Option<&ProgressJson>,
 ) -> RunExit {
     eprintln!("Error: {}", rejection.reason);
     let mut skipped = rejection.skipped;
@@ -659,16 +707,12 @@ fn reject_input(
         ),
         hosts: Vec::new(),
     };
-    if let Err(e) = manifest::write(&manifest, &args.out) {
-        die(
-            format!("cannot write manifest: {e}"),
-            RunExit::OutputFailure,
-        );
-    }
+    let manifest_path = write_manifest(&manifest, &args.out, progress);
     // Same reasoning as the success path, and the reason this call exists at
     // all: a refused input over a reused `--out` must not leave the previous
     // run's views standing as though they described this one.
     emit_duckdb_views(&args.out, &manifest.run_id, &manifest.hosts, &[]);
+    run_finished(progress, exit, Some(&manifest_path));
     exit
 }
 
@@ -721,8 +765,18 @@ struct HostRun {
     outputs: HostOutputs,
 }
 
-fn run_host(ctx: &RunContext, host: &HostCapture, totals: &mut Totals) -> HostRun {
+fn run_host(
+    ctx: &RunContext,
+    host: &HostCapture,
+    capture_type: CaptureType,
+    totals: &mut Totals,
+) -> HostRun {
     ctx.ui.host_header(&host.host, &host.os);
+    let progress = ctx.progress.as_ref();
+    progress_json::emit(progress, || Event::HostStarted {
+        host: host.host.clone(),
+        capture_type,
+    });
     // Failures in this collection's output-compat writes, collected for its
     // manifest entry by `output_failed` below.
     let mut output_errors: Vec<String> = Vec::new();
@@ -751,6 +805,7 @@ fn run_host(ctx: &RunContext, host: &HostCapture, totals: &mut Totals) -> HostRu
         ctx.jobs,
         ctx.heavy_jobs,
         Some(&ctx.ui),
+        progress,
     );
     for r in &results {
         totals.absorb(r);
@@ -773,6 +828,7 @@ fn run_host(ctx: &RunContext, host: &HostCapture, totals: &mut Totals) -> HostRu
         ctx.out,
         collection_dir.as_deref(),
         ctx.out_opts.overwrite,
+        progress,
     );
     for report in &external_tools {
         ctx.ui.external_tool_finished(report);
@@ -875,6 +931,18 @@ fn run_host(ctx: &RunContext, host: &HostCapture, totals: &mut Totals) -> HostRu
             }
         }
     }
+
+    // The host's run directory: its Velo collection directory, or the
+    // native per-host root `<out>/<output_id>`.
+    progress_json::emit(progress, || Event::HostFinished {
+        host: host.host.clone(),
+        status: HostStatus::of_results(&results, !output_errors.is_empty()),
+        run_dir: progress_json::path_text(
+            &collection_dir
+                .clone()
+                .unwrap_or_else(|| ctx.out.join(&host.output_id)),
+        ),
+    });
 
     // Taken before `results` is consumed by the manifest entry below. Every
     // tool is carried, including those that published nothing: `build` is

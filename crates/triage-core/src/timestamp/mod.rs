@@ -162,6 +162,13 @@ pub fn dt_to_iso8601(dt: DateTime<Utc>) -> String {
     WinTimestamp::from_unix_nanos(dt.timestamp(), dt.timestamp_subsec_nanos()).to_string()
 }
 
+/// The clock, now, in the suite's standard rendering (`dt_to_iso8601`).
+/// For machine-readable event times; the run manifest keeps its own
+/// `manifest::now_iso`.
+pub fn now_utc_iso8601() -> String {
+    dt_to_iso8601(Utc::now())
+}
+
 /// A `SystemTime` (a file's mtime, the clock) as a UTC instant. `None` when it
 /// falls outside the range `WinTimestamp::from_unix_nanos` accepts (before
 /// 1601-01-01 or after 9999-12-31), never a panic: chrono's own
@@ -295,6 +302,26 @@ mod tests {
         } else {
             std::time::UNIX_EPOCH.checked_sub(magnitude)
         }
+    }
+
+    /// The clock in the suite's rendering, bracketed by two readings of the
+    /// same clock so the assertion cannot race a second boundary.
+    #[test]
+    fn now_utc_iso8601_is_the_suite_rendering_of_the_clock() {
+        let before = chrono::Utc::now();
+        let now = now_utc_iso8601();
+        let after = chrono::Utc::now();
+        assert_eq!(now.len(), 28, "{now}");
+        assert!(now.ends_with('Z'), "{now}");
+        assert_eq!(&now[19..20], ".", "{now}");
+        let parsed = chrono::DateTime::parse_from_rfc3339(&now)
+            .unwrap_or_else(|e| panic!("{now}: {e}"))
+            .with_timezone(&chrono::Utc);
+        assert!(
+            before - chrono::Duration::microseconds(1) <= parsed,
+            "{now}"
+        );
+        assert!(parsed <= after, "{now}");
     }
 
     #[test]

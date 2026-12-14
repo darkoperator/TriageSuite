@@ -701,6 +701,12 @@ impl Drop for HeavySlot<'_> {
 /// sharing one constructed on the caller's thread. `host`, `index`, and `out`
 /// are plain `&` data (no interior `dyn Tool`), so they are `Send + Sync` and
 /// can be shared across the scoped threads directly.
+///
+/// `progress` is the `--progress-json` stream: `tool_started` once a tool
+/// holds its heavy slot (when it needs one) and is about to parse, and
+/// `tool_finished` for every key, with `duration_ms` measured from that
+/// start. `ProgressJson` is `Send + Sync`, so it crosses the spawn boundary
+/// like the other `&` arguments.
 // The parameter list is deliberately plain `&` data with no `dyn Tool` in it:
 // that is what makes every argument Send + Sync and lets the scoped worker
 // threads share them, as the doc comment above explains. Boxing them into a
@@ -715,6 +721,7 @@ pub fn run_tools_bounded(
     jobs: usize,
     heavy_jobs: usize,
     ui: Option<&crate::progress_ui::ProgressUi>,
+    progress: Option<&crate::progress_json::ProgressJson>,
 ) -> Vec<ToolRunResult> {
     let total = keys.len();
     let next = AtomicUsize::new(0);
@@ -732,6 +739,7 @@ pub fn run_tools_bounded(
                     break;
                 }
                 let t0 = Instant::now();
+                let mut started = t0;
                 let result = match crate::registry::tool_for_key_with(&keys[i], out.tools) {
                     Some(entry) => {
                         if let Some(u) = ui {
@@ -739,6 +747,13 @@ pub fn run_tools_bounded(
                         }
                         let _slot = (entry.tool.resource_class() == ResourceClass::Heavy)
                             .then(|| heavy.acquire());
+                        started = Instant::now();
+                        crate::progress_json::emit(progress, || {
+                            crate::progress_json::Event::ToolStarted {
+                                host: host.host.clone(),
+                                tool: keys[i].clone(),
+                            }
+                        });
                         run_tool_on_host_guarded(&entry, host, index, out)
                     }
                     None => ToolRunResult::fatal(
@@ -751,6 +766,13 @@ pub fn run_tools_bounded(
                 if let Some(u) = ui {
                     u.tool_finished(n, total, &result, t0.elapsed());
                 }
+                crate::progress_json::emit(progress, || {
+                    crate::progress_json::Event::in_process_tool_finished(
+                        &host.host,
+                        &result,
+                        started.elapsed(),
+                    )
+                });
                 *slots[i].lock().unwrap() = Some(result);
             });
         }
@@ -900,7 +922,7 @@ mod tests {
             })
             .collect();
 
-        let bounded = run_tools_bounded(&keys, &host, &idx, &out, 2, 1, None);
+        let bounded = run_tools_bounded(&keys, &host, &idx, &out, 2, 1, None, None);
 
         assert_eq!(bounded.len(), sequential.len());
         for (seq, par) in sequential.iter().zip(bounded.iter()) {

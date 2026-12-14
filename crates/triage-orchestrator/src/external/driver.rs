@@ -4,6 +4,7 @@ use super::registry;
 use super::report::{not_found, skipped, ExternalToolReport};
 use super::tool::{Artifacts, HostContext, Invocation, OutputDirPolicy, OutputSpec};
 use crate::capture::HostCapture;
+use crate::progress_json::{self, Event, ProgressJson, ToolStatus};
 use crate::velo::proclog::ProcessLog;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
@@ -148,12 +149,19 @@ fn discover(spec: &OutputSpec) -> Vec<PathBuf> {
 /// `Some`; a tool that never started one (disabled, not found, or skipped
 /// for a missing prerequisite) has no process output to write and gets no
 /// log file.
+///
+/// `progress` is the `--progress-json` stream, keyed by the tool's `--skip`
+/// key: `tool_started` before each invocation and `tool_finished` after it,
+/// so a tool with several invocations (Hayabusa) reports one pair per
+/// invocation. A tool that never starts a process (`skipped`, `not_found`)
+/// reports only its `tool_finished`.
 pub fn run_external_tools_for_host(
     resolved: &ResolvedConfig,
     host: &HostCapture,
     out_root: &Path,
     collection_dir: Option<&Path>,
     overwrite: bool,
+    progress: Option<&ProgressJson>,
 ) -> Vec<ExternalToolReport> {
     let mut reports = Vec::new();
     let mut artifacts = Artifacts::default();
@@ -201,22 +209,63 @@ pub fn run_external_tools_for_host(
             continue;
         }
 
+        let finished =
+            |status: ToolStatus, duration_ms: u64, message: Option<String>| Event::ToolFinished {
+                host: host.host.clone(),
+                tool: tool.key().to_string(),
+                status,
+                rows: None,
+                duration_ms,
+                message,
+            };
+
         if let Some(req) = tool.requires() {
             if artifacts.get(req.slot).is_none() {
                 reports.push(skipped(req.report_name, req.skipped_message));
+                progress_json::emit(progress, || {
+                    finished(
+                        ToolStatus::Skipped,
+                        0,
+                        Some(req.skipped_message.to_string()),
+                    )
+                });
                 continue;
             }
         }
 
         let Some(bin) = resolve_bin(tool.bin(resolved)) else {
             reports.push(not_found(tool.key()));
+            progress_json::emit(progress, || {
+                finished(
+                    ToolStatus::NotFound,
+                    0,
+                    Some(format!("binary not found: {}", tool.bin(resolved))),
+                )
+            });
             continue;
         };
 
         for inv in tool.plan(resolved, &ctx, &artifacts) {
             prepare_dir(&inv);
             let outputs = &inv.outputs;
+            progress_json::emit(progress, || Event::ToolStarted {
+                host: host.host.clone(),
+                tool: tool.key().to_string(),
+            });
+            let started = std::time::Instant::now();
             let (report, captured) = invoke(&bin, &inv.args, inv.report_name, || discover(outputs));
+            progress_json::emit(progress, || {
+                let status = if report.error.is_none() {
+                    ToolStatus::Ok
+                } else {
+                    ToolStatus::Failed
+                };
+                finished(
+                    status,
+                    progress_json::millis(started.elapsed()),
+                    report.error.clone(),
+                )
+            });
             write_process_log(
                 collection_dir.as_deref(),
                 &bin,
@@ -294,7 +343,6 @@ fn write_process_log(
 mod tests {
     use super::*;
     use crate::capture::test_host;
-    #[cfg(unix)]
     use std::fs;
     use tempfile::TempDir;
     #[cfg(unix)]
@@ -375,8 +423,14 @@ mod tests {
         );
         let out_root = td.path().join("out");
 
-        let reports =
-            run_external_tools_for_host(&resolved, &test_host(td.path()), &out_root, None, false);
+        let reports = run_external_tools_for_host(
+            &resolved,
+            &test_host(td.path()),
+            &out_root,
+            None,
+            false,
+            None,
+        );
 
         let names: Vec<&str> = reports.iter().map(|r| r.tool.as_str()).collect();
         assert_eq!(
@@ -428,8 +482,14 @@ mod tests {
         );
         let out_root = td.path().join("out");
 
-        let reports =
-            run_external_tools_for_host(&resolved, &test_host(td.path()), &out_root, None, false);
+        let reports = run_external_tools_for_host(
+            &resolved,
+            &test_host(td.path()),
+            &out_root,
+            None,
+            false,
+            None,
+        );
 
         let takajo_report = reports
             .iter()
@@ -470,6 +530,7 @@ mod tests {
             &td.path().join("out"),
             None,
             false,
+            None,
         );
 
         assert_eq!(reports.len(), 1);
@@ -525,6 +586,7 @@ mod tests {
             &td.path().join("out"),
             None,
             false,
+            None,
         );
 
         assert_eq!(reports.len(), 1);
@@ -563,6 +625,7 @@ mod tests {
             &td.path().join("out"),
             Some(&process_log_dir),
             false,
+            None,
         );
 
         assert_eq!(reports.len(), 1);
@@ -592,6 +655,7 @@ mod tests {
             &td.path().join("out"),
             None,
             false,
+            None,
         );
 
         assert_eq!(reports.len(), 2); // hayabusa "not found" + takajo "skipped"
@@ -599,6 +663,95 @@ mod tests {
         assert!(!reports[0].found);
         assert_eq!(reports[1].tool, "takajo-automagic");
         assert!(reports[1].error.as_deref().unwrap().contains("skipped"));
+    }
+
+    fn streamed(path: &Path) -> Vec<serde_json::Value> {
+        fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    /// Neither tool starts a process, so each reports only `tool_finished`,
+    /// under its `--skip` key rather than its manifest report name.
+    #[test]
+    fn a_tool_that_never_starts_streams_only_its_finish() {
+        let td = TempDir::new().unwrap();
+        let mut resolved = ResolvedConfig::default();
+        resolved.hayabusa.bin = "definitely-not-a-real-binary-xyz123".to_string();
+        let path = td.path().join("progress.jsonl");
+        let progress = ProgressJson::create(&path).unwrap();
+
+        run_external_tools_for_host(
+            &resolved,
+            &test_host(td.path()),
+            &td.path().join("out"),
+            None,
+            false,
+            Some(&progress),
+        );
+
+        let events = streamed(&path);
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events[0]["event"], "tool_finished");
+        assert_eq!(events[0]["tool"], "hayabusa");
+        assert_eq!(events[0]["status"], "not_found");
+        assert_eq!(events[0]["host"], "H");
+        assert!(events[0]["rows"].is_null());
+        assert_eq!(events[1]["tool"], "takajo");
+        assert_eq!(events[1]["status"], "skipped");
+        assert!(events[1]["message"].as_str().unwrap().contains("skipped"));
+    }
+
+    /// One `tool_started`/`tool_finished` pair per invocation, keyed by the
+    /// tool: Hayabusa's three invocations stream three `hayabusa` pairs.
+    #[cfg(unix)]
+    #[test]
+    fn each_invocation_streams_a_started_and_finished_pair() {
+        let td = TempDir::new().unwrap();
+        let stubs = stub_dir(&td);
+        let resolved = config_with_bins(
+            &write_stub(&stubs, "hayabusa", "--output", false),
+            &write_stub(&stubs, "takajo", "-o", true),
+        );
+        let path = td.path().join("progress.jsonl");
+        let progress = ProgressJson::create(&path).unwrap();
+
+        run_external_tools_for_host(
+            &resolved,
+            &test_host(td.path()),
+            &td.path().join("out"),
+            None,
+            false,
+            Some(&progress),
+        );
+
+        let pairs: Vec<(String, String, String)> = streamed(&path)
+            .iter()
+            .map(|e| {
+                (
+                    e["event"].as_str().unwrap().to_string(),
+                    e["tool"].as_str().unwrap().to_string(),
+                    e["status"].as_str().unwrap_or("").to_string(),
+                )
+            })
+            .collect();
+        let pair = |tool: &str| {
+            [
+                ("tool_started".to_string(), tool.to_string(), String::new()),
+                (
+                    "tool_finished".to_string(),
+                    tool.to_string(),
+                    "ok".to_string(),
+                ),
+            ]
+        };
+        let mut expected = Vec::new();
+        for tool in ["hayabusa", "hayabusa", "hayabusa", "takajo"] {
+            expected.extend(pair(tool));
+        }
+        assert_eq!(pairs, expected);
     }
 
     #[test]
@@ -614,6 +767,7 @@ mod tests {
             &td.path().join("out"),
             None,
             false,
+            None,
         );
         assert!(reports.is_empty());
     }
@@ -635,6 +789,7 @@ mod tests {
             &td.path().join("out"),
             None,
             false,
+            None,
         );
 
         // `read` fails at EOF, so reaching `exit 0` at all proves the process was

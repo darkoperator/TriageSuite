@@ -52,6 +52,9 @@ Execution:
   --start <ISO8601>      Run-wide time-range floor, UTC. Reaches only EvtxTriage and
                          Hayabusa/Takajo -- see "Time-range filtering" below
   --end <ISO8601>        Run-wide time-range ceiling, UTC; paired with --start
+  --progress-json <PATH> Write run, host and tool progress events to PATH, one JSON
+                         object per line; PATH must not exist yet -- see
+                         "run --progress-json" below
 
 External tools (optional):
   --config <PATH>        TOML config for Hayabusa/Takajo (see External tools section below)
@@ -171,13 +174,82 @@ Says which machine protocol this binary speaks and what it offers, so a front en
 a binary it does not understand rather than misread its output. `--json` prints one object:
 
 ```json
-{"protocol":1,"version":"<crate version>","commands":["run","validate","config check","capabilities","duckdb regenerate"],"run_flags":[],"validate_flags":["json"]}
+{"protocol":1,"version":"<crate version>","commands":["run","validate","config check","capabilities","duckdb regenerate"],"run_flags":["progress-json"],"validate_flags":["json"]}
 ```
 
 Without `--json` the same facts print as `key: value` lines (`protocol: 1`, `version: ...`,
 lists comma-separated). `protocol` is bumped only when an existing machine-readable output
 changes incompatibly; a new command or flag joins its list, without a bump, in the same
 change that adds it. Exits `0`.
+
+## `run --progress-json <path>`
+
+Writes the run's progress to `<path>` as it happens, one JSON object per line, each line
+flushed as it is written, for a front end (OxideLens) to tail. The stream is a separate file:
+stderr is exactly what it is without the flag, and so are the output tree and the manifest.
+
+The file is opened with create-new semantics once the cheap validation has passed (`--only`,
+`--skip`, `--config`, `--profile`, `--start`/`--end`). A usage error before that point exits `2`
+and writes no stream, so the exit code is all a consumer gets. A `<path>` that already exists,
+or cannot be created, is never truncated or appended to: the run stops with exit `4` before
+touching the input, and writes no manifest. Once the file is open, a failed write to it is
+ignored; the stream never changes a run's outcome.
+
+Every line has `"v"` (the protocol revision, `1`), `"event"` and `"at"` (UTC, the suite's ISO
+8601 form, e.g. `2026-12-14T09:30:00.1234567Z`), then the event's fields:
+
+- `run_started {inputs:[path], out, layout}`
+- `extract_started {archive}` / `extract_finished {archive, status}`. Status values are kebab-case, as in the manifest's `ArchiveStatus`.
+- `host_started {host, capture_type}`
+- `tool_started {host, tool}`, where `tool` is the `--only`/`--skip` key (`evtx`, `hayabusa`, …)
+- `tool_finished {host, tool, status: "ok"|"failed"|"skipped"|"not_found"|"cancelled", rows: u64|null, duration_ms: u64, message: string|null}`
+- `host_finished {host, status: "ok"|"partial"|"failed"|"cancelled", run_dir}`
+- `run_finished {exit_code: i32, manifest: string|null}`
+
+```json
+{"v":1,"event":"run_started","at":"2026-12-14T09:30:00.0000000Z","inputs":["cases/WS01.zip"],"out":"out","layout":"velo"}
+{"v":1,"event":"extract_started","at":"2026-12-14T09:30:00.0010000Z","archive":"cases/WS01.zip"}
+{"v":1,"event":"extract_finished","at":"2026-12-14T09:30:04.0000000Z","archive":"cases/WS01.zip","status":"extracted"}
+{"v":1,"event":"host_started","at":"2026-12-14T09:30:04.0100000Z","host":"WS01","capture_type":"velociraptor"}
+{"v":1,"event":"tool_started","at":"2026-12-14T09:30:04.0200000Z","host":"WS01","tool":"evtx"}
+{"v":1,"event":"tool_finished","at":"2026-12-14T09:30:09.0000000Z","host":"WS01","tool":"evtx","status":"ok","rows":48211,"duration_ms":4980,"message":null}
+{"v":1,"event":"tool_finished","at":"2026-12-14T09:30:09.1000000Z","host":"WS01","tool":"hayabusa","status":"not_found","rows":null,"duration_ms":0,"message":"binary not found: hayabusa"}
+{"v":1,"event":"tool_finished","at":"2026-12-14T09:30:09.1000000Z","host":"WS01","tool":"takajo","status":"skipped","rows":null,"duration_ms":0,"message":"skipped: hayabusa did not produce a JSONL timeline for this host"}
+{"v":1,"event":"host_finished","at":"2026-12-14T09:30:10.0000000Z","host":"WS01","status":"ok","run_dir":"out/Processed-WS01-2026-12-14T093000Z"}
+{"v":1,"event":"run_finished","at":"2026-12-14T09:30:10.2000000Z","exit_code":0,"manifest":"out/run_manifest_20261214093000000.json"}
+```
+
+The stream is append-only. A consumer ignores events and fields it does not know, and a
+stream with no `run_finished` means the process died.
+
+- Paths are as given on the command line (relative ones stay relative), as are `inputs` and
+  `out`. `host` is the manifest's `host`; `capture_type` the manifest's.
+- `extract_started` precedes an archive being unpacked. Every archive gets an
+  `extract_finished`, with the status its manifest entry starts from; a `reused` or `skipped`
+  archive gets only that. An archive the pre-flight gate rejects later still reads `extracted`
+  here; the manifest records the rejection.
+- In-process tools: `tool_started` once the tool is about to parse (after it holds its
+  memory-heavy slot, if it needs one), and `tool_finished` with `rows` its record count and
+  `duration_ms` measured from `tool_started`. `status` is `failed` exactly when the tool counts
+  against the exit code (a run-level error, or any artifact that failed) with `message` saying
+  why, otherwise `ok`. A tool that found nothing to parse is `ok` with `rows: 0`.
+- External tools: `tool_started` before each invocation and `tool_finished` after it, so Hayabusa,
+  which runs up to three invocations (timeline CSV, JSONL, logon summary), streams up to three
+  `hayabusa` pairs; one `failed` among them means the tool failed. `rows` is `null`; `message`
+  is the tool's error. A tool that never starts a process gets only `tool_finished`: `not_found`
+  when its binary does not resolve, `skipped` when an earlier tool's output it needs is missing.
+  A disabled or `--skip`ped tool gets no event.
+- `host_finished` comes after everything the host writes, hash logs included. `status` judges
+  the host's in-process tools the way the exit code judges the run: `ok` (0), `partial` (5),
+  `failed` (6), and `failed` for an output failure in that host's collection (4). External tools
+  do not change it, as they do not change the exit code. `run_dir` is the host's
+  `Processed-<HOST>-<stamp>` directory under `--layout velo`, `<out>/<output_id>` under
+  `--layout native`.
+- `run_finished` is the last line, after the manifest and the DuckDB views. `exit_code` is the
+  process's exit code and `manifest` the immutable `run_manifest_<run_id>.json`, including for
+  a rejected input (exit `3`). It is `null` only when the manifest write itself failed (exit
+  `4`).
+- `cancelled` is part of the schema for a front end that stops a run; nothing produces it yet.
 
 ## `TriageSuite config check <toml> [--profile <name>] [--only <keys>] [--skip <keys>] [--json]`
 

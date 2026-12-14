@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use crate::archive::{self, ArchiveSkip, ExtractOptions, ExtractReport, Probe};
 use crate::capture::{self, CaptureType, HostCapture};
+use crate::manifest::ArchiveStatus;
+use crate::progress_json::{self, Event, ProgressJson};
 use crate::progress_ui::ProgressUi;
 
 /// Directory under `--out` holding extracted archives. Kept after the run so a
@@ -31,6 +33,11 @@ pub struct PrepareOptions {
     /// False when `--overwrite` was given: forces re-extraction.
     pub reuse_existing: bool,
     pub extract: ExtractOptions,
+    /// The `--progress-json` stream: `extract_started` before an archive is
+    /// unpacked, and `extract_finished` for every archive with the status its
+    /// manifest entry starts from (`reused` and `skipped` ones get only the
+    /// finish).
+    pub progress: Option<ProgressJson>,
 }
 
 impl Default for PrepareOptions {
@@ -38,6 +45,7 @@ impl Default for PrepareOptions {
         Self {
             reuse_existing: true,
             extract: ExtractOptions::default(),
+            progress: None,
         }
     }
 }
@@ -191,10 +199,18 @@ pub fn prepare(
     // Second allocator: two archives in different folders can share a stem, and
     // they must not extract over each other.
     let mut stems = triage_core::attribution::ComponentAllocator::default();
+    let progress = opts.progress.as_ref();
+    let extract_finished = |archive: &Path, status: ArchiveStatus| {
+        progress_json::emit(progress, || Event::ExtractFinished {
+            archive: progress_json::path_text(archive),
+            status,
+        });
+    };
 
     let mut skip = |path: &PathBuf, reason: ArchiveSkip| {
         let reason = reason.to_string();
         ui.archive_skipped(path, &reason);
+        extract_finished(path, ArchiveStatus::Skipped);
         skipped.push(SkippedArchive {
             archive: path.clone(),
             reason,
@@ -228,6 +244,7 @@ pub fn prepare(
                     let report =
                         ExtractReport::reused(path, &dest, m.files_written, m.bytes_written);
                     ui.archive_finished(&report);
+                    extract_finished(path, ArchiveStatus::from(&report));
                     extractions.push(report);
                     continue;
                 }
@@ -245,6 +262,9 @@ pub fn prepare(
         }
 
         ui.archive_started(path, inspection.entries, inspection.declared_uncompressed);
+        progress_json::emit(progress, || Event::ExtractStarted {
+            archive: progress_json::path_text(path),
+        });
         let mut report = archive::extract(&inspection, &dest, &opts.extract, |done, total| {
             ui.archive_progress(done, total);
         });
@@ -253,6 +273,7 @@ pub fn prepare(
             write_marker(&marker, path, &report);
         }
         ui.archive_finished(&report);
+        extract_finished(path, ArchiveStatus::from(&report));
         extractions.push(report);
     }
 

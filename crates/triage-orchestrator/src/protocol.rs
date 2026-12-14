@@ -21,7 +21,7 @@ pub const COMMANDS: [&str; 5] = [
 ];
 
 /// Machine-protocol flags `run` accepts, without the leading `--`.
-pub const RUN_FLAGS: [&str; 0] = [];
+pub const RUN_FLAGS: [&str; 1] = ["progress-json"];
 
 /// Machine-protocol flags `validate` accepts, without the leading `--`.
 pub const VALIDATE_FLAGS: [&str; 1] = ["json"];
@@ -73,7 +73,7 @@ mod tests {
         assert_eq!(
             json,
             format!(
-                r#"{{"protocol":1,"version":"{}","commands":["run","validate","config check","capabilities","duckdb regenerate"],"run_flags":[],"validate_flags":["json"]}}"#,
+                r#"{{"protocol":1,"version":"{}","commands":["run","validate","config check","capabilities","duckdb regenerate"],"run_flags":["progress-json"],"validate_flags":["json"]}}"#,
                 env!("CARGO_PKG_VERSION")
             )
         );
