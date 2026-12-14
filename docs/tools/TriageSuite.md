@@ -82,44 +82,6 @@ artifacts, so `validate` expands it into the collector ZIPs and collection direc
 inside it and reports each one under its own path. A collection directory is a capture, not
 a container, and is checked whole.
 
-### `validate --json`
-
-`--json` adds one JSON document on stdout with a verdict for every capture the input
-expands to, in the same order. The `Warning:`/`Error:` lines still go to stderr and the exit
-code is unchanged (`0` when every capture is valid, `3` otherwise):
-
-```json
-{"captures":[
-  {"path":"<folder>/Collection-EMPTY.zip","host":null,"valid":false,"reason":"invalid Zip archive: Could not find EOCD"},
-  {"path":"<folder>/Collection-WS01","host":"WS01","valid":true,"reason":null}
-]}
-```
-
-(Printed on one line; wrapped here for reading.)
-
-- `path` is the capture as `validate` reported it on stderr.
-- `host` is the host `run` would report for a collection directory, or the `Hostname` in a
-  collector ZIP's `client_info.json` (archive root or one wrapper directory, read without
-  extracting). `null` when there is none to name: a raw tree, an unreadable archive, a
-  missing path.
-- `reason` is `null` exactly when `valid` is `true`; otherwise it is the errors joined with
-  `; `, the same string `run` records as a skipped input's `error` in the manifest. Warnings
-  are not included, since they never affect validity.
-
-## `TriageSuite capabilities [--json]`
-
-Says which machine protocol this binary speaks and what it offers, so a front end can refuse
-a binary it does not understand rather than misread its output. `--json` prints one object:
-
-```json
-{"protocol":1,"version":"<crate version>","commands":["run","validate","capabilities","duckdb regenerate"],"run_flags":[],"validate_flags":["json"]}
-```
-
-Without `--json` the same facts print as `key: value` lines (`protocol: 1`, `version: ...`,
-lists comma-separated). `protocol` is bumped only when an existing machine-readable output
-changes incompatibly; a new command or flag joins its list, without a bump, in the same
-change that adds it. Exits `0`.
-
 `run` applies the same gate, unless `--no-validate` is given, but per collection and *after*
 archives have been enumerated and extracted -- not to the path you pointed it at, which for
 `run ./engagement-zips` is a container. A collection that fails is skipped and the run
@@ -178,6 +140,104 @@ holding one deficient collection directory and one good one:
   "sha256_skipped": false
 }
 ```
+
+### `validate --json`
+
+`--json` adds one JSON document on stdout with a verdict for every capture the input
+expands to, in the same order. The `Warning:`/`Error:` lines still go to stderr and the exit
+code is unchanged (`0` when every capture is valid, `3` otherwise):
+
+```json
+{"captures":[
+  {"path":"<folder>/Collection-EMPTY.zip","host":null,"valid":false,"reason":"invalid Zip archive: Could not find EOCD"},
+  {"path":"<folder>/Collection-WS01","host":"WS01","valid":true,"reason":null}
+]}
+```
+
+(Printed on one line; wrapped here for reading.)
+
+- `path` is the capture as `validate` reported it on stderr.
+- `host` is the host `run` would report for a collection directory, or the `Hostname` in a
+  collector ZIP's `client_info.json` (archive root or one wrapper directory, read without
+  extracting). `null` when there is none to name: a raw tree, an unreadable archive, a
+  missing path.
+- `reason` is `null` exactly when `valid` is `true`; otherwise it is the errors joined with
+  `; `, the same string `run` records as a skipped input's `error` in the manifest. Warnings
+  are not included, since they never affect validity.
+
+## `TriageSuite capabilities [--json]`
+
+Says which machine protocol this binary speaks and what it offers, so a front end can refuse
+a binary it does not understand rather than misread its output. `--json` prints one object:
+
+```json
+{"protocol":1,"version":"<crate version>","commands":["run","validate","config check","capabilities","duckdb regenerate"],"run_flags":[],"validate_flags":["json"]}
+```
+
+Without `--json` the same facts print as `key: value` lines (`protocol: 1`, `version: ...`,
+lists comma-separated). `protocol` is bumped only when an existing machine-readable output
+changes incompatibly; a new command or flag joins its list, without a bump, in the same
+change that adds it. Exits `0`.
+
+## `TriageSuite config check <toml> [--profile <name>] [--only <keys>] [--skip <keys>] [--json]`
+
+Reports what a run given the same `--config`, `--profile`, `--only` and `--skip` would trip
+over, before the run: the errors `run` itself exits on, the binaries and rules paths it would
+not find, and the known traps a parse alone does not catch. It parses no evidence and never
+starts a run. Each finding has a severity (`error`, `warning` or `info`), a stable `code`, the
+tool and key it is about where there is one, and a message. Without `--json` it prints one line
+per finding on stdout, `<severity>  <tool>.<key>  <message>` (only the tool when there is no
+key, `config` for the file as a whole), and nothing for a clean config:
+
+```bash
+TriageSuite config check ./triage.toml --profile quick
+error  hayabusa.threads  threads = 0 is passed through as --threads 0, which Hayabusa 4 panics on ("Worker threads cannot be set to 0"); omit it to use one worker per core
+warning  takajo.bin  takajo binary not found: takajo (a run would skip it)
+```
+
+| Code | Severity | When |
+|---|---|---|
+| `config_missing` | error | the TOML cannot be read (`run`'s `cannot read config ...` text) |
+| `invalid_config` | error | `ExternalConfig::parse` rejects it: malformed TOML, an unknown table or key (`run`'s text, line number included) |
+| `unknown_profile` | error | `--profile` names no `[profiles.<name>]` (`run`'s text) |
+| `takajo_needs_json` | error | Takajo enabled with `hayabusa.json = false` (`run`'s text) |
+| `unknown_tool_key` | error | an `--only`/`--skip` key `run` would reject (`run`'s text); `--only` takes in-process keys only, as in `run` |
+| `threads_zero` | error | `hayabusa.threads = 0`, which Hayabusa 4 panics on |
+| `profile_drops_details` | error | `hayabusa.profile` is `all-field-info` or `all-field-info-verbose`, which replace the timeline's `Details` column, so the Takajo stack queries in `docs/DuckDB.md` have nothing to read (no `duckdb/stacks.sql`) |
+| `unknown_level` | error | `hayabusa.min_level` is not a level Hayabusa accepts (case-insensitive: `informational`/`info`, `low`, `medium`/`med`, `high`, `critical`/`crit`, `emergency`/`emer`, `undefined`/`undef`), or `takajo.level` is not one Takajo accepts (exactly `critical`, `high`, `medium`, `low`, `informational`). An empty value is unset, as in a run |
+| `bin_not_found` | error for Hayabusa, warning for Takajo | the tool's `bin` does not resolve, by the same path-or-`PATH` lookup a run uses. A run without Takajo still goes ahead |
+| `version_unreadable` | warning | `<bin> --version` did not exit successfully with output within 10 seconds. The version is otherwise the first non-empty line it prints. It runs from the tool's own directory with an argument vector, never a shell |
+| `rules_missing` / `rules_config_missing` | error | `hayabusa.rules` / `hayabusa.rules_config` does not exist, resolved against Hayabusa's install directory exactly as a run resolves it (see "Path resolution" below) |
+| `rules_age` | warning past 30 days, else info | `rules last updated N days ago`: the newest file modification time under the rules directory, or under Hayabusa's default `rules/` beside its binary when `rules` is unset |
+| `timeline_bounds` | info | `hayabusa.timeline_start`/`timeline_end` is set; a run's `--start`/`--end` overrides it |
+
+What `run` itself rejects (`config_missing`, `invalid_config`, `unknown_profile`,
+`takajo_needs_json`, `unknown_tool_key`) is reported whatever `--skip` says, because `run`
+would still exit on it. Every other finding is about one tool and appears only when that tool
+is enabled after `--skip`, so `--skip hayabusa` drops a missing Hayabusa binary. A file that
+cannot be read, parsed or resolved stops there, so it reports no tool findings.
+
+Exit codes mirror `run`'s: `2` when any error is in the invalid class (`invalid_config`,
+`unknown_profile`, `threads_zero`, `profile_drops_details`, `unknown_level`,
+`takajo_needs_json`, `unknown_tool_key`), otherwise `3` when any error is in the missing class
+(`config_missing`, `bin_not_found`, `rules_missing`, `rules_config_missing`), otherwise `0`.
+Warnings and info findings never change it.
+
+`--json` prints one object instead, with the same exit code:
+
+```json
+{"config":"triage.toml","profile":"quick","profiles":["quick"],
+ "findings":[{"severity":"error","code":"bin_not_found","tool":"hayabusa","key":"bin","message":"hayabusa binary not found: <path> (a run would produce no Hayabusa timeline)"}],
+ "tools":[
+  {"tool":"hayabusa","enabled":true,"bin":null,"version":null,"rules":null,"rules_newest_utc":null},
+  {"tool":"takajo","enabled":false,"bin":null,"version":null,"rules":null,"rules_newest_utc":null}]}
+```
+
+(Printed on one line; wrapped here for reading.) `profiles` lists the TOML's profile names,
+sorted. `tools` has one entry per external tool in run order; `bin` is the resolved path,
+`rules` the rules directory whose age was measured, and `rules_newest_utc` its newest file
+time in the suite's ISO 8601 form. A disabled tool is listed with `enabled: false` and
+nothing resolved.
 
 ## Tool keys (for --only/--skip)
 
@@ -443,7 +503,6 @@ json = true
 rules = "./rules"
 rules_config = "./rules/config"
 min_level = "informational"
-threads = 0
 proven_rules = false
 
 [takajo]

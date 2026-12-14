@@ -162,6 +162,38 @@ pub fn dt_to_iso8601(dt: DateTime<Utc>) -> String {
     WinTimestamp::from_unix_nanos(dt.timestamp(), dt.timestamp_subsec_nanos()).to_string()
 }
 
+/// A `SystemTime` (a file's mtime, the clock) as a UTC instant. `None` when it
+/// falls outside the range `WinTimestamp::from_unix_nanos` accepts (before
+/// 1601-01-01 or after 9999-12-31), never a panic: chrono's own
+/// `From<SystemTime>` panics on out-of-range values, and an mtime is whatever
+/// the filesystem says it is.
+pub fn system_time_to_datetime(t: std::time::SystemTime) -> Option<DateTime<Utc>> {
+    let (secs, nanos) = match t.duration_since(std::time::UNIX_EPOCH) {
+        Ok(after) => (i64::try_from(after.as_secs()).ok()?, after.subsec_nanos()),
+        Err(before) => {
+            let before = before.duration();
+            let whole = i64::try_from(before.as_secs()).ok()?;
+            match before.subsec_nanos() {
+                0 => (whole.checked_neg()?, 0),
+                n => (whole.checked_neg()?.checked_sub(1)?, 1_000_000_000 - n),
+            }
+        }
+    };
+    WinTimestamp::from_unix_nanos(secs, nanos).0
+}
+
+/// Whole days from `earlier` to `later`, truncated toward zero (negative when
+/// `later` is the earlier one). `None` when either is out of range for
+/// `system_time_to_datetime`.
+pub fn whole_days_between(
+    earlier: std::time::SystemTime,
+    later: std::time::SystemTime,
+) -> Option<i64> {
+    let earlier = system_time_to_datetime(earlier)?;
+    let later = system_time_to_datetime(later)?;
+    Some(later.signed_duration_since(earlier).num_days())
+}
+
 /// RECmd's literal `yyyy-MM-dd HH:mm:ss.fffffff` (UTC, no zone marker), which
 /// is C#'s `.ToString("yyyy-MM-dd HH:mm:ss.fffffff")`.
 ///
@@ -253,6 +285,56 @@ pub fn filetime_to_iso8601(filetime_ticks: i128) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `SystemTime` `secs` seconds from the epoch, or `None` where the
+    /// platform's `SystemTime` cannot represent it.
+    fn system_time(secs: i64) -> Option<std::time::SystemTime> {
+        let magnitude = std::time::Duration::from_secs(secs.unsigned_abs());
+        if secs >= 0 {
+            std::time::UNIX_EPOCH.checked_add(magnitude)
+        } else {
+            std::time::UNIX_EPOCH.checked_sub(magnitude)
+        }
+    }
+
+    #[test]
+    fn system_time_to_datetime_is_total() {
+        use triage_testkit::boundary::{assert_total, EXTREME_I64};
+        assert_total("timestamp::system_time_to_datetime", EXTREME_I64, |secs| {
+            system_time(secs).map(system_time_to_datetime)
+        });
+        assert_total("timestamp::whole_days_between", EXTREME_I64, |secs| {
+            system_time(secs).map(|t| whole_days_between(std::time::UNIX_EPOCH, t))
+        });
+    }
+
+    #[test]
+    fn system_time_to_datetime_keeps_subsecond_precision_on_both_sides_of_the_epoch() {
+        let after = std::time::UNIX_EPOCH + std::time::Duration::new(1_737_619_867, 939_003_300);
+        assert_eq!(
+            dt_to_iso8601(system_time_to_datetime(after).unwrap()),
+            "2025-01-23T08:11:07.9390033Z"
+        );
+        // Half a second before the epoch is 1969-12-31T23:59:59.5, not -0.5 s
+        // folded onto the wrong second.
+        let before = std::time::UNIX_EPOCH - std::time::Duration::from_millis(500);
+        assert_eq!(
+            dt_to_iso8601(system_time_to_datetime(before).unwrap()),
+            "1969-12-31T23:59:59.5000000Z"
+        );
+    }
+
+    #[test]
+    fn whole_days_between_truncates() {
+        let day = std::time::Duration::from_secs(86_400);
+        let t0 = std::time::UNIX_EPOCH + day * 20_000;
+        assert_eq!(whole_days_between(t0, t0 + day * 31), Some(31));
+        assert_eq!(
+            whole_days_between(t0, t0 + day * 30 - std::time::Duration::from_secs(1)),
+            Some(29)
+        );
+        assert_eq!(whole_days_between(t0 + day * 2, t0), Some(-2));
+    }
 
     #[test]
     fn filetime_renders_iso8601_utc_with_seven_fractional_digits() {

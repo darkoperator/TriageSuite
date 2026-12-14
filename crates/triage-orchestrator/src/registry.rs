@@ -168,6 +168,27 @@ pub fn select_with(
         .collect())
 }
 
+/// `select_with` for `run`'s and `config check`'s `--only`/`--skip`.
+///
+/// External-tool keys are not in-process registry keys, so they must not reach
+/// the registry's validation, which would reject them as unknown. Only `skip`
+/// is filtered, deliberately: `--only hayabusa` must keep erroring, because
+/// --only selects which in-process parsers run and an external tool is not one
+/// of them.
+pub fn select_for_run(
+    only: &[String],
+    skip: &[String],
+    opts: ToolOptions,
+) -> Result<Vec<ToolEntry>, String> {
+    let external_keys = crate::external::registry::keys();
+    let registry_skip: Vec<String> = skip
+        .iter()
+        .filter(|k| !external_keys.contains(&k.as_str()))
+        .cloned()
+        .collect();
+    select_with(only, &registry_skip, opts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

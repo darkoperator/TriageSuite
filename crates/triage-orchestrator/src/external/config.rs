@@ -166,6 +166,22 @@ impl ExternalConfig {
     /// Apply the named profile (additive overlay) on top of the base tables, then validate
     /// the result. `profile: None` resolves the base tables as-is.
     pub fn resolve(&self, profile: Option<&str>) -> Result<ResolvedConfig, ConfigError> {
+        let resolved = self.apply_profile(profile)?;
+        // Each tool validates its own rules against the fully-merged config; a
+        // rule that spans two tables (Takajo needing Hayabusa's JSONL) belongs to
+        // whichever tool the requirement is *for*. Registry order decides which
+        // error surfaces first, so it is deterministic.
+        for tool in crate::external::registry::ALL {
+            tool.validate(&resolved)?;
+        }
+        Ok(resolved)
+    }
+
+    /// `resolve` without the per-tool validation: the named profile's overlay
+    /// on the base tables, failing only for an unknown profile. `config
+    /// check` uses it to keep checking a config whose validation failed, and
+    /// runs each tool's `validate` itself so it can say which tool objected.
+    pub fn apply_profile(&self, profile: Option<&str>) -> Result<ResolvedConfig, ConfigError> {
         let (hayabusa, takajo) = match profile {
             Some(name) => {
                 let overlay = self.profiles.get(name).ok_or_else(|| {
@@ -181,15 +197,7 @@ impl ExternalConfig {
             }
             None => (self.hayabusa.clone(), self.takajo.clone()),
         };
-        let resolved = ResolvedConfig { hayabusa, takajo };
-        // Each tool validates its own rules against the fully-merged config; a
-        // rule that spans two tables (Takajo needing Hayabusa's JSONL) belongs to
-        // whichever tool the requirement is *for*. Registry order decides which
-        // error surfaces first, so it is deterministic.
-        for tool in crate::external::registry::ALL {
-            tool.validate(&resolved)?;
-        }
-        Ok(resolved)
+        Ok(ResolvedConfig { hayabusa, takajo })
     }
 }
 

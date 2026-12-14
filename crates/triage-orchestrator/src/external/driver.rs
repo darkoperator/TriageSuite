@@ -78,7 +78,7 @@ fn absolutize(path: &Path) -> PathBuf {
 /// resolves to something with no parent directory), passes through
 /// unchanged — the tool itself is left to report what's actually wrong with
 /// it rather than this function guessing.
-fn resolve_hayabusa_relative(
+pub(crate) fn resolve_hayabusa_relative(
     value: &Option<String>,
     hayabusa_dir: Option<&Path>,
 ) -> Option<String> {

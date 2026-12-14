@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use triage_core::error::RunExit;
 use triage_core::output::duckdb::build::{ExternalOutputs, HostOutputs, ToolOutputs};
 use triage_orchestrator::capture::{CaptureType, HostCapture};
+use triage_orchestrator::config_check;
 use triage_orchestrator::duckdb;
 use triage_orchestrator::execute::{self, OutputOpts, ToolRunResult};
 use triage_orchestrator::external::{self, ExternalConfig, ResolvedConfig};
@@ -45,6 +46,11 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Check a hayabusa/takajo TOML before a run
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
     /// Print the protocol revision, version, commands and machine flags this
     /// binary supports
     Capabilities {
@@ -57,6 +63,30 @@ enum Command {
     Duckdb {
         #[command(subcommand)]
         action: DuckdbAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigAction {
+    /// Report what a run with this `--config` would trip over: the errors
+    /// `run` exits on, the binaries and rules paths it would miss, and the
+    /// known traps a parse alone does not catch. Exit 2 when a value is
+    /// invalid, 3 when something it names is missing, otherwise 0.
+    Check {
+        /// The TOML a run would get as `--config`
+        toml: PathBuf,
+        /// Named profile to apply (as `run --profile`)
+        #[arg(long)]
+        profile: Option<String>,
+        /// As `run --only` (comma-separated keys)
+        #[arg(long, value_delimiter = ',')]
+        only: Vec<String>,
+        /// As `run --skip`; a skipped external tool's findings are dropped
+        #[arg(long, value_delimiter = ',')]
+        skip: Vec<String>,
+        /// Print one JSON object instead of one line per finding
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -175,6 +205,16 @@ fn main() {
     let exit = match Cli::parse().command {
         Command::Run(args) => run(*args),
         Command::Validate { input, json } => validate_subcommand(&input, json),
+        Command::Config {
+            action:
+                ConfigAction::Check {
+                    toml,
+                    profile,
+                    only,
+                    skip,
+                    json,
+                },
+        } => config_check_subcommand(&toml, profile.as_deref(), &only, &skip, json),
         Command::Capabilities { json } => {
             let caps = protocol::Capabilities::current();
             if json {
@@ -201,6 +241,27 @@ fn main() {
         },
     };
     std::process::exit(exit.code());
+}
+
+/// `TriageSuite config check <toml>`: the report on stdout, as one JSON
+/// object or one line per finding, and its exit code.
+fn config_check_subcommand(
+    toml: &Path,
+    profile: Option<&str>,
+    only: &[String],
+    skip: &[String],
+    json: bool,
+) -> RunExit {
+    let report = config_check::check(toml, profile, only, skip, std::time::SystemTime::now());
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&report).expect("config check report serializes")
+        );
+    } else if !report.findings.is_empty() {
+        println!("{}", report.to_lines());
+    }
+    report.exit()
 }
 
 /// Print a `ValidationReport` the same way for both the `validate`
@@ -612,21 +673,10 @@ fn reject_input(
 }
 
 /// Validate `--only`/`--skip` against the in-process registry and build the
-/// selected tools.
-///
-/// External-tool keys are not in-process registry keys, so they must not reach
-/// the registry's validation, which would reject them as unknown. Only `skip`
-/// is filtered, deliberately: `--only hayabusa` must keep erroring, because
-/// --only selects which in-process parsers run and an external tool is not one
-/// of them.
+/// selected tools (`registry::select_for_run` says how external keys are
+/// treated).
 fn select_tools(only: &[String], skip: &[String], opts: ToolOptions) -> Vec<ToolEntry> {
-    let external_keys = external::registry::keys();
-    let registry_skip: Vec<String> = skip
-        .iter()
-        .filter(|k| !external_keys.contains(&k.as_str()))
-        .cloned()
-        .collect();
-    registry::select_with(only, &registry_skip, opts).unwrap_or_else(|e| die(e, RunExit::Usage))
+    registry::select_for_run(only, skip, opts).unwrap_or_else(|e| die(e, RunExit::Usage))
 }
 
 /// Read and resolve `--config`/`--profile`, then apply `--skip <external key>`,
@@ -872,5 +922,39 @@ fn run_host(ctx: &RunContext, host: &HostCapture, totals: &mut Totals) -> HostRu
             external_tools,
         },
         outputs,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    /// `protocol::COMMANDS` is hand-written, so a subcommand added to the
+    /// clap tree without its entry there would go unadvertised. Nested
+    /// subcommands are listed as typed, parent first (`duckdb regenerate`).
+    #[test]
+    fn protocol_commands_match_the_clap_subcommand_tree() {
+        fn walk(prefix: &str, cmd: &clap::Command, out: &mut Vec<String>) {
+            for sub in cmd.get_subcommands().filter(|s| s.get_name() != "help") {
+                let name = if prefix.is_empty() {
+                    sub.get_name().to_string()
+                } else {
+                    format!("{prefix} {}", sub.get_name())
+                };
+                if sub.has_subcommands() {
+                    walk(&name, sub, out);
+                } else {
+                    out.push(name);
+                }
+            }
+        }
+        let mut from_clap = Vec::new();
+        walk("", &Cli::command(), &mut from_clap);
+        from_clap.sort();
+        let mut advertised: Vec<String> =
+            protocol::COMMANDS.iter().map(|c| c.to_string()).collect();
+        advertised.sort();
+        assert_eq!(advertised, from_clap);
     }
 }

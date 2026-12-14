@@ -3,6 +3,7 @@
 
 pub mod archive;
 pub mod capture;
+pub mod config_check;
 pub mod duckdb;
 pub mod execute;
 pub mod external;
