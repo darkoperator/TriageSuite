@@ -9,6 +9,10 @@ pub enum RunExit {
     OutputFailure,
     Partial,
     Fatal,
+    /// The run was stopped on request before it finished. Not produced by
+    /// any tool yet; reserved so a front end can tell a cancelled run from
+    /// a failed one.
+    Cancelled,
 }
 
 impl RunExit {
@@ -20,6 +24,7 @@ impl RunExit {
             RunExit::OutputFailure => 4,
             RunExit::Partial => 5,
             RunExit::Fatal => 6,
+            RunExit::Cancelled => 7,
         }
     }
 }
@@ -67,6 +72,13 @@ mod tests {
         assert_eq!(RunExit::OutputFailure.code(), 4);
         assert_eq!(RunExit::Partial.code(), 5);
         assert_eq!(RunExit::Fatal.code(), 6);
+    }
+
+    /// 7 is the code a front end (OxideLens) waits on to tell a run it
+    /// cancelled from one that failed on its own.
+    #[test]
+    fn cancelled_is_exit_7() {
+        assert_eq!(RunExit::Cancelled.code(), 7);
     }
 
     #[test]

@@ -10,6 +10,7 @@ use triage_orchestrator::file_name_lossy;
 use triage_orchestrator::input::{self, PrepareOptions, EXTRACTED_DIR};
 use triage_orchestrator::manifest::{self, HostEntry, Manifest};
 use triage_orchestrator::progress_ui::{self, ProgressUi};
+use triage_orchestrator::protocol;
 use triage_orchestrator::registry::{self, ToolEntry, ToolOptions};
 use triage_orchestrator::validate::{self, ValidationReport};
 
@@ -38,6 +39,18 @@ enum Command {
     Validate {
         /// Collector ZIP, folder of ZIPs, or mounted capture directory
         input: PathBuf,
+        /// Print one JSON document on stdout, a verdict per capture, instead
+        /// of only the stderr lines (which still print). Exit codes are the
+        /// same.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the protocol revision, version, commands and machine flags this
+    /// binary supports
+    Capabilities {
+        /// Print one JSON object instead of `key: value` lines
+        #[arg(long)]
+        json: bool,
     },
     /// Regenerate the DuckDB views for a collection whose output directory
     /// has moved. Reads only `duckdb/datasets.json`; parses no evidence.
@@ -161,7 +174,19 @@ fn parse_time_range(
 fn main() {
     let exit = match Cli::parse().command {
         Command::Run(args) => run(*args),
-        Command::Validate { input } => validate_subcommand(&input),
+        Command::Validate { input, json } => validate_subcommand(&input, json),
+        Command::Capabilities { json } => {
+            let caps = protocol::Capabilities::current();
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string(&caps).expect("capabilities serialize")
+                );
+            } else {
+                println!("{}", caps.to_lines());
+            }
+            RunExit::Success
+        }
         Command::Duckdb { action } => match action {
             DuckdbAction::Regenerate { out } => match duckdb::regenerate(&out) {
                 Ok(()) => {
@@ -197,12 +222,27 @@ fn print_validation_report(input: &Path, report: &ValidationReport) {
 /// Unlike `run`, one bad capture here fails the whole check: `validate`
 /// answers "is this input fit to process", and a folder with a deficient
 /// archive in it is not, even though `run` would go ahead with the rest.
-fn validate_subcommand(input: &Path) -> RunExit {
+///
+/// `--json` adds one document on stdout, a verdict per capture; the stderr
+/// lines and the exit code are exactly the human mode's.
+fn validate_subcommand(input: &Path, json: bool) -> RunExit {
     let checked = validate::validate_input(input);
     let mut valid = true;
     for (path, report) in &checked {
         print_validation_report(path, report);
         valid &= report.valid;
+    }
+    if json {
+        let doc = validate::ValidateJson {
+            captures: checked
+                .iter()
+                .map(|(path, report)| validate::CaptureVerdict::new(path, report))
+                .collect(),
+        };
+        println!(
+            "{}",
+            serde_json::to_string(&doc).expect("validate verdicts serialize")
+        );
     }
     if valid {
         RunExit::Success

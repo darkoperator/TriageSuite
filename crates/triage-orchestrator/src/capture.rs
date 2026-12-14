@@ -78,6 +78,52 @@ fn host_from_collection(dir: &Path) -> HostCapture {
     }
 }
 
+/// Upper bound on the `client_info.json` bytes [`capture_host`] reads out of
+/// an archive. The real file is a few hundred bytes; a capture is untrusted
+/// input, so an entry that decompresses to more is read only this far (and
+/// then fails to parse) rather than inflated whole.
+const CLIENT_INFO_MAX_BYTES: u64 = 64 * 1024;
+
+/// The host a single capture belongs to, without processing it: for a
+/// collection directory the host `run` would report for it, for a collector
+/// ZIP the `Hostname` in the `client_info.json` at the archive root or under
+/// one wrapper directory (read straight out of the archive, nothing is
+/// extracted). `None` for anything else -- a raw tree, an unreadable or
+/// malformed archive, a missing path -- because there is no host to name.
+pub fn capture_host(path: &Path) -> Option<String> {
+    if path.is_dir() {
+        return is_collection(path).then(|| host_from_collection(path).host);
+    }
+    if !crate::archive::is_zip_path(path) {
+        return None;
+    }
+    let file = std::fs::File::open(path).ok()?;
+    let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+    // The shallowest `client_info.json` wins: the archive root first, then a
+    // wrapper directory -- the same two depths `archive::probe` accepts.
+    let entry = archive
+        .file_names()
+        .filter_map(|name| {
+            let parts: Vec<&str> = name.split('/').filter(|s| !s.is_empty()).collect();
+            let is_marker = parts
+                .last()
+                .is_some_and(|f| f.eq_ignore_ascii_case("client_info.json"));
+            (is_marker && parts.len() <= 2).then(|| (parts.len(), name.to_string()))
+        })
+        .min()?
+        .1;
+    let mut text = String::new();
+    std::io::Read::read_to_string(
+        &mut std::io::Read::take(archive.by_name(&entry).ok()?, CLIENT_INFO_MAX_BYTES),
+        &mut text,
+    )
+    .ok()?;
+    serde_json::from_str::<ClientInfo>(&text)
+        .ok()?
+        .hostname
+        .filter(|h| !h.is_empty())
+}
+
 /// Collections at `path`: the directory itself if it is one, otherwise its
 /// immediate children that are. No Raw fallback and no `output_id` allocation —
 /// those belong to the caller, which may be merging several roots.
@@ -284,6 +330,34 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
     use triage_testkit::synthetic::{write_collection, COLLECTION_OS};
+
+    /// A re-zipped capture carries its collection under a wrapper directory;
+    /// the host is found there too, and anything that is not a collection or
+    /// a readable collector ZIP has no host rather than a guessed one.
+    #[test]
+    fn capture_host_reads_wrapped_zips_and_names_nothing_else() {
+        let td = TempDir::new().unwrap();
+        let wrapped = td.path().join("wrapped.zip");
+        triage_testkit::synthetic::write_collection_zip(&wrapped, "Collection-WS01/", "WS01");
+        assert_eq!(capture_host(&wrapped).as_deref(), Some("WS01"));
+
+        let collection = td.path().join("Collection-WS01");
+        write_collection(&collection, "WS01");
+        assert_eq!(capture_host(&collection).as_deref(), Some("WS01"));
+
+        let raw = td.path().join("raw");
+        fs::create_dir_all(&raw).unwrap();
+        let empty_zip = td.path().join("empty.zip");
+        fs::write(&empty_zip, b"").unwrap();
+        for path in [
+            raw.as_path(),
+            empty_zip.as_path(),
+            Path::new("/nonexistent"),
+            Path::new(""),
+        ] {
+            assert_eq!(capture_host(path), None, "{}", path.display());
+        }
+    }
 
     #[test]
     fn enumerate_multi_merges_roots_with_unique_output_ids() {

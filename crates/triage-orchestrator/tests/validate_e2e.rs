@@ -336,3 +336,83 @@ fn validate_expands_a_folder_of_zips_into_its_individual_archives() {
         .code(3)
         .stderr(predicates::str::contains("Collection-BAD.zip"));
 }
+
+/// `validate --json` reports every capture the input expands to, each under
+/// its own path, with the host it belongs to and why it failed. The exit
+/// code is the human mode's: 3 because one capture is not fit to process.
+///
+/// The invalid capture is an empty collector ZIP rather than an empty
+/// folder: `validate_input` expands a container into its archives and
+/// collection directories only, so an empty sub-folder is not a capture at
+/// all and is (rightly) not reported. A zero-byte `.zip` is the "empty"
+/// input that does reach the gate, and it has no readable host.
+#[test]
+fn validate_json_reports_each_capture() {
+    let td = tempfile::tempdir().unwrap();
+    let folder = td.path().join("engagement");
+    std::fs::create_dir_all(&folder).unwrap();
+    triage_testkit::synthetic::write_gate_passing_collection(
+        &folder.join("Collection-WS01"),
+        "WS01",
+    );
+    std::fs::write(folder.join("Collection-EMPTY.zip"), b"").unwrap();
+
+    let output = Command::cargo_bin("TriageSuite")
+        .unwrap()
+        .args(["validate", folder.to_str().unwrap(), "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let captures = report["captures"].as_array().unwrap();
+    assert_eq!(captures.len(), 2, "got {report}");
+
+    let valid: Vec<&serde_json::Value> = captures.iter().filter(|c| c["valid"] == true).collect();
+    assert_eq!(valid.len(), 1, "got {report}");
+    assert_eq!(valid[0]["host"], "WS01", "got {report}");
+    assert!(valid[0]["reason"].is_null(), "got {report}");
+    assert!(
+        valid[0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("Collection-WS01"),
+        "got {report}"
+    );
+
+    let invalid: Vec<&serde_json::Value> =
+        captures.iter().filter(|c| c["valid"] == false).collect();
+    assert_eq!(invalid.len(), 1, "got {report}");
+    assert!(invalid[0]["host"].is_null(), "got {report}");
+    assert!(
+        invalid[0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("Collection-EMPTY.zip"),
+        "got {report}"
+    );
+    assert!(
+        !invalid[0]["reason"].as_str().unwrap_or("").is_empty(),
+        "an invalid capture must say why: {report}"
+    );
+}
+
+/// A collector ZIP's host comes from the `client_info.json` inside it, read
+/// without extracting the archive, so a folder of ZIPs -- the commonest
+/// input -- still names its hosts.
+#[test]
+fn validate_json_names_the_host_inside_a_collector_zip() {
+    let td = tempfile::tempdir().unwrap();
+    let zip = td.path().join("Collection-WS01.zip");
+    triage_testkit::synthetic::write_gate_passing_collection_zip(&zip, "", "WS01");
+
+    let output = Command::cargo_bin("TriageSuite")
+        .unwrap()
+        .args(["validate", zip.to_str().unwrap(), "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["captures"][0]["host"], "WS01", "got {report}");
+    assert_eq!(report["captures"][0]["valid"], true, "got {report}");
+}

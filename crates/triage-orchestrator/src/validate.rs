@@ -161,6 +161,38 @@ pub fn validate_input(path: &Path) -> Vec<(PathBuf, ValidationReport)> {
         .collect()
 }
 
+/// One capture's verdict as `validate --json` prints it.
+///
+/// `reason` is the report's errors joined with `"; "` -- the same string the
+/// `run` gate records as a skipped input's `error` in the manifest -- and is
+/// `null` exactly when `valid` is true. Warnings are not carried: they never
+/// affect validity, and they still print to stderr as in the human mode.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CaptureVerdict {
+    pub path: String,
+    pub host: Option<String>,
+    pub valid: bool,
+    pub reason: Option<String>,
+}
+
+impl CaptureVerdict {
+    pub fn new(path: &Path, report: &ValidationReport) -> Self {
+        CaptureVerdict {
+            path: path.display().to_string(),
+            host: crate::capture::capture_host(path),
+            valid: report.valid,
+            reason: (!report.valid).then(|| report.errors.join("; ")),
+        }
+    }
+}
+
+/// The whole `validate --json` document: one verdict per capture, in the
+/// order [`validate_input`] returns them.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ValidateJson {
+    pub captures: Vec<CaptureVerdict>,
+}
+
 /// Entry names inside a `.zip` (read from the central directory only -- no
 /// entry is decompressed), or relative paths under a directory, joined with
 /// `/` regardless of host OS so they compare the same way as zip entry

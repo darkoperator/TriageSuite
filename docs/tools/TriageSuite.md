@@ -82,6 +82,44 @@ artifacts, so `validate` expands it into the collector ZIPs and collection direc
 inside it and reports each one under its own path. A collection directory is a capture, not
 a container, and is checked whole.
 
+### `validate --json`
+
+`--json` adds one JSON document on stdout with a verdict for every capture the input
+expands to, in the same order. The `Warning:`/`Error:` lines still go to stderr and the exit
+code is unchanged (`0` when every capture is valid, `3` otherwise):
+
+```json
+{"captures":[
+  {"path":"<folder>/Collection-EMPTY.zip","host":null,"valid":false,"reason":"invalid Zip archive: Could not find EOCD"},
+  {"path":"<folder>/Collection-WS01","host":"WS01","valid":true,"reason":null}
+]}
+```
+
+(Printed on one line; wrapped here for reading.)
+
+- `path` is the capture as `validate` reported it on stderr.
+- `host` is the host `run` would report for a collection directory, or the `Hostname` in a
+  collector ZIP's `client_info.json` (archive root or one wrapper directory, read without
+  extracting). `null` when there is none to name: a raw tree, an unreadable archive, a
+  missing path.
+- `reason` is `null` exactly when `valid` is `true`; otherwise it is the errors joined with
+  `; `, the same string `run` records as a skipped input's `error` in the manifest. Warnings
+  are not included, since they never affect validity.
+
+## `TriageSuite capabilities [--json]`
+
+Says which machine protocol this binary speaks and what it offers, so a front end can refuse
+a binary it does not understand rather than misread its output. `--json` prints one object:
+
+```json
+{"protocol":1,"version":"<crate version>","commands":["run","validate","capabilities","duckdb regenerate"],"run_flags":[],"validate_flags":["json"]}
+```
+
+Without `--json` the same facts print as `key: value` lines (`protocol: 1`, `version: ...`,
+lists comma-separated). `protocol` is bumped only when an existing machine-readable output
+changes incompatibly; a new command or flag joins its list, without a bump, in the same
+change that adds it. Exits `0`.
+
 `run` applies the same gate, unless `--no-validate` is given, but per collection and *after*
 archives have been enumerated and extracted -- not to the path you pointed it at, which for
 `run ./engagement-zips` is a container. A collection that fails is skipped and the run
@@ -1259,7 +1297,7 @@ directory of the same name (`<out>` stands in for the absolute output root):
 
 Exit codes are: `0` success (including unsupported-only discovery), `2` usage,
 `3` missing input, `4` output/manifest failure, `5` mixed artifact success and failure,
-and `6` when applicable artifacts existed but all failed.
+`6` when applicable artifacts existed but all failed, and `7` when a run was cancelled.
 
 ### A rejected input still gets a manifest
 
@@ -1354,6 +1392,8 @@ written.
   `output_errors` names what went wrong for that collection
 - `5` mixed artifact success and failure
 - `6` applicable artifacts existed but all failed
+- `7` cancelled: the run was stopped on request before it finished (`RunExit::Cancelled`).
+  Reserved for a front end that drives the suite; nothing produces it yet
 
 These exit codes describe the in-process tool run and manifest write; external-tool (Hayabusa /
 Takajo) outcomes are reported per-invocation in the manifest's `external_tools` array and do not
