@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 pub const EXIT_OK: i32 = 0;
 /// The suite's exit code for a run in which some artifacts failed.
 pub const EXIT_PARTIAL: i32 = 5;
+/// The suite's exit code for a run stopped on request (`RunExit::Cancelled`).
+pub const EXIT_CANCELLED: i32 = 7;
 
 /// Where one item of the queue is, tagged with its `kind`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -115,7 +117,10 @@ pub fn step(state: &ItemState, event: ItemEvent) -> Option<ItemState> {
                 cancelled,
             },
         ) => match exit_code {
+            // Exit 7 is the suite's own cancelled, whoever asked for it
+            // (a Ctrl-C or SIGTERM from outside the app included).
             _ if cancelled => S::Cancelled,
+            Some(EXIT_CANCELLED) => S::Cancelled,
             Some(EXIT_OK | EXIT_PARTIAL) => S::Importing,
             _ => S::Failed {
                 exit_code,
@@ -137,8 +142,9 @@ pub fn step(state: &ItemState, event: ItemEvent) -> Option<ItemState> {
     Some(next)
 }
 
-/// What a run that exited `exit_code` (other than 0, 5 or 7) says, by the
-/// suite's exit codes (`docs/tools/TriageSuite.md`).
+/// Why a run that exited `exit_code` failed, by the suite's exit codes
+/// (`docs/tools/TriageSuite.md`): for any code but 0 and 5, which are
+/// imported, and 7, which is `Cancelled`.
 pub fn exit_message(exit_code: Option<i32>) -> String {
     match exit_code {
         None => "TriageSuite was stopped before it finished".to_string(),
@@ -281,6 +287,7 @@ mod tests {
             exited(Some(6), false),
             exited(None, false),
             exited(Some(7), true),
+            exited(Some(7), false),
             exited(Some(0), true),
             E::Loaded {
                 partial: false,
@@ -345,6 +352,8 @@ mod tests {
                 },
             ),
             (S::Running, exited(Some(7), true), S::Cancelled),
+            // Exit 7 the app did not ask for is still the suite's cancel.
+            (S::Running, exited(Some(7), false), S::Cancelled),
             // A cancel that lands as the run finishes by itself still
             // loads nothing.
             (S::Running, exited(Some(0), true), S::Cancelled),

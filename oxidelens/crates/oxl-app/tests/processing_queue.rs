@@ -93,10 +93,15 @@ impl Bench {
     }
 
     fn script_with(&self, protocol: u32, validate: Value, run: Value) {
+        self.script_slow(protocol, validate, 0, run);
+    }
+
+    /// `script_with`, `validate` answering after `validate_ms`.
+    fn script_slow(&self, protocol: u32, validate: Value, validate_ms: u64, run: Value) {
         let script = json!({
             "protocol": protocol,
             "version": "0.3.0-fake",
-            "validate": { "exit": 0, "json": validate },
+            "validate": { "exit": 0, "json": validate, "delay_ms": validate_ms },
             "config_check": { "exit": 0, "json": { "findings": [], "tools": [] } },
             "run": run,
         });
@@ -146,6 +151,15 @@ impl Bench {
         let deadline = Instant::now() + Duration::from_secs(60);
         while processing_state(&self.state).running {
             assert!(Instant::now() < deadline, "the queue is still running");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Wait until no worker goes, for any case.
+    fn idle_any(&self) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while self.state.processing().is_running() {
+            assert!(Instant::now() < deadline, "a worker is still going");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -686,4 +700,124 @@ fn the_time_range_is_converted_on_the_case_clock() {
         }
     );
     assert!(!pid.exists());
+}
+
+/// Ruling P9: *Run queue* pressed while a capture is still validating runs
+/// it once `validate` has answered. Turns red if the queue only takes what
+/// was queued when it was pressed.
+#[test]
+fn run_queue_waits_for_a_capture_still_validating() {
+    let b = bench(false);
+    b.script_slow(1, b.valid("WS09"), 1500, json!({ "exit": 6 }));
+    let view = processing_add(&b.state, &[b.capture.display().to_string()]).unwrap();
+    let id = view.items[0].id;
+    assert_eq!(b.item(id).state, ItemState::Validating);
+    processing_run_queue(&b.state).unwrap();
+    let item = b.wait(id, |s| matches!(s, ItemState::Failed { .. }));
+    assert!(item.item_dir.is_some(), "{item:?}");
+    b.idle();
+}
+
+/// A capture added while a run goes, and still validating when that run
+/// ends, joins the queue and runs. Turns red if the worker stops when the
+/// run ends with nothing queued yet.
+#[test]
+fn a_capture_validating_when_the_run_ends_still_runs() {
+    let b = bench(false);
+    b.script_slow(
+        1,
+        b.valid("WS09"),
+        2500,
+        json!({ "events": [host_started(), { "after_ms": 500, "line": run_finished(6)["line"] }], "exit": 6 }),
+    );
+    let first = b.add();
+    processing_run_queue(&b.state).unwrap();
+    b.wait(first, |s| *s == ItemState::Running);
+    let view = processing_add(&b.state, &[b.capture.display().to_string()]).unwrap();
+    let second = view.items.last().unwrap().id;
+    b.wait(first, |s| matches!(s, ItemState::Failed { .. }));
+    assert_eq!(b.item(second).state, ItemState::Validating);
+    let item = b.wait(second, |s| matches!(s, ItemState::Failed { .. }));
+    assert!(item.item_dir.is_some(), "{item:?}");
+    b.idle();
+}
+
+/// Ruling P11 across a retry that never ran: *Retry failed tools*, blocked
+/// in preflight, and *Retry failed tools* again still reruns only the
+/// failed in-process tools; so does one after a cancelled retry. Turns red
+/// if the scope comes from the latest attempt rather than the latest run.
+#[test]
+fn a_failed_only_retry_keeps_its_scope_after_a_block_or_a_cancel() {
+    let b = bench(false);
+    let failing = json!({
+        "record_args": true,
+        "events": [host_started(), tool_finished("evtx", "failed"), tool_finished("registry", "ok"), run_finished(6)],
+        "exit": 6,
+    });
+    b.script(failing.clone());
+    let id = b.add();
+    processing_run_queue(&b.state).unwrap();
+    let first = b.wait(id, |s| matches!(s, ItemState::Failed { .. }));
+    assert!(only_of(&recorded_args(&first)).is_empty());
+    b.idle();
+
+    // Blocked: the output folder is gone.
+    let out = b.out.display().to_string();
+    processing_set_output(
+        &b.state,
+        &b.dir.path().join("gone").join("x").display().to_string(),
+    )
+    .unwrap();
+    processing_retry(&b.state, id, true).unwrap();
+    b.wait(id, |s| matches!(s, ItemState::Blocked { .. }));
+    b.idle();
+    processing_set_output(&b.state, &out).unwrap();
+    processing_retry(&b.state, id, true).unwrap();
+    let second = b.wait(id, |s| matches!(s, ItemState::Failed { .. }));
+    assert_eq!(only_of(&recorded_args(&second)), ["--only=evtx"]);
+    b.idle();
+
+    // Cancelled while it ran, before any tool finished.
+    b.script(json!({
+        "record_args": true,
+        "events": [host_started(), { "after_ms": 60_000, "line": run_finished(0)["line"] }],
+        "exit": 0,
+    }));
+    processing_retry(&b.state, id, true).unwrap();
+    b.wait(id, |s| *s == ItemState::Running);
+    processing_cancel(&b.state, id).unwrap();
+    b.wait(id, |s| *s == ItemState::Cancelled);
+    b.idle();
+    b.script(failing);
+    processing_retry(&b.state, id, true).unwrap();
+    let third = b.wait(id, |s| {
+        matches!(s, ItemState::Failed { .. }) && b.item(id).item_dir != second.item_dir
+    });
+    assert_eq!(only_of(&recorded_args(&third)), ["--only=evtx"]);
+}
+
+/// The queue's `running` is the open case's: a run of a closed case still
+/// ending is not this case's queue running. Turns red if `running` follows
+/// any worker.
+#[test]
+fn running_is_the_open_cases() {
+    let b = bench(false);
+    b.state.processing().set_limits(RunLimits {
+        grace: Duration::from_secs(5),
+        ..RunLimits::default()
+    });
+    // A run that ignores the graceful cancel (`hang`), so it ends only at
+    // the forced kill, after the grace.
+    b.script(json!({ "hang": true, "events": [host_started()], "exit": 0 }));
+    let id = b.add();
+    processing_run_queue(&b.state).unwrap();
+    b.wait(id, |s| *s == ItemState::Running);
+    oxl_app::cmd::case::case_close(&b.state).unwrap();
+    oxl_app::cmd::case::case_new(&b.state, &b.dir.path().join("second.duckdb"), "S").unwrap();
+    assert!(
+        b.state.processing().is_running(),
+        "the old run is still ending"
+    );
+    assert!(!processing_state(&b.state).running);
+    b.idle_any();
 }

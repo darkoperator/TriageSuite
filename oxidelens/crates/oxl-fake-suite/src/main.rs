@@ -1,7 +1,7 @@
 //! A scripted stand-in for the `triage` binary, for the app's runner tests.
 //!
 //! Its behaviour comes from the JSON file named by `OXL_FAKE_SUITE_SCRIPT`:
-//! `{protocol, version, validate: {exit, json}, config_check: {exit, json},
+//! `{protocol, version, validate: {exit, json, delay_ms}, config_check: {exit, json, delay_ms},
 //! run: {events: [{after_ms, line}], exit, stdout, stderr, copy_run_from,
 //! grandchild, hang, pid_file, record_args}}`. `run.pid_file` names a file
 //! the run writes its pid to as it starts, so a test can tell whether a run
@@ -64,8 +64,12 @@ fn capabilities(script: &Value) {
     println!("{doc}");
 }
 
-/// Print `section.json` verbatim and exit with `section.exit`.
+/// Print `section.json` verbatim and exit with `section.exit`, after
+/// `section.delay_ms` when the script gives one (a slow `validate`).
 fn canned(section: &Value) {
+    std::thread::sleep(Duration::from_millis(
+        section["delay_ms"].as_u64().unwrap_or(0),
+    ));
     println!("{}", section["json"]);
     std::process::exit(section["exit"].as_i64().unwrap_or(0) as i32);
 }

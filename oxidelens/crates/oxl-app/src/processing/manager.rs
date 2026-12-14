@@ -3,7 +3,8 @@
 //!
 //! **One run at a time** (ruling P9). `processing_run_queue` starts one
 //! worker thread, which takes the queued items in the order they were added
-//! until none is left, items added meanwhile included; then it stops, and
+//! until none is left, items added meanwhile included (it waits for a
+//! capture still validating, then runs it if it is valid); then it stops, and
 //! the next item waits for the next *Run queue* (or retry). Each item goes
 //! through preflight (ruling P10: anything wrong blocks it), its run
 //! (`runner`), and, on exit 0 or 5, its import into the case through
@@ -61,6 +62,13 @@ pub const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 pub const LOG_TAIL_BYTES: u64 = 256 * 1024;
 /// How long a confirmed quit waits beyond the run's cancel grace.
 pub const QUIT_MARGIN: Duration = Duration::from_secs(5);
+/// How long a confirmed quit waits for an import under way.
+pub const QUIT_IMPORT_WAIT: Duration = Duration::from_secs(60);
+/// How often a confirmed quit looks again at what it waits for.
+const QUIT_POLL: Duration = Duration::from_millis(100);
+/// How often a worker waiting for a capture still validating looks again,
+/// besides being woken by every change.
+const VALIDATING_POLL: Duration = Duration::from_millis(200);
 /// How long an import waits for another write (the analyst's own load) to
 /// finish before it gives up.
 pub const IMPORT_WAIT: Duration = Duration::from_secs(600);
@@ -124,6 +132,9 @@ struct Shared {
     inner: Mutex<Inner>,
     /// Signalled when the worker stops.
     idle: Condvar,
+    /// Signalled on every change: a worker waiting for a capture still
+    /// validating looks again.
+    wake: Condvar,
     events: Arc<dyn EventSink>,
     quitter: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
@@ -141,6 +152,9 @@ struct Inner {
     started: Option<u64>,
     /// A worker thread is going.
     working: bool,
+    /// The epoch the worker was last started for: a worker still ending a
+    /// run of a closed case is not the open case's queue running.
+    worker_epoch: u64,
     /// The run going now: its item and its canceller.
     run: Option<(u32, RunCanceller)>,
     /// A quit was confirmed: nothing new starts.
@@ -166,6 +180,10 @@ struct Item {
     run_warnings: Vec<String>,
     options: ItemOptions,
     progress: RunProgress,
+    /// The progress of its latest run that ended without a cancel: what a
+    /// *Retry failed tools* reruns (ruling P11), kept across a retry that
+    /// was blocked or cancelled.
+    last_run: RunProgress,
     item_dir: Option<PathBuf>,
     /// A cancel was asked for while the item was in preflight.
     cancel: bool,
@@ -208,6 +226,7 @@ impl Shared {
     fn changed(&self, inner: &mut Inner) {
         inner.seq += 1;
         inner.dirty = false;
+        self.wake.notify_all();
         send(
             self.events.as_ref(),
             PROCESSING_CHANGED,
@@ -251,6 +270,7 @@ impl ProcessingManager {
                     epoch: 0,
                     started: None,
                     working: false,
+                    worker_epoch: 0,
                     run: None,
                     quitting: false,
                     dirty: false,
@@ -259,6 +279,7 @@ impl ProcessingManager {
                     limits: RunLimits::default(),
                 }),
                 idle: Condvar::new(),
+                wake: Condvar::new(),
                 events,
                 quitter: Mutex::new(None),
             }),
@@ -284,7 +305,9 @@ impl ProcessingManager {
         *lock(&self.shared.quitter) = Some(Arc::from(quitter));
     }
 
-    /// Whether the queue is working (`QueueView::running`).
+    /// Whether a worker is going, for any case: what quitting asks about.
+    /// Unlike `QueueView::running`, a worker still ending the cancelled run
+    /// of a case just closed counts, so a quit waits for that run too.
     pub fn is_running(&self) -> bool {
         lock(&self.shared.inner).working
     }
@@ -307,7 +330,7 @@ impl ProcessingManager {
         let mine = case_id.is_some() && inner.case_id.as_deref() == case_id;
         QueueView {
             output_parent,
-            running: inner.working,
+            running: inner.working && inner.worker_epoch == inner.epoch,
             items: if mine {
                 inner.items.iter().map(Item::view).collect()
             } else {
@@ -371,6 +394,7 @@ impl ProcessingManager {
                     ..ItemOptions::default()
                 },
                 progress: RunProgress::default(),
+                last_run: RunProgress::default(),
                 item_dir: None,
                 cancel: false,
                 retry_only: None,
@@ -473,7 +497,7 @@ impl ProcessingManager {
             CmdError::invalid("only a blocked, failed, partial or cancelled item can be retried")
         })?;
         item.retry_only = if failed_only {
-            retry_keys(&item.progress)
+            retry_keys(&item.last_run)
         } else {
             None
         };
@@ -494,6 +518,7 @@ impl ProcessingManager {
             return Ok(());
         }
         inner.started = Some(epoch);
+        inner.worker_epoch = epoch;
         if inner.working {
             return Ok(());
         }
@@ -575,8 +600,20 @@ impl ProcessingManager {
             run.cancel();
         }
         self.shared.changed(&mut inner);
-        let deadline = Instant::now() + inner.limits.grace + QUIT_MARGIN;
+        // The run gets its grace and a margin. An import under way (the
+        // write gate held, the case being written) gets up to
+        // `QUIT_IMPORT_WAIT` from the confirm, so the case is not closed
+        // under it; past either bound the app exits anyway.
+        let asked = Instant::now();
+        let run_deadline = asked + inner.limits.grace + QUIT_MARGIN;
+        let import_deadline = asked + QUIT_IMPORT_WAIT;
         while inner.working {
+            let importing = inner.items.iter().any(|i| i.state == ItemState::Importing);
+            let deadline = if importing {
+                run_deadline.max(import_deadline)
+            } else {
+                run_deadline
+            };
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
@@ -584,7 +621,7 @@ impl ProcessingManager {
             inner = self
                 .shared
                 .idle
-                .wait_timeout(inner, left)
+                .wait_timeout(inner, left.min(QUIT_POLL))
                 .unwrap_or_else(|p| p.into_inner())
                 .0;
         }
@@ -920,53 +957,93 @@ struct Job {
     case_id: String,
 }
 
-/// The worker: one item at a time, until none is queued.
+/// Clears `working` if the worker panics, so the queue can start again and
+/// a confirmed quit is not left waiting: the run it held is cancelled and
+/// the item it worked on fails.
+struct WorkerGuard(Arc<Shared>);
+
+impl Drop for WorkerGuard {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        let mut inner = lock(&self.0.inner);
+        inner.working = false;
+        inner.started = None;
+        if let Some((_, run)) = inner.run.take() {
+            run.cancel();
+        }
+        for item in inner.items.iter_mut().filter(|i| i.busy()) {
+            item.state = ItemState::Failed {
+                exit_code: None,
+                message: "processing stopped unexpectedly".to_string(),
+            };
+        }
+        self.0.changed(&mut inner);
+        self.0.idle.notify_all();
+    }
+}
+
+/// The worker: one item at a time, until none is queued and none of the
+/// queue's captures is still validating (it waits for those, so *Run
+/// queue* pressed before `validate` has answered still runs them).
 fn work<A: AppAccess>(app: A, shared: Arc<Shared>) {
+    let _guard = WorkerGuard(Arc::clone(&shared));
     loop {
         let job = {
             let mut inner = lock(&shared.inner);
-            let epoch = inner.epoch;
-            let take = (inner.started == Some(epoch) && !inner.quitting)
-                .then(|| {
-                    inner
-                        .items
-                        .iter()
-                        .position(|i| i.state == ItemState::Queued)
-                })
-                .flatten();
-            match take {
-                Some(at) => {
-                    let (env, limits) = (inner.env.clone(), inner.limits);
-                    let case_id = inner.case_id.clone().unwrap_or_default();
-                    let item = &mut inner.items[at];
-                    if let Some(next) = step(&item.state, ItemEvent::Start) {
-                        item.state = next;
+            loop {
+                let epoch = inner.epoch;
+                let live = inner.started == Some(epoch) && !inner.quitting;
+                let queued = inner
+                    .items
+                    .iter()
+                    .position(|i| i.state == ItemState::Queued);
+                let validating = inner.items.iter().any(|i| i.state == ItemState::Validating);
+                match (live, queued) {
+                    (true, Some(at)) => break take(&shared, &mut inner, at),
+                    (true, None) if validating => {
+                        inner = shared
+                            .wake
+                            .wait_timeout(inner, VALIDATING_POLL)
+                            .unwrap_or_else(|p| p.into_inner())
+                            .0;
                     }
-                    item.cancel = false;
-                    let job = Job {
-                        epoch,
-                        id: item.id,
-                        capture: item.capture.clone(),
-                        options: item.options.clone(),
-                        retry_only: item.retry_only.take(),
-                        env,
-                        limits,
-                        case_id,
-                    };
-                    shared.changed(&mut inner);
-                    job
-                }
-                None => {
-                    inner.working = false;
-                    inner.started = None;
-                    shared.changed(&mut inner);
-                    shared.idle.notify_all();
-                    return;
+                    _ => {
+                        inner.working = false;
+                        inner.started = None;
+                        shared.changed(&mut inner);
+                        shared.idle.notify_all();
+                        return;
+                    }
                 }
             }
         };
         run_item(&app, &shared, job);
     }
+}
+
+/// Take the queued item at `at` into preflight: the job for it.
+fn take(shared: &Shared, inner: &mut Inner, at: usize) -> Job {
+    let (epoch, env, limits) = (inner.epoch, inner.env.clone(), inner.limits);
+    let case_id = inner.case_id.clone().unwrap_or_default();
+    let item = &mut inner.items[at];
+    if let Some(next) = step(&item.state, ItemEvent::Start) {
+        item.state = next;
+    }
+    item.cancel = false;
+    let job = Job {
+        epoch,
+        id: item.id,
+        capture: item.capture.clone(),
+        options: item.options.clone(),
+        retry_only: item.retry_only.clone(),
+        env,
+        limits,
+        case_id,
+    };
+    shared.changed(inner);
+    job
 }
 
 /// What preflight reads from the app.
@@ -1425,6 +1502,9 @@ fn start_run<A: AppAccess>(app: &A, shared: &Arc<Shared>, job: &Job, spec: RunSp
         if let Some(next) = step(&item.state, exited) {
             item.state = next;
         }
+        if item.state != ItemState::Cancelled {
+            item.last_run = outcome.progress.clone();
+        }
         let importing = item.state == ItemState::Importing;
         if importing && quitting {
             let quit = ItemEvent::Fail {
@@ -1667,6 +1747,44 @@ mod tests {
             &d.path().join("Collection-WS01-out"),
             &capture
         ));
+    }
+
+    /// A worker that panics leaves the queue able to start again, and a
+    /// quit not waiting: `working` is cleared and the item it held fails.
+    #[test]
+    fn a_panicking_worker_clears_working() {
+        let manager = ProcessingManager::new(Arc::new(crate::events::NoSink));
+        let shared = Arc::clone(&manager.shared);
+        {
+            let mut inner = lock(&shared.inner);
+            inner.working = true;
+            inner.started = Some(0);
+            inner.items.push(Item {
+                id: 1,
+                capture: PathBuf::from("/in/c.zip"),
+                name: "c.zip".into(),
+                state: ItemState::Running,
+                notes: Vec::new(),
+                validate_warnings: Vec::new(),
+                run_warnings: Vec::new(),
+                options: ItemOptions::default(),
+                progress: RunProgress::default(),
+                last_run: RunProgress::default(),
+                item_dir: None,
+                cancel: false,
+                retry_only: None,
+            });
+        }
+        let worker = Arc::clone(&shared);
+        let joined = std::thread::spawn(move || {
+            let _guard = WorkerGuard(worker);
+            panic!("a worker bug");
+        })
+        .join();
+        assert!(joined.is_err());
+        let inner = lock(&shared.inner);
+        assert!(!inner.working && inner.started.is_none());
+        assert!(matches!(inner.items[0].state, ItemState::Failed { .. }));
     }
 
     #[test]
