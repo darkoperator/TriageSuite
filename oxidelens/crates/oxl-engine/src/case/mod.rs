@@ -731,7 +731,9 @@ fn os_analyst() -> Actor {
     Actor::from_os_user(&user)
 }
 
-fn is_case_id(id: &str) -> bool {
+/// Whether `id` has the shape of a case id (`Case::case_id`): 32 lowercase
+/// hex digits.
+pub fn is_case_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 

@@ -37,6 +37,8 @@ oxl-engine = { path = "crates/oxl-engine" }
 # The app serves the CLI's commands over the agent bridge (oxl-app).
 oxl-cli = { path = "crates/oxl-cli" }
 oxl-fixtures = { path = "crates/oxl-fixtures" }
+# Tests only: the scripted stand-in for TriageSuite and `path()` to it.
+oxl-fake-suite = { path = "crates/oxl-fake-suite" }
 triage-core = { path = "../crates/triage-core" }
 # Test scaffolding only: skip_if_missing, the suite's gate for tests that
 # need evidence the repository does not carry.

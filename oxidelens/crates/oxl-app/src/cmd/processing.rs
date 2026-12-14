@@ -7,11 +7,8 @@
 
 use crate::error::{CmdError, SUITE_FAILED};
 use crate::processing::suite::{self, BinaryCheck, ConfigReport, Suite};
+use crate::settings::{MAX_KEY_CHARS, MAX_PATH_CHARS};
 use std::path::Path;
-
-/// Characters in a path or profile a check is given; as the settings allow.
-const MAX_PATH_CHARS: usize = 4096;
-const MAX_PROFILE_CHARS: usize = 256;
 
 fn check_text(what: &str, text: &str, max: usize) -> Result<(), CmdError> {
     if text.is_empty() || text.chars().count() > max {
@@ -41,7 +38,7 @@ pub fn processing_check_config(
     check_text("TriageSuite binary path", binary, MAX_PATH_CHARS)?;
     check_text("config path", config, MAX_PATH_CHARS)?;
     if let Some(profile) = profile {
-        check_text("profile name", profile, MAX_PROFILE_CHARS)?;
+        check_text("profile name", profile, MAX_KEY_CHARS)?;
     }
     suite::check_config(&Suite::new(binary), Path::new(config), profile, &[], &[])
         .map_err(|m| CmdError::new(SUITE_FAILED, m))

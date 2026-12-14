@@ -1,5 +1,5 @@
 //! The suite checks against `oxl-fake-suite`, the scripted stand-in for
-//! TriageSuite (`oxl_fixtures::fake_suite`): the binary, the config and the
+//! TriageSuite (`oxl_fake_suite::path`): the binary, the config and the
 //! capture checks run a real child process, read its exit and its output,
 //! and stop one that hangs.
 
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 fn scripted(dir: &Path, script: Value) -> Suite {
     let path = dir.join("script.json");
     std::fs::write(&path, script.to_string()).unwrap();
-    Suite::new(oxl_fixtures::fake_suite()).env("OXL_FAKE_SUITE_SCRIPT", path)
+    Suite::new(oxl_fake_suite::path()).env("OXL_FAKE_SUITE_SCRIPT", path)
 }
 
 fn script(protocol: u32) -> Value {

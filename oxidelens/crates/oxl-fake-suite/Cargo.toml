@@ -1,0 +1,21 @@
+[package]
+name = "oxl-fake-suite"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "A scripted stand-in for the TriageSuite binary, for OxideLens processing tests"
+# Test scaffolding: never published, never shipped.
+publish = false
+
+# No DuckDB and no engine: the app's tests build this binary from inside
+# `cargo test` (`oxl_fake_suite::path`), and with nothing but serde_json under
+# it that build takes seconds.
+[dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

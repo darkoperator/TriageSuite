@@ -33,9 +33,10 @@ serde_json.workspace = true
 chrono.workspace = true
 
 [dev-dependencies]
-# Synthetic runs, and `fake_suite`: the scripted stand-in for TriageSuite the
-# processing tests run.
 oxl-fixtures.workspace = true
+# The scripted stand-in for TriageSuite the processing tests run
+# (`oxl_fake_suite::path`).
+oxl-fake-suite.workspace = true
 # `boundary::assert_total`: the progress and report decoders are swept over
 # the inputs that break arithmetic.
 triage-testkit.workspace = true

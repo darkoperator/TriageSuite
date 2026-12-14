@@ -3086,6 +3086,7 @@ dependencies = [
  "duckdb",
  "oxl-cli",
  "oxl-engine",
+ "oxl-fake-suite",
  "oxl-fixtures",
  "serde",
  "serde_json",
@@ -3140,6 +3141,14 @@ dependencies = [
  "ts-rs",
  "zip 8.6.0",
  "zip 9.9.0",
+]
+
+[[package]]
+name = "oxl-fake-suite"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

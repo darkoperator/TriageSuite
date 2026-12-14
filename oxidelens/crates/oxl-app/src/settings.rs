@@ -10,7 +10,9 @@
 //! damaged file costs the analyst their preferences, never the app.
 
 use crate::error::CmdError;
-use oxl_engine::{Actor, ColourRule, ColumnLayout, MAX_COLUMN_WIDTH, MAX_RULES, MIN_COLUMN_WIDTH};
+use oxl_engine::{
+    is_case_id, Actor, ColourRule, ColumnLayout, MAX_COLUMN_WIDTH, MAX_RULES, MIN_COLUMN_WIDTH,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -29,10 +31,13 @@ pub const MAX_RECENT: usize = 10;
 /// The largest settings document read or written. Layouts and colour rules
 /// for hundreds of datasets fit in a fraction of it.
 pub const MAX_SETTINGS_BYTES: usize = 1024 * 1024;
-/// Characters in a recent case's path.
-const MAX_PATH_CHARS: usize = 4096;
-/// Characters in a dataset name keying a layout or a rule list.
-const MAX_KEY_CHARS: usize = 256;
+/// Characters in a path the settings keep (a recent case, the TriageSuite
+/// binary and config, an output folder); `cmd::processing` holds the paths
+/// it is given to the same.
+pub(crate) const MAX_PATH_CHARS: usize = 4096;
+/// Characters in a dataset name keying a layout or a rule list, and in a
+/// processing profile name.
+pub(crate) const MAX_KEY_CHARS: usize = 256;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
@@ -122,12 +127,6 @@ impl Default for Settings {
 /// characters.
 fn path_fits(path: &str) -> bool {
     !path.is_empty() && path.chars().count() <= MAX_PATH_CHARS
-}
-
-/// Whether `id` is a case id: 32 lowercase hex digits, as the engine makes
-/// them (`Case::case_id`).
-fn is_case_id(id: &str) -> bool {
-    id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 impl ProcessingSettings {

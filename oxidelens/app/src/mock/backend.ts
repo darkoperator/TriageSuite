@@ -1557,7 +1557,8 @@ const handlers: Handlers = {
     return { ok: true, version: "0.3.0-mock", protocol: 1, message: null };
   },
   processing_check_config: (a) => {
-    if (a.binary === "" || a.config === "") fail("invalid", "the config path is 1 to 4096 characters");
+    if (a.binary === "") fail("invalid", "the TriageSuite binary path is 1 to 4096 characters");
+    if (a.config === "") fail("invalid", "the config path is 1 to 4096 characters");
     return { config: a.config, profile: a.profile ?? null, profiles: [], findings: [], tools: [] };
   },
 

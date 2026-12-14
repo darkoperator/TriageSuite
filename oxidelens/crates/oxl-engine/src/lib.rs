@@ -37,8 +37,8 @@ pub use attention::{attention, CheckRun, CheckState, Finding, FindingOpen, Sever
 #[cfg(feature = "test-support")]
 pub use attention::{attention_over, attention_paused};
 pub use case::{
-    display_zone, set_display_zone, Case, CaseInfo, CaseSize, CompactReport, CASE_FORMAT,
-    CASE_MEMORY_LIMIT, CASE_SPILL_MAX,
+    display_zone, is_case_id, set_display_zone, Case, CaseInfo, CaseSize, CompactReport,
+    CASE_FORMAT, CASE_MEMORY_LIMIT, CASE_SPILL_MAX,
 };
 pub use catalog::{
     column_comments, columns, declare_primary_time, declare_type, host_zones, relation, relations,

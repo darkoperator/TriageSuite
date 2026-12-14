@@ -31,6 +31,8 @@ pub const MAX_ARCHIVES: usize = 4096;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolStatus {
+    /// Never read from the stream: a wire `"running"` is `unknown`.
+    #[serde(skip_deserializing)]
     Running,
     Ok,
     Skipped,
@@ -66,6 +68,8 @@ impl ToolStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum HostStatus {
+    /// Never read from the stream: a wire `"running"` is `unknown`.
+    #[serde(skip_deserializing)]
     Running,
     Ok,
     Partial,
@@ -351,6 +355,10 @@ fn tool_mut(host: &mut HostProgress, tool: String) -> Option<&mut ToolProgress> 
 
 /// Reads a growing file a whole line at a time: bytes after the last newline
 /// wait in the reader until their newline arrives.
+///
+/// It assumes the file only ever grows: the suite creates the stream new and
+/// only appends to it (`run --progress-json`), so a truncated or rewritten
+/// file is not handled.
 #[derive(Debug, Default)]
 pub struct LineReader {
     /// The bytes of the line in progress.
@@ -487,6 +495,18 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+        // `running` is the app's own state, never the suite's: on the wire it
+        // is unknown, so a finished tool or host cannot read as running for
+        // good.
+        let tool = r#"{"event":"tool_finished","host":"WS01","output_id":"WS01","tool":"evtx","status":"running","duration_ms":1}"#;
+        let host =
+            r#"{"event":"host_finished","host":"WS01","output_id":"WS01","status":"running"}"#;
+        let mut p = RunProgress::default();
+        for line in [tool, host] {
+            fold(&mut p, decode_line(line).unwrap());
+        }
+        assert_eq!(p.hosts[0].tools[0].status, ToolStatus::Unknown);
+        assert_eq!(p.hosts[0].status, HostStatus::Unknown);
         // Malformed lines and lines missing what the fold keys on are `None`.
         for bad in [
             "",
