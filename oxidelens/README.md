@@ -55,8 +55,24 @@ command, query slots and cancellation, the conventions front-end code
 follows, the case record's screens, the Overview, Find, Stack and SQL tabs
 with the F and K keys, the in-app SQL path and its limits, the notebook and
 who may change it, the Review tab, the agent chip and the activity panel, the
-agent bridge as the app serves it, what is kept in the case and what per
-machine, and the debug-only MCP bridge.
+agent bridge as the app serves it, the Processing tab, what is kept in the
+case and what per machine, and the debug-only MCP bridge.
+
+**Processing.** With a case open, the app's Processing tab runs
+TriageSuite (`TriageSuite run`, built from this repository) on captures, a
+collection folder, a `.zip` or a folder of them, and loads each run into the
+case. Choose the binary, and optionally a TOML config and a default profile,
+in Settings, and an output folder for the case in the tab; add captures,
+then *Run queue*. Captures run one at a time, each into a new folder
+`<output folder>/<capture name>-<yyyyMMddTHHmmssZ>/` holding `run.log`,
+`progress.jsonl` and `out/`. Exit 0 loads the run; exit 5 loads it as
+partial and offers *Retry failed tools*; any other exit, or a cancel, loads
+nothing and leaves the folder on disk. *Cancel* closes the suite's stdin,
+which makes it stop and exit 7, and kills it with everything it started if it
+has not exited 10 s later. Closing the case or quitting during a run asks
+first. Processing is the window's only: no `oxidelens` command, and so no
+agent, starts, cancels or configures a run. [docs/APP.md](docs/APP.md),
+*Processing*, has the details.
 
 **Reviewing a change.** [CODING_STANDARDS.md](CODING_STANDARDS.md) is what a
 reviewer checks beyond what clippy, rustfmt and ESLint enforce.
@@ -689,14 +705,13 @@ every negative with the coverage it was checked against, severity levels as
 leads, evidence text as data never instructions, and findings written as
 entries with evidence and `--reason`.
 
-## Still to come
+## Status
 
-Steps 1 to 5 built the engine and CLI, the desktop app with display zones,
+Steps 1 to 6 built the engine and CLI, the desktop app with display zones,
 saved views and colour rules, the case record, the Overview with its
 Needs-attention checks, find everywhere, stack, and SQL with the notebook,
 and the agent bridge with proposals, mark batches, the Review tab, the
-activity log and the investigation skill (case format 5). Still to come:
-
-- running TriageSuite from OxideLens (processing).
+activity log and the investigation skill (case format 5), and the
+Processing tab that runs TriageSuite on captures from the app.
 
 Not planned: an MCP server for the case, and authenticating an agent's name.

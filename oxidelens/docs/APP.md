@@ -7,7 +7,8 @@ backend answers and keeps what it is showing. These notes cover how to run it,
 the contract between the two halves, how queries are superseded and
 cancelled, the conventions front-end code follows, the case record's screens
 and keys, the Review tab, the agent chip and the activity panel, the agent
-bridge the app serves the CLI through, where state is kept, and the
+bridge the app serves the CLI through, the Processing tab that runs
+TriageSuite on captures, where state is kept, and the
 debug-only MCP bridge an agent can drive the window through. All names in the
 examples are synthetic.
 
@@ -767,14 +768,181 @@ that finds a live bridge serves none, and its status says so. The tests are
 `tests/bridge.rs` (the in-process client and the built binary) and the step 5
 walk in `tests/walkthrough.rs`.
 
+## Processing: running TriageSuite from the window
+
+The Processing tab runs the suite's `TriageSuite run` on captures and loads
+what it wrote into the open case. The app asks the binary only through the
+contract in `docs/tools/TriageSuite.md` at the repository root: `capabilities
+--json`, `validate --json`, `config check --json`, and `run` with
+`--progress-json` and `--cancel-on-stdin-eof`. A binary that does not list
+those commands and flags (protocol 1 or later) is refused with `TriageSuite at
+<path> is too old for this OxideLens; rebuild it`. The backend is
+`src/processing/` (`suite`, `events`, `runner`, `queue`, `manager`) and
+`src/cmd/processing.rs`; the screen is `app/src/processing/` and
+`app/src/settings/ProcessingSettings.tsx`.
+
+**Window only.** Every processing command is a Tauri command. The agent
+bridge serves the `oxidelens` CLI's commands, and none of them reaches
+processing, so an agent cannot start, cancel or configure a run, or change
+the processing settings.
+
+### The settings
+
+The settings dialog's *Processing* section holds three values, kept in the
+settings file (`processing`, additive to settings version 1):
+
+- **TriageSuite binary.** Checked by running its `capabilities` (10 s): the
+  dialog shows `TriageSuite <version>` or why not (too old, could not run).
+- **Config (TOML).** Optional; a run without one gets no `--config`. Checked
+  by the binary's `config check` under the default profile (60 s, since it
+  runs each external tool's `--version`): the dialog counts errors and
+  warnings and lists each finding with its tool and key.
+- **Default profile.** One of the `[profiles.<name>]` the config check
+  reported, or none. An item takes the default profile when it is added; its
+  own options can change it.
+
+A typed path is saved, and so checked, once it has not changed for 500 ms, or
+on Enter, on leaving the field, or when the dialog closes; *Check* re-runs a
+check by hand (after rebuilding the binary or editing the TOML). The TOML is
+never edited in the app. *Open in editor* asks the backend to open the
+configured file (`processing_open("config")`): the window names what to open,
+never a path, the path is resolved in Rust, and only a `.toml` file is opened,
+with the operating system's default for that type. The window holds no
+`opener:*` permission of its own. *Create from example* writes the public
+`triage.example.toml` (embedded in the build) to a new `.toml` path from the
+save dialog, refuses to overwrite a file, and makes it the configured TOML.
+
+Each case has its own **output folder** (`output_by_case`, keyed by the
+case's `case_id`), chosen in the tab with *Choose output folder…*. Each run
+goes into a new folder under it.
+
+### The tab
+
+Pinned after Review, shown only while a case is open. *Add folder…* and
+*Add .zip…* add captures (a collection folder, a `.zip`, or a folder of
+either); captures dropped on the window while the tab is shown are added too
+(Tauri's `tauri://drag-drop`, whose payload is `{ paths, position }`). Each
+added capture is **validating** while `validate --json` looks at it (120 s at
+most): one with nothing `run` would process is **invalid**, with the reason;
+otherwise it is **queued**, with a warning for each collection of a folder
+that `run` will skip. A host the case already holds gets the note `already in
+this case; processing again creates a new generation` (matched on the host
+names `validate` reports against the hosts of the case's sources).
+
+Adding does not start anything. **Run queue** (enabled once a binary and an
+output folder are chosen and an item waits) takes the queued items one at a
+time, in the order they were added, until none is left; items added while it
+works join it, and an item still validating is waited for. Each item goes
+through:
+
+1. **Preflight** (*Checking…*): the binary's `capabilities` again (so a
+   binary replaced since is caught), the config's `config check` as the run
+   will see it (with the item's profile, only and skip), the time range, that
+   the output folder is not inside the capture, the free space (less than 3×
+   the capture's size on disk is a warning), and the item folder with a
+   probe file written in it. A config error, or anything else wrong, leaves
+   the item **blocked** with the findings listed, and nothing is spawned; a
+   config warning is shown under the item.
+2. **Running**: the run, with its progress and its log.
+3. **Importing**: on exit 0 or 5, the run's `out/` is loaded into the case
+   exactly as *Load run…* loads it.
+
+The selected item shows its capture, its run's folder, its state, its notes
+and warnings, and its run options: the time range (typed on the case's
+display-zone clock, converted to UTC for `--start`/`--end`; it filters
+EvtxTriage and Hayabusa only and overrides the TOML's timeline bounds), the
+profile, *Only tools* and *Skip tools* (tool keys), jobs, heavy jobs and
+*Skip hashes*. The options are fixed while the item is in preflight, running
+or importing. Below them, a table per collected host (keyed by the run's
+`output_id`, so one machine collected twice is two tables) with each tool's
+status, duration, rows and latest message, from the run's progress stream
+(announced to the window at most four times a second); Hayabusa's several
+invocations fold into one row, which keeps the worst status. Last, the log:
+the last 256 KiB of `run.log`, re-read every second while the item runs and
+the tab is shown.
+
+*Open process logs* opens the run's `out/process_logs` in the file manager
+(through the same Rust-side opener). *Remove* takes an item off the queue
+(not while it is being processed); its folder stays on disk.
+
+### The item folder
+
+Every run, and every retry, goes into a fresh folder under the case's output
+folder:
+
+```
+<output folder>/<capture name>-<yyyyMMddTHHmmssZ>[-n]/
+    run.log          the suite's stdout and stderr, capped at 50 MiB
+    progress.jsonl   the suite's --progress-json stream
+    out/             the suite's --out: what is loaded into the case
+```
+
+The capture name drops a `.zip` and is cut at 64 characters; the stamp is
+the UTC time the folder was made, and `-1`, `-2`, … is added when the name is
+taken. A log past the cap ends with `[log truncated at 50 MiB]`. The run is
+`TriageSuite run --out <item>/out --csv --layout velo --no-progress
+--progress-json <item>/progress.jsonl --cancel-on-stdin-eof`, then the
+item's options, then `--` and the capture; never `--overwrite`, through an
+argument vector and never a shell, with no console window.
+
+### What loads on which exit code
+
+| Exit | The item | The case |
+|---|---|---|
+| 0 | **Done** | The run is loaded |
+| 5 (some artifacts failed) | **Partial · `<tools>` failed** | The run is loaded; the Overview marks it partial. *Retry failed tools* is offered |
+| 7, or cancelled from the tab | **Cancelled** | Nothing is loaded |
+| any other (2, 3, 4, 6, or the process was killed) | **Failed**, with the exit code and its meaning | Nothing is loaded |
+
+Whatever loads or not, the item folder stays on disk. A run that loaded but
+whose import failed (the case was closed, or another write held it for 10
+minutes) is **Failed** with the import's reason. Hayabusa's and Takajo's
+failures do not change the suite's exit code; the manifest records them, and
+the Overview reads a run of exit 5 whose failed tools are external as partial
+too.
+
+**Retry** (offered on blocked, failed, partial and cancelled items) queues the
+item again for a run into a new folder, and starts the queue. *Retry failed
+tools*, on a partial item, passes `--only` with the tool keys that failed,
+when every one of them is in-process; if Hayabusa or Takajo failed it reruns
+the whole item, since `--only` refuses their keys. A host processed again is
+a new generation of that host in the case, as any later run is.
+
+### Cancelling
+
+*Cancel* on a queued item takes it off at once. On a running item it is
+graceful, then forced:
+
+1. The app closes the suite's stdin. With `--cancel-on-stdin-eof` that is the
+   suite's cancel: no further host, archive or in-process tool starts, a
+   running Hayabusa or Takajo is killed, the manifest is written with
+   `final_exit_status` 7, no DuckDB views are written, and the suite exits 7.
+   An in-process parser already running is not interrupted: it finishes
+   first.
+2. If the suite has not exited 10 s later, the app kills it with everything
+   it started: the run is the first process of its own job object (Windows,
+   kill-on-close) or process group (unix).
+
+Either way the item reads **Cancelled**, nothing is loaded, and its folder
+stays on disk with what the run wrote. If the app itself ends during a run,
+dropping the run's handle kills the job or group at once.
+
+**Closing the case or quitting** while the queue works asks first (*Close
+the case?* / *Quit OxideLens?*). Confirmed, the running item is cancelled as
+above and the queued items are discarded: the queue belongs to the open case.
+A confirmed quit waits for the cancelled run to end (its grace and a few
+seconds), or for an import under way (up to a minute), and then exits; the
+dialog says *Quitting…* meanwhile.
+
 ## What is kept where
 
 | Where | What |
 |---|---|
 | **The case file** (travels with the case) | Sources, relations and rows; marks, tags and notes; timeline entries and their evidence (with each row's snapshot), host, account and IOC records and their links; agents' proposals, mark batches and reasons; the history; saved views and filter presets; the display zone (`ox.setting`, default `UTC`); the run sessions each load read |
-| **The app's memory** (this window session only) | The bridge's activity log, the last 500 requests |
+| **The app's memory** (this window session only) | The bridge's activity log, the last 500 requests; the open case's processing queue, discarded when the case closes |
 | **The per-user data directory** (while a case is open) | The bridge's discovery file, `bridge.json` (README, *The agent bridge*) |
-| **The settings file** (per machine): `settings.json` in the app's config directory | Theme (dark or light), the grid's font size (10 to 16 px), the side panes (open or folded), the histogram strip on or off, column layouts per dataset, colour rules per dataset, recent cases (the newest 10), the analyst name |
+| **The settings file** (per machine): `settings.json` in the app's config directory | Theme (dark or light), the grid's font size (10 to 16 px), the side panes (open or folded), the histogram strip on or off, column layouts per dataset, colour rules per dataset, recent cases (the newest 10), the analyst name, and for processing the TriageSuite binary, the config (TOML), the default profile and each case's output folder |
+| **The output folder** (per case, on disk) | Each processing run's item folder: `run.log`, `progress.jsonl` and the run's `out/`, kept whether it loaded or not |
 | **The webview's localStorage** (per machine, per case) | The open tabs and each tab's scroll position, under `oxl.tabs.v1.<case_id>` |
 
 The **analyst name** is what the app's changes are recorded under
