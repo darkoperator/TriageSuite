@@ -12,6 +12,8 @@ sample_files/
 # .NET build artifacts (scripts/guid_extractor)
 **/obj/
 **/bin/
+# Cargo binary targets live in src/bin (not .NET output).
+!**/src/bin/
 
 # Local tool output
 /output/
