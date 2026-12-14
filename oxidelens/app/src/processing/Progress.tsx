@@ -1,5 +1,5 @@
 // A run's progress as its stream said it: one table per collected host, keyed by the host's `output_id` (one machine
-// collected twice is two hosts of the same name), each tool on one row with its status, duration, rows and latest
+// collected twice is two hosts of the same name), each tool on one row with its status, duration, rows and most telling
 // message. Hayabusa's invocations arrive already folded into one row. Durations are formatted from `duration_ms` with
 // integer arithmetic: no `Date`, no `Intl`.
 import type { HostProgress } from "../contract/generated/HostProgress";

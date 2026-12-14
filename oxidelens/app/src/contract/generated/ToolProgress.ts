@@ -24,6 +24,7 @@ duration_ms: number,
  */
 rows: number | null, 
 /**
- * The latest message a finished invocation gave.
+ * The message of the first finished invocation of the worst status
+ * (the first message at all while none worse came with one).
  */
 message: string | null, };

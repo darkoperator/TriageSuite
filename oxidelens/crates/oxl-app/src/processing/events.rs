@@ -152,7 +152,8 @@ pub struct ToolProgress {
     /// Summed over the finished invocations that counted rows; `null` when
     /// none did (an external tool, or nothing finished yet).
     pub rows: Option<u64>,
-    /// The latest message a finished invocation gave.
+    /// The message of the first finished invocation of the worst status
+    /// (the first message at all while none worse came with one).
     pub message: Option<String>,
     /// Invocations started and not yet finished.
     #[serde(skip)]
@@ -254,6 +255,13 @@ pub fn fold(progress: &mut RunProgress, event: ProgressEvent) {
         } => {
             if let Some(t) = host_mut(progress, output_id, host).and_then(|h| tool_mut(h, tool)) {
                 t.in_flight = t.in_flight.saturating_sub(1);
+                // Whether this invocation is worse than every one before it:
+                // only then does its message replace the one held, so a
+                // killed run's "cancelled: … process killed" is not lost to a
+                // later "not started" of the same or a lesser status.
+                let worse = t
+                    .settled
+                    .is_none_or(|seen| status.severity() > seen.severity());
                 let worst = match t.settled {
                     Some(seen) if seen.severity() >= status.severity() => seen,
                     _ => status,
@@ -269,7 +277,7 @@ pub fn fold(progress: &mut RunProgress, event: ProgressEvent) {
                     (Some(a), Some(b)) => Some(a.saturating_add(b)),
                     (a, b) => a.or(b),
                 };
-                if message.is_some() {
+                if message.is_some() && (worse || t.message.is_none()) {
                     t.message = message;
                 }
             }
@@ -672,6 +680,17 @@ mod tests {
         );
         fold(&mut p, tool_started(id, "hayabusa"));
         fold(&mut p, tool_finished(id, "hayabusa", "ok", None, 3, None));
+        // A later message of a status no worse does not replace the telling one.
+        fold(&mut p, tool_started(id, "hayabusa"));
+        fold(
+            &mut p,
+            tool_finished(id, "hayabusa", "failed", None, 0, Some("not started")),
+        );
+        fold(&mut p, tool_started(id, "hayabusa"));
+        fold(
+            &mut p,
+            tool_finished(id, "hayabusa", "ok", None, 0, Some("ok later")),
+        );
         let t = &p.hosts[0].tools;
         assert_eq!(t.len(), 1, "one entry per (output_id, tool)");
         assert_eq!(t[0].status, ToolStatus::Failed, "the worst status stands");
@@ -680,7 +699,7 @@ mod tests {
         assert_eq!(
             t[0].message.as_deref(),
             Some("jsonl failed"),
-            "the latest message that is not null"
+            "the message of the first invocation of the worst status"
         );
 
         // The severity order, best to worst; rows sum when either counts.
