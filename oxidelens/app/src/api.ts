@@ -7,6 +7,7 @@ import type { AppEvent, Command, CommandArgs, CommandResult, EventPayload } from
 import type { ActivityRow } from "./contract/generated/ActivityRow";
 import type { CandidateKey } from "./contract/generated/CandidateKey";
 import type { MarkKind } from "./contract/generated/MarkKind";
+import type { ItemOptions } from "./contract/generated/ItemOptions";
 import type { CaseChanged } from "./contract/generated/CaseChanged";
 import type { DamagedSettings } from "./contract/generated/DamagedSettings";
 import type { EntryChanges } from "./contract/generated/EntryChanges";
@@ -486,6 +487,36 @@ export const processingCheckConfig = (binary: string, config: string, profile: s
     "processing_check_config",
     { binary, config, profile } satisfies Args<"processing_check_config">,
   );
+
+// the processing queue (the open case's): every change is announced as `processing-changed`, after which the window
+// re-reads `processingState`
+/** The open case's queue; empty with no case open. */
+export const processingState = () => call<CommandResult["processing_state"]>("processing_state");
+/** Adds captures to the queue, each validated by the suite; adding does not start the queue. */
+export const processingAdd = (paths: string[]) =>
+  call<CommandResult["processing_add"]>("processing_add", { paths } satisfies Args<"processing_add">);
+/** Sets an item's run options; empty text is no value. */
+export const processingSetOptions = (id: number, options: ItemOptions) =>
+  call<CommandResult["processing_set_options"]>("processing_set_options", { id, options } satisfies Args<"processing_set_options">);
+/** Makes `parent` the folder the open case's runs go under. */
+export const processingSetOutput = (parent: string) =>
+  call<CommandResult["processing_set_output"]>("processing_set_output", { parent } satisfies Args<"processing_set_output">);
+/** Starts the queue: one item at a time, until none is queued. */
+export const processingRunQueue = () => call<CommandResult["processing_run_queue"]>("processing_run_queue");
+/** Cancels a queued or running item; nothing it ran is added to the case. */
+export const processingCancel = (id: number) =>
+  call<CommandResult["processing_cancel"]>("processing_cancel", { id } satisfies Args<"processing_cancel">);
+/** Runs an item again into a fresh folder and starts the queue; `failedOnly` reruns only the failed in-process tools. */
+export const processingRetry = (id: number, failedOnly: boolean) =>
+  call<CommandResult["processing_retry"]>("processing_retry", { id, failedOnly } satisfies Args<"processing_retry">);
+/** Removes an item that is not being processed; its folder stays on disk. */
+export const processingRemove = (id: number) =>
+  call<CommandResult["processing_remove"]>("processing_remove", { id } satisfies Args<"processing_remove">);
+/** The last 256 KiB of an item's run log. */
+export const processingLogTail = (id: number) =>
+  call<CommandResult["processing_log_tail"]>("processing_log_tail", { id } satisfies Args<"processing_log_tail">);
+/** The analyst confirmed quitting while the queue works: the run is cancelled and the app exits once it has ended. */
+export const processingQuitConfirmed = () => call<CommandResult["processing_quit_confirmed"]>("processing_quit_confirmed");
 
 // cancelling
 export const queryCancel = (queryIds: string[]) =>

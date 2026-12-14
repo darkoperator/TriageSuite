@@ -39,6 +39,7 @@ import type { HostZone } from "./HostZone";
 import type { ImportReport } from "./ImportReport";
 import type { IocType } from "./IocType";
 import type { IocTypeCount } from "./IocTypeCount";
+import type { ItemOptions } from "./ItemOptions";
 import type { JobFinished } from "./JobFinished";
 import type { JobStarted } from "./JobStarted";
 import type { Listing } from "./Listing";
@@ -52,8 +53,11 @@ import type { MergedView } from "./MergedView";
 import type { Note } from "./Note";
 import type { NotebookQuery } from "./NotebookQuery";
 import type { PageOptions } from "./PageOptions";
+import type { ProcessingChanged } from "./ProcessingChanged";
 import type { PromoteOutcome } from "./PromoteOutcome";
 import type { Proposal } from "./Proposal";
+import type { QueueView } from "./QueueView";
+import type { QuitRequested } from "./QuitRequested";
 import type { RecordKind } from "./RecordKind";
 import type { RecordQuery } from "./RecordQuery";
 import type { RecordSpec } from "./RecordSpec";
@@ -188,6 +192,16 @@ export const COMMANDS = [
   "recent_remove",
   "processing_check_binary",
   "processing_check_config",
+  "processing_state",
+  "processing_add",
+  "processing_set_options",
+  "processing_set_output",
+  "processing_run_queue",
+  "processing_cancel",
+  "processing_retry",
+  "processing_remove",
+  "processing_log_tail",
+  "processing_quit_confirmed",
   "query_cancel",
   "review_queue",
   "review_counts",
@@ -310,6 +324,16 @@ export type CommandArgs = {
   recent_remove: { path: string };
   processing_check_binary: { path: string };
   processing_check_config: { binary: string; config: string; profile?: string | null };
+  processing_state: Record<string, never>;
+  processing_add: { paths: Array<string> };
+  processing_set_options: { id: number; options: ItemOptions };
+  processing_set_output: { parent: string };
+  processing_run_queue: Record<string, never>;
+  processing_cancel: { id: number };
+  processing_retry: { id: number; failedOnly: boolean };
+  processing_remove: { id: number };
+  processing_log_tail: { id: number };
+  processing_quit_confirmed: Record<string, never>;
   query_cancel: { queryIds: Array<string> };
   review_queue: { queryId: string; slot: string; kind?: ReviewKind | null; agent?: string | null; limit: number; offset: number };
   review_counts: { queryId: string; slot: string };
@@ -429,6 +453,16 @@ export type CommandResult = {
   recent_remove: SettingsReply;
   processing_check_binary: BinaryCheck;
   processing_check_config: ConfigReport;
+  processing_state: QueueView;
+  processing_add: QueueView;
+  processing_set_options: QueueView;
+  processing_set_output: QueueView;
+  processing_run_queue: null;
+  processing_cancel: null;
+  processing_retry: null;
+  processing_remove: null;
+  processing_log_tail: string;
+  processing_quit_confirmed: null;
   query_cancel: null;
   review_queue: Listing<ReviewItem>;
   review_counts: ReviewCounts;
@@ -448,6 +482,8 @@ export const EVENTS = [
   "settings-damaged",
   "find-progress",
   "agent-activity",
+  "processing-changed",
+  "processing-quit-requested",
 ] as const;
 
 export type AppEvent = (typeof EVENTS)[number];
@@ -460,6 +496,8 @@ export type EventPayload = {
   "settings-damaged": DamagedSettings;
   "find-progress": FindProgress;
   "agent-activity": ActivityRow;
+  "processing-changed": ProcessingChanged;
+  "processing-quit-requested": QuitRequested;
 };
 
 /** What a failed command rejects with. */

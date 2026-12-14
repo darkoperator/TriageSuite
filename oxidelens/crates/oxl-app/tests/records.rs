@@ -161,6 +161,18 @@ const OTHER_NON_READS: &[&str] = &[
     // The processing checks run the TriageSuite binary and touch no case.
     "processing_check_binary",
     "processing_check_config",
+    // The processing queue: its import is a `load_run` job, pinned with its
+    // `case-changed` in processing_queue.rs; nothing else writes the case.
+    "processing_state",
+    "processing_add",
+    "processing_set_options",
+    "processing_set_output",
+    "processing_run_queue",
+    "processing_cancel",
+    "processing_retry",
+    "processing_remove",
+    "processing_log_tail",
+    "processing_quit_confirmed",
     "query_cancel",
     // The bridge's log and status: neither reads nor writes the case
     // (tests/bridge.rs).

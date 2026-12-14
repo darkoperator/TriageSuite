@@ -16,7 +16,9 @@
 //! is done (`QueryRegistry::begin_close`), waits for every reader to come
 //! back, and drops the readers before the writer, so that when `close`
 //! returns no connection to the file is left and it can be opened again.
-//! Quitting closes through `close_within`, which bounds the wait.
+//! Quitting closes through `close_within`, which bounds the wait. The
+//! processing queue belongs to the case (ruling P13): a close discards its
+//! items and cancels its run (`ProcessingManager::case_closed`).
 //!
 //! **The agent bridge** (`bridge`), when the app serves one
 //! (`serve_bridge`), starts with every case open and is stopped before every
@@ -29,6 +31,7 @@ use crate::events::{
     send, CaseChanged, EventSink, JobFinished, JobStarted, CASE_CHANGED, JOB_FINISHED, JOB_STARTED,
     SETTINGS_DAMAGED,
 };
+use crate::processing::ProcessingManager;
 use crate::queries::{QueryRegistry, Ticket};
 use crate::settings::{app_actor, os_user, SettingsStore};
 use oxl_engine::{Actor, Case, EngineError};
@@ -311,6 +314,8 @@ pub struct AppState {
     bridge_config: Mutex<Option<BridgeConfig>>,
     /// The bridge serving the open case, if any.
     bridge: Mutex<Option<Bridge>>,
+    /// The open case's processing queue.
+    processing: ProcessingManager,
     /// Pauses a read at a `Point`, so a unit test can interleave a close.
     #[cfg(test)]
     hooks: Mutex<Vec<(Point, Hook)>>,
@@ -355,6 +360,7 @@ const GATE_POLL: Duration = Duration::from_millis(10);
 
 impl AppState {
     pub fn new(settings: SettingsStore, events: Arc<dyn EventSink>) -> AppState {
+        let processing = ProcessingManager::new(events.clone());
         AppState {
             open: Mutex::new(None),
             queries: QueryRegistry::default(),
@@ -367,9 +373,15 @@ impl AppState {
             activity: Arc::new(ActivityLog::default()),
             bridge_config: Mutex::new(None),
             bridge: Mutex::new(None),
+            processing,
             #[cfg(test)]
             hooks: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The open case's processing queue.
+    pub fn processing(&self) -> &ProcessingManager {
+        &self.processing
     }
 
     /// Run the test hook set for `at`, once. Nothing outside tests.
@@ -719,6 +731,9 @@ impl AppState {
         let Some(open) = lock(&self.open).take() else {
             return;
         };
+        // The queue belongs to the case (ruling P13): its items go, and a
+        // run still going is cancelled.
+        self.processing.case_closed();
         // Stop everything registered and let nothing new register, under the
         // registry's lock, so no work starts on a reader this close waits for.
         self.queries.begin_close();

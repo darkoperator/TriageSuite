@@ -52,6 +52,7 @@ import type { MarkCounts } from "../contract/generated/MarkCounts";
 import type { MarkState } from "../contract/generated/MarkState";
 import type { MergedView } from "../contract/generated/MergedView";
 import type { NotebookQuery } from "../contract/generated/NotebookQuery";
+import type { QueueView } from "../contract/generated/QueueView";
 import type { RelationInfo } from "../contract/generated/RelationInfo";
 import type { RelationMarks } from "../contract/generated/RelationMarks";
 import type { SavedView } from "../contract/generated/SavedView";
@@ -1562,6 +1563,19 @@ const handlers: Handlers = {
     return { config: a.config, profile: a.profile ?? null, profiles: [], findings: [], tools: [] };
   },
 
+  // the processing queue: the mock runs no TriageSuite, so its queue stays empty and every item
+  // command is a no-op (the Processing tab's own mock replaces this)
+  processing_state: () => emptyQueue(),
+  processing_add: () => emptyQueue(),
+  processing_set_options: () => emptyQueue(),
+  processing_set_output: (a) => ({ ...emptyQueue(), output_parent: a.parent }),
+  processing_run_queue: () => null,
+  processing_cancel: () => null,
+  processing_retry: () => null,
+  processing_remove: () => null,
+  processing_log_tail: () => "",
+  processing_quit_confirmed: () => null,
+
   // cancelling
   query_cancel: (a) => {
     for (const id of a.queryIds) if ([...slotQuery.values()].includes(id)) cancelled.add(id);
@@ -1582,6 +1596,10 @@ const handlers: Handlers = {
   activity_list: () => [],
   bridge_status: () => ({ serving: false, port: null, agent_working: null, last_agent: null }),
 };
+
+function emptyQueue(): QueueView {
+  return { output_parent: null, running: false, items: [] };
+}
 
 /** Every command the mock answers: sorted, and (by the type of `handlers`) every command of the contract. */
 export const MOCK_COMMANDS: readonly string[] = Object.keys(handlers).sort();

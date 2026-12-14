@@ -33,9 +33,11 @@ use crate::cmd::record::{CaseRecord, EntryChanges, RecordQuery, RecordSpec};
 use crate::cmd::sql::SchemaListing;
 use crate::error::CmdError;
 use crate::events::{
-    CaseChanged, FindProgress, JobFinished, JobStarted, AGENT_ACTIVITY, CASE_CHANGED,
-    FIND_PROGRESS, JOB_FINISHED, JOB_STARTED, SETTINGS_DAMAGED,
+    CaseChanged, FindProgress, JobFinished, JobStarted, ProcessingChanged, QuitRequested,
+    AGENT_ACTIVITY, CASE_CHANGED, FIND_PROGRESS, JOB_FINISHED, JOB_STARTED, PROCESSING_CHANGED,
+    PROCESSING_QUIT_REQUESTED, SETTINGS_DAMAGED,
 };
+use crate::processing::queue::{ItemOptions, QueueView};
 use crate::processing::suite::{BinaryCheck, ConfigReport};
 use crate::settings::{DamagedSettings, Settings, SettingsReply};
 use oxl_engine::{
@@ -158,6 +160,16 @@ pub const COMMANDS: &[&str] = &[
     "recent_remove",
     "processing_check_binary",
     "processing_check_config",
+    "processing_state",
+    "processing_add",
+    "processing_set_options",
+    "processing_set_output",
+    "processing_run_queue",
+    "processing_cancel",
+    "processing_retry",
+    "processing_remove",
+    "processing_log_tail",
+    "processing_quit_confirmed",
     "query_cancel",
     "review_queue",
     "review_counts",
@@ -177,6 +189,8 @@ pub const EVENTS: &[&str] = &[
     SETTINGS_DAMAGED,
     FIND_PROGRESS,
     AGENT_ACTIVITY,
+    PROCESSING_CHANGED,
+    PROCESSING_QUIT_REQUESTED,
 ];
 
 /// How the contract is generated: 64-bit integers as `number`.
@@ -595,6 +609,19 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
                 profile: Option<String>,
             ) -> ConfigReport
         ),
+        cmd!(c, processing_state() -> QueueView),
+        cmd!(c, processing_add(paths: Vec<String>) -> QueueView),
+        cmd!(
+            c,
+            processing_set_options(id: u32, options: ItemOptions) -> QueueView
+        ),
+        cmd!(c, processing_set_output(parent: String) -> QueueView),
+        cmd!(c, processing_run_queue() -> ()),
+        cmd!(c, processing_cancel(id: u32) -> ()),
+        cmd!(c, processing_retry(id: u32, failedOnly: bool) -> ()),
+        cmd!(c, processing_remove(id: u32) -> ()),
+        cmd!(c, processing_log_tail(id: u32) -> String),
+        cmd!(c, processing_quit_confirmed() -> ()),
         cmd!(c, query_cancel(queryIds: Vec<String>) -> ()),
         read!(
             c,
@@ -647,6 +674,8 @@ pub fn generate(dir: &Path) -> Result<(), String> {
         (SETTINGS_DAMAGED, c.ty::<DamagedSettings>()),
         (FIND_PROGRESS, c.ty::<FindProgress>()),
         (AGENT_ACTIVITY, c.ty::<ActivityRow>()),
+        (PROCESSING_CHANGED, c.ty::<ProcessingChanged>()),
+        (PROCESSING_QUIT_REQUESTED, c.ty::<QuitRequested>()),
     ];
     let error = c.ty::<CmdError>();
     for found in c.found.values() {

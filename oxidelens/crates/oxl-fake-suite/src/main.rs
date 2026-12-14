@@ -3,8 +3,12 @@
 //! Its behaviour comes from the JSON file named by `OXL_FAKE_SUITE_SCRIPT`:
 //! `{protocol, version, validate: {exit, json}, config_check: {exit, json},
 //! run: {events: [{after_ms, line}], exit, stdout, stderr, copy_run_from,
-//! grandchild, hang}}`. Flags the fake does not use are accepted and ignored,
-//! as the real suite's flag set grows. The hidden `sleep` subcommand is the
+//! grandchild, hang, pid_file, record_args}}`. `run.pid_file` names a file
+//! the run writes its pid to as it starts, so a test can tell whether a run
+//! was started at all; with `run.record_args` the run writes its arguments,
+//! as a JSON array of strings, to `<out>/../args.json` (the item folder).
+//! Flags the fake does not use are accepted and ignored, as the real
+//! suite's flag set grows. The hidden `sleep` subcommand is the
 //! grandchild: it only sleeps, so a test can check that a forced kill takes
 //! the whole process tree.
 //!
@@ -91,10 +95,17 @@ fn run(run: &Value, args: &[String]) {
     let out = flag_value(args, "--out").expect("run needs --out");
     let progress_path = flag_value(args, "--progress-json").expect("run needs --progress-json");
     let hang = run["hang"].as_bool().unwrap_or(false);
+    if let Some(pid_file) = run["pid_file"].as_str() {
+        std::fs::write(pid_file, std::process::id().to_string()).expect("pid file");
+    }
     let progress = Arc::new(Mutex::new(
         File::create(&progress_path).expect("progress file"),
     ));
     std::fs::create_dir_all(&out).expect("out dir");
+    if run["record_args"].as_bool().unwrap_or(false) {
+        let item = out.parent().expect("out has a parent");
+        std::fs::write(item.join("args.json"), json!(args).to_string()).expect("args file");
+    }
 
     print!("{}", run["stdout"].as_str().unwrap_or(""));
     eprint!("{}", run["stderr"].as_str().unwrap_or(""));

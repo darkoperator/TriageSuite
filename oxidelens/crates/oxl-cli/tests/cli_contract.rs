@@ -1023,3 +1023,22 @@ fn capabilities_states_the_one_row_and_ai_tag_rules() {
     );
     assert!(describe(&v, "tag add").contains("at least one character after ai:"));
 }
+
+/// An agent cannot start, cancel or configure processing: the CLI, which is
+/// all the agent bridge serves, has no `process` command, and a command
+/// line asking for one is a usage error. Turns red if a processing command
+/// is added to the CLI.
+#[test]
+fn no_cli_command_reaches_processing() {
+    let paths = oxl_cli::command_paths();
+    assert!(paths.iter().any(|p| p == "load run"), "{paths:?}");
+    let processing: Vec<&String> = paths
+        .iter()
+        .filter(|p| p.starts_with("process") || p.contains("processing"))
+        .collect();
+    assert!(processing.is_empty(), "{processing:?}");
+    let (code, v) = ox(&["process", "run"]);
+    assert_eq!(code, 2, "{v}");
+    assert_eq!(v["command"], "usage", "{v}");
+    assert_eq!(v["ok"], false, "{v}");
+}

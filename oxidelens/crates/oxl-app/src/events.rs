@@ -28,6 +28,15 @@ pub const FIND_PROGRESS: &str = "find-progress";
 /// S10). Its `args` are the request's own text, which the window draws
 /// through `displaySafe`.
 pub const AGENT_ACTIVITY: &str = "agent-activity";
+/// The processing queue changed (an item's state, options or progress, the
+/// output folder): `ProcessingChanged`. The window re-reads
+/// `processing_state`. A running item's progress is announced at most four
+/// times a second (`processing::manager::PROGRESS_EVERY`).
+pub const PROCESSING_CHANGED: &str = "processing-changed";
+/// The window was asked to close while the processing queue works (ruling
+/// PF5): `QuitRequested`. The close was held back; the window asks the
+/// analyst, and on confirm calls `processing_quit_confirmed`.
+pub const PROCESSING_QUIT_REQUESTED: &str = "processing-quit-requested";
 
 /// What changed in the case, and the app's change counter after it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -73,6 +82,18 @@ pub struct FindProgress {
     /// How many relations the find set out to search, the same on every
     /// event of one find: the tab's "of N".
     pub total: u32,
+}
+
+/// The processing queue changed; `seq` rises with every announcement.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct ProcessingChanged {
+    pub seq: u64,
+}
+
+/// Why the window is asked before it closes: `quit`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct QuitRequested {
+    pub reason: String,
 }
 
 /// Where events go: the window in the app, a recorder in tests.

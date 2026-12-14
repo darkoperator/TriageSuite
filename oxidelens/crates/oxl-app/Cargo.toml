@@ -33,6 +33,9 @@ serde_json.workspace = true
 chrono.workspace = true
 # A run's job object (Windows) or process group (unix), killed as one.
 command-group.workspace = true
+# The free space on the drive a run writes to (preflight warns below 3x
+# the capture's size). Disk listing only; no network, no process table.
+sysinfo = { workspace = true, features = ["disk"] }
 
 [dev-dependencies]
 oxl-fixtures.workspace = true
