@@ -241,8 +241,18 @@ pub fn check(
             tool.disable(&mut resolved);
         }
     }
+    // Slots published by tools that will run, in registry order: a tool whose
+    // `requires()` slot no earlier running tool publishes is skipped by the
+    // driver (Takajo without Hayabusa), so it is not checked either.
+    let mut published: Vec<&'static str> = Vec::new();
     for tool in registry::ALL {
-        let enabled = tool.enabled(&resolved);
+        let enabled = tool.enabled(&resolved)
+            && tool
+                .requires()
+                .is_none_or(|req| published.contains(&req.slot));
+        if enabled {
+            published.extend(tool.publishable_slots());
+        }
         let mut checked = ToolCheck {
             tool: tool.key().to_string(),
             enabled,
@@ -347,8 +357,8 @@ fn check_hayabusa(
                 TOOL,
                 Some("min_level"),
                 format!(
-                    "unknown min_level {level:?}; Hayabusa accepts informational, low, medium, \
-                     high or critical"
+                    "unknown min_level {level:?}; Hayabusa accepts (any case) {}",
+                    HAYABUSA_LEVELS.join(", ")
                 ),
             ));
         }
@@ -410,7 +420,8 @@ fn check_hayabusa(
     };
     checked.rules_newest_utc =
         timestamp::system_time_to_datetime(newest).map(timestamp::dt_to_iso8601);
-    if let Some(days) = timestamp::whole_days_between(newest, now) {
+    // A rules file dated after `now` (clock skew) is fresh, not negative days old.
+    if let Some(days) = timestamp::whole_days_between(newest, now).map(|d| d.max(0)) {
         let severity = if days > RULES_STALE_DAYS {
             Severity::Warning
         } else {
@@ -893,6 +904,72 @@ mod tests {
         let (severity, message, _) = age(t0() + DAY * 29);
         assert_eq!(severity, Severity::Info);
         assert!(message.contains("29 days ago"), "{message}");
+        // A rules mtime after `now` (clock skew, a future-dated file) is
+        // "0 days ago", not a negative age.
+        let (severity, message, _) = age(t0() - DAY * 2);
+        assert_eq!(severity, Severity::Info);
+        assert!(
+            message.contains("rules last updated 0 days ago"),
+            "{message}"
+        );
+    }
+
+    /// A run skips Takajo when Hayabusa does not run: Takajo `requires()`
+    /// Hayabusa's JSONL, and the driver reports the missing prerequisite
+    /// instead of invoking it. So nothing about Takajo can fail that run.
+    /// (`--only` never stops Hayabusa: it selects in-process parsers.)
+    #[test]
+    fn takajo_is_not_checked_when_hayabusa_will_not_run() {
+        let td = TempDir::new().unwrap();
+        let takajo = format!(
+            "[takajo]\nbin = {}\nlevel = \"High\"\n",
+            lit(&td.path().join("absent-takajo"))
+        );
+        let cases = [
+            (format!("[hayabusa]\nenabled = false\n{takajo}"), vec![]),
+            (
+                format!(
+                    "[hayabusa]\nbin = {}\n{takajo}",
+                    lit(&td.path().join("absent-hayabusa"))
+                ),
+                vec!["hayabusa".to_string()],
+            ),
+        ];
+        for (text, skip) in cases {
+            let toml = write_toml(td.path(), &text);
+            let report = check(&toml, None, &[], &skip, t0());
+            assert!(report.findings.is_empty(), "{text}\n{:#?}", report.findings);
+            assert!(!tool(&report, "takajo").enabled);
+            assert_eq!(report.exit(), RunExit::Success);
+        }
+
+        // `takajo_needs_json` still stands under `--skip hayabusa`: run
+        // validates the resolved config before applying `--skip`.
+        let toml = write_toml(
+            td.path(),
+            "[hayabusa]\njson = false\n[takajo]\nenabled = true\n",
+        );
+        let report = check(&toml, None, &[], &["hayabusa".to_string()], t0());
+        assert!(has(&report, "takajo_needs_json"));
+        assert_eq!(report.exit(), RunExit::Usage);
+    }
+
+    #[test]
+    fn the_hayabusa_level_message_lists_every_accepted_level() {
+        let td = TempDir::new().unwrap();
+        let bin = fake_bin(&td.path().join("bin"), "hayabusa");
+        let toml = write_toml(
+            td.path(),
+            &format!(
+                "[hayabusa]\nbin = {}\nmin_level = \"severe\"\n[takajo]\nenabled = false\n",
+                lit(&bin)
+            ),
+        );
+        let report = check(&toml, None, &[], &[], t0());
+        let message = &finding(&report, "unknown_level").message;
+        for level in HAYABUSA_LEVELS {
+            assert!(message.contains(level), "{level} missing from {message}");
+        }
     }
 
     #[test]

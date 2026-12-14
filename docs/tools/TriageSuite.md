@@ -214,7 +214,10 @@ warning  takajo.bin  takajo binary not found: takajo (a run would skip it)
 What `run` itself rejects (`config_missing`, `invalid_config`, `unknown_profile`,
 `takajo_needs_json`, `unknown_tool_key`) is reported whatever `--skip` says, because `run`
 would still exit on it. Every other finding is about one tool and appears only when that tool
-is enabled after `--skip`, so `--skip hayabusa` drops a missing Hayabusa binary. A file that
+is enabled after `--skip`, so `--skip hayabusa` drops a missing Hayabusa binary. Takajo
+counts as disabled whenever Hayabusa will not run (disabled or skipped), because a run then
+skips Takajo for want of Hayabusa's JSONL; `takajo_needs_json` still stands, since `run`
+validates before applying `--skip`. A file that
 cannot be read, parsed or resolved stops there, so it reports no tool findings.
 
 Exit codes mirror `run`'s: `2` when any error is in the invalid class (`invalid_config`,
