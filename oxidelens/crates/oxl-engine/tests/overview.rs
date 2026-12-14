@@ -896,3 +896,33 @@ fn coverage_and_cards_are_bounded() {
     );
     assert_eq!((cards.cards[0].datasets, cards.cards[0].rows), (1, 10));
 }
+
+/// Ruling P17: a run the suite judged partial (`final_exit_status` 5) whose
+/// failures are its external tools reads `Partial` with those tools, by the
+/// key the suite's `--skip` takes (`hayabusa-csv` is `hayabusa`). External
+/// tools do not change the suite's exit code, so the same failures in a run
+/// that exited 0 leave the card as the in-process tools judge it. Turns red
+/// if the external entries are not read, or are read whatever the status.
+#[test]
+fn final_status_5_with_failed_external_tool_reads_partial() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    let run = oxl_fixtures::two_hosts_external_failed(&d.path().join("five"), 5);
+    load_run(&mut case, &run, &analyst()).unwrap();
+    let cards = cards_of(&case, "UTC");
+    assert_eq!(
+        card(&cards, "WS01").run_state,
+        RunState::Partial {
+            failed: vec!["hayabusa".into(), "takajo".into()]
+        }
+    );
+    // SRV01 ran no external tool that failed.
+    assert_eq!(card(&cards, "SRV01").run_state, RunState::Complete);
+
+    let d0 = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d0.path());
+    let run = oxl_fixtures::two_hosts_external_failed(&d0.path().join("zero"), 0);
+    load_run(&mut case, &run, &analyst()).unwrap();
+    let cards = cards_of(&case, "UTC");
+    assert_eq!(card(&cards, "WS01").run_state, RunState::Complete);
+}

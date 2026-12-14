@@ -13,7 +13,11 @@
 //! counts until a later run's manifest lists the same tool for the same
 //! host (ruling R-5e), here as in Needs attention. A tool is `failed` by
 //! the `tool_failed` check's own rule: it has an error, or it failed on
-//! some input and wrote no record.
+//! some input and wrote no record. An external tool (`hosts[].external_tools`)
+//! failed when it was launched and exited non-zero or left an `error`; that
+//! makes a host `Partial` only in a run the suite judged partial
+//! (`final_exit_status` 5, ruling P17), since external tools do not change
+//! the suite's exit code.
 //!
 //! **Coverage reads each relation once** (`query::in_order`, several at a
 //! time), through the grid's own scope, so a cell's count is the count the
@@ -101,7 +105,9 @@ pub enum RunState {
     /// Its run's manifest lists it, and no tool of its failed.
     Complete,
     /// These tools failed on it, by name, sorted: each the latest entry
-    /// for that tool and host in any loaded run's manifest (R-5e).
+    /// for that tool and host in any loaded run's manifest (R-5e). An
+    /// external tool (Hayabusa, Takajo) is named by its `--skip` key and
+    /// counts only in a run whose `final_exit_status` is 5 (ruling P17).
     Partial { failed: Vec<String> },
     /// Its rows are loose files loaded for it; no run holds it.
     Loose,
@@ -330,6 +336,13 @@ fn cards_within(case: &Case, zone: &str, limit: usize) -> Result<HostCards> {
             .iter()
             .filter(|t| t.host == *host && t.failed)
             .map(|t| t.tool.as_str())
+            .chain(
+                facts
+                    .external_failed
+                    .iter()
+                    .filter(|(h, _)| h == host)
+                    .map(|(_, tool)| tool.as_str()),
+            )
             .collect();
         let run_state = if !failed.is_empty() {
             RunState::Partial {
@@ -657,6 +670,9 @@ struct Facts {
     datasets: Vec<Dataset>,
     manifest_hosts: Vec<ManifestHost>,
     tools: Vec<ToolEntry>,
+    /// The external tools that failed on a kept host in a run the suite
+    /// judged partial (ruling P17), as (host, tool key), sorted.
+    external_failed: Vec<(String, String)>,
 }
 
 impl Facts {
@@ -670,6 +686,7 @@ impl Facts {
         let mut datasets = active_datasets(conn, &hosts)?;
         let mut manifest_hosts = read_manifest_hosts(conn, block, &hosts)?;
         let mut tools = read_tools(conn, block, &hosts)?;
+        let mut external = read_external(conn, block, &hosts)?;
         // Every reader matched the kept names ASCII case ignored; each
         // name is spelled as the host list spells it.
         for m in &mut manifest_hosts {
@@ -678,6 +695,10 @@ impl Facts {
         for t in &mut tools {
             t.host = spelled(&hosts, &t.host);
         }
+        for e in &mut external {
+            e.host = spelled(&hosts, &e.host);
+        }
+        let external_failed = external_failures(&external);
         for d in &mut datasets {
             if let Some(h) = &d.host {
                 d.host = Some(spelled(&hosts, h));
@@ -690,6 +711,7 @@ impl Facts {
             datasets,
             manifest_hosts,
             tools,
+            external_failed,
         })
     }
 
@@ -852,6 +874,87 @@ fn read_tools(conn: &Connection, block: &str, hosts: &[String]) -> Result<Vec<To
         })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// One invocation of an external tool (Hayabusa, Takajo) on one host, from
+/// a loaded manifest's `hosts[].external_tools`.
+struct ExternalEntry {
+    source_id: i64,
+    /// The manifest's `final_exit_status`; `None` when it has none.
+    status: Option<i64>,
+    host: String,
+    /// The suite's `--skip` key: the invocation's name before its first
+    /// `-` (`hayabusa-csv` is `hayabusa`), lowercased.
+    tool: String,
+    /// It was launched, and exited with something other than 0 or left an
+    /// `error`. A tool that was never launched (not found, or skipped for
+    /// want of Hayabusa's output) did not fail.
+    failed: bool,
+}
+
+/// The suite's exit status for a run in which some artifacts failed.
+const PARTIAL_EXIT: i64 = 5;
+
+/// The external tool entries of `hosts` (ASCII case ignored) in every
+/// loaded manifest, by source.
+fn read_external(conn: &Connection, block: &str, hosts: &[String]) -> Result<Vec<ExternalEntry>> {
+    let (kept, params) = host_in("e.host", hosts);
+    let sql = format!(
+        // A newline before the comma: the block ends on a comment line.
+        "{block}\n, \
+         ox_e AS (SELECT h.source_id, \
+                         TRY_CAST(m.doc ->> 'final_exit_status' AS BIGINT) AS status, \
+                         h.host_doc ->> 'host' AS host, \
+                         unnest(CAST(json_extract(h.host_doc, '$.external_tools') AS JSON[])) \
+                           AS tool_doc \
+                  FROM h JOIN m ON m.source_id = h.source_id) \
+         SELECT e.source_id, e.status, e.host, e.tool_doc ->> 'tool', \
+                coalesce(TRY_CAST(e.tool_doc ->> 'invoked' AS BOOLEAN), false) \
+                  AND (coalesce(TRY_CAST(e.tool_doc ->> 'exit_code' AS BIGINT), -1) <> 0 \
+                       OR (e.tool_doc ->> 'error') IS NOT NULL) \
+         FROM ox_e e \
+         WHERE e.host IS NOT NULL AND (e.tool_doc ->> 'tool') IS NOT NULL AND {kept} \
+         ORDER BY e.source_id"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(&params), |r| {
+        let tool: String = r.get(3)?;
+        Ok(ExternalEntry {
+            source_id: r.get(0)?,
+            status: r.get(1)?,
+            host: r.get(2)?,
+            tool: tool
+                .split('-')
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase(),
+            failed: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// The (host, tool) pairs whose latest entry failed in a run the suite
+/// judged partial (ruling P17). As with the in-process tools (R-5e), a
+/// later run that lists the tool for the host replaces the earlier one's
+/// entries whatever its outcome; one failed invocation of that run (Hayabusa
+/// runs up to three) is the tool failing. External tools do not change the
+/// suite's exit code, so their failures are read only for a run whose
+/// `final_exit_status` is 5.
+fn external_failures(entries: &[ExternalEntry]) -> Vec<(String, String)> {
+    let mut latest: BTreeMap<(String, String), i64> = BTreeMap::new();
+    for e in entries {
+        let key = (host_key(&e.host), e.tool.clone());
+        let at = latest.entry(key).or_insert(e.source_id);
+        *at = (*at).max(e.source_id);
+    }
+    let failed: BTreeSet<(String, String)> = entries
+        .iter()
+        .filter(|e| e.failed && e.status == Some(PARTIAL_EXIT))
+        .filter(|e| latest.get(&(host_key(&e.host), e.tool.clone())) == Some(&e.source_id))
+        .map(|e| (e.host.clone(), e.tool.clone()))
+        .collect();
+    failed.into_iter().collect()
 }
 
 /// A relation's rows of one host (`None`: no host) and their span.

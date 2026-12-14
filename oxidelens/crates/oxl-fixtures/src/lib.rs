@@ -228,6 +228,49 @@ pub fn two_hosts_with_manifest(dir: &Path) -> PathBuf {
     root
 }
 
+/// [`two_hosts_with_manifest`] with the run's `final_exit_status` set to
+/// `final_exit_status`, and two external tools that failed on WS01:
+/// Hayabusa's CSV timeline (`hayabusa-csv`, exit 1) and Takajo
+/// (`takajo-automagic`, exit 2), each invoked and with an `error`, as the
+/// suite writes a failed invocation. WS01's and SRV01's in-process tools
+/// all succeeded. Run id `20260101000000-aaaa`.
+pub fn two_hosts_external_failed(dir: &Path, final_exit_status: i64) -> PathBuf {
+    let root = two_hosts_with_manifest(dir);
+    let path = root.join("run_manifest.json");
+    let text = std::fs::read_to_string(&path).expect("read run_manifest.json");
+    let mut manifest: serde_json::Value = serde_json::from_str(&text).expect("a run manifest");
+    manifest["final_exit_status"] = serde_json::json!(final_exit_status);
+    let hosts = manifest["hosts"].as_array_mut().expect("manifest hosts");
+    let ws01 = hosts
+        .iter_mut()
+        .find(|h| h["host"] == "WS01")
+        .expect("WS01 in the manifest");
+    ws01["external_tools"] = serde_json::json!([
+        {
+            "tool": "hayabusa-csv",
+            "found": true,
+            "invoked": true,
+            "exit_code": 1,
+            "output_paths": [],
+            "error": "hayabusa exited 1: rules directory unreadable",
+        },
+        {
+            "tool": "takajo-automagic",
+            "found": true,
+            "invoked": true,
+            "exit_code": 2,
+            "output_paths": [],
+            "error": "takajo exited 2: no timeline",
+        },
+    ]);
+    std::fs::write(
+        &path,
+        serde_json::to_string_pretty(&manifest).expect("serialize a run manifest"),
+    )
+    .expect("write run_manifest.json");
+    root
+}
+
 /// One output file a run manifest names.
 #[derive(Debug, Clone, Copy)]
 pub struct ManifestFile<'a> {
