@@ -667,7 +667,8 @@ mod tests {
         let first = c.kill_at.unwrap();
         c.cancel(Duration::from_secs(60));
         assert_eq!(c.kill_at, Some(first));
-        // A shorter grace (a drop, say) brings it forward.
+        // A later cancel with a shorter grace brings it forward. (A drop
+        // does not come through here: it sets `kill_at` itself.)
         c.cancel(Duration::ZERO);
         assert!(c.kill_at.unwrap() < first);
     }
