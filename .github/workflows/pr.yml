@@ -48,6 +48,9 @@ jobs:
       - run: cargo test -p triage-orchestrator --test external_tools_e2e
       - run: cargo test -p triage-orchestrator --test zip_e2e
       - run: cargo test -p triage-orchestrator --test duckdb_e2e
+      # The processing-facing CLI: cancel (the only SIGTERM test), the
+      # progress stream, config check, capabilities and validate.
+      - run: cargo test -p triage-orchestrator --test cancel_e2e --test progress_json_e2e --test config_check_e2e --test capabilities_e2e --test validate_e2e
       - run: cargo test -p triage-core
       # timestamp::zone is behind triage-core's `zones` feature, which no suite
       # crate enables and the oxidelens job does not test, so lint and test it
@@ -81,7 +84,9 @@ jobs:
         working-directory: oxidelens
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: oxidelens
-      - run: cargo test
+      # Every test binary runs even when one fails, so one red binary does
+      # not hide the rest (the processing tests among them).
+      - run: cargo test --no-fail-fast
         working-directory: oxidelens
       # The front end (oxidelens/app): lint, test, build. The app itself makes
       # no network requests; `npm ci` needs the registry for dev tooling only.
