@@ -149,6 +149,22 @@ describe("the Processing tab", () => {
     expect(within(panel()).queryByText("Processing…")).toBeNull();
   });
 
+  it("progress_and_log_come_before_the_options_while_running", async () => {
+    const user = await openProcessing();
+    await runQueue(user, ["/captures/WS02.zip"]);
+    await step(3); // preflight, running, evtx done
+    await waitFor(() => expect(states()).toEqual(["WS02.zip:running"]));
+    await select(user, "WS02.zip");
+    const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const progress = () => within(detail()).getByRole("region", { name: "Progress" });
+    const form = () => within(detail()).getByRole("form", { name: "Run options" });
+    expect(before(progress(), form())).toBe(true);
+    // Once it has ended, the options come first again.
+    await step(8);
+    await waitFor(() => expect(states()).toEqual(["WS02.zip:done"]));
+    expect(before(form(), progress())).toBe(true);
+  });
+
   it("a_multi_line_tool_message_is_one_line", () => {
     // An external tool's stderr arrives with line breaks: one line in the cell, not `\u{000A}` escapes.
     render(

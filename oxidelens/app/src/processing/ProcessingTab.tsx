@@ -182,6 +182,11 @@ interface Actions {
 function ItemDetail({ item, zone, active, act }: { item: ItemView; zone: string; active: boolean; act: Actions }) {
   const kind = item.state.kind;
   const dirLabel = `proc-${item.id}-dir`;
+  const form = (
+    <OptionsForm key={`options-${item.id}`} item={item} zone={zone} disabled={BUSY.has(kind) || kind === "validating"} onSave={(o) => act.saveOptions(item.id, o)} />
+  );
+  const progress = <Progress key="progress" progress={item.progress} />;
+  const log = <LogView key="log" id={item.id} running={kind === "running"} hasDir={item.item_dir !== null} active={active} />;
   return (
     <section className="proc-detail" aria-label="Selected capture">
       <h3 className="proc-detail-title">{displaySafe(item.name)}</h3>
@@ -216,9 +221,11 @@ function ItemDetail({ item, zone, active, act }: { item: ItemView; zone: string;
         {!BUSY.has(kind) && <button type="button" onClick={() => act.remove(item.id)}>Remove</button>}
         {item.item_dir !== null && <button type="button" onClick={() => act.openLogs(item.id)}>Open process logs</button>}
       </div>
-      <OptionsForm key={item.id} item={item} zone={zone} disabled={BUSY.has(kind) || kind === "validating"} onSave={(o) => act.saveOptions(item.id, o)} />
-      <Progress progress={item.progress} />
-      <LogView id={item.id} running={kind === "running"} hasDir={item.item_dir !== null} active={active} />
+      {
+        // While the item is worked on, what it is doing comes first and the (fixed) options after; otherwise the
+        // options do. Keyed, so the log keeps its text and its polling when the order flips.
+        (BUSY.has(kind) ? [progress, log, form] : [form, progress, log])
+      }
     </section>
   );
 }
