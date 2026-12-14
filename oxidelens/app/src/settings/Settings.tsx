@@ -21,7 +21,7 @@ export const FONT_SIZE_CHOICES = [10, 11, 12, 13, 14, 15, 16];
 export type SettingsPatch = Partial<Omit<SettingsData, "recent">>;
 
 export default function Settings({
-  settings, actor, update, save, onForgetRecent, onClose, returnTo,
+  settings, actor, update, save, onForgetRecent, onError, onClose, returnTo,
 }: {
   settings: SettingsData;
   /** The effective actor label the engine records changes under. */
@@ -30,6 +30,8 @@ export default function Settings({
   save(patch: SettingsPatch): Promise<SettingsReply>;
   /** Empties the recent cases through the backend. */
   onForgetRecent(): void;
+  /** The shell's error report, for a refusal that arrives after the dialog closed. */
+  onError(e: unknown): void;
   onClose(): void;
   returnTo: HTMLElement | null;
 }) {
@@ -115,7 +117,7 @@ export default function Settings({
           <button type="button" disabled={settings.recent.length === 0} onClick={onForgetRecent}>Forget recent cases</button>
         </div>
 
-        <ProcessingSettings processing={settings.processing} save={save} />
+        <ProcessingSettings processing={settings.processing} save={save} onError={onError} />
 
         <div className="settings-buttons">
           <button type="button" onClick={onClose}>Close</button>

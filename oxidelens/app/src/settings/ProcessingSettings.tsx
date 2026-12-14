@@ -70,7 +70,14 @@ function useCheck<T>(key: string | null, check: () => Promise<T>): Result<T> | n
   return result;
 }
 
-export default function ProcessingSettings({ processing, save }: { processing: Processing; save(patch: SettingsPatch): Promise<SettingsReply> }) {
+export default function ProcessingSettings({
+  processing, save, onError,
+}: {
+  processing: Processing;
+  save(patch: SettingsPatch): Promise<SettingsReply>;
+  /** The shell's error report: a refusal that arrives after the dialog closed is shown there. */
+  onError(e: unknown): void;
+}) {
   // The latest processing settings, for a change made before the next render (a settled path after a pick).
   const latest = useRef(processing);
   useEffect(() => {
@@ -78,9 +85,18 @@ export default function ProcessingSettings({ processing, save }: { processing: P
   }, [processing]);
 
   // The latest processing write: true once it has landed, false when it was refused (the shell then puts the saved
-  // settings back, and `refusal` says why).
+  // settings back, and `refusal` says why). A refusal is answered once: a click that waited on that write opens
+  // nothing, and the next one opens the saved path.
   const lastWrite = useRef<Promise<boolean>>(Promise.resolve(true));
   const [refusal, setRefusal] = useState<string | null>(null);
+  // Cleared when the dialog closes: a refusal after that goes to the shell's report, since nothing here shows it.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const change = useCallback(
     (next: Partial<Processing>) => {
       const merged = { ...latest.current, ...next };
@@ -93,13 +109,17 @@ export default function ProcessingSettings({ processing, save }: { processing: P
           return true;
         },
         (e: unknown) => {
-          if (lastWrite.current === write) setRefusal(messageOf(e));
+          if (!mounted.current) onError(e);
+          else if (lastWrite.current === write) {
+            setRefusal(messageOf(e));
+            lastWrite.current = Promise.resolve(true);
+          }
           return false;
         },
       );
       lastWrite.current = write;
     },
-    [save],
+    [save, onError],
   );
 
   // What the path fields show: the saved path, or what is being typed. A saved path that changes (a pick, *Create
@@ -219,7 +239,7 @@ export default function ProcessingSettings({ processing, save }: { processing: P
   return (
     <section className="settings-section" aria-labelledby="settings-processing-title">
       <h3 id="settings-processing-title" className="settings-subtitle">Processing</h3>
-      {refusal !== null && <div className="settings-error" role="alert">{displaySafe(refusal)}</div>}
+      {refusal !== null && <div className="settings-error" role="alert" aria-label="Processing settings not saved">{displaySafe(refusal)}</div>}
 
       <div className="settings-row">
         <label htmlFor="settings-binary">TriageSuite binary</label>

@@ -603,7 +603,7 @@ export default function Shell() {
         />
         {settingsOpen !== null && (
           <Settings
-            settings={settings!} actor={actor} update={updateSettings} save={saveSettings} onForgetRecent={() => forgetRecent(null)} returnTo={settingsOpen}
+            settings={settings!} actor={actor} update={updateSettings} save={saveSettings} onForgetRecent={() => forgetRecent(null)} onError={reportError} returnTo={settingsOpen}
             onClose={() => setSettingsOpen(null)}
           />
         )}

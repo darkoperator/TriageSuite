@@ -496,6 +496,26 @@ describe("settings: processing", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(callsOf("processing_open")).toHaveLength(0); // the path typed was not saved, so nothing is opened
     await waitFor(() => expect(field).toHaveValue("/mock/triage.toml")); // the saved path is put back
+    expect(screen.getByRole("alert", { name: "Processing settings not saved" })).toBeInTheDocument();
+
+    // The refusal does not stick: Open now opens the saved path, once.
+    await user.click(screen.getByRole("button", { name: "Open in editor" }));
+    await waitFor(() => expect(callsOf("processing_open")).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(callsOf("processing_open")).toHaveLength(1);
+  });
+
+  it("a_refused_path_typed_just_before_closing_is_reported", async () => {
+    const { user } = await openSettings();
+    overrideCommand("settings_update", () => {
+      throw { code: "invalid", message: "the TriageSuite config path is 1 to 4096 characters" };
+    });
+    await user.type(screen.getByRole("textbox", { name: "Config (TOML)" }), "/cases/too-long.toml");
+    await user.keyboard("{Escape}"); // closes before the path settles: the close saves it
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    await waitFor(() => expect(callsOf("settings_update")).toHaveLength(1));
+    // The section is gone, so the shell reports the refusal.
+    expect(await screen.findByText(/1 to 4096 characters/)).toBeInTheDocument();
   });
 
   it("create_from_example_rechecks_the_new_config", async () => {
