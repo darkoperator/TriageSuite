@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
 
@@ -53,8 +54,9 @@ fn alive(pid: u32) -> bool {
         .is_some_and(|p| !matches!(p.status(), ProcessStatus::Zombie | ProcessStatus::Dead))
 }
 
-/// Kills `pid` when dropped, if it still runs: a failing test leaves no
-/// stray process behind.
+/// Kills `pid` when dropped, if it still runs and is still the fake: a
+/// failing test leaves no stray process behind. Disarmed (`None`) once the
+/// pid is seen dead, so a reused pid is never touched.
 struct Reaper(Option<u32>);
 
 impl Drop for Reaper {
@@ -63,8 +65,11 @@ impl Drop for Reaper {
         let mut sys = System::new();
         let pid = Pid::from_u32(pid);
         sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+        // Only the fake: a pid Windows has reused belongs to someone else.
         if let Some(p) = sys.process(pid) {
-            p.kill();
+            if p.name().to_string_lossy().starts_with("oxl-fake-suite") {
+                p.kill();
+            }
         }
     }
 }
@@ -237,6 +242,47 @@ fn graceful_cancel_exits_7() {
 }
 
 #[test]
+fn a_canceller_cancels_a_run_another_thread_is_waiting_on() {
+    let d = tempfile::tempdir().unwrap();
+    // A 30 s gap after the first host: the cancel lands mid-replay.
+    let spec = scripted(
+        d.path(),
+        json!({
+            "events": [
+                {"after_ms": 0, "line": host_started()},
+                {"after_ms": 30000, "line": {"v":1,"event":"run_finished","at":"x","exit_code":0,"manifest":null}}
+            ],
+            "exit": 0
+        }),
+    );
+    let (tx, rx) = mpsc::channel::<RunProgress>();
+    let run = runner::spawn_with_limits(spec, RunLimits::default(), move |p| {
+        let _ = tx.send(p.clone());
+    })
+    .unwrap();
+    let canceller = run.canceller();
+    // The handle is gone into the waiting thread; only the canceller is left.
+    let waiter = thread::spawn(move || run.wait());
+    rx.recv_timeout(Duration::from_secs(10))
+        .expect("the run reported no progress");
+    assert!(!waiter.is_finished());
+
+    let at = Instant::now();
+    let from_elsewhere = canceller.clone();
+    thread::spawn(move || from_elsewhere.cancel())
+        .join()
+        .unwrap();
+    let outcome = waiter.join().unwrap();
+
+    assert_eq!(outcome.exit_code, Some(7), "graceful, not killed");
+    assert!(outcome.cancelled);
+    assert_eq!(outcome.progress.exit_code, Some(7));
+    assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+    // A cancel after the run has ended changes nothing and does not fail.
+    canceller.cancel();
+}
+
+#[test]
 fn a_hung_run_is_killed_after_the_grace() {
     let d = tempfile::tempdir().unwrap();
     // `hang`: the fake ignores its stdin and never exits by itself.
@@ -295,6 +341,7 @@ fn dropping_the_handle_kills_the_grandchild() {
         eventually(Duration::from_secs(5), || !alive(pid)),
         "the grandchild {pid} outlived its dropped run"
     );
+    reaper.0 = None;
 }
 
 #[test]

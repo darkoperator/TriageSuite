@@ -16,5 +16,5 @@ pub mod runner;
 pub mod suite;
 
 pub use events::{decode_line, fold, LineReader, ProgressEvent, RunProgress};
-pub use runner::{RunHandle, RunLimits, RunOutcome, RunSpec};
+pub use runner::{RunCanceller, RunHandle, RunLimits, RunOutcome, RunSpec};
 pub use suite::{BinaryCheck, ConfigReport, Suite, ValidateReport, MIN_PROTOCOL};

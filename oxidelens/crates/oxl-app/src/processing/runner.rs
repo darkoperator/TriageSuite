@@ -234,6 +234,7 @@ pub fn spawn_with_limits(
         stdin,
         kill_at: None,
         cancelled: false,
+        finished: false,
     }));
     let (pumped, pumps_done) = mpsc::channel();
     let pipes: [Option<Box<dyn Read + Send>>; 2] = [
@@ -310,8 +311,35 @@ struct Control {
     stdin: Option<ChildStdin>,
     /// When the runner kills the group, if it has not exited by then.
     kill_at: Option<Instant>,
-    /// `cancel` was called.
+    /// `cancel` was called before the run was seen to end.
     cancelled: bool,
+    /// The runner has seen the run end: a cancel now changes nothing.
+    finished: bool,
+}
+
+impl Control {
+    /// A cancel (`RunCanceller::cancel`): close stdin and set the kill
+    /// deadline `grace` from now, keeping an earlier one. Nothing once the
+    /// run has been seen to end.
+    fn cancel(&mut self, grace: Duration) {
+        if self.finished {
+            return;
+        }
+        self.cancelled = true;
+        drop(self.stdin.take());
+        let deadline = Instant::now() + grace;
+        self.kill_at = Some(self.kill_at.map_or(deadline, |at| at.min(deadline)));
+    }
+
+    /// The run has ended: close stdin, refuse later cancels, and answer
+    /// whether a cancel came first. Read under the same lock as `cancel`, so
+    /// a cancel that lands after the exit was seen cannot make a run that
+    /// ended by itself read as cancelled.
+    fn finish(&mut self) -> bool {
+        self.finished = true;
+        drop(self.stdin.take());
+        self.cancelled
+    }
 }
 
 fn lock(control: &Mutex<Control>) -> std::sync::MutexGuard<'_, Control> {
@@ -333,6 +361,7 @@ impl std::fmt::Debug for Control {
             .field("stdin_open", &self.stdin.is_some())
             .field("kill_at", &self.kill_at)
             .field("cancelled", &self.cancelled)
+            .field("finished", &self.finished)
             .finish()
     }
 }
@@ -343,11 +372,16 @@ impl RunHandle {
     /// (P7). It returns at once; `wait` answers when the run has ended. A
     /// second cancel changes nothing.
     pub fn cancel(&self) {
-        let mut control = lock(&self.control);
-        control.cancelled = true;
-        drop(control.stdin.take());
-        let deadline = Instant::now() + self.grace;
-        control.kill_at = Some(control.kill_at.map_or(deadline, |at| at.min(deadline)));
+        lock(&self.control).cancel(self.grace);
+    }
+
+    /// A canceller for this run, for a thread other than the one that will
+    /// `wait` on it (the queue's cancel command, the quit confirm).
+    pub fn canceller(&self) -> RunCanceller {
+        RunCanceller {
+            control: Arc::clone(&self.control),
+            grace: self.grace,
+        }
     }
 
     /// Wait for the run to end, and say how it did.
@@ -380,6 +414,22 @@ impl Drop for RunHandle {
     }
 }
 
+/// Cancels a run from any thread, while another blocks in `RunHandle::wait`.
+/// Cloned freely; it keeps nothing of the run alive but its stdin's state.
+#[derive(Debug, Clone)]
+pub struct RunCanceller {
+    control: Arc<Mutex<Control>>,
+    grace: Duration,
+}
+
+impl RunCanceller {
+    /// Exactly `RunHandle::cancel`: stdin closed, the group killed after the
+    /// grace, an earlier deadline kept, and nothing once the run has ended.
+    pub fn cancel(&self) {
+        lock(&self.control).cancel(self.grace);
+    }
+}
+
 /// The runner's thread: it owns the child.
 struct Monitor {
     control: Arc<Mutex<Control>>,
@@ -401,32 +451,30 @@ impl Monitor {
             progress: RunProgress::default(),
         };
         let mut killed = false;
-        let status = loop {
+        // `cancelled` is read the moment the end is seen (`Control::finish`).
+        let (status, cancelled) = loop {
             match child.try_wait() {
-                Ok(Some(status)) => break Some(status),
+                Ok(Some(status)) => break (Some(status), lock(&self.control).finish()),
                 Ok(None) => {}
                 Err(_) => {
                     // It cannot be looked at: stop it rather than lose it.
+                    let cancelled = lock(&self.control).finish();
                     let _ = child.kill();
                     killed = true;
-                    break child.wait().ok();
+                    break (child.wait().ok(), cancelled);
                 }
             }
             let kill_at = lock(&self.control).kill_at;
             if kill_at.is_some_and(|at| Instant::now() >= at) {
+                let cancelled = lock(&self.control).finish();
                 let _ = child.kill();
                 killed = true;
-                break child.wait().ok();
+                break (child.wait().ok(), cancelled);
             }
             if tail.poll() > 0 {
                 on_progress(&tail.progress);
             }
             std::thread::sleep(TICK);
-        };
-        let cancelled = {
-            let mut control = lock(&self.control);
-            drop(control.stdin.take());
-            control.cancelled
         };
         // On Windows this closes the job, which kills anything the run left
         // behind, and so frees the pipes it may hold.
@@ -582,6 +630,48 @@ mod tests {
         );
     }
 
+    fn control() -> Control {
+        Control {
+            stdin: None,
+            kill_at: None,
+            cancelled: false,
+            finished: false,
+        }
+    }
+
+    #[test]
+    fn a_cancel_after_the_end_is_seen_changes_nothing() {
+        let mut c = control();
+        // The end seen first: a run that ended by itself is not cancelled.
+        assert!(!c.finish());
+        c.cancel(GRACE);
+        assert!(!c.cancelled);
+        assert_eq!(c.kill_at, None);
+
+        // A cancel before the end is seen counts.
+        let mut c = control();
+        c.cancel(GRACE);
+        assert!(c.finish());
+    }
+
+    #[test]
+    fn a_canceller_is_shared_across_threads() {
+        fn shareable<T: Send + Sync + Clone + 'static>() {}
+        shareable::<RunCanceller>();
+    }
+
+    #[test]
+    fn a_second_cancel_keeps_the_earlier_deadline() {
+        let mut c = control();
+        c.cancel(Duration::from_secs(1));
+        let first = c.kill_at.unwrap();
+        c.cancel(Duration::from_secs(60));
+        assert_eq!(c.kill_at, Some(first));
+        // A shorter grace (a drop, say) brings it forward.
+        c.cancel(Duration::ZERO);
+        assert!(c.kill_at.unwrap() < first);
+    }
+
     #[test]
     fn a_second_run_finished_keeps_the_last() {
         // A cancel landing as the stream writes its own `run_finished`.
@@ -607,12 +697,16 @@ mod tests {
             sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
             sys.process(pid).is_some()
         };
+        // Cleanup only: a pid Windows may have reused is killed only if it
+        // is still the fake.
         let kill = |pid: u32| {
             let mut sys = System::new();
             let pid = Pid::from_u32(pid);
             sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
             if let Some(p) = sys.process(pid) {
-                p.kill();
+                if p.name().to_string_lossy().starts_with("oxl-fake-suite") {
+                    p.kill();
+                }
             }
         };
         let d = tempfile::tempdir().unwrap();
@@ -660,8 +754,12 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         let survived = alive(grandchild);
-        kill(grandchild);
-        kill(leader);
+        if survived {
+            kill(grandchild);
+        }
+        if alive(leader) {
+            kill(leader);
+        }
         assert!(!survived, "the grandchild outlived its closed job");
     }
 }
