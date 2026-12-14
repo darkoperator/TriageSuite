@@ -165,6 +165,7 @@
 .selection-count { position: sticky; left: 0; z-index: 1; flex: none; padding-right: 6px; background: var(--raised); color: var(--text); font-weight: 600; white-space: nowrap; }
 .preset-form { position: fixed; z-index: 21; display: flex; flex-wrap: wrap; gap: 6px; width: 320px; padding: 8px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-pop); font: var(--ui-font); }
 .preset-form input { flex: 1; min-width: 0; }
+.preset-note { flex-basis: 100%; color: var(--muted); overflow-wrap: anywhere; }
 .column-picker { max-height: min(420px, 70vh); overflow: auto; }
 .form-error { flex-basis: 100%; padding: 2px 0; color: var(--danger, var(--text)); white-space: pre-wrap; overflow-wrap: anywhere; }
 

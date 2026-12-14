@@ -13,7 +13,7 @@ import { ShellCtx, type ShellContext } from "../shell/context";
 import type { Tab } from "../shell/tabs";
 import { callsOf, overrideCommand } from "../test/backend";
 import { displaySafe } from "../text";
-import AdvancedEditor from "./AdvancedEditor";
+import AdvancedEditor, { canEditChip, editorTree } from "./AdvancedEditor";
 import Grid from "./Grid";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
 
@@ -470,6 +470,58 @@ describe("advanced editor", () => {
     expect(screen.queryByRole("dialog", { name: "Advanced filter" })).toBeNull();
   });
 
+  it("an_advanced_chip_reopens_in_the_editor_and_is_replaced_in_place", async () => {
+    const { user } = await mount();
+    await user.type(screen.getByRole("textbox", { name: "Match Channel" }), "Sec");
+    await waitFor(() => expect(chips()).toHaveLength(1), { timeout: 2000 });
+    // A filter-row chip is not an Advanced chip: it has no edit button.
+    expect(within(chipBar()).queryByRole("button", { name: /^Edit filter/ })).toBeNull();
+    await user.click(within(chipBar()).getByRole("button", { name: "Advanced…" }));
+    await screen.findByRole("dialog", { name: "Advanced filter" });
+    await user.selectOptions(pick("Column", 0), "EventId");
+    await user.selectOptions(pick("Operator", 0), "eq");
+    await user.type(pick("Value", 0), "4624");
+    await user.click(screen.getByRole("button", { name: "Add filter" }));
+    await waitFor(() => expect(chips()).toHaveLength(2));
+    const added = chips()[1];
+    // Switched off, then edited: the replacement keeps its id, its place and its off state.
+    await user.click(within(chipBar()).getByRole("switch", { name: `Use filter ${added.label}` }));
+    await waitFor(() => expect(chips()[1].enabled).toBe(false));
+    await user.click(within(chipBar()).getByRole("button", { name: `Edit filter ${added.label}` }));
+    const dialog = await screen.findByRole("dialog", { name: "Advanced filter" });
+    expect(within(dialog).getByText("Edit advanced filter")).toBeTruthy();
+    expect((pick("Column", 0) as HTMLSelectElement).value).toBe("EventId");
+    expect((pick("Value", 0) as HTMLInputElement).value).toBe("4624");
+    await user.clear(pick("Value", 0));
+    await user.type(pick("Value", 0), "4625");
+    await user.click(within(dialog).getByRole("button", { name: "Save filter" }));
+    await waitFor(() => expect(chips()[1].filter).toEqual({ and: [{ column: "EventId", op: "eq", value: "4625", case_sensitive: false }] }));
+    expect(chips()).toHaveLength(2);
+    expect(chips()[1]).toMatchObject({ id: added.id, enabled: false, origin: "advanced" });
+    expect(chips()[0].origin).toBe("filter_row");
+    expect(screen.queryByRole("dialog", { name: "Advanced filter" })).toBeNull();
+  });
+
+  it("cancelling_an_edit_leaves_the_chip_as_it_was", async () => {
+    const { user } = await mount();
+    await user.click(within(chipBar()).getByRole("button", { name: "Advanced…" }));
+    await screen.findByRole("dialog", { name: "Advanced filter" });
+    await user.selectOptions(pick("Column", 0), "Channel");
+    await user.type(pick("Value", 0), "Sec");
+    await user.click(screen.getByRole("button", { name: "Add filter" }));
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    const before = chips()[0];
+    const gridPages = () => callsOf("grid_page").filter((c) => !String(c.args!.slot).endsWith(":validate")).length;
+    const pages = gridPages();
+    await user.click(within(chipBar()).getByRole("button", { name: `Edit filter ${before.label}` }));
+    await screen.findByRole("dialog", { name: "Advanced filter" });
+    await user.type(pick("Value", 0), "urity");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await settle();
+    expect(chips()).toEqual([before]);
+    expect(gridPages()).toBe(pages);
+  });
+
   it("advanced_editor_stops_nesting_at_seven", async () => {
     const { user } = await mount();
     await user.click(within(chipBar()).getByRole("button", { name: "Advanced…" }));
@@ -535,6 +587,35 @@ describe("presets", () => {
     });
   });
 
+  it("a_search_alone_is_not_a_preset_and_the_form_says_so", async () => {
+    const { user } = await mount();
+    await user.type(screen.getByRole("searchbox", { name: "Search" }), "4624{Enter}");
+    await waitFor(() => expect(lastState().search.text).toBe("4624"));
+    expect(chips()).toEqual([]);
+    await user.click(within(chipBar()).getByRole("button", { name: "Save preset…" }));
+    const form = screen.getByRole("dialog", { name: "Save preset" });
+    expect(within(form).getByRole("note").textContent).toContain('the search "4624" is not a filter');
+    expect(within(form).queryByRole("textbox", { name: "Preset name" })).toBeNull();
+    await user.click(within(form).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Save preset" })).toBeNull();
+    expect(callsOf("view_save")).toHaveLength(0);
+  });
+
+  it("a_preset_with_a_search_on_the_tab_warns_the_search_is_left_out", async () => {
+    const { user } = await mount();
+    await user.type(screen.getByRole("textbox", { name: "Match Channel" }), "Sec");
+    await waitFor(() => expect(chips()).toHaveLength(1), { timeout: 2000 });
+    await user.type(screen.getByRole("searchbox", { name: "Search" }), "4624{Enter}");
+    await waitFor(() => expect(lastState().search.text).toBe("4624"));
+    await user.click(within(chipBar()).getByRole("button", { name: "Save preset…" }));
+    const form = screen.getByRole("dialog", { name: "Save preset" });
+    expect(within(form).getByRole("note").textContent).toContain('the search "4624" is not saved with it');
+    await user.type(within(form).getByRole("textbox", { name: "Preset name" }), "Sec only");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(callsOf("view_save")).toHaveLength(1));
+    expect((callsOf("view_save")[0].args as { doc: { search: { text: string } } }).doc.search.text).toBe("");
+  });
+
   it("a_refused_preset_name_shows_inline", async () => {
     overrideCommand("view_save", () => Promise.reject({ code: "invalid", message: "a preset name must not be empty" }));
     const { user } = await mount();
@@ -577,6 +658,55 @@ describe("advanced editor by column type", () => {
         { column: "Name", op: "gt", value: "10", case_sensitive: false },
       ],
     });
+  });
+
+  const typed = new Map(columns.map((c) => [c.name, c.sql_type !== null]));
+  const lf = (column: string, op: string, value: unknown = null, case_sensitive = false) => ({ column, op, value, case_sensitive }) as never;
+
+  it("an_edited_chip_saves_back_the_same_filter_under_its_id", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    const filter = {
+      or: [
+        lf("Flag", "gte", true),
+        { and: [lf("Count", "between", [10, 20]), lf("Name", "in", ["a", "b"], true)] },
+        lf("Name", "not_empty"),
+        lf("_mark", "eq", "suspicious"),
+        lf("Count", "conversion_failed"),
+      ],
+    };
+    const chip: Chip = { id: "adv-x", label: "old", enabled: false, origin: "advanced", filter };
+    render(<AdvancedEditor columns={columns} editing={chip} validate={async () => null} onAdd={onAdd} onClose={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "Save filter" }));
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(onAdd.mock.calls[0][0]).toMatchObject({ id: "adv-x", enabled: false, origin: "advanced", filter });
+  });
+
+  it("editor_tree_refuses_what_the_editor_could_not_have_written", () => {
+    const ok = (f: unknown) => editorTree(f as never, typed) !== null;
+    expect(ok({ and: [lf("Name", "contains", "x")] })).toBe(true);
+    expect(editorTree(lf("Name", "contains", "x"), typed)).toMatchObject({ kind: "group", mode: "and", children: [{ column: "Name", value: "x" }] });
+    expect(ok({ not: lf("Name", "contains", "x") })).toBe(false);
+    expect(ok({ and: [lf("Missing", "eq", "x")] })).toBe(false);
+    expect(ok({ and: [lf("Name", "conversion_failed")] })).toBe(false); // untyped
+    expect(ok({ and: [lf("_mark", "in", ["suspicious"])] })).toBe(false); // the panel's, not the editor's
+    expect(ok({ and: [lf("_mark", "eq", "bogus")] })).toBe(false);
+    expect(ok({ and: [lf("Name", "in", ["a\nb"])] })).toBe(false);
+    expect(ok({ and: [lf("Name", "in", ["", "a"])] })).toBe(false);
+    expect(ok({ and: [lf("Name", "between", ["a"])] })).toBe(false);
+    expect(ok({ and: [lf("Name", "eq", { x: 1 })] })).toBe(false);
+    expect(ok({ and: [] })).toBe(false);
+    let deep: unknown = lf("Name", "eq", "x");
+    for (let i = 0; i < 6; i++) deep = { and: [deep] };
+    expect(ok(deep)).toBe(true); // six groups: the deepest the editor builds
+    expect(ok({ and: [deep] })).toBe(false);
+  });
+
+  it("only_advanced_chips_are_editable", () => {
+    const filter = { and: [lf("Name", "eq", "x")] };
+    expect(canEditChip({ id: "a", label: "", enabled: true, origin: "advanced", filter }, columns)).toBe(true);
+    expect(canEditChip({ id: "a", label: "", enabled: true, origin: "cell", filter }, columns)).toBe(false);
+    expect(canEditChip({ id: "a", label: "", enabled: true, origin: "advanced", filter: { not: filter } }, columns)).toBe(false);
   });
 
   it("did_not_convert_is_offered_only_on_typed_columns", async () => {

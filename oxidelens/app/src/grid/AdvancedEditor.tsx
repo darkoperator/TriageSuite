@@ -1,10 +1,13 @@
 // The advanced editor: AND / OR groups of condition rows (column, operator, value), nested up to the depth a chip may
 // have (`MAX_CHIP_DEPTH`: the grid wraps the enabled chips in one more AND), saved as one Advanced chip. The engine is
-// asked before the chip is added; its `invalid` answer shows inline and nothing is added.
+// asked before the chip is added; its `invalid` answer shows inline and nothing is added. Given an Advanced chip it can
+// show (`editorTree`), it opens on that chip's conditions and saves under the chip's id, so the chip is replaced where
+// it stands and keeps its on/off state.
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Chip } from "../contract/generated/Chip";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
 import type { FilterNode } from "../contract/generated/FilterNode";
+import type { Leaf } from "../contract/generated/Leaf";
 import type { Op } from "../contract/generated/Op";
 import type { SqlType } from "../contract/generated/SqlType";
 import { displaySafe } from "../text";
@@ -66,6 +69,74 @@ function toNode(item: Item, typeOf: (column: string) => SqlType | null): FilterN
   return leaf(column, op, item.value, item.caseSensitive);
 }
 
+/** A leaf's value as the editor's text box holds it, or null when it is not a scalar the editor writes. */
+function scalarText(v: unknown): string | null {
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  return null;
+}
+
+/** The editor's row for `l`, or null when the editor could not have written it (see `editorTree`). */
+function ruleOf(l: Leaf, typed: (column: string) => boolean | null): Rule | null {
+  const t = typed(l.column);
+  if (t === null || !opsFor(l.column, t).some((o) => o.op === l.op)) return null;
+  const rule = (value: string, value2 = ""): Rule => ({
+    kind: "rule", key: nextKey(), column: l.column, op: l.op, value, value2, caseSensitive: l.case_sensitive,
+  });
+  if (!opTakesValue(l.op)) return rule("");
+  const v: unknown = l.value;
+  if (l.column === MARK_COLUMN) return typeof v === "string" && (MARK_VALUES as readonly string[]).includes(v) ? rule(v) : null;
+  if (l.op === "in" || l.op === "not_in") {
+    // The text area holds one value per line and drops blank lines, so a value with a line break or an empty one
+    // would not come back as it was.
+    if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && x !== "" && !x.includes("\n"))) return null;
+    return rule(v.join("\n"));
+  }
+  if (l.op === "between") {
+    if (!Array.isArray(v) || v.length !== 2) return null;
+    const [lo, hi] = [scalarText(v[0]), scalarText(v[1])];
+    return lo === null || hi === null ? null : rule(lo, hi);
+  }
+  const text = scalarText(v);
+  return text === null ? null : rule(text);
+}
+
+/**
+ * The editor's tree for a chip's filter, or null when the editor cannot show it as it is: a `not`, a group nested past
+ * `MAX_GROUP_DEPTH`, a column `columns` lacks, an operator the column does not take here, or a value the editor's
+ * inputs could not have produced. A bare leaf opens as the one condition of an AND group, which filters the same rows.
+ * `columns` maps each column the editor offers to whether it is typed; Mark is always offered.
+ */
+export function editorTree(node: FilterNode, columns: ReadonlyMap<string, boolean>): Group | null {
+  const typed = (column: string) => (column === MARK_COLUMN ? false : (columns.get(column) ?? null));
+  const walk = (n: FilterNode, depth: number): Item | null => {
+    if ("not" in n) return null;
+    if ("and" in n || "or" in n) {
+      if (depth > MAX_GROUP_DEPTH) return null;
+      const parts = "and" in n ? n.and : n.or;
+      if (parts.length === 0) return null;
+      const children: Item[] = [];
+      for (const c of parts) {
+        const item = walk(c, depth + 1);
+        if (item === null) return null;
+        children.push(item);
+      }
+      return { kind: "group", key: nextKey(), mode: "and" in n ? "and" : "or", children };
+    }
+    return ruleOf(n, typed);
+  };
+  const root = walk(node, 1);
+  if (root === null) return null;
+  return root.kind === "group" ? root : { kind: "group", key: nextKey(), mode: "and", children: [root] };
+}
+
+/** Whether `chip` opens in the editor: an Advanced chip whose filter `editorTree` can show over `columns`. */
+export function canEditChip(chip: Chip, columns: readonly ColumnMeta[]): boolean {
+  return chip.origin === "advanced" && editorTree(chip.filter, typedColumns(columns)) !== null;
+}
+
+const typedColumns = (columns: readonly ColumnMeta[]) => new Map(columns.map((c) => [c.name, c.sql_type !== null]));
+
 function update(item: Item, key: number, f: (i: Item) => Item | null): Item | null {
   if (item.key === key) return f(item);
   if (item.kind === "rule") return item;
@@ -74,7 +145,10 @@ function update(item: Item, key: number, f: (i: Item) => Item | null): Item | nu
 
 export interface AdvancedEditorProps {
   columns: readonly ColumnMeta[];
+  /** An Advanced chip to edit; its conditions fill the editor, and the saved chip keeps its id and on/off state. */
+  editing?: Chip | null;
   validate(chip: Chip): Promise<string | null>;
+  /** The chip to put in the grid's list: a new one, or (editing) the replacement under the same id. */
   onAdd(chip: Chip): void;
   onClose(): void;
 }
@@ -85,7 +159,11 @@ export default function AdvancedEditor(p: AdvancedEditorProps): ReactNode {
     { name: MARK_COLUMN, label: "Mark", typed: false, type: null as SqlType | null },
   ];
   const first = choices[0]?.name ?? MARK_COLUMN;
-  const [root, setRoot] = useState<Group>(() => ({ kind: "group", key: nextKey(), mode: "and", children: [newRule(first)] }));
+  const editing = p.editing ?? null;
+  const [root, setRoot] = useState<Group>(
+    () =>
+      (editing && editorTree(editing.filter, typedColumns(p.columns))) ?? { kind: "group", key: nextKey(), mode: "and", children: [newRule(first)] },
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -103,7 +181,9 @@ export default function AdvancedEditor(p: AdvancedEditorProps): ReactNode {
       setError(node);
       return;
     }
-    const chip: Chip = { id: advancedChipId(), label: clipLabel(describe(node)), enabled: true, origin: "advanced", filter: node };
+    const chip: Chip = {
+      id: editing?.id ?? advancedChipId(), label: clipLabel(describe(node)), enabled: editing?.enabled ?? true, origin: "advanced", filter: node,
+    };
     setBusy(true);
     const refusal = await p.validate(chip);
     setBusy(false);
@@ -235,12 +315,12 @@ export default function AdvancedEditor(p: AdvancedEditorProps): ReactNode {
   return (
     <div className="modal-scrim">
       <div ref={box} className="adv-editor" role="dialog" aria-label="Advanced filter" aria-modal="true" onKeyDown={onKeyDown}>
-        <div className="viewer-title">Advanced filter</div>
+        <div className="viewer-title">{editing ? "Edit advanced filter" : "Advanced filter"}</div>
         <div className="adv-body">{renderGroup(root, 1, true)}</div>
         {error !== null && <div role="alert" className="form-error">{displaySafe(error)}</div>}
         <div className="viewer-buttons">
           <button type="button" onClick={p.onClose}>Cancel</button>
-          <button type="button" disabled={busy} onClick={() => void save()}>Add filter</button>
+          <button type="button" disabled={busy} onClick={() => void save()}>{editing ? "Save filter" : "Add filter"}</button>
         </div>
       </div>
     </div>

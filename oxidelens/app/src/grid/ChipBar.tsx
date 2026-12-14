@@ -1,5 +1,7 @@
-// The chip bar above the grid: one chip per filter (label, an on/off switch that dims and disables it, a remove ×),
-// `+ filter` (pick a column, open its panel), Advanced…, Save preset… and Clear all. Labels are untrusted display text.
+// The chip bar above the grid: one chip per filter (label, an on/off switch that dims and disables it, ✎ on a chip the
+// advanced editor can reopen, a remove ×), `+ filter` (pick a column, open its panel), Advanced…, Save preset… and
+// Clear all. A preset holds the chips only, so Save preset… says so when the tab also has a search, and offers nothing
+// to save when the search is all it has. Labels are untrusted display text.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Chip } from "../contract/generated/Chip";
 import type { SearchState } from "../contract/generated/SearchState";
@@ -18,6 +20,10 @@ export interface ChipBarProps {
   /** A column was chosen from `+ filter`: where its panel opens, and the button to give focus back to. */
   onPlus(column: string, x: number, y: number, opener: HTMLElement | null): void;
   onAdvanced(): void;
+  /** Whether the chip opens in the advanced editor (an Advanced chip it can show); those chips get an edit button. */
+  canEdit?(chip: Chip): boolean;
+  /** The edit button of the chip with this id was pressed. */
+  onEdit?(id: string): void;
   /** Save the chips as a preset named `name`; resolves to a message when the engine refuses it. */
   onSavePreset(name: string): Promise<string | null>;
 }
@@ -32,6 +38,8 @@ export default function ChipBar(p: ChipBarProps): ReactNode {
   const [busy, setBusy] = useState(false);
 
   const closeMenu = useCallback(() => setMenu(null), []);
+  const searchText = p.search?.text ?? "";
+  const noChips = p.chips.length === 0;
 
   const save = async () => {
     setBusy(true);
@@ -76,6 +84,11 @@ export default function ChipBar(p: ChipBarProps): ReactNode {
                 <span aria-hidden="true">{c.enabled ? "●" : "○"}</span>
               </button>
               <span className="chip-label">{label}</span>
+              {p.canEdit?.(c) && (
+                <button type="button" className="chip-remove" aria-label={`Edit filter ${label}`} title="Edit" onClick={() => p.onEdit?.(c.id)}>
+                  ✎
+                </button>
+              )}
               <button type="button" className="chip-remove" aria-label={`Remove filter ${label}`} onClick={() => p.onRemove(c.id)}>
                 ×
               </button>
@@ -99,7 +112,7 @@ export default function ChipBar(p: ChipBarProps): ReactNode {
       <button
         type="button"
         className="chip-action"
-        disabled={p.chips.length === 0}
+        disabled={noChips && searchText === ""}
         aria-haspopup="dialog"
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
@@ -126,18 +139,29 @@ export default function ChipBar(p: ChipBarProps): ReactNode {
             }
           }}
         >
-          <input
-            type="text"
-            aria-label="Preset name"
-            value={name}
-            autoFocus
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !busy) void save();
-            }}
-          />
-          <button type="button" disabled={busy} onClick={() => void save()}>Save</button>
-          <button type="button" onClick={() => setSaving(null)}>Cancel</button>
+          {searchText !== "" && (
+            <div className="preset-note" role="note">
+              {noChips
+                ? `A preset holds filters only, and this tab has none: the search "${displaySafe(searchText)}" is not a filter. Use Save view… to keep the search.`
+                : `A preset holds filters only: the search "${displaySafe(searchText)}" is not saved with it. Use Save view… to keep the search too.`}
+            </div>
+          )}
+          {!noChips && (
+            <>
+              <input
+                type="text"
+                aria-label="Preset name"
+                value={name}
+                autoFocus
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !busy) void save();
+                }}
+              />
+              <button type="button" disabled={busy} onClick={() => void save()}>Save</button>
+            </>
+          )}
+          <button type="button" autoFocus={noChips} onClick={() => setSaving(null)}>{noChips ? "Close" : "Cancel"}</button>
           {error !== null && <div role="alert" className="form-error">{displaySafe(error)}</div>}
         </div>
       )}

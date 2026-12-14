@@ -34,7 +34,7 @@ import { useShell } from "../shell/context";
 import { isTypingTarget } from "../shell/keys";
 import { displaySafe } from "../text";
 import type { TabBodyProps } from "../shell/slots";
-import AdvancedEditor from "./AdvancedEditor";
+import AdvancedEditor, { canEditChip } from "./AdvancedEditor";
 import CellMenu from "./CellMenu";
 import ChipBar from "./ChipBar";
 import { SelectionRow } from "./SelectionBar";
@@ -123,7 +123,8 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
   const [managerOpen, setManagerOpen] = useState(false);
   const [emptyBusy, setEmptyBusy] = useState(false);
   const [panel, setPanel] = useState<{ column: string; x: number; y: number; opener?: HTMLElement | null } | null>(null);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  // The advanced editor, when open: `editing` is the Advanced chip it reopened, null for a new filter.
+  const [advanced, setAdvanced] = useState<{ editing: Chip | null } | null>(null);
   const [clearToken, setClearToken] = useState(0);
   // The column layout: what the settings hold for the relation, and what the analyst does here. Opening writes nothing;
   // a change is saved `LAYOUT_SAVE_MS` after the last one (see `edit`). When the settings' layout for the relation
@@ -1346,7 +1347,12 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
             applyChips(() => []);
           }}
           onPlus={(column, x, y, opener) => setPanel({ column, x, y, opener })}
-          onAdvanced={() => setAdvancedOpen(true)}
+          onAdvanced={() => setAdvanced({ editing: null })}
+          canEdit={(c) => allMetas !== null && canEditChip(c, allMetas)}
+          onEdit={(id) => {
+            const chip = state.chips.find((c) => c.id === id);
+            if (chip) setAdvanced({ editing: chip });
+          }}
           onSavePreset={savePreset}
         />
       </SelectionRow>
@@ -1519,13 +1525,15 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
           onClose={closePanel}
         />
       )}
-      {advancedOpen && allMetas && (
+      {advanced && allMetas && (
         <AdvancedEditor
           columns={allMetas}
+          editing={advanced.editing}
           validate={validate}
-          onAdd={(chip) => applyChips((chips) => [...chips, chip])}
+          // An edited chip keeps its id, so it is replaced where it stands; a new one is appended.
+          onAdd={(chip) => applyChips((chips) => upsertChip(chips, chip))}
           onClose={() => {
-            setAdvancedOpen(false);
+            setAdvanced(null);
             gridRef.current?.focus();
           }}
         />
