@@ -848,9 +848,11 @@ fn run_host(
         &ctx.out_opts,
         ctx.jobs,
         ctx.heavy_jobs,
-        Some(&ctx.ui),
-        progress,
-        &ctx.cancel,
+        execute::RunControl {
+            ui: Some(&ctx.ui),
+            progress,
+            cancel: &ctx.cancel,
+        },
     );
     for r in &results {
         totals.absorb(r);

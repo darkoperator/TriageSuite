@@ -158,6 +158,9 @@ pub fn write_sleeping_stub(dir: &Path, name: &str, pid_file: &Path) -> std::path
 }
 
 /// See the unix version. The returned path ends in `.cmd`.
+///
+/// This version busy-spins one CPU core for its whole life. It is for short
+/// tests that kill it within seconds, never for a long-lived fixture.
 #[cfg(windows)]
 pub fn write_sleeping_stub(dir: &Path, name: &str, pid_file: &Path) -> std::path::PathBuf {
     let body = format!(

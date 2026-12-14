@@ -43,21 +43,23 @@ pub(super) struct Invoked {
 }
 
 /// The `error` of an external tool the run's cancellation killed.
-pub(super) const CANCELLED_MESSAGE: &str =
-    "cancelled: the run was cancelled and the process killed";
+pub(super) const CANCELLED_MESSAGE: &str = crate::cancel::KILLED;
 
 /// How often a running tool is checked for having exited, and the run for
 /// having been cancelled.
 const POLL: Duration = Duration::from_millis(100);
 
-/// How long a killed tool's output pipes are given to drain. A process the
+/// How long a killed tool's two output pipes are given, together, to drain. A process the
 /// tool started itself can still hold them open after the tool is gone, and
 /// a cancelled run must not wait on it.
 const DRAIN_AFTER_KILL: Duration = Duration::from_secs(2);
 
+/// A pipe's reader thread and the buffer it fills.
+type Reader = (JoinHandle<()>, Arc<Mutex<Vec<u8>>>);
+
 /// Read `pipe` to its end on a thread of its own, into a buffer the caller
 /// can take at any point, finished or not.
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> (JoinHandle<()>, Arc<Mutex<Vec<u8>>>) {
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Reader {
     let buffer = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&buffer);
     let handle = std::thread::spawn(move || {
@@ -79,17 +81,13 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> (JoinHandle<()>, Arc<Mute
 }
 
 /// What a reader collected, lossily decoded. Waits for the reader to finish,
-/// for at most `limit` when one is given.
-fn collected(
-    (handle, buffer): (JoinHandle<()>, Arc<Mutex<Vec<u8>>>),
-    limit: Option<Duration>,
-) -> String {
-    match limit {
+/// until `deadline` when one is given.
+fn collected((handle, buffer): Reader, deadline: Option<Instant>) -> String {
+    match deadline {
         None => {
             let _ = handle.join();
         }
-        Some(limit) => {
-            let deadline = Instant::now() + limit;
+        Some(deadline) => {
             while !handle.is_finished() && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(10));
             }
@@ -97,6 +95,24 @@ fn collected(
     }
     let bytes = buffer.lock().unwrap_or_else(|p| p.into_inner());
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// What a tool that is gone printed, with both pipes given `limit` between
+/// them to drain: one deadline, so the pair never waits twice as long.
+fn drain_after_kill(stdout: Reader, stderr: Reader, limit: Duration) -> CapturedOutput {
+    let deadline = Some(Instant::now() + limit);
+    CapturedOutput {
+        stdout: collected(stdout, deadline),
+        stderr: collected(stderr, deadline),
+    }
+}
+
+/// Whether a tool that exited on its own was stopped by the cancel. A
+/// console Ctrl-C reaches the tool as well as the run, so the tool can die
+/// of it before the run reads the token: a failed exit once the run is
+/// cancelled is the cancel's doing. A clean exit is the tool's own result.
+fn exit_is_cancel(success: bool, cancel: &CancelToken) -> bool {
+    !success && cancel.is_cancelled()
 }
 
 /// Run `bin` with `args` to completion and fold the outcome into a report.
@@ -114,7 +130,9 @@ fn collected(
 /// every `POLL`, so the captured output is exactly what `Command::output`
 /// collected. When `cancel` is set the process is killed and reaped, the
 /// report says so (`CANCELLED_MESSAGE`) and claims no output, and the process
-/// log gets whatever the tool printed before it was killed. The child stays
+/// log gets whatever the tool printed before it was killed. A tool that
+/// exits with a failure after the cancel (a console Ctrl-C reaches it too)
+/// is reported the same way (`exit_is_cancel`). The child stays
 /// in this process's own job object or process group: no new group is made,
 /// so a front end that kills the run's group kills its tools too.
 pub(super) fn invoke(
@@ -163,6 +181,9 @@ pub(super) fn invoke(
     let stderr = drain(child.stderr.take());
     let waited = loop {
         match child.try_wait() {
+            Ok(Some(status)) if exit_is_cancel(status.success(), cancel) => {
+                break Err(status.code())
+            }
             Ok(Some(status)) => break Ok(status),
             Ok(None) if cancel.is_cancelled() => {
                 // `kill` fails only when the process has already exited,
@@ -176,10 +197,7 @@ pub(super) fn invoke(
                 // process the run can no longer account for.
                 let _ = child.kill();
                 let _ = child.wait();
-                let captured = CapturedOutput {
-                    stdout: collected(stdout, Some(DRAIN_AFTER_KILL)),
-                    stderr: collected(stderr, Some(DRAIN_AFTER_KILL)),
-                };
+                let captured = drain_after_kill(stdout, stderr, DRAIN_AFTER_KILL);
                 return Invoked {
                     report: ExternalToolReport {
                         tool: tool.to_string(),
@@ -198,10 +216,7 @@ pub(super) fn invoke(
     let status = match waited {
         Ok(status) => status,
         Err(exit_code) => {
-            let captured = CapturedOutput {
-                stdout: collected(stdout, Some(DRAIN_AFTER_KILL)),
-                stderr: collected(stderr, Some(DRAIN_AFTER_KILL)),
-            };
+            let captured = drain_after_kill(stdout, stderr, DRAIN_AFTER_KILL);
             return Invoked {
                 report: ExternalToolReport {
                     tool: tool.to_string(),
@@ -359,6 +374,48 @@ mod tests {
         assert!(outcome.report.found && outcome.report.invoked);
         assert!(outcome.report.output_paths.is_empty());
         assert_eq!(outcome.report.error.as_deref(), Some(CANCELLED_MESSAGE));
+    }
+
+    /// A console Ctrl-C reaches the tool as well as the run, so the tool can
+    /// die of it before the run reads the token. A failed exit seen after
+    /// the cancel is the cancel's doing; a clean exit, or a failure with no
+    /// cancel, is what the tool reported.
+    #[test]
+    fn a_failed_exit_after_a_cancel_reads_as_cancelled() {
+        let cancel = CancelToken::new();
+        assert!(
+            !exit_is_cancel(false, &cancel),
+            "no cancel: a failure is a failure"
+        );
+        assert!(!exit_is_cancel(true, &cancel));
+        cancel.cancel();
+        assert!(exit_is_cancel(false, &cancel));
+        assert!(
+            !exit_is_cancel(true, &cancel),
+            "finished cleanly before the cancel"
+        );
+    }
+
+    /// The pipes of a killed tool share one drain deadline, not one each.
+    #[test]
+    fn both_pipes_share_one_drain_deadline() {
+        // Readers that never finish: the write ends stay open for the
+        // whole test.
+        let (out_r, out_w) = std::io::pipe().unwrap();
+        let (err_r, err_w) = std::io::pipe().unwrap();
+        let started = std::time::Instant::now();
+        let captured = drain_after_kill(
+            drain(Some(out_r)),
+            drain(Some(err_r)),
+            std::time::Duration::from_millis(600),
+        );
+        let took = started.elapsed();
+        drop((out_w, err_w));
+        assert!(captured.stdout.is_empty() && captured.stderr.is_empty());
+        assert!(
+            took < std::time::Duration::from_millis(1100),
+            "two pipes must not take two deadlines: {took:?}"
+        );
     }
 
     /// A token cancelled before the call still lets the process start (the

@@ -46,6 +46,14 @@ pub fn external_tool_line(report: &ExternalToolReport, colored: bool) -> String 
         let marker = glyph(SKIPPED, colored, |s| s.yellow());
         return format!("{marker} {} not found on PATH, skipped", report.tool);
     }
+    // Killed by the cancel, or never started because of it: the cancel's
+    // doing, printed like a cancelled in-process tool, not as a failure.
+    if let Some(reason @ (crate::cancel::KILLED | crate::cancel::NOT_STARTED)) =
+        report.error.as_deref()
+    {
+        let marker = glyph(SKIPPED, colored, |s| s.yellow());
+        return format!("{marker} {} {reason}", report.tool);
+    }
     let marker = outcome_glyph(report.error.is_none(), colored);
     match &report.error {
         Some(e) => format!("{marker} {} {e}", report.tool),
@@ -460,6 +468,21 @@ mod tests {
         );
         assert!(s.starts_with(FAILED));
         assert!(s.contains("exited with status 1"));
+    }
+
+    /// An external tool the cancel killed, or never started, prints like a
+    /// cancelled in-process tool: the skipped glyph and its reason, not the
+    /// failure glyph.
+    #[test]
+    fn external_tool_line_cancelled_uses_the_skipped_glyph() {
+        for reason in [crate::cancel::KILLED, crate::cancel::NOT_STARTED] {
+            let s = external_tool_line(
+                &ext_report("hayabusa-csv", true, Some(reason), vec![]),
+                false,
+            );
+            assert!(s.starts_with(SKIPPED), "{s}");
+            assert!(s.contains("hayabusa-csv") && s.contains("cancelled"), "{s}");
+        }
     }
 
     #[test]

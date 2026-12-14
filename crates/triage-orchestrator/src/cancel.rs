@@ -27,6 +27,10 @@ use triage_core::error::RunExit;
 /// external tool's `error`) and in its `tool_finished` message.
 pub const NOT_STARTED: &str = "not started: the run was cancelled";
 
+/// The `error` of an external tool that was running when the run was
+/// cancelled, and was killed or died of the same signal.
+pub const KILLED: &str = "cancelled: the run was cancelled and the process killed";
+
 /// Shared "this run has been cancelled" flag. Clones share the one flag.
 #[derive(Debug, Clone, Default)]
 pub struct CancelToken(Arc<AtomicBool>);

@@ -734,6 +734,17 @@ impl Drop for HeavySlot<'_> {
     }
 }
 
+/// What watches and steers one host's tool run, rather than feeding it: the
+/// console UI, the `--progress-json` stream, and the run's cancel token.
+/// Plain references to `Sync` types, so it crosses the scoped worker threads'
+/// spawn boundary like every other `run_tools_bounded` argument.
+#[derive(Clone, Copy)]
+pub struct RunControl<'a> {
+    pub ui: Option<&'a crate::progress_ui::ProgressUi>,
+    pub progress: Option<&'a crate::progress_json::ProgressJson>,
+    pub cancel: &'a crate::cancel::CancelToken,
+}
+
 /// Run several tools (named by their `--only`/`--skip` keys) over one host's
 /// shared discovery index, at most `jobs` running concurrently and at most
 /// `heavy_jobs` of them memory-heavy, preserving result order to match `keys`.
@@ -748,20 +759,21 @@ impl Drop for HeavySlot<'_> {
 /// are plain `&` data (no interior `dyn Tool`), so they are `Send + Sync` and
 /// can be shared across the scoped threads directly.
 ///
-/// `progress` is the `--progress-json` stream: `tool_started` once a tool
+/// `control.progress` is the `--progress-json` stream: `tool_started` once a tool
 /// holds its heavy slot (when it needs one) and is about to parse, and
 /// `tool_finished` for every key, with `duration_ms` measured from that
 /// start. `ProgressJson` is `Send + Sync`, so it crosses the spawn boundary
 /// like the other `&` arguments.
 ///
-/// `cancel` is checked before each tool starts, once it holds its heavy
+/// `control.cancel` is checked before each tool starts, once it holds its heavy
 /// slot: after the run is cancelled, every tool not yet started reports
 /// `ToolRunResult::cancelled` instead of running. A tool already parsing is
 /// not interrupted.
 // The parameter list is deliberately plain `&` data with no `dyn Tool` in it:
 // that is what makes every argument Send + Sync and lets the scoped worker
-// threads share them, as the doc comment above explains. Boxing them into a
-// context struct would reintroduce the auto-trait question this signature
+// threads share them, as the doc comment above explains. Only `RunControl`'s
+// observers are grouped, being all references; folding the data arguments
+// into a struct too would reintroduce the auto-trait question this signature
 // exists to answer.
 #[allow(clippy::too_many_arguments)]
 pub fn run_tools_bounded(
@@ -771,10 +783,13 @@ pub fn run_tools_bounded(
     out: &OutputOpts,
     jobs: usize,
     heavy_jobs: usize,
-    ui: Option<&crate::progress_ui::ProgressUi>,
-    progress: Option<&crate::progress_json::ProgressJson>,
-    cancel: &crate::cancel::CancelToken,
+    control: RunControl,
 ) -> Vec<ToolRunResult> {
+    let RunControl {
+        ui,
+        progress,
+        cancel,
+    } = control;
     let total = keys.len();
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
@@ -1006,6 +1021,7 @@ mod tests {
             })
             .collect();
 
+        let cancel = CancelToken::new();
         let bounded = run_tools_bounded(
             &keys,
             &host,
@@ -1013,9 +1029,11 @@ mod tests {
             &out,
             2,
             1,
-            None,
-            None,
-            &CancelToken::new(),
+            RunControl {
+                ui: None,
+                progress: None,
+                cancel: &cancel,
+            },
         );
 
         assert_eq!(bounded.len(), sequential.len());
@@ -1059,7 +1077,12 @@ mod tests {
         let cancel = CancelToken::new();
         cancel.cancel();
 
-        let results = run_tools_bounded(&keys, &host, &idx, &out, 2, 1, None, None, &cancel);
+        let control = RunControl {
+            ui: None,
+            progress: None,
+            cancel: &cancel,
+        };
+        let results = run_tools_bounded(&keys, &host, &idx, &out, 2, 1, control);
 
         let got: Vec<&str> = results.iter().map(|r| r.key.as_str()).collect();
         assert_eq!(got, ["pe", "mft", "evtx"]);
