@@ -65,6 +65,14 @@ pub fn external_tool_line(report: &ExternalToolReport, colored: bool) -> String 
 /// Format one tool's result. `colored` forces ANSI styling on/off deterministically,
 /// independent of ambient TTY detection, so the line is unit-testable.
 pub fn summary_line(result: &ToolRunResult, colored: bool) -> String {
+    if result.cancelled {
+        let marker = glyph(SKIPPED, colored, |s| s.yellow());
+        return format!(
+            "{marker} {} {}",
+            result.binary_name,
+            crate::cancel::NOT_STARTED
+        );
+    }
     let marker = outcome_glyph(result.error.is_none() && result.failed == 0, colored);
     match (&result.error, result.failed) {
         (None, 0) => format!(
@@ -383,6 +391,17 @@ mod tests {
         assert!(s.starts_with(FAILED));
         assert!(s.contains("SumETriage"));
         assert!(s.contains("ESE revision 300 unsupported"));
+    }
+
+    #[test]
+    fn summary_line_says_a_cancelled_tool_never_started() {
+        let r = ToolRunResult::cancelled("pe", "PETriage");
+        let s = summary_line(&r, false);
+        assert!(s.starts_with(SKIPPED), "{s}");
+        assert!(
+            s.contains("PETriage not started: the run was cancelled"),
+            "{s}"
+        );
     }
 
     #[test]

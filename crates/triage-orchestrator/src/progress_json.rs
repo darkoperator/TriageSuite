@@ -43,9 +43,12 @@ impl ToolStatus {
     /// the run's failure count (`ExitTally::absorb`) -- a run-level
     /// error, or any artifact that failed -- so the failed tools of an exit-5
     /// run are the ones reported `failed` here. A tool that found nothing to
-    /// parse is `ok` with zero rows, as the exit code treats it.
+    /// parse is `ok` with zero rows, as the exit code treats it. A tool the
+    /// run's cancellation kept from starting is `cancelled`.
     pub fn of_result(result: &ToolRunResult) -> Self {
-        if result.error.is_some() || result.failed > 0 {
+        if result.cancelled {
+            ToolStatus::Cancelled
+        } else if result.error.is_some() || result.failed > 0 {
             ToolStatus::Failed
         } else {
             ToolStatus::Ok
@@ -69,7 +72,8 @@ impl HostStatus {
     /// `partial` for 5, `failed` for 6, and `failed` for an output failure
     /// (exit 4, `output_failed` in `main.rs`), which no front end may import.
     /// External tools do not enter into it, as they do not enter into the
-    /// exit code.
+    /// exit code. A host that was running when the run was cancelled is
+    /// `cancelled` instead, whatever its results (`main.rs`).
     pub fn of_results(results: &[ToolRunResult], output_failed: bool) -> Self {
         let mut tally = ExitTally {
             terminal: output_failed.then_some(RunExit::OutputFailure),
@@ -150,13 +154,15 @@ impl Event {
 
     /// `tool_finished` for an in-process tool: `tool` is its `--only` key,
     /// `rows` its record count, and `message` the run-level error or, for
-    /// artifact failures, the count the console summary prints.
+    /// artifact failures, the count the console summary prints, or for a tool
+    /// that never started, `cancel::NOT_STARTED`.
     pub fn in_process_tool_finished(
         host: &HostCapture,
         result: &ToolRunResult,
         took: Duration,
     ) -> Self {
         let message = match (&result.error, result.failed) {
+            _ if result.cancelled => Some(crate::cancel::NOT_STARTED.to_string()),
             (Some(error), _) => Some(error.clone()),
             (None, 0) => None,
             (None, failed) => Some(format!("{failed} artifact(s) failed")),

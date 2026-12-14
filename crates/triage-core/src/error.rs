@@ -9,9 +9,9 @@ pub enum RunExit {
     OutputFailure,
     Partial,
     Fatal,
-    /// The run was stopped on request before it finished. Not produced by
-    /// any tool yet; reserved so a front end can tell a cancelled run from
-    /// a failed one.
+    /// The run was stopped on request before it finished: the orchestrator's
+    /// `run` on Ctrl-C, SIGTERM or stdin EOF (`triage_orchestrator::cancel`),
+    /// so a front end can tell a cancelled run from a failed one.
     Cancelled,
 }
 

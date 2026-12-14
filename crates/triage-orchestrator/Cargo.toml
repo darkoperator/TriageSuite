@@ -50,6 +50,7 @@ zip = { workspace = true }
 # Not used directly: supplies zip's deflate backend. See the note in the
 # workspace Cargo.toml — zip alone does not compile without it.
 flate2 = { workspace = true }
+ctrlc = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
@@ -67,6 +68,8 @@ srum-net-triage = { path = "../srum-net-triage" }
 # Test-only: `velo_layout.rs` builds a synthetic `*.automaticDestinations-ms`
 # (an OLE compound file) so a run can reach JLETriage's *second* dataset.
 cfb = { workspace = true }
+# `tests/cancel_e2e.rs`: a cancelled run's killed external tool must be gone.
+sysinfo = { workspace = true }
 
 [lints]
 workspace = true

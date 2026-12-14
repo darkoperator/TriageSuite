@@ -2,6 +2,7 @@
 //! fan out across hosts, and emit a chain-of-custody manifest.
 
 pub mod archive;
+pub mod cancel;
 pub mod capture;
 pub mod config_check;
 pub mod duckdb;

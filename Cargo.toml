@@ -83,6 +83,13 @@ ureq = "2"
 # lockfile via ureq).
 zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# The orchestrator's termination handler (Ctrl-C, Ctrl-Break and SIGTERM
+# through `termination`): a run stops cleanly with exit 7 instead of dying
+# without its manifest.
+ctrlc = { version = "3", features = ["termination"] }
+# Test-only: the orchestrator's cancel test checks that a killed external
+# tool's process is really gone.
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 ese_parser_lib = { git = "https://github.com/darkoperator/ese_parser", package = "ese_parser_lib", rev = "7cf0ecd88740157fce9ab94dc699ed4811a29e26" }
 
 [profile.release]

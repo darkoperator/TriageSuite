@@ -42,6 +42,27 @@ fn capabilities_json_lists_protocol_and_flags() {
     );
 }
 
+/// `run --cancel-on-stdin-eof` is how a front end cancels a run gracefully,
+/// so a binary that has it says so.
+#[test]
+fn capabilities_json_lists_cancel_on_stdin_eof() {
+    let output = Command::cargo_bin("TriageSuite")
+        .unwrap()
+        .args(["capabilities", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let caps: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        caps["run_flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f == "cancel-on-stdin-eof"),
+        "run --cancel-on-stdin-eof must be advertised: {caps}"
+    );
+}
+
 /// Without `--json` the same facts print as `key: value` lines.
 #[test]
 fn capabilities_without_json_prints_key_value_lines() {

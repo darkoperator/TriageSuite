@@ -37,3 +37,17 @@ pub(super) fn skipped(tool: &str, reason: &str) -> ExternalToolReport {
         error: Some(reason.to_string()),
     }
 }
+
+/// A tool, or one of its invocations, that was never started because the run
+/// had been cancelled. `found: true` for the same reason as `skipped`: whether
+/// it is installed was never the question.
+pub(super) fn cancelled(tool: &str) -> ExternalToolReport {
+    ExternalToolReport {
+        tool: tool.to_string(),
+        found: true,
+        invoked: false,
+        exit_code: None,
+        output_paths: Vec::new(),
+        error: Some(crate::cancel::NOT_STARTED.to_string()),
+    }
+}

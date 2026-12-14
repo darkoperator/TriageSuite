@@ -55,6 +55,8 @@ Execution:
   --progress-json <PATH> Write run, host and tool progress events to PATH, one JSON
                          object per line; PATH must not exist yet -- see
                          "run --progress-json" below
+  --cancel-on-stdin-eof  Cancel the run when stdin reaches end of file -- see
+                         "Cancelling a run" below
 
 External tools (optional):
   --config <PATH>        TOML config for Hayabusa/Takajo (see External tools section below)
@@ -174,7 +176,7 @@ Says which machine protocol this binary speaks and what it offers, so a front en
 a binary it does not understand rather than misread its output. `--json` prints one object:
 
 ```json
-{"protocol":1,"version":"<crate version>","commands":["run","validate","config check","capabilities","duckdb regenerate"],"run_flags":["progress-json"],"validate_flags":["json"]}
+{"protocol":1,"version":"<crate version>","commands":["run","validate","config check","capabilities","duckdb regenerate"],"run_flags":["progress-json","cancel-on-stdin-eof"],"validate_flags":["json"]}
 ```
 
 Without `--json` the same facts print as `key: value` lines (`protocol: 1`, `version: ...`,
@@ -247,7 +249,8 @@ stream with no `run_finished` means the process died.
   is the tool's error. A tool that never starts a process gets only `tool_finished`: `not_found`
   when its binary does not resolve, `skipped` when an earlier tool's output it needs is missing.
   A disabled or `--skip`ped tool gets no event.
-- `host_finished` comes after everything the host writes, hash logs included. `status` judges
+- `host_finished` comes after everything the host writes, hash logs included (a cancelled host
+  writes none; see "Cancelling a run"). `status` judges
   the host's in-process tools the way the exit code judges the run: `ok` (0), `partial` (5),
   `failed` (6), and `failed` for an output failure in that host's collection (4). External tools
   do not change it, as they do not change the exit code. `run_dir` is the host's
@@ -255,9 +258,43 @@ stream with no `run_finished` means the process died.
   `--layout native`.
 - `run_finished` is the last line, after the manifest and the DuckDB views. `exit_code` is the
   process's exit code and `manifest` the immutable `run_manifest_<run_id>.json`, including for
-  a rejected input (exit `3`). It is `null` only when the manifest write itself failed (exit
-  `4`).
-- `cancelled` is part of the schema for a front end that stops a run; nothing produces it yet.
+  a rejected input (exit `3`) and a cancelled run (exit `7`). It is `null` only when the
+  manifest write itself failed (exit `4`).
+- `cancelled`: a `tool_finished` for a tool stopped, or never started, because the run was
+  cancelled, and a `host_finished` for the host that was running then. See "Cancelling a run".
+
+## Cancelling a run
+
+A run is cancelled by Ctrl-C or Ctrl-Break on its console, by SIGTERM or SIGHUP on unix, or,
+with `--cancel-on-stdin-eof`, by its stdin reaching end of file (or failing to read). The last is
+for a front end that runs the suite as a child process: it closes the child's stdin to cancel,
+then kills it if it has not exited after a grace period. With the flag, whatever arrives on stdin
+is read and discarded; a run given the flag with stdin already closed (`</dev/null`) is cancelled
+at once. Without the flag stdin is not read.
+
+A cancel stops new work from starting and does not interrupt work in progress:
+
+- No further archive is extracted; an extraction under way finishes.
+- No further host starts. The manifest's `hosts` lists the hosts that started.
+- No further in-process tool starts on the running host. Each one that has not started is
+  reported with zero counts and `reason_samples: ["not started: the run was cancelled"]` in the
+  manifest, and as `tool_finished` with status `cancelled` in the progress stream. It does not
+  count towards the exit code. A parser that is already running finishes.
+- A running external tool (Hayabusa, Takajo) is killed. Its manifest entry has `invoked: true`,
+  no `output_paths` and the `error` `cancelled: the run was cancelled and the process killed`,
+  and its process log keeps what it printed before it was killed. An external tool that has not
+  started gets the `error` `not started: the run was cancelled` and `invoked: false`. Both stream
+  as `tool_finished` with status `cancelled`. External tools are killed one by one; the suite
+  does not put them in a process group or job of their own, so a front end that kills the run's
+  group or job kills them too.
+- The running host skips the rest of its collection pipeline (the VeloResults copy, the source
+  hash log, the SysInfo report, the Timeline Explorer sessions and the output hash walk) and its
+  `host_finished` status is `cancelled`.
+
+The run then writes its manifest with `final_exit_status` `7`, writes no DuckDB views (an
+earlier run's `duckdb/` in a reused `--out` is left as it was), ends the progress stream with
+`run_finished {exit_code: 7}`, and exits `7`. A second Ctrl-C or SIGTERM while the run winds
+down, for instance while it waits on a long parser, exits `7` at once without a manifest.
 
 ## `TriageSuite config check <toml> [--profile <name>] [--only <keys>] [--skip <keys>] [--json]`
 
@@ -1534,8 +1571,9 @@ written.
   `output_errors` names what went wrong for that collection
 - `5` mixed artifact success and failure
 - `6` applicable artifacts existed but all failed
-- `7` cancelled: the run was stopped on request before it finished (`RunExit::Cancelled`).
-  Reserved for a front end that drives the suite; nothing produces it yet
+- `7` cancelled: the run was stopped on request before it finished (`RunExit::Cancelled`) by
+  Ctrl-C, Ctrl-Break, SIGTERM or, with `--cancel-on-stdin-eof`, stdin EOF. Takes precedence over
+  every other status. The manifest is still written; see "Cancelling a run" above
 
 These exit codes describe the in-process tool run and manifest write; external-tool (Hayabusa /
 Takajo) outcomes are reported per-invocation in the manifest's `external_tools` array and do not

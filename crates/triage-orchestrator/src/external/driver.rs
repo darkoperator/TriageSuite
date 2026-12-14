@@ -1,8 +1,11 @@
 use super::config::{HayabusaConfig, ResolvedConfig};
-use super::invoke::{files_with_prefix, invoke, path_if_exists, resolve_bin, CapturedOutput};
+use super::invoke::{
+    files_with_prefix, invoke, path_if_exists, resolve_bin, CapturedOutput, Invoked,
+};
 use super::registry;
-use super::report::{not_found, skipped, ExternalToolReport};
+use super::report::{cancelled, not_found, skipped, ExternalToolReport};
 use super::tool::{Artifacts, HostContext, Invocation, OutputDirPolicy, OutputSpec};
+use crate::cancel::{CancelToken, NOT_STARTED};
 use crate::capture::HostCapture;
 use crate::progress_json::{self, Event, ProgressJson, ToolStatus};
 use crate::velo::proclog::ProcessLog;
@@ -121,6 +124,16 @@ fn discover(spec: &OutputSpec) -> Vec<PathBuf> {
     }
 }
 
+/// Where one host's external tools write: the output root, the host's Velo
+/// collection directory (`None` under `--layout native`), and whether
+/// existing output may be replaced.
+#[derive(Debug, Clone, Copy)]
+pub struct OutputTarget<'a> {
+    pub out_root: &'a Path,
+    pub collection_dir: Option<&'a Path>,
+    pub overwrite: bool,
+}
+
 /// Walk the external-tool registry once for one host, after that host's
 /// in-process tools finish.
 ///
@@ -136,7 +149,7 @@ fn discover(spec: &OutputSpec) -> Vec<PathBuf> {
 /// One report per invocation attempted; a tool that is disabled contributes none,
 /// and a tool that can't run contributes exactly one explaining why.
 ///
-/// `collection_dir` is `Some(<Processed-HOST-stamp>)` under `--layout velo`
+/// `target.collection_dir` is `Some(<Processed-HOST-stamp>)` under `--layout velo`
 /// and `None` under `--layout native` — the same collection directory
 /// `crate::velo::collection_dir_for` produces for `main.rs`'s process-log,
 /// source-hash-log, and SysInfo gating. It serves two purposes here: process
@@ -155,14 +168,24 @@ fn discover(spec: &OutputSpec) -> Vec<PathBuf> {
 /// so a tool with several invocations (Hayabusa) reports one pair per
 /// invocation. A tool that never starts a process (`skipped`, `not_found`)
 /// reports only its `tool_finished`.
+///
+/// `cancel` is checked before every tool and every invocation: once the run
+/// is cancelled nothing more starts, and each tool still to come reports one
+/// `cancelled` result (a manifest entry carrying `NOT_STARTED` and
+/// a `tool_finished` with status `cancelled`). An invocation that is running
+/// when the run is cancelled is killed (`invoke`) and reports `cancelled` too.
 pub fn run_external_tools_for_host(
     resolved: &ResolvedConfig,
     host: &HostCapture,
-    out_root: &Path,
-    collection_dir: Option<&Path>,
-    overwrite: bool,
+    target: &OutputTarget,
     progress: Option<&ProgressJson>,
+    cancel: &CancelToken,
 ) -> Vec<ExternalToolReport> {
+    let OutputTarget {
+        out_root,
+        collection_dir,
+        overwrite,
+    } = *target;
     let mut reports = Vec::new();
     let mut artifacts = Artifacts::default();
     // Every path a tool's `plan()` sees must already be absolute — see
@@ -220,6 +243,14 @@ pub fn run_external_tools_for_host(
                 message,
             };
 
+        if cancel.is_cancelled() {
+            reports.push(cancelled(tool.key()));
+            progress_json::emit(progress, || {
+                finished(ToolStatus::Cancelled, 0, Some(NOT_STARTED.to_string()))
+            });
+            continue;
+        }
+
         if let Some(req) = tool.requires() {
             if artifacts.get(req.slot).is_none() {
                 reports.push(skipped(req.report_name, req.skipped_message));
@@ -247,6 +278,13 @@ pub fn run_external_tools_for_host(
         };
 
         for inv in tool.plan(resolved, &ctx, &artifacts) {
+            if cancel.is_cancelled() {
+                reports.push(cancelled(inv.report_name));
+                progress_json::emit(progress, || {
+                    finished(ToolStatus::Cancelled, 0, Some(NOT_STARTED.to_string()))
+                });
+                continue;
+            }
             prepare_dir(&inv);
             let outputs = &inv.outputs;
             progress_json::emit(progress, || Event::ToolStarted {
@@ -255,9 +293,17 @@ pub fn run_external_tools_for_host(
                 tool: tool.key().to_string(),
             });
             let started = std::time::Instant::now();
-            let (report, captured) = invoke(&bin, &inv.args, inv.report_name, || discover(outputs));
+            let Invoked {
+                report,
+                captured,
+                cancelled,
+            } = invoke(&bin, &inv.args, inv.report_name, cancel, || {
+                discover(outputs)
+            });
             progress_json::emit(progress, || {
-                let status = if report.error.is_none() {
+                let status = if cancelled {
+                    ToolStatus::Cancelled
+                } else if report.error.is_none() {
                     ToolStatus::Ok
                 } else {
                     ToolStatus::Failed
@@ -428,10 +474,13 @@ mod tests {
         let reports = run_external_tools_for_host(
             &resolved,
             &test_host(td.path()),
-            &out_root,
+            &OutputTarget {
+                out_root: &out_root,
+                collection_dir: None,
+                overwrite: false,
+            },
             None,
-            false,
-            None,
+            &CancelToken::new(),
         );
 
         let names: Vec<&str> = reports.iter().map(|r| r.tool.as_str()).collect();
@@ -487,10 +536,13 @@ mod tests {
         let reports = run_external_tools_for_host(
             &resolved,
             &test_host(td.path()),
-            &out_root,
+            &OutputTarget {
+                out_root: &out_root,
+                collection_dir: None,
+                overwrite: false,
+            },
             None,
-            false,
-            None,
+            &CancelToken::new(),
         );
 
         let takajo_report = reports
@@ -529,10 +581,13 @@ mod tests {
         let reports = run_external_tools_for_host(
             &resolved,
             &test_host(td.path()),
-            &td.path().join("out"),
+            &OutputTarget {
+                out_root: &td.path().join("out"),
+                collection_dir: None,
+                overwrite: false,
+            },
             None,
-            false,
-            None,
+            &CancelToken::new(),
         );
 
         assert_eq!(reports.len(), 1);
@@ -585,10 +640,13 @@ mod tests {
         let reports = run_external_tools_for_host(
             &resolved,
             &test_host(td.path()),
-            &td.path().join("out"),
+            &OutputTarget {
+                out_root: &td.path().join("out"),
+                collection_dir: None,
+                overwrite: false,
+            },
             None,
-            false,
-            None,
+            &CancelToken::new(),
         );
 
         assert_eq!(reports.len(), 1);
@@ -624,10 +682,13 @@ mod tests {
         let reports = run_external_tools_for_host(
             &resolved,
             &test_host(td.path()),
-            &td.path().join("out"),
-            Some(&process_log_dir),
-            false,
+            &OutputTarget {
+                out_root: &td.path().join("out"),
+                collection_dir: Some(&process_log_dir),
+                overwrite: false,
+            },
             None,
+            &CancelToken::new(),
         );
 
         assert_eq!(reports.len(), 1);
@@ -654,10 +715,13 @@ mod tests {
         let reports = run_external_tools_for_host(
             &resolved,
             &test_host(td.path()),
-            &td.path().join("out"),
+            &OutputTarget {
+                out_root: &td.path().join("out"),
+                collection_dir: None,
+                overwrite: false,
+            },
             None,
-            false,
-            None,
+            &CancelToken::new(),
         );
 
         assert_eq!(reports.len(), 2); // hayabusa "not found" + takajo "skipped"
@@ -688,10 +752,13 @@ mod tests {
         run_external_tools_for_host(
             &resolved,
             &test_host(td.path()),
-            &td.path().join("out"),
-            None,
-            false,
+            &OutputTarget {
+                out_root: &td.path().join("out"),
+                collection_dir: None,
+                overwrite: false,
+            },
             Some(&progress),
+            &CancelToken::new(),
         );
 
         let events = streamed(&path);
@@ -705,6 +772,53 @@ mod tests {
         assert_eq!(events[1]["tool"], "takajo");
         assert_eq!(events[1]["status"], "skipped");
         assert!(events[1]["message"].as_str().unwrap().contains("skipped"));
+    }
+
+    /// After a cancel no external tool starts or is even looked for: each
+    /// enabled tool reports one `cancelled` result, in the manifest and the
+    /// stream, ahead of the `not_found`/`skipped` gates.
+    #[test]
+    fn a_cancelled_run_starts_no_external_tool() {
+        let td = TempDir::new().unwrap();
+        let mut resolved = ResolvedConfig::default();
+        resolved.hayabusa.bin = "definitely-not-a-real-binary-xyz123".to_string();
+        let path = td.path().join("progress.jsonl");
+        let progress = ProgressJson::create(&path).unwrap();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+
+        let reports = run_external_tools_for_host(
+            &resolved,
+            &test_host(td.path()),
+            &OutputTarget {
+                out_root: &td.path().join("out"),
+                collection_dir: None,
+                overwrite: false,
+            },
+            Some(&progress),
+            &cancel,
+        );
+
+        let got: Vec<(&str, bool, Option<&str>)> = reports
+            .iter()
+            .map(|r| (r.tool.as_str(), r.invoked, r.error.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("hayabusa", false, Some(NOT_STARTED)),
+                ("takajo", false, Some(NOT_STARTED)),
+            ]
+        );
+        let events = streamed(&path);
+        assert_eq!(events.len(), 2, "{events:?}");
+        for (event, tool) in events.iter().zip(["hayabusa", "takajo"]) {
+            assert_eq!(event["event"], "tool_finished");
+            assert_eq!(event["tool"], tool);
+            assert_eq!(event["status"], "cancelled");
+            assert_eq!(event["message"], NOT_STARTED);
+        }
+        assert!(!td.path().join("out").exists());
     }
 
     /// One `tool_started`/`tool_finished` pair per invocation, keyed by the
@@ -724,10 +838,13 @@ mod tests {
         run_external_tools_for_host(
             &resolved,
             &test_host(td.path()),
-            &td.path().join("out"),
-            None,
-            false,
+            &OutputTarget {
+                out_root: &td.path().join("out"),
+                collection_dir: None,
+                overwrite: false,
+            },
             Some(&progress),
+            &CancelToken::new(),
         );
 
         let pairs: Vec<(String, String, String)> = streamed(&path)
@@ -767,10 +884,13 @@ mod tests {
         let reports = run_external_tools_for_host(
             &resolved,
             &test_host(td.path()),
-            &td.path().join("out"),
+            &OutputTarget {
+                out_root: &td.path().join("out"),
+                collection_dir: None,
+                overwrite: false,
+            },
             None,
-            false,
-            None,
+            &CancelToken::new(),
         );
         assert!(reports.is_empty());
     }
@@ -789,10 +909,13 @@ mod tests {
         let reports = run_external_tools_for_host(
             &resolved,
             &test_host(td.path()),
-            &td.path().join("out"),
+            &OutputTarget {
+                out_root: &td.path().join("out"),
+                collection_dir: None,
+                overwrite: false,
+            },
             None,
-            false,
-            None,
+            &CancelToken::new(),
         );
 
         // `read` fails at EOF, so reaching `exit 0` at all proves the process was

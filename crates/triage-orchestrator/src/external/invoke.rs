@@ -1,7 +1,12 @@
 use super::report::ExternalToolReport;
+use crate::cancel::CancelToken;
 use std::ffi::OsString;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 /// Resolve a configured `bin` value to an executable path: an explicit path (containing a
 /// separator) is checked directly; a bare name is looked up on `PATH`, first match wins.
@@ -21,11 +26,77 @@ pub fn resolve_bin(configured: &str) -> Option<PathBuf> {
 /// `ExternalToolReport` (which is serialized straight into the run manifest)
 /// so a chatty tool's full output never inflates that file — this is only
 /// for the process log. Empty for an invocation that never started (`invoke`'s
-/// `Err(e)` arm below): there is no process output to have captured.
+/// spawn-failure arm below): there is no process output to have captured.
 #[derive(Debug, Default, Clone)]
 pub(super) struct CapturedOutput {
     pub stdout: String,
     pub stderr: String,
+}
+
+/// What one `invoke` call came to: the manifest report, the process output
+/// for the process log, and whether the run's cancellation killed the process.
+#[derive(Debug)]
+pub(super) struct Invoked {
+    pub report: ExternalToolReport,
+    pub captured: CapturedOutput,
+    pub cancelled: bool,
+}
+
+/// The `error` of an external tool the run's cancellation killed.
+pub(super) const CANCELLED_MESSAGE: &str =
+    "cancelled: the run was cancelled and the process killed";
+
+/// How often a running tool is checked for having exited, and the run for
+/// having been cancelled.
+const POLL: Duration = Duration::from_millis(100);
+
+/// How long a killed tool's output pipes are given to drain. A process the
+/// tool started itself can still hold them open after the tool is gone, and
+/// a cancelled run must not wait on it.
+const DRAIN_AFTER_KILL: Duration = Duration::from_secs(2);
+
+/// Read `pipe` to its end on a thread of its own, into a buffer the caller
+/// can take at any point, finished or not.
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> (JoinHandle<()>, Arc<Mutex<Vec<u8>>>) {
+    let buffer = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&buffer);
+    let handle = std::thread::spawn(move || {
+        let Some(mut pipe) = pipe else { return };
+        let mut chunk = [0u8; 8192];
+        loop {
+            match pipe.read(&mut chunk) {
+                Ok(0) => return,
+                Ok(n) => sink
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .extend_from_slice(&chunk[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return,
+            }
+        }
+    });
+    (handle, buffer)
+}
+
+/// What a reader collected, lossily decoded. Waits for the reader to finish,
+/// for at most `limit` when one is given.
+fn collected(
+    (handle, buffer): (JoinHandle<()>, Arc<Mutex<Vec<u8>>>),
+    limit: Option<Duration>,
+) -> String {
+    match limit {
+        None => {
+            let _ = handle.join();
+        }
+        Some(limit) => {
+            let deadline = Instant::now() + limit;
+            while !handle.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+    let bytes = buffer.lock().unwrap_or_else(|p| p.into_inner());
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// Run `bin` with `args` to completion and fold the outcome into a report.
@@ -38,12 +109,21 @@ pub(super) struct CapturedOutput {
 /// Also returns the process's raw stdout/stderr as `CapturedOutput`, so the
 /// caller can write it into `process_logs/<tool>.log` — the process log's
 /// value for an external tool is its real captured output, not a summary.
+///
+/// Both pipes are read on threads of their own while the exit is polled
+/// every `POLL`, so the captured output is exactly what `Command::output`
+/// collected. When `cancel` is set the process is killed and reaped, the
+/// report says so (`CANCELLED_MESSAGE`) and claims no output, and the process
+/// log gets whatever the tool printed before it was killed. The child stays
+/// in this process's own job object or process group: no new group is made,
+/// so a front end that kills the run's group kills its tools too.
 pub(super) fn invoke(
     bin: &Path,
     args: &[OsString],
     tool: &str,
+    cancel: &CancelToken,
     find_outputs: impl FnOnce() -> Vec<PathBuf>,
-) -> (ExternalToolReport, CapturedOutput) {
+) -> Invoked {
     let mut cmd = Command::new(bin);
     cmd.args(args);
     // No external tool is ever attached to a terminal here, and one that decides
@@ -52,7 +132,9 @@ pub(super) fn invoke(
     // human is present). Closing stdin turns that class of hazard into an
     // immediate EOF — the same kind of general safe default as the cwd rule
     // below.
-    cmd.stdin(std::process::Stdio::null());
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
     // Takajo (2.16.1) checks that its own executable exists relative to the process's
     // cwd and refuses to run otherwise, regardless of the absolute paths passed via its
     // own flags — it must be invoked from its own install directory. Setting this for
@@ -60,53 +142,112 @@ pub(super) fn invoke(
     if let Some(parent) = bin.parent() {
         cmd.current_dir(parent);
     }
-    match cmd.output() {
-        Ok(out) => {
-            let ok = out.status.success();
-            // Only claim output paths in the manifest if they actually exist on disk —
-            // a zero exit code alone doesn't guarantee the tool wrote anything. An
-            // external tool's files are all this side can check: unlike the in-process
-            // router, which reports the destinations it published
-            // (`OutputRouter::finish`), a child process tells us nothing but its exit
-            // code.
-            let output_paths = if ok { find_outputs() } else { Vec::new() };
-            let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-            let stderr_text = String::from_utf8_lossy(&out.stderr).into_owned();
-            let error = (!ok).then(|| {
-                let trimmed = stderr_text.trim();
-                if trimmed.is_empty() {
-                    format!("exited with status {:?}", out.status.code())
-                } else {
-                    trimmed.to_string()
-                }
-            });
-            let report = ExternalToolReport {
-                tool: tool.to_string(),
-                found: true,
-                invoked: true,
-                exit_code: out.status.code(),
-                output_paths,
-                error,
-            };
-            (
-                report,
-                CapturedOutput {
-                    stdout,
-                    stderr: stderr_text,
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            return Invoked {
+                report: ExternalToolReport {
+                    tool: tool.to_string(),
+                    found: true,
+                    invoked: false,
+                    exit_code: None,
+                    output_paths: Vec::new(),
+                    error: Some(e.to_string()),
                 },
-            )
+                captured: CapturedOutput::default(),
+                cancelled: false,
+            }
         }
-        Err(e) => (
-            ExternalToolReport {
-                tool: tool.to_string(),
-                found: true,
-                invoked: false,
-                exit_code: None,
-                output_paths: Vec::new(),
-                error: Some(e.to_string()),
-            },
-            CapturedOutput::default(),
-        ),
+    };
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let waited = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) if cancel.is_cancelled() => {
+                // `kill` fails only when the process has already exited,
+                // and `wait` then reaps it either way.
+                let _ = child.kill();
+                break Err(child.wait().ok().and_then(|status| status.code()));
+            }
+            Ok(None) => std::thread::sleep(POLL),
+            Err(e) => {
+                // The exit could not be read. Kill rather than leave a
+                // process the run can no longer account for.
+                let _ = child.kill();
+                let _ = child.wait();
+                let captured = CapturedOutput {
+                    stdout: collected(stdout, Some(DRAIN_AFTER_KILL)),
+                    stderr: collected(stderr, Some(DRAIN_AFTER_KILL)),
+                };
+                return Invoked {
+                    report: ExternalToolReport {
+                        tool: tool.to_string(),
+                        found: true,
+                        invoked: true,
+                        exit_code: None,
+                        output_paths: Vec::new(),
+                        error: Some(format!("cannot read the exit status: {e}")),
+                    },
+                    captured,
+                    cancelled: false,
+                };
+            }
+        }
+    };
+    let status = match waited {
+        Ok(status) => status,
+        Err(exit_code) => {
+            let captured = CapturedOutput {
+                stdout: collected(stdout, Some(DRAIN_AFTER_KILL)),
+                stderr: collected(stderr, Some(DRAIN_AFTER_KILL)),
+            };
+            return Invoked {
+                report: ExternalToolReport {
+                    tool: tool.to_string(),
+                    found: true,
+                    invoked: true,
+                    exit_code,
+                    output_paths: Vec::new(),
+                    error: Some(CANCELLED_MESSAGE.to_string()),
+                },
+                captured,
+                cancelled: true,
+            };
+        }
+    };
+    let stdout = collected(stdout, None);
+    let stderr_text = collected(stderr, None);
+    let ok = status.success();
+    // Only claim output paths in the manifest if they actually exist on disk —
+    // a zero exit code alone doesn't guarantee the tool wrote anything. An
+    // external tool's files are all this side can check: unlike the in-process
+    // router, which reports the destinations it published
+    // (`OutputRouter::finish`), a child process tells us nothing but its exit
+    // code.
+    let output_paths = if ok { find_outputs() } else { Vec::new() };
+    let error = (!ok).then(|| {
+        let trimmed = stderr_text.trim();
+        if trimmed.is_empty() {
+            format!("exited with status {:?}", status.code())
+        } else {
+            trimmed.to_string()
+        }
+    });
+    Invoked {
+        report: ExternalToolReport {
+            tool: tool.to_string(),
+            found: true,
+            invoked: true,
+            exit_code: status.code(),
+            output_paths,
+            error,
+        },
+        captured: CapturedOutput {
+            stdout,
+            stderr: stderr_text,
+        },
+        cancelled: false,
     }
 }
 
@@ -171,5 +312,107 @@ mod tests {
     #[test]
     fn unknown_bare_name_resolves_to_none() {
         assert_eq!(resolve_bin("definitely-not-a-real-binary-xyz123"), None);
+    }
+
+    /// A long-running native program that is one process for its whole
+    /// life, so killing it ends it.
+    fn long_running() -> (PathBuf, Vec<OsString>) {
+        #[cfg(windows)]
+        {
+            let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+            let ping = PathBuf::from(root).join(r"System32\PING.EXE");
+            (
+                ping,
+                ["-n", "120", "127.0.0.1"].map(OsString::from).to_vec(),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            (resolve_bin("sleep").unwrap(), vec![OsString::from("120")])
+        }
+    }
+
+    /// A cancel while a tool runs kills it and returns at once, reporting the
+    /// process as started and cancelled, and claims none of its output.
+    #[test]
+    fn a_cancel_kills_the_running_process() {
+        let (bin, args) = long_running();
+        let cancel = CancelToken::new();
+        let canceller = cancel.clone();
+        let started = std::time::Instant::now();
+        let trigger = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            canceller.cancel();
+        });
+
+        let outcome = invoke(&bin, &args, "hayabusa-csv", &cancel, || {
+            panic!("a cancelled tool's outputs are never looked for")
+        });
+        trigger.join().unwrap();
+
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "took {:?}",
+            started.elapsed()
+        );
+        assert!(outcome.cancelled);
+        assert!(outcome.report.found && outcome.report.invoked);
+        assert!(outcome.report.output_paths.is_empty());
+        assert_eq!(outcome.report.error.as_deref(), Some(CANCELLED_MESSAGE));
+    }
+
+    /// A token cancelled before the call still lets the process start (the
+    /// caller checks the token before starting a tool), and kills it at the
+    /// first poll.
+    #[test]
+    fn an_already_cancelled_token_kills_at_the_first_poll() {
+        let (bin, args) = long_running();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let started = std::time::Instant::now();
+        let outcome = invoke(&bin, &args, "hayabusa-csv", &cancel, Vec::new);
+        assert!(outcome.cancelled);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    /// Reading both pipes while polling the exit must capture exactly what
+    /// `Command::output` did, including more than a pipe buffer holds on
+    /// each stream (a child blocked on a full pipe would never exit).
+    #[cfg(unix)]
+    #[test]
+    fn captures_large_stdout_and_stderr_exactly() {
+        let td = TempDir::new().unwrap();
+        let bin = td.path().join("chatty");
+        triage_testkit::synthetic::write_executable(
+            &bin,
+            "#!/bin/sh\nhead -c 300000 /dev/zero | tr '\\0' a\nprintf 'line\\n'\nhead -c 300000 /dev/zero | tr '\\0' b >&2\nexit 3\n",
+        );
+        let outcome = invoke(&bin, &[], "chatty", &CancelToken::new(), Vec::new);
+        assert!(!outcome.cancelled);
+        assert_eq!(outcome.report.exit_code, Some(3));
+        assert_eq!(
+            outcome.captured.stdout,
+            format!("{}line\n", "a".repeat(300_000))
+        );
+        assert_eq!(outcome.captured.stderr, "b".repeat(300_000));
+        assert_eq!(
+            outcome.report.error.as_deref(),
+            Some(outcome.captured.stderr.as_str())
+        );
+    }
+
+    /// The same on Windows, through a native program: what PING.EXE prints
+    /// for one echo to the loopback address arrives in full on stdout.
+    #[cfg(windows)]
+    #[test]
+    fn captures_a_native_programs_stdout() {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        let ping = PathBuf::from(root).join(r"System32\PING.EXE");
+        let args = ["-n", "1", "127.0.0.1"].map(OsString::from);
+        let outcome = invoke(&ping, &args, "ping", &CancelToken::new(), Vec::new);
+        assert!(!outcome.cancelled);
+        assert_eq!(outcome.report.exit_code, Some(0), "{:?}", outcome.report);
+        assert!(outcome.captured.stdout.contains("127.0.0.1"));
+        assert!(outcome.captured.stdout.ends_with('\n'), "read to the end");
     }
 }

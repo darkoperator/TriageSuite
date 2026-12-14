@@ -135,3 +135,41 @@ pub fn write_stub(dir: &Path, name: &str, output_flag: &str, as_dir: bool) -> st
     write_executable(&path, &body);
     path
 }
+
+/// [`write_stub`]'s sleep mode: a stub that ignores its arguments, writes its
+/// own pid to `pid_file`, then runs for about two minutes, long enough for a
+/// test to cancel the run around it and check the process was killed.
+///
+/// It stays a single process for its whole life, so killing the pid it wrote
+/// ends it: the shell `exec`s `sleep` in its own place. A Windows batch file
+/// cannot learn its own pid or sleep without starting a second program, so
+/// there it asks PowerShell (which exits at once) for its parent's pid, then
+/// spins in the batch interpreter itself for an iteration count that takes
+/// about as long (the interpreter rereads the file on every `goto`).
+#[cfg(unix)]
+pub fn write_sleeping_stub(dir: &Path, name: &str, pid_file: &Path) -> std::path::PathBuf {
+    let body = format!(
+        "#!/bin/sh\necho $$ > \"{}\"\nexec sleep 120\n",
+        pid_file.display()
+    );
+    let path = dir.join(name);
+    write_executable(&path, &body);
+    path
+}
+
+/// See the unix version. The returned path ends in `.cmd`.
+#[cfg(windows)]
+pub fn write_sleeping_stub(dir: &Path, name: &str, pid_file: &Path) -> std::path::PathBuf {
+    let body = format!(
+        "@echo off\r\n\
+         powershell.exe -NoProfile -NonInteractive -Command \"(Get-CimInstance Win32_Process -Filter ('ProcessId=' + $PID)).ParentProcessId\" > \"{}\"\r\n\
+         set /a n=0\r\n\
+         :spin\r\n\
+         set /a n+=1\r\n\
+         if %n% lss 300000 goto spin\r\n",
+        pid_file.display()
+    );
+    let path = dir.join(format!("{name}.cmd"));
+    std::fs::write(&path, body).unwrap();
+    path
+}

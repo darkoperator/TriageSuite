@@ -17,7 +17,7 @@ mod invoke;
 mod report;
 
 pub use config::{ConfigError, ExternalConfig, ResolvedConfig};
-pub use driver::run_external_tools_for_host;
+pub use driver::{run_external_tools_for_host, OutputTarget};
 pub use report::ExternalToolReport;
 // `config check` resolves a tool's binary and Hayabusa's rules paths exactly
 // as a run does, through these same two functions.

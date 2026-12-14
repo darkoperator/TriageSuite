@@ -2,11 +2,12 @@ use clap::{Args, Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use triage_core::error::RunExit;
 use triage_core::output::duckdb::build::{ExternalOutputs, HostOutputs, ToolOutputs};
+use triage_orchestrator::cancel::{self, CancelToken};
 use triage_orchestrator::capture::{CaptureType, HostCapture};
 use triage_orchestrator::config_check;
 use triage_orchestrator::duckdb;
 use triage_orchestrator::execute::{self, ExitTally, OutputOpts};
-use triage_orchestrator::external::{self, ExternalConfig, ResolvedConfig};
+use triage_orchestrator::external::{self, ExternalConfig, OutputTarget, ResolvedConfig};
 use triage_orchestrator::file_name_lossy;
 use triage_orchestrator::input::{self, PrepareOptions, EXTRACTED_DIR};
 use triage_orchestrator::manifest::{self, HostEntry, Manifest};
@@ -179,6 +180,13 @@ struct RunArgs {
     /// The file must not exist yet.
     #[arg(long, value_name = "PATH")]
     progress_json: Option<PathBuf>,
+    /// Cancel the run when stdin reaches end of file: no new tool or host
+    /// starts, running external tools are stopped, and the run exits 7 with
+    /// its manifest written. For a front end that runs the suite as a child
+    /// process and cancels by closing its stdin. Ctrl-C and SIGTERM cancel
+    /// the same way without this flag.
+    #[arg(long)]
+    cancel_on_stdin_eof: bool,
 }
 
 /// Parse `--start`/`--end` as ISO 8601 UTC and reject `end < start`.
@@ -381,6 +389,7 @@ struct RunContext<'a> {
     heavy_jobs: usize,
     ui: ProgressUi,
     progress: Option<ProgressJson>,
+    cancel: CancelToken,
 }
 
 /// Record a failed write in one collection's output-compat pipeline -- the
@@ -452,6 +461,10 @@ fn run(args: RunArgs) -> RunExit {
     } else {
         (args.csv, args.json)
     };
+    // From here on Ctrl-C, SIGTERM and (with the flag) stdin EOF cancel the
+    // run rather than kill it: see `cancel`.
+    let cancel = CancelToken::new();
+    cancel::install(&cancel, args.cancel_on_stdin_eof);
     // The cheap validation is done, so a usage error has already exited
     // without a stream. From here on every return path ends the stream with
     // `run_finished`.
@@ -492,15 +505,22 @@ fn run(args: RunArgs) -> RunExit {
         heavy_jobs: args.heavy_jobs,
         ui: ProgressUi::new(args.no_progress),
         progress,
+        cancel,
     };
 
     let prep_opts = PrepareOptions {
         reuse_existing: !args.overwrite,
         progress: ctx.progress.clone(),
+        cancel: ctx.cancel.clone(),
         ..Default::default()
     };
     let prepared = match input::prepare(&args.capture, &args.out, &prep_opts, &ctx.ui) {
         Ok(prepared) => prepared,
+        // Cancelled during extraction: what was extracted is recorded, but
+        // the input was not refused, so this is not `reject_input`'s exit 3.
+        Err(rejection) if ctx.cancel.is_cancelled() => {
+            return cancelled_before_hosts(&args, run_id, started, rejection, ctx.progress.as_ref())
+        }
         Err(rejection) => {
             return reject_input(&args, run_id, started, rejection, ctx.progress.as_ref())
         }
@@ -522,18 +542,28 @@ fn run(args: RunArgs) -> RunExit {
     };
 
     let mut totals = ExitTally::default();
-    let (hosts, tool_outputs): (Vec<HostEntry>, Vec<HostOutputs>) = to_run
-        .iter()
-        .map(|host| {
-            let run = run_host(&ctx, host, prepared.capture_type, &mut totals);
-            (run.entry, run.outputs)
-        })
-        .unzip();
+    let mut hosts: Vec<HostEntry> = Vec::new();
+    let mut tool_outputs: Vec<HostOutputs> = Vec::new();
+    for host in &to_run {
+        // A cancelled run starts no further host; the manifest lists the
+        // hosts that started.
+        if ctx.cancel.is_cancelled() {
+            break;
+        }
+        let run = run_host(&ctx, host, prepared.capture_type, &mut totals);
+        hosts.push(run.entry);
+        tool_outputs.push(run.outputs);
+    }
+    // Read once, so the exit code and the DuckDB decision below agree.
+    let cancelled = ctx.cancel.is_cancelled();
 
     // `prepare` never returns an empty host list, so nothing to run means
     // the gate rejected every collection: the run's status is then the
-    // input's, not the tools'.
-    let exit = if hosts.is_empty() {
+    // input's, not the tools'. A cancelled run is exit 7 whatever else
+    // happened, since its output is incomplete by request.
+    let exit = if cancelled {
+        RunExit::Cancelled
+    } else if hosts.is_empty() {
         RunExit::InputMissing
     } else {
         totals.exit()
@@ -557,9 +587,48 @@ fn run(args: RunArgs) -> RunExit {
     let manifest_path = write_manifest(&manifest, &args.out, ctx.progress.as_ref());
     // Best-effort and deliberately after the manifest: this is derived
     // convenience data, not evidence, and a failure here must not change the
-    // run's exit status or touch run_manifest.json.
-    emit_duckdb_views(&args.out, &manifest.run_id, &manifest.hosts, &tool_outputs);
+    // run's exit status or touch run_manifest.json. A cancelled run's output
+    // is incomplete, so it gets no views to present it as a collection.
+    if !cancelled {
+        emit_duckdb_views(&args.out, &manifest.run_id, &manifest.hosts, &tool_outputs);
+    }
     run_finished(ctx.progress.as_ref(), exit, Some(&manifest_path));
+    exit
+}
+
+/// Record a run cancelled while its input was still being extracted, before
+/// any host could start, then exit 7.
+///
+/// `prepare` stopped at the cancel and so found no host, which it reports as
+/// a rejection; but nothing was refused, so this is not `reject_input`. The
+/// manifest records the archives handled so far and no host, and like every
+/// cancelled run it gets no DuckDB views.
+fn cancelled_before_hosts(
+    args: &RunArgs,
+    run_id: String,
+    started: String,
+    rejection: input::PrepareRejection,
+    progress: Option<&ProgressJson>,
+) -> RunExit {
+    let exit = RunExit::Cancelled;
+    let manifest = Manifest {
+        schema_version: manifest::SCHEMA_VERSION,
+        run_id,
+        orchestrator_version: manifest::ORCHESTRATOR_VERSION.into(),
+        started_utc: started,
+        finished_utc: manifest::now_iso(),
+        capture_type: CaptureType::Unidentified,
+        final_exit_status: exit.code(),
+        archives: manifest::archive_entries(
+            &rejection.extractions,
+            &rejection.skipped,
+            &args.out,
+            args.skip_hashes,
+        ),
+        hosts: Vec::new(),
+    };
+    let manifest_path = write_manifest(&manifest, &args.out, progress);
+    run_finished(progress, exit, Some(&manifest_path));
     exit
 }
 
@@ -781,6 +850,7 @@ fn run_host(
         ctx.heavy_jobs,
         Some(&ctx.ui),
         progress,
+        &ctx.cancel,
     );
     for r in &results {
         totals.absorb(r);
@@ -800,14 +870,25 @@ fn run_host(
     let external_tools = external::run_external_tools_for_host(
         &ctx.external,
         host,
-        ctx.out,
-        collection_dir.as_deref(),
-        ctx.out_opts.overwrite,
+        &OutputTarget {
+            out_root: ctx.out,
+            collection_dir: collection_dir.as_deref(),
+            overwrite: ctx.out_opts.overwrite,
+        },
         progress,
+        &ctx.cancel,
     );
     for report in &external_tools {
         ctx.ui.external_tool_finished(report);
     }
+    // Read once for this host. A cancelled host skips the rest of the
+    // per-collection pipeline below -- the VeloResults copy, the source hash
+    // log, the SysInfo report, the sessions and the output hash walk, which
+    // over a large collection re-reads gigabytes -- because cancelling means
+    // no new work starts. Its output is incomplete, and its manifest entry
+    // and exit 7 say so.
+    let cancelled = ctx.cancel.is_cancelled();
+    let pipeline_dir = collection_dir.as_deref().filter(|_| !cancelled);
 
     // VeloResults is copied unconditionally (not gated on `--skip-hashes`):
     // it is a passthrough of Velociraptor's own results, not part of the
@@ -815,7 +896,7 @@ fn run_host(
     // output. It still has to land before the hash walk below, so its files
     // are covered by `CaseInfo/<stamp>_OutputHashes.txt` like every other
     // output-producing step.
-    if let Some(collection_dir) = &collection_dir {
+    if let Some(collection_dir) = pipeline_dir {
         if let Err(e) = triage_orchestrator::velo::veloresults::copy_velo_results(
             &host.collection_dir,
             collection_dir,
@@ -836,7 +917,7 @@ fn run_host(
     // all precede `write_output_hashes`, so its walk covers all of them.
     // Anything added later that writes into this collection directory must
     // be inserted above the `write_output_hashes` call, never after it.
-    if let Some(collection_dir) = &collection_dir {
+    if let Some(collection_dir) = pipeline_dir {
         // The only two steps `--skip-hashes` suppresses are the two that
         // compute SHA256 digests: this one (which hashes the source archive)
         // and `write_output_hashes` below (which hashes every generated
@@ -909,15 +990,16 @@ fn run_host(
 
     // The host's run directory: its Velo collection directory, or the
     // native per-host root `<out>/<output_id>`.
+    let run_dir = collection_dir.unwrap_or_else(|| ctx.out.join(&host.output_id));
     progress_json::emit(progress, || Event::HostFinished {
         host: host.host.clone(),
         output_id: host.output_id.clone(),
-        status: HostStatus::of_results(&results, !output_errors.is_empty()),
-        run_dir: progress_json::path_text(
-            &collection_dir
-                .clone()
-                .unwrap_or_else(|| ctx.out.join(&host.output_id)),
-        ),
+        status: if cancelled {
+            HostStatus::Cancelled
+        } else {
+            HostStatus::of_results(&results, !output_errors.is_empty())
+        },
+        run_dir: progress_json::path_text(&run_dir),
     });
 
     // Taken before `results` is consumed by the manifest entry below. Every
@@ -1000,5 +1082,19 @@ mod tests {
             protocol::COMMANDS.iter().map(|c| c.to_string()).collect();
         advertised.sort();
         assert_eq!(advertised, from_clap);
+    }
+
+    /// Every advertised `run` flag is one `run` really accepts, so a flag
+    /// renamed in the clap tree cannot stay advertised under its old name.
+    #[test]
+    fn protocol_run_flags_are_run_arguments() {
+        let cli = Cli::command();
+        let run = cli.find_subcommand("run").unwrap();
+        for flag in protocol::RUN_FLAGS {
+            assert!(
+                run.get_arguments().any(|a| a.get_long() == Some(flag)),
+                "run has no --{flag}"
+            );
+        }
     }
 }

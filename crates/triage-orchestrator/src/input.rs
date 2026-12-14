@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::archive::{self, ArchiveSkip, ExtractOptions, ExtractReport, Probe};
+use crate::cancel::CancelToken;
 use crate::capture::{self, CaptureType, HostCapture};
 use crate::manifest::ArchiveStatus;
 use crate::progress_json::{self, Event, ProgressJson};
@@ -38,6 +39,10 @@ pub struct PrepareOptions {
     /// manifest entry starts from (`reused` and `skipped` ones get only the
     /// finish).
     pub progress: Option<ProgressJson>,
+    /// Checked before each archive: once the run is cancelled no further
+    /// archive is probed or extracted, and those already handled are all the
+    /// result holds. An extraction in progress finishes.
+    pub cancel: CancelToken,
 }
 
 impl Default for PrepareOptions {
@@ -46,6 +51,7 @@ impl Default for PrepareOptions {
             reuse_existing: true,
             extract: ExtractOptions::default(),
             progress: None,
+            cancel: CancelToken::new(),
         }
     }
 }
@@ -218,6 +224,9 @@ pub fn prepare(
     };
 
     for path in &archives {
+        if opts.cancel.is_cancelled() {
+            break;
+        }
         let stem = path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
@@ -381,6 +390,24 @@ mod tests {
         let mut names: Vec<_> = p.hosts.iter().map(|h| h.host.clone()).collect();
         names.sort();
         assert_eq!(names, vec!["HOSTA", "HOSTB"]);
+    }
+
+    /// A cancelled run extracts no further archive: with the token already
+    /// set, a folder of zips yields nothing and `_extracted/` stays empty.
+    #[test]
+    fn a_cancelled_run_extracts_no_archive() {
+        let td = TempDir::new().unwrap();
+        let dir = td.path().join("zips");
+        fs::create_dir_all(&dir).unwrap();
+        write_collection_zip(&dir.join("A.zip"), "", "HOSTA");
+        write_collection_zip(&dir.join("B.zip"), "", "HOSTB");
+        let out = td.path().join("out");
+        let opts = PrepareOptions::default();
+        opts.cancel.cancel();
+        let rejection = prepare(&dir, &out, &opts, &ui()).unwrap_err();
+        assert!(rejection.extractions.is_empty());
+        assert!(!out.join("_extracted/A").exists());
+        assert!(!out.join("_extracted/B").exists());
     }
 
     #[test]

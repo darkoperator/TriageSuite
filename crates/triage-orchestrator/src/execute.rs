@@ -136,6 +136,10 @@ pub struct ToolRunResult {
     pub merged: Vec<triage_core::output::duckdb::build::MergedFile>,
     pub error: Option<String>,
     pub exit: Option<RunExit>,
+    /// Never started because the run was cancelled (`ToolRunResult::cancelled`).
+    /// Every count is zero and `error` is `None`, so it adds nothing to the
+    /// exit tally: the run's exit 7 says it was cancelled.
+    pub cancelled: bool,
 }
 
 impl ToolRunResult {
@@ -161,6 +165,16 @@ impl ToolRunResult {
             merged: Vec::new(),
             error: None,
             exit: None,
+            cancelled: false,
+        }
+    }
+
+    /// A result for a tool that never started because the run was cancelled.
+    pub fn cancelled(key: impl Into<String>, binary_name: impl Into<String>) -> Self {
+        ToolRunResult {
+            reason_samples: vec![crate::cancel::NOT_STARTED.to_string()],
+            cancelled: true,
+            ..Self::new(key, binary_name)
         }
     }
 
@@ -239,7 +253,8 @@ pub struct ExitTally {
 impl ExitTally {
     /// Count one tool's result: its parsed artifacts as successes, its failed
     /// artifacts plus a run-level error as failures, and an output failure as
-    /// terminal.
+    /// terminal. A tool the run's cancellation kept from starting has none of
+    /// these, so it counts as neither.
     pub fn absorb(&mut self, r: &ToolRunResult) {
         self.successful += r.parsed;
         self.failed += r.failed;
@@ -738,6 +753,11 @@ impl Drop for HeavySlot<'_> {
 /// `tool_finished` for every key, with `duration_ms` measured from that
 /// start. `ProgressJson` is `Send + Sync`, so it crosses the spawn boundary
 /// like the other `&` arguments.
+///
+/// `cancel` is checked before each tool starts, once it holds its heavy
+/// slot: after the run is cancelled, every tool not yet started reports
+/// `ToolRunResult::cancelled` instead of running. A tool already parsing is
+/// not interrupted.
 // The parameter list is deliberately plain `&` data with no `dyn Tool` in it:
 // that is what makes every argument Send + Sync and lets the scoped worker
 // threads share them, as the doc comment above explains. Boxing them into a
@@ -753,6 +773,7 @@ pub fn run_tools_bounded(
     heavy_jobs: usize,
     ui: Option<&crate::progress_ui::ProgressUi>,
     progress: Option<&crate::progress_json::ProgressJson>,
+    cancel: &crate::cancel::CancelToken,
 ) -> Vec<ToolRunResult> {
     let total = keys.len();
     let next = AtomicUsize::new(0);
@@ -772,6 +793,9 @@ pub fn run_tools_bounded(
                 let t0 = Instant::now();
                 let mut started = t0;
                 let result = match crate::registry::tool_for_key_with(&keys[i], out.tools) {
+                    Some(entry) if cancel.is_cancelled() => {
+                        ToolRunResult::cancelled(&keys[i], entry.tool.binary_name())
+                    }
                     Some(entry) => {
                         if let Some(u) = ui {
                             u.tool_started(entry.tool.binary_name());
@@ -779,14 +803,20 @@ pub fn run_tools_bounded(
                         let _slot = (entry.tool.resource_class() == ResourceClass::Heavy)
                             .then(|| heavy.acquire());
                         started = Instant::now();
-                        crate::progress_json::emit(progress, || {
-                            crate::progress_json::Event::ToolStarted {
-                                host: host.host.clone(),
-                                output_id: host.output_id.clone(),
-                                tool: keys[i].clone(),
-                            }
-                        });
-                        run_tool_on_host_guarded(&entry, host, index, out)
+                        // Waiting for the heavy slot can take as long as the
+                        // tool holding it, so the token is read again here.
+                        if cancel.is_cancelled() {
+                            ToolRunResult::cancelled(&keys[i], entry.tool.binary_name())
+                        } else {
+                            crate::progress_json::emit(progress, || {
+                                crate::progress_json::Event::ToolStarted {
+                                    host: host.host.clone(),
+                                    output_id: host.output_id.clone(),
+                                    tool: keys[i].clone(),
+                                }
+                            });
+                            run_tool_on_host_guarded(&entry, host, index, out)
+                        }
                     }
                     None => ToolRunResult::fatal(
                         &keys[i],
@@ -823,6 +853,7 @@ pub fn run_tools_bounded(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cancel::CancelToken;
     use std::fs;
     use tempfile::TempDir;
     use triage_core::output::dataset::{DatasetSpec, JsonFraming};
@@ -975,7 +1006,17 @@ mod tests {
             })
             .collect();
 
-        let bounded = run_tools_bounded(&keys, &host, &idx, &out, 2, 1, None, None);
+        let bounded = run_tools_bounded(
+            &keys,
+            &host,
+            &idx,
+            &out,
+            2,
+            1,
+            None,
+            None,
+            &CancelToken::new(),
+        );
 
         assert_eq!(bounded.len(), sequential.len());
         for (seq, par) in sequential.iter().zip(bounded.iter()) {
@@ -994,6 +1035,50 @@ mod tests {
         assert_eq!(
             bounded_keys,
             keys.iter().map(|k| k.as_str()).collect::<Vec<_>>()
+        );
+    }
+
+    /// A cancelled run starts no further tool: with the token already
+    /// cancelled, no tool parses, every key still gets a result (in order),
+    /// each reports `cancelled`, and none counts towards the exit code.
+    #[test]
+    fn a_cancelled_token_starts_no_tool() {
+        let td = TempDir::new().unwrap();
+        let root = td.path().join("root");
+        fs::create_dir_all(root.join("Windows/Prefetch")).unwrap();
+        fs::write(root.join("Windows/Prefetch/A.pf"), b"not a prefetch").unwrap();
+        let host = host_at(&root);
+        let keys: Vec<String> = vec!["pe".into(), "mft".into(), "evtx".into()];
+        let tools: Vec<ToolEntry> = keys
+            .iter()
+            .map(|k| crate::registry::tool_for_key_with(k, ToolOptions::default()).unwrap())
+            .collect();
+        let idx = build_index(&root, &tools, &[]);
+        assert!(!idx.candidates.is_empty(), "pe has a file it would read");
+        let out = csv_opts(td.path().join("out"));
+        let cancel = CancelToken::new();
+        cancel.cancel();
+
+        let results = run_tools_bounded(&keys, &host, &idx, &out, 2, 1, None, None, &cancel);
+
+        let got: Vec<&str> = results.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(got, ["pe", "mft", "evtx"]);
+        let mut tally = ExitTally::default();
+        for r in &results {
+            assert!(r.cancelled, "{} must report cancelled", r.key);
+            assert_eq!(r.files_matched, 0, "{} must not have run", r.key);
+            assert_eq!(r.error, None, "{}: cancelled is not an error", r.key);
+            assert_eq!(
+                crate::progress_json::ToolStatus::of_result(r),
+                crate::progress_json::ToolStatus::Cancelled
+            );
+            tally.absorb(r);
+        }
+        assert_eq!((tally.successful, tally.failed), (0, 0));
+        assert_eq!(tally.exit(), RunExit::Success);
+        assert!(
+            !td.path().join("out").exists(),
+            "no tool ran, so nothing was written"
         );
     }
 
