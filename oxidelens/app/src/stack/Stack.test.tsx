@@ -331,7 +331,9 @@ describe("the Stack tab", () => {
     expect(recorded.opens[0].chips).toHaveLength(4);
   });
 
-  it("more_than_a_page_is_truncated_and_shows_more", async () => {
+  // It draws 1,005 rows in jsdom: 11 to 13 s on a CI runner, past the
+  // 20 s default on a busy one.
+  it("more_than_a_page_is_truncated_and_shows_more", { timeout: 60_000 }, async () => {
     const pages = stackMany();
     overrideCommand("stack", (args) => {
       const { offset, limit } = args as { offset: number; limit: number };

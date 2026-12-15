@@ -1094,6 +1094,11 @@ fn activity_times_follow_the_display_zone() {
     oxl_app::cmd::case::display_zone_set(&state, "UTC").unwrap();
     events.clear();
     assert_eq!(on(&case, &["--as", "agent:claude", "case", "info"]).code, 0);
+    // The bridge answers before it logs, so the row can land just after the
+    // client returns.
+    wait_until(Duration::from_secs(10), "the request logged", || {
+        activity(&state).len() == 1
+    });
     let before = activity(&state);
     assert_eq!(before.len(), 1);
     assert_eq!(before[0].at_shown, on_clock(&before[0].at, "UTC"));
@@ -1108,6 +1113,11 @@ fn activity_times_follow_the_display_zone() {
 
     // The first request after the move is announced on the new clock too.
     assert_eq!(on(&case, &["--as", "agent:claude", "case", "info"]).code, 0);
+    wait_until(
+        Duration::from_secs(10),
+        "the second request announced",
+        || events.named("agent-activity").len() == 2,
+    );
     let announced: Vec<ActivityRow> = events
         .named("agent-activity")
         .into_iter()
