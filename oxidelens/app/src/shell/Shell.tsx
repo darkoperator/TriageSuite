@@ -35,7 +35,7 @@ import TabPanel from "./TabPanel";
 import StatusBar from "./StatusBar";
 import TabStrip from "./TabStrip";
 import {
-  activate, closeTab, datasetTabId, findTitle, sqlTitle, stackTitle, initialTabs, loadTabs, SHEETS, openDataset, openScoped, retitle, saveTabs, sheetTabId, OVERVIEW_ID, REVIEW_ID, ScrollStore, type SheetKind, type SqlOpening, type Tab,
+  activate, closeGone, closeTab, datasetTabId, findTitle, sqlTitle, stackTitle, initialTabs, loadTabs, SHEETS, openDataset, openScoped, retitle, saveTabs, sheetTabId, OVERVIEW_ID, REVIEW_ID, ScrollStore, type SheetKind, type SqlOpening, type Tab,
   type TabsState,
 } from "./tabs";
 import TopBar from "./TopBar";
@@ -358,7 +358,9 @@ export default function Shell() {
     [adoptSettings, putHighlight, readSessionsNow, reportError, setRightPane, store],
   );
 
-  // A write changed the case: re-read what is shown. Tabs, filters, selection and scroll are not touched.
+  // A write changed the case: re-read what is shown. Tabs, filters, selection and scroll are not touched, except that a
+  // tab whose dataset left the case (its source was removed) closes when the summary after the change arrives. Removing
+  // is done from the Overview, so such a tab is hidden then, and a hidden grid reads nothing until it is shown.
   const summarySeq = useRef(0);
   useCaseChanged((e) => {
     if (!summary) return;
@@ -370,7 +372,12 @@ export default function Shell() {
     const epoch = caseEpoch.current;
     const current = () => seq === summarySeq.current && epoch === caseEpoch.current;
     caseSummary("shell:summary").then(
-      (s) => current() && setSummary(s),
+      (s) => {
+        if (!current()) return;
+        setSummary(s);
+        const known = new Set(s.relations.map((r) => r.name));
+        setTabs((t) => closeGone(t, known));
+      },
       (err) => {
         if (!current()) return;
         if (isCmdError(err) && err.code === "no_case") setSummary(null);
@@ -606,12 +613,12 @@ export default function Shell() {
     () =>
       summary && settings
         ? {
-            summary, settings, change, openDataset: openTab, openScoped: openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setGridStatus, setRightPane, setGrouped, rightPane, scroll, reportError, reportNote: setNote, saveLayout, saveColourRules, setHistogram,
+            summary, settings, writerBusy: loading || job !== null, change, openDataset: openTab, openScoped: openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setGridStatus, setRightPane, setGrouped, rightPane, scroll, reportError, reportNote: setNote, saveLayout, saveColourRules, setHistogram,
             activeTab: tabs.tabs.find((t) => t.id === tabs.active) ?? null, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport,
             highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpoch: caseEpochNow, openSettings: setSettingsOpen,
           }
         : null,
-    [summary, settings, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setRightPane, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpochNow, setSettingsOpen],
+    [summary, settings, loading, job, change, openTab, openScopedTab, showHostDatasets, openRow, openSheet, openEntry, pendingSelect, clearPendingSelect, pendingRow, clearPendingRow, setRightPane, rightPane, scroll, reportError, saveLayout, saveColourRules, setHistogram, tabs, pendingApply, clearPendingApply, deliverApplied, exportJob, exportRunning, beginExport, endExport, highlight, addHighlight, openFind, openSql, openStack, renameTab, caseEpochNow, setSettingsOpen],
   );
 
   const dismissNote = damaged && (

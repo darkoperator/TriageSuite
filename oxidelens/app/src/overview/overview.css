@@ -70,6 +70,7 @@
 .cov-table td.cov-axis { white-space: normal; }
 .cov-track { position: relative; display: block; height: 6px; background: var(--raised); border-radius: 3px; }
 .cov-bar { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 3px; }
+.sources-table .source-path { max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; text-align: left; }
 .cov-footer { padding: 6px 12px 0; border-top: 1px solid var(--line); color: var(--faint); }
 
 /* The tool log and the catalog dialogs. */

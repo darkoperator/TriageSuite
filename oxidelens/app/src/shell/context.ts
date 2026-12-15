@@ -44,6 +44,8 @@ export interface ShellContext {
   endExport?(queryId: string): void;
   summary: CaseSummary;
   settings: Settings;
+  /** A job holds the case's writer (a load or a source removal), or a load is being picked: no new job is offered. */
+  writerBusy?: boolean;
   /**
    * Rises with every `case-changed`; `kinds` says what changed since the window last drew: the kinds of every event
    * that arrived since then, not only the last one's. A screen re-reads when its kind is listed.

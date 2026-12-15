@@ -47,9 +47,10 @@ use oxl_engine::{
     FindResult, GridCounts, GridPage, GridState, GroupView, Histogram, HistoryRow, HostCards,
     HostZone, ImportReport, IocType, IocTypeCount, Listing, LoadReport, LogonSummary, MarkKind,
     MatchPos, MatchingView, MergedSource, MergedView, Note, NotebookQuery, PageOptions,
-    PromoteOutcome, Proposal, RecordKind, RecordStatus, ReviewCounts, ReviewItem, ReviewKind,
-    ReviewRef, RowOutcome, RowView, SavedView, Session, Sightings, SqlCheck, SqlResult, Stack,
-    StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc, ViewKind, ViewListing, WindowTotal,
+    PromoteOutcome, Proposal, RecordKind, RecordStatus, RemovalPreview, RemoveReport, ReviewCounts,
+    ReviewItem, ReviewKind, ReviewRef, RowOutcome, RowView, SavedView, Session, Sightings,
+    SqlCheck, SqlResult, Stack, StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc, ViewKind,
+    ViewListing, WindowTotal,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -65,6 +66,8 @@ pub const COMMANDS: &[&str] = &[
     "case_summary",
     "load_run",
     "load_file",
+    "source_removal_preview",
+    "source_remove",
     "columns",
     "sessions",
     "host_zones",
@@ -307,6 +310,11 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         cmd!(
             c,
             load_file(path: String, options: Option<FileOptions>) -> LoadReport
+        ),
+        read!(c, source_removal_preview(id: i64) -> RemovalPreview),
+        cmd!(
+            c,
+            source_remove(id: i64, confirmOrphans: bool) -> RemoveReport
         ),
         read!(c, columns(relation: String) -> Vec<ColumnMeta>),
         read!(c, sessions() -> Vec<Session>),

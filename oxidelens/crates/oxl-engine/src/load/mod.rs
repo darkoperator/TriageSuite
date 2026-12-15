@@ -155,7 +155,8 @@ pub struct SourceInfo {
 
 /// The annotations a removal left pointing at rows that are no longer in
 /// the case. They are kept.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RemoveReport {
     pub orphaned_marks: u64,
     pub orphaned_tags: u64,
@@ -165,6 +166,88 @@ pub struct RemoveReport {
     /// its evidence. Each keeps its snapshot, and its entry lists it as
     /// "source removed".
     pub orphaned_evidence: u64,
+}
+
+/// What removing a live source would touch, read before asking the analyst
+/// to confirm it: the source, the datasets (relations) it feeds, and every
+/// annotation on its rows, counted as `remove_source` counts them when it
+/// refuses without `confirm_orphans`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct RemovalPreview {
+    pub source_id: i64,
+    /// `run` or `file`.
+    pub kind: String,
+    pub path: String,
+    pub run_id: Option<String>,
+    /// The relations the source has tables in, sorted.
+    pub datasets: Vec<String>,
+    /// The annotations on its rows. When any is non-zero, removing it
+    /// needs `confirm_orphans`.
+    pub annotations: RemoveReport,
+}
+
+impl RemoveReport {
+    /// Every annotation counted, of all four kinds.
+    pub fn total(&self) -> u64 {
+        self.orphaned_marks + self.orphaned_tags + self.orphaned_notes + self.orphaned_evidence
+    }
+}
+
+/// What removing source `source_id` would touch (`RemovalPreview`); reads
+/// only. `NotFound` for an unknown id; `Refused` for a source already
+/// removed, as `remove_source` refuses it.
+pub fn removal_preview(case: &Case, source_id: i64) -> Result<RemovalPreview> {
+    let conn = case.conn();
+    let live = live_source(conn, source_id)?;
+    let datasets = source_relations(conn, source_id)?;
+    let annotations = annotations_on(conn, source_id, &datasets)?;
+    Ok(RemovalPreview {
+        source_id,
+        kind: live.kind,
+        path: live.path,
+        run_id: live.run_id,
+        datasets,
+        annotations,
+    })
+}
+
+/// A source not yet removed, as `ox.source` records it.
+struct LiveSource {
+    kind: String,
+    path: String,
+    run_id: Option<String>,
+}
+
+/// `source_id`'s record: `NotFound` for an unknown id, `Refused` for a
+/// source already removed.
+fn live_source(conn: &Connection, source_id: i64) -> Result<LiveSource> {
+    let (kind, path, run_id, removed): (String, String, Option<String>, bool) = conn
+        .query_row(
+            "SELECT kind, path, run_id, removed FROM ox.source WHERE id = ?",
+            params![source_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .map_err(|e| match e {
+            duckdb::Error::QueryReturnedNoRows => {
+                EngineError::NotFound(format!("no source {source_id}"))
+            }
+            other => other.into(),
+        })?;
+    if removed {
+        return Err(EngineError::Refused(format!(
+            "source {source_id} was already removed"
+        )));
+    }
+    Ok(LiveSource { kind, path, run_id })
+}
+
+/// The relations `source_id` has tables in, sorted.
+fn source_relations(conn: &Connection, source_id: i64) -> Result<Vec<String>> {
+    Ok(conn
+        .prepare("SELECT relation FROM ox.source_table WHERE source_id = ? ORDER BY relation")?
+        .query_map(params![source_id], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?)
 }
 
 /// Remove source `source_id` from the case: it is marked removed, its
@@ -205,36 +288,12 @@ fn remove_in(
     confirm_orphans: bool,
     actor: &Actor,
 ) -> Result<RemoveReport> {
-    let (kind, path, run_id, removed): (String, String, Option<String>, bool) = conn
-        .query_row(
-            "SELECT kind, path, run_id, removed FROM ox.source WHERE id = ?",
-            params![source_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .map_err(|e| match e {
-            duckdb::Error::QueryReturnedNoRows => {
-                EngineError::NotFound(format!("no source {source_id}"))
-            }
-            other => other.into(),
-        })?;
-    if removed {
-        return Err(EngineError::Refused(format!(
-            "source {source_id} was already removed"
-        )));
-    }
-
-    let relations: Vec<String> = conn
-        .prepare("SELECT relation FROM ox.source_table WHERE source_id = ? ORDER BY relation")?
-        .query_map(params![source_id], |r| r.get(0))?
-        .collect::<std::result::Result<_, _>>()?;
+    let LiveSource { kind, path, run_id } = live_source(conn, source_id)?;
+    let relations = source_relations(conn, source_id)?;
     // Every annotation on the source's rows counts here, even one that will
     // move back to a reinstated run: the caller cannot know which will.
     let annotated = annotations_on(conn, source_id, &relations)?;
-    let total = annotated.orphaned_marks
-        + annotated.orphaned_tags
-        + annotated.orphaned_notes
-        + annotated.orphaned_evidence;
-    if total > 0 && !confirm_orphans {
+    if annotated.total() > 0 && !confirm_orphans {
         return Err(EngineError::Refused(format!(
             "source {source_id} has annotations on its rows: {}, {}, {}, {}; removing it \
              may orphan them (they are kept, evidence with its snapshot). Confirm to \

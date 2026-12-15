@@ -63,6 +63,8 @@ import type { RecordKind } from "./RecordKind";
 import type { RecordQuery } from "./RecordQuery";
 import type { RecordSpec } from "./RecordSpec";
 import type { RecordStatus } from "./RecordStatus";
+import type { RemovalPreview } from "./RemovalPreview";
+import type { RemoveReport } from "./RemoveReport";
 import type { ReviewCounts } from "./ReviewCounts";
 import type { ReviewItem } from "./ReviewItem";
 import type { ReviewKind } from "./ReviewKind";
@@ -97,6 +99,8 @@ export const COMMANDS = [
   "case_summary",
   "load_run",
   "load_file",
+  "source_removal_preview",
+  "source_remove",
   "columns",
   "sessions",
   "host_zones",
@@ -231,6 +235,8 @@ export type CommandArgs = {
   case_summary: { queryId: string; slot: string };
   load_run: { path: string };
   load_file: { path: string; options?: FileOptions | null };
+  source_removal_preview: { queryId: string; slot: string; id: number };
+  source_remove: { id: number; confirmOrphans: boolean };
   columns: { queryId: string; slot: string; relation: string };
   sessions: { queryId: string; slot: string };
   host_zones: { queryId: string; slot: string };
@@ -362,6 +368,8 @@ export type CommandResult = {
   case_summary: CaseSummary;
   load_run: LoadReport;
   load_file: LoadReport;
+  source_removal_preview: RemovalPreview;
+  source_remove: RemoveReport;
   columns: Array<ColumnMeta>;
   sessions: Array<Session>;
   host_zones: Array<HostZone>;

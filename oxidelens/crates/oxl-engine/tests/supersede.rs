@@ -8,8 +8,8 @@ use common::{agent, analyst, copy_tree, n};
 use oxl_engine::Outcome;
 use oxl_engine::{
     add_note, add_tag, around, delete_note, find, load_file, load_run, mark_suspicious,
-    merged_rows, relation, relations, remove_source, set_primary_time, sources, Case, FileOptions,
-    FindMode, FindRequest, LoadReport, MergedSource,
+    merged_rows, relation, relations, removal_preview, remove_source, set_primary_time, sources,
+    Case, FileOptions, FindMode, FindRequest, LoadReport, MergedSource,
 };
 use std::path::{Path, PathBuf};
 
@@ -711,6 +711,51 @@ fn removing_a_source_with_annotations_needs_confirmation() {
         ),
         1
     );
+}
+
+/// The preview the window asks before it confirms a removal counts what
+/// the refusal counts, names the source and its datasets, and changes
+/// nothing; it refuses a removed source and an unknown id as the removal
+/// does.
+#[test]
+fn a_removal_preview_counts_what_the_refusal_counts_and_changes_nothing() {
+    let (d, mut case) = setup();
+    let run = oxl_fixtures::two_hosts(&d.path().join("a"));
+    load_run(&mut case, &run, &analyst()).unwrap();
+    let clean = removal_preview(&case, 1).unwrap();
+    assert_eq!(clean.annotations.total(), 0);
+    mark(
+        &mut case,
+        "SELECT _ox_row FROM evtxtriage_events WHERE EventId = 4625",
+    );
+
+    let preview = removal_preview(&case, 1).unwrap();
+    assert_eq!(preview.source_id, 1);
+    assert_eq!(preview.kind, "run");
+    assert_eq!(preview.path, sources(&case).unwrap()[0].path);
+    assert_eq!(
+        preview.datasets,
+        [
+            "evtxtriage_events",
+            "ext_hayabusa_csv_timeline",
+            "petriage_timeline"
+        ]
+    );
+    assert_eq!(
+        (
+            preview.annotations.orphaned_marks,
+            preview.annotations.orphaned_tags,
+            preview.annotations.orphaned_notes,
+            preview.annotations.orphaned_evidence,
+        ),
+        (1, 0, 0, 0)
+    );
+    assert_eq!(preview.annotations.total(), 1);
+    assert!(!sources(&case).unwrap()[0].removed);
+
+    remove_source(&mut case, 1, true, &analyst()).unwrap();
+    assert_eq!(code(removal_preview(&case, 1)).0, "refused");
+    assert_eq!(code(removal_preview(&case, 99)).0, "not_found");
 }
 
 #[test]

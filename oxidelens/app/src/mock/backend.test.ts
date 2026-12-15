@@ -17,6 +17,8 @@ import type { Entry } from "../contract/generated/Entry";
 import type { Evidence } from "../contract/generated/Evidence";
 import type { PromoteOutcome } from "../contract/generated/PromoteOutcome";
 import type { Proposal } from "../contract/generated/Proposal";
+import type { RemovalPreview } from "../contract/generated/RemovalPreview";
+import type { RemoveReport } from "../contract/generated/RemoveReport";
 import type { ReviewCounts } from "../contract/generated/ReviewCounts";
 import type { ReviewItem } from "../contract/generated/ReviewItem";
 import type { Settings } from "../contract/generated/Settings";
@@ -526,6 +528,32 @@ describe("writes", () => {
     expect(seen).toEqual([]);
   });
 
+  it("removes a source as the app does: a preview, refused over annotations until confirmed, then gone", async () => {
+    const seen: string[] = [];
+    mockOn("case-changed", (p) => seen.push(`changed ${p.kinds.join(",")}`));
+    mockOn("job-started", (p) => seen.push(`start ${p.kind}`));
+    mockOn("job-finished", (p) => seen.push(`end ${p.kind} ${p.ok}`));
+    await mockCall("case_open", { path: "/cases/acme.case.duckdb" });
+    const preview = await mockCall<RemovalPreview>("source_removal_preview", { ...q("rp"), id: 2 });
+    expect(preview.datasets).toEqual(["mock_events", "mock_hayabusa"]);
+    expect(preview.path).toBe("/fixture/run-20260104000000-dddd");
+    expect(preview.annotations.orphaned_marks).toBeGreaterThan(0);
+
+    expect(await rejection(mockCall("source_remove", { id: 2, confirmOrphans: false }))).toMatchObject({ code: "refused" });
+    expect(seen).toEqual(["start source_remove", "end source_remove false"]);
+    const report = await mockCall<RemoveReport>("source_remove", { id: 2, confirmOrphans: true });
+    expect(report).toEqual(preview.annotations);
+    expect(seen.slice(2)).toEqual(["start source_remove", "end source_remove true", "changed sources"]);
+
+    const s = await mockCall<CaseSummary>("case_summary", q("s"));
+    expect(s.relations.map((r) => r.name)).not.toContain("mock_events");
+    expect(s.sources.find((x) => x.id === 2)?.removed).toBe(true);
+    expect(await rejection(mockCall("grid_page", { ...q("g"), state: state(), limit: 5, offset: 0, options: opts }))).toMatchObject({ code: "not_found" });
+    expect(await rejection(mockCall("source_remove", { id: 2, confirmOrphans: true }))).toMatchObject({ code: "refused" });
+    expect(await rejection(mockCall("source_removal_preview", { ...q("rp"), id: 2 }))).toMatchObject({ code: "refused" });
+    expect(await rejection(mockCall("source_removal_preview", { ...q("rp"), id: 9 }))).toMatchObject({ code: "not_found" });
+  });
+
   it("checks slots and query ids as the app does: a slot may be long, a query id may not", async () => {
     await mockCall("case_open", { path: "/cases/acme.case.duckdb" });
     const long = `tab:dataset:${"a".repeat(300)}:counts`;
@@ -554,6 +582,8 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   case_summary: q("s"),
   load_run: { path: "/runs/run-1" },
   load_file: { path: "/f.csv" },
+  source_removal_preview: { ...q("rp"), id: 1 },
+  source_remove: { id: 1, confirmOrphans: true },
   columns: { ...q("c"), relation: "mock_events" },
   sessions: q("s"),
   host_zones: q("z"),

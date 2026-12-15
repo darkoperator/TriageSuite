@@ -566,6 +566,27 @@ answer staying drawn meanwhile:
   typed columns with their conversion failures; then the manifest's tools
   that wrote no relation. A relation's primary time is set from its row
   (`primary_time_set`).
+- **Loaded sources** (from the case summary's `sources`): each run and file
+  loaded and not removed, with its hosts and who loaded it when, and
+  *Remove…*. Coverage is per dataset; this list is per load, where an analyst
+  looks for "what did I load". *Remove…* reads `source_removal_preview` (the
+  path, the datasets the source feeds, and the marks, tags, notes and
+  Timeline evidence on its rows) and asks through the shared confirm dialog
+  (`processing/ConfirmDialog`), naming the path and the dataset count; when
+  any annotation is counted it says how many will be orphaned (kept, shown as
+  "source removed") and confirming passes `confirmOrphans`. `source_remove`
+  is a job (kind `source_remove`, the status bar says "Removing…") on the
+  app's writer as the analyst, and the window hears `case-changed` with
+  `sources`, the kinds the CLI names for `source remove`. Without
+  `confirmOrphans` the engine refuses a source whose rows carry annotations
+  (`refused`, nothing changes); a refusal for annotations added after the
+  preview reads it again and asks again. *Remove…* is off while a job holds
+  the writer. When the summary after the change arrives, the shell closes
+  every tab of a dataset no longer in the case (a dataset tab, a tab opened
+  from it, a Stack tab over it); the removal starts from the Overview, so
+  those tabs are hidden and read nothing meanwhile. The file on disk is never
+  changed. The bridge still refuses `source remove`: only the analyst
+  removes a source, from the window.
 
 **Find** (`find/`): one value in every dataset and host. It opens from the
 top bar's *Find…* or from **F** on a grid cell (that cell's value, exact,

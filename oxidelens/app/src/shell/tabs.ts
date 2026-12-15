@@ -139,6 +139,17 @@ export function closeTab(s: TabsState, id: string): TabsState {
   return { tabs, active: s.active === id ? tabs[ix - 1].id : s.active };
 }
 
+/**
+ * Closes every tab that shows a dataset no longer in `relations` (its source was removed): a dataset tab, a tab opened
+ * from it, and a Stack tab over it. The same state when none is open.
+ */
+export function closeGone(s: TabsState, relations: ReadonlySet<string>): TabsState {
+  const gone = (t: Tab) =>
+    (t.kind === "dataset" && t.relation !== null && !relations.has(t.relation)) ||
+    (t.kind === "stack" && t.stack !== undefined && !relations.has(t.stack.source.relation));
+  return s.tabs.filter(gone).reduce((state, t) => closeTab(state, t.id), s);
+}
+
 /** The tab `delta` places from the active one, wrapping round. */
 export function neighbour(s: TabsState, delta: number): string {
   const ix = s.tabs.findIndex((t) => t.id === s.active);

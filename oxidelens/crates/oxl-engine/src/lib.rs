@@ -50,10 +50,10 @@ pub use filter::{compile_filter, parse_filter, FilterNode, Leaf, Op, SqlFragment
 pub use listing::Listing;
 pub use load::{
     conversion_counts, load_file, load_run, load_run_with, refuse_agent_load,
-    relation_name_for_file, remove_source, sessions, sources, xlsx_cell_text, ConversionCount,
-    FileOptions, LoadReport, LoadedRelation, RemoveReport, RunOptions, Session, SessionRelation,
-    SkippedDataset, SourceInfo, Superseded, MAX_XLSX_BYTES, MAX_XLSX_CELLS,
-    MAX_XLSX_EXPANDED_BYTES,
+    relation_name_for_file, removal_preview, remove_source, sessions, sources, xlsx_cell_text,
+    ConversionCount, FileOptions, LoadReport, LoadedRelation, RemovalPreview, RemoveReport,
+    RunOptions, Session, SessionRelation, SkippedDataset, SourceInfo, Superseded, MAX_XLSX_BYTES,
+    MAX_XLSX_CELLS, MAX_XLSX_EXPANDED_BYTES,
 };
 pub use notebook::{
     fill, notebook_add, notebook_edit, notebook_export, notebook_import, notebook_list,

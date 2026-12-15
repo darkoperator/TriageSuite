@@ -144,6 +144,8 @@ const OTHER_NON_READS: &[&str] = &[
     "case_close",
     "load_run",
     "load_file",
+    // Its job and `case-changed` are pinned in commands.rs.
+    "source_remove",
     "zone_names",
     "ioc_guess",
     "tactics",

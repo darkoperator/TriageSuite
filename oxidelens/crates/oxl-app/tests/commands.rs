@@ -172,6 +172,94 @@ fn load_file_takes_its_options() {
     assert_eq!(report.relations[0].rows, 3);
 }
 
+/// The window's removal: a job of kind `source_remove` that tells the
+/// window `sources` changed, the kinds the CLI names for `source remove`.
+/// The file loaded stays on disk.
+#[test]
+fn source_remove_removes_a_source_and_tells_the_window() {
+    let l = loaded();
+    let file = oxl_fixtures::loose_fw_csv(l.dir.path());
+    let options: FileOptions = serde_json::from_value(json!({ "name": "fw" })).unwrap();
+    let loose = load::load_file(&l.state, &file, options).unwrap();
+    l.events.clear();
+
+    let preview = load::source_removal_preview(&l.state, at("remove"), loose.source_id).unwrap();
+    assert_eq!(preview.kind, "file");
+    assert_eq!(preview.datasets, ["fw"]);
+    assert_eq!(preview.annotations.total(), 0);
+    assert!(l.events.events().is_empty(), "a preview changes nothing");
+
+    let report = load::source_remove(&l.state, loose.source_id, false).unwrap();
+    assert_eq!(report.total(), 0);
+    assert_eq!(l.events.names(), [JOB_STARTED, JOB_FINISHED, CASE_CHANGED]);
+    assert_eq!(l.events.named(JOB_STARTED)[0]["kind"], "source_remove");
+    let kinds = &l.events.named(CASE_CHANGED)[0]["kinds"];
+    assert_eq!(kinds, &json!(load::KINDS));
+    assert_eq!(oxl_cli::write_kinds("source remove"), Some(load::KINDS));
+    // The bridge still refuses it: an agent never removes a source.
+    assert!(oxl_cli::BRIDGE_REFUSED.contains(&"source remove"));
+
+    let s = case::case_summary(&l.state, at("summary")).unwrap();
+    assert!(s.relations.iter().all(|r| r.name != "fw"));
+    assert!(s
+        .sources
+        .iter()
+        .any(|x| x.id == loose.source_id && x.removed));
+    assert!(file.exists(), "the file on disk is not touched");
+
+    // Removed already: refused, as is a preview of it; an unknown id is not found.
+    let again = load::source_remove(&l.state, loose.source_id, true).unwrap_err();
+    assert_eq!(again.code, "refused");
+    let gone = load::source_removal_preview(&l.state, at("remove"), loose.source_id);
+    assert_eq!(gone.unwrap_err().code, "refused");
+    assert_eq!(
+        load::source_remove(&l.state, 99, true).unwrap_err().code,
+        "not_found"
+    );
+}
+
+/// A source whose rows carry annotations is refused until the removal is
+/// confirmed; the preview gives the window the count it asks about, and a
+/// refusal changes nothing the window must re-read.
+#[test]
+fn source_remove_refuses_orphans_until_confirmed() {
+    let l = loaded();
+    cmd::record::mark_set(&l.state, &[first_event(&l)], None).unwrap();
+    let source = case::case_summary(&l.state, at("summary")).unwrap().sources[0].id;
+    let preview = load::source_removal_preview(&l.state, at("remove"), source).unwrap();
+    assert_eq!(preview.annotations.orphaned_marks, 1);
+    assert_eq!(preview.annotations.total(), 1);
+    l.events.clear();
+
+    let refused = load::source_remove(&l.state, source, false).unwrap_err();
+    assert_eq!(refused.code, "refused");
+    assert!(refused.message.contains("1 mark"), "{}", refused.message);
+    assert!(l.events.named(CASE_CHANGED).is_empty());
+    let s = case::case_summary(&l.state, at("summary")).unwrap();
+    assert!(!s.sources[0].removed);
+    assert!(s.relations.iter().any(|r| r.name == EVENTS));
+
+    l.events.clear();
+    let report = load::source_remove(&l.state, source, true).unwrap();
+    assert_eq!(report.orphaned_marks, 1);
+    assert_eq!(l.events.named(CASE_CHANGED).len(), 1);
+    let s = case::case_summary(&l.state, at("summary")).unwrap();
+    assert!(s.sources[0].removed);
+    assert!(s.relations.is_empty());
+}
+
+#[test]
+fn source_remove_with_no_case_answers_no_case() {
+    let (events, state) = state();
+    assert_eq!(
+        load::source_remove(&state, 1, true).unwrap_err().code,
+        "no_case"
+    );
+    let preview = load::source_removal_preview(&state, at("remove"), 1);
+    assert_eq!(preview.unwrap_err().code, "no_case");
+    assert!(events.events().is_empty());
+}
+
 /// Found loading an EDR's CSV export with a long file name: the dataset
 /// opened with `invalid: a slot is 1 to 64 characters`, because the window
 /// names a dataset tab's slots after its relation (`tab:dataset:<relation>

@@ -197,6 +197,15 @@ export const caseSummary = (slot: string, queryId = newQueryId()) =>
 export const loadRun = (path: string) => call<CommandResult["load_run"]>("load_run", { path } satisfies Args<"load_run">);
 export const loadFile = (path: string, options: FileOptions | null = null) =>
   call<CommandResult["load_file"]>("load_file", { path, options } satisfies Args<"load_file">);
+/** What removing source `id` would touch: its path, its datasets and the annotations on its rows. Reads only. */
+export const sourceRemovalPreview = (id: number, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["source_removal_preview"]>("source_removal_preview", { queryId, slot, id } satisfies Args<"source_removal_preview">);
+/**
+ * Removes source `id` from the case (a job, then `case-changed` with `sources`). `refused` while its rows carry
+ * annotations and `confirmOrphans` is false. The file or run folder on disk is never touched.
+ */
+export const sourceRemove = (id: number, confirmOrphans: boolean) =>
+  call<CommandResult["source_remove"]>("source_remove", { id, confirmOrphans } satisfies Args<"source_remove">);
 
 // what the case holds
 export const columns = (relation: string, slot: string, queryId = newQueryId()) =>

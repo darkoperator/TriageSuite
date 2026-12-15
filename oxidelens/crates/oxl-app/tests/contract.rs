@@ -248,7 +248,7 @@ fn sample(cmd: &str, arg: &str, dir: &Path) -> Value {
         "failedOnly" => json!(false),
         "order" => json!("commonest"),
         "after" | "contains" | "zoneTimes" | "from" | "to" => Value::Null,
-        "backward" | "end" => json!(false),
+        "backward" | "end" | "confirmOrphans" => json!(false),
         "windows" => json!([60]),
         "ranges" => json!([[0, 1]]),
         "ids" => json!([1]),

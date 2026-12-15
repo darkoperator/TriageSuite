@@ -11,7 +11,7 @@ export default function StatusBar({
   highlights?: number;
   /** Clears the highlights (the chip's ×). */
   onClearHighlights?: (() => void) | null;
-  /** The running job's kind (`export` says "Exporting"; any other says "Loading"). */
+  /** The running job's kind (`export` says "Exporting", `source_remove` "Removing"; any other says "Loading"). */
   progressKind?: string | null;
   /** Set while a cancellable job runs (an export): the status bar offers *Cancel*. */
   onCancel?: (() => void) | null;
@@ -30,7 +30,7 @@ export default function StatusBar({
   return (
     <footer className="status-bar">
       <span className="status-progress" data-testid="progress">
-        {progress === null ? null : `${progressKind === "export" ? "Exporting" : "Loading"} ${displaySafe(progress)}…`}
+        {progress === null ? null : `${progressKind === "export" ? "Exporting" : progressKind === "source_remove" ? "Removing" : "Loading"} ${displaySafe(progress)}…`}
       </span>
       {onCancel !== null && (
         <button type="button" className="status-cancel" aria-label="Cancel export" onClick={onCancel}>

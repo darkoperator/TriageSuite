@@ -74,6 +74,15 @@ first. Processing is the window's only: no `oxidelens` command, and so no
 agent, starts, cancels or configures a run. [docs/APP.md](docs/APP.md),
 *Processing*, has the details.
 
+**Removing a source.** The Overview's *Loaded sources* lists each run and
+file loaded, with *Remove…*. It asks first, naming the source's path and the
+datasets it feeds; when marks, tags, notes or Timeline evidence sit on its
+rows it says how many will be orphaned (kept, and shown as "source removed")
+and the confirmation removes it anyway (`source remove --confirm-orphans`).
+The file or run folder on disk is never changed, and the source can be loaded
+again. It is the analyst's alone: an agent cannot remove a source, and the
+agent bridge refuses `source remove` (below).
+
 **Reviewing a change.** [CODING_STANDARDS.md](CODING_STANDARDS.md) is what a
 reviewer checks beyond what clippy, rustfmt and ESLint enforce.
 `scripts/review/codex-review.ps1` runs one read-only Codex review of a commit
@@ -637,7 +646,8 @@ from the refusals below (the wrapper's boundary is fresh per call either way).
   `--help` and usage errors are never forwarded.
 - **What it refuses.** `case new`, `case compact`, `load run`, `load file` and
   `source remove` are `refused` over the bridge (exit 4, "… runs only with
-  the app closed: close the case in the window first"). A client of another
+  the app closed: close the case in the window first"). The analyst loads and
+  removes sources from the window itself. A client of another
   version is `refused` ("use the app's own binary"). A wrong token is closed
   with no answer; nothing runs.
 - **How it serves.** One request at a time, in arrival order; at most 8

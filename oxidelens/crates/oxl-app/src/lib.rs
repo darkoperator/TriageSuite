@@ -50,6 +50,8 @@ handlers![
     [cmd::case::commands] case_summary,
     [cmd::load::commands] load_run,
     [cmd::load::commands] load_file,
+    [cmd::load::commands] source_removal_preview,
+    [cmd::load::commands] source_remove,
     [cmd::case::commands] columns,
     [cmd::case::commands] sessions,
     [cmd::case::commands] host_zones,

@@ -1,5 +1,6 @@
 // The Overview (screen 03), the tab a case opens on: what the case holds and whether the evidence is intact. From top
-// to bottom: the title, its tagline and the display-zone picker; the host cards; Needs attention; dataset coverage.
+// to bottom: the title, its tagline and the display-zone picker; the host cards; Needs attention; dataset coverage; the
+// loaded sources, each with *Remove* (`Sources`).
 //
 // Three reads, each by the late-answer rules (`useCaseRead`): keyed by the case and the display zone, so an answer for
 // another case or zone is never drawn, and re-read on `case-changed` while the last answer stays up. The host cards
@@ -21,6 +22,7 @@ import Attention from "./Attention";
 import { PrimaryTimeDialog } from "./CatalogDialogs";
 import Coverage from "./Coverage";
 import HostCards from "./HostCards";
+import Sources from "./Sources";
 import { conversionTab, findingTab, hostTab, looseTab } from "./open";
 import "./overview.css";
 
@@ -56,7 +58,7 @@ function parts<T>(r: ReadState<T> | null): { value: T | null; error: string | nu
 }
 
 export default function Overview({ active }: { active: boolean }): ReactNode {
-  const { summary, change, reportError, openScoped, openDataset, showHostDatasets } = useShell();
+  const { summary, change, reportError, reportNote, openScoped, openDataset, showHostDatasets, writerBusy = false } = useShell();
   const zone = summary.display_zone;
   const dataEpoch = useDataEpoch(change);
   // Nothing is read until the tab is first shown (a case can reopen on a dataset tab).
@@ -121,6 +123,16 @@ export default function Overview({ active }: { active: boolean }): ReactNode {
           </span>
         </h3>
         <Coverage coverage={covData} error={cov.error} onPickPrimaryTime={setPicking} actions={{ openHost, openLoose }} />
+      </section>
+      <section className="overview-panel sources" aria-labelledby="overview-sources-head">
+        <h3 className="overview-panel-head" id="overview-sources-head">
+          <span>Loaded sources</span>
+          <span className="overview-panel-sub">{" · each run and file loaded into the case"}</span>
+        </h3>
+        <Sources
+          sources={summary.sources} busy={writerBusy} onError={reportError}
+          onNote={(text) => (reportNote ? reportNote(text) : undefined)}
+        />
       </section>
       {picking !== null && <PrimaryTimeDialog relation={picking} onClose={() => setPicking(null)} afterSave={() => afterPick(picking)} />}
     </div>

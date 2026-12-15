@@ -56,8 +56,11 @@ import type { QueueView } from "../contract/generated/QueueView";
 import type { ConfigReport } from "../contract/generated/ConfigReport";
 import type { RelationInfo } from "../contract/generated/RelationInfo";
 import type { RelationMarks } from "../contract/generated/RelationMarks";
+import type { RemovalPreview } from "../contract/generated/RemovalPreview";
+import type { RemoveReport } from "../contract/generated/RemoveReport";
 import type { SavedView } from "../contract/generated/SavedView";
 import type { Settings } from "../contract/generated/Settings";
+import type { SourceInfo } from "../contract/generated/SourceInfo";
 import type { ValueCount } from "../contract/generated/ValueCount";
 import type { ValuePart } from "../contract/generated/ValuePart";
 import type { ViewDoc } from "../contract/generated/ViewDoc";
@@ -107,10 +110,11 @@ interface MockRelation {
   engine?: { primaryTime: string | null; summary: readonly string[]; timeUs: ReadonlyArray<number | null> };
 }
 
-/** The relations as the case's catalog writes left them (`column_declare`, `primary_time_set`). */
+/** The relations as the case's catalog writes left them (`column_declare`, `primary_time_set`), less a removed source's. */
 function relations(): MockRelation[] {
   const edits = current?.catalog;
-  return baseRelations().map((r) => {
+  const removed = current?.removedSources ?? new Set<number>();
+  return baseRelations().filter((r) => !removed.has(sourceOf(r.info.name))).map((r) => {
     const e = edits?.get(r.info.name);
     if (!e) return r;
     return {
@@ -119,6 +123,58 @@ function relations(): MockRelation[] {
       columns: r.columns.map((c) => (Object.hasOwn(e.columns, c.name) ? { ...c, ...e.columns[c.name] } : c)),
     };
   });
+}
+
+/**
+ * The source that feeds each relation. The recorded summary lists two runs: in the mock, the first feeds the recorded
+ * relations and the second the generated ones (the engine would have the second supersede the first; the mock keeps
+ * them apart so that removing either leaves the other's datasets).
+ */
+const sourceOf = (relation: string): number => (generatedRelations().some((r) => r.info.name === relation) ? 2 : 1);
+
+/** The relations source `id` feeds, sorted, removed or not. */
+const datasetsOf = (id: number): string[] => baseRelations().map((r) => r.info.name).filter((n) => sourceOf(n) === id).sort();
+
+/**
+ * The annotations on the rows of source `id`'s relations, as the engine's `removal_preview` counts them: marks, tags,
+ * notes not deleted, and evidence.
+ */
+function annotationsOf(id: number): RemoveReport {
+  const c = theCase();
+  const ranges = baseRelations().filter((r) => sourceOf(r.info.name) === id).map((r) => [r.firstId, r.firstId + r.rows.length] as const);
+  const on = (row: number) => ranges.some(([from, to]) => row >= from && row < to);
+  let tags = 0;
+  for (const [row, t] of c.records.tags) if (on(row)) tags += t.size;
+  return {
+    orphaned_marks: [...c.marks.keys()].filter(on).length,
+    orphaned_tags: tags,
+    orphaned_notes: c.records.notes.filter((n) => on(n.row_id)).length,
+    orphaned_evidence: [...c.records.evidence.values()].flat().filter((e) => on(e.row_id)).length,
+  };
+}
+
+/** Source `id` of the recorded summary, live: `not_found` for an unknown id, `refused` for one already removed. */
+function liveSource(id: number): SourceInfo {
+  const source = fx.caseSummary().sources.find((s) => s.id === id) ?? fail("not_found", `not found: no source ${id}`);
+  if (theCase().removedSources.has(id)) fail("refused", `refused: source ${id} was already removed`);
+  return source;
+}
+
+function removalPreview(id: number): RemovalPreview {
+  const s = liveSource(id);
+  return { source_id: id, kind: s.kind, path: s.path, run_id: s.run_id, datasets: datasetsOf(id), annotations: annotationsOf(id) };
+}
+
+/** `remove_source` as the analyst: refused while annotations would be orphaned and the removal is not confirmed. */
+function removeSource(id: number, confirmOrphans: boolean): RemoveReport {
+  liveSource(id);
+  const report = annotationsOf(id);
+  const total = report.orphaned_marks + report.orphaned_tags + report.orphaned_notes + report.orphaned_evidence;
+  if (total > 0 && !confirmOrphans) {
+    fail("refused", `refused: source ${id} has annotations on its rows: ${total}; removing it may orphan them. Confirm to remove it anyway`);
+  }
+  theCase().removedSources.add(id);
+  return report;
 }
 
 /** Where the recorded relations' row ids start, past every generated row. */
@@ -200,6 +256,8 @@ interface MockCase {
   nextNotebookId: number;
   /** Catalog writes by relation: a primary time chosen, and columns declared. */
   catalog: Map<string, { primaryTime?: string | null; columns: Record<string, Pick<ColumnMeta, "sql_type" | "time_semantics" | "origin">> }>;
+  /** The sources removed (`source_remove`): their relations leave every view, and the summary lists them removed. */
+  removedSources: Set<number>;
 }
 
 function defaultSettings(): Settings {
@@ -354,6 +412,7 @@ function openMock(path: string, name: string): CaseSummary {
     notebook: fx.notebookList().filter((q) => q.set === "case"),
     nextNotebookId: 100,
     catalog: new Map(),
+    removedSources: new Set(),
   };
   syncMarks([...current.records.evidence.values()].flat().map((e) => e.row_id));
   generation += 1;
@@ -379,7 +438,8 @@ function summary(): CaseSummary {
   return {
     // The recorded summary's format: the engine's own (format 6), which the recorded review data needs (format 5 or later).
     path: c.path, name: c.name, case_id: MOCK_CASE_ID, format: template.format, display_zone: c.displayZone,
-    hosts: ["SRV01", "WS01"], relations: relations().map((r) => r.info), sources: template.sources,
+    hosts: ["SRV01", "WS01"], relations: relations().map((r) => r.info),
+    sources: template.sources.map((src) => ({ ...src, removed: c.removedSources.has(src.id) })),
     mark_counts: markCounts(),
   };
 }
@@ -934,6 +994,8 @@ const handlers: Handlers = {
     write(["sources"], () => ({ source_id: 3, relations: [], superseded: [], warnings: [], skipped: [] }), {
       kind: "load_file", label: a.path.split(/[\\/]/).pop() ?? a.path,
     }),
+  source_removal_preview: (a) => read(a.slot, a.queryId, () => removalPreview(a.id)),
+  source_remove: (a) => write(["sources"], () => removeSource(a.id, a.confirmOrphans), { kind: "source_remove", label: `source ${a.id}` }),
 
   // what the case holds
   columns: (a) => read(a.slot, a.queryId, () => relationNamed(a.relation).columns),
