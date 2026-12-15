@@ -195,6 +195,9 @@ describe("what the dialog and the note say", () => {
   it("says a superseded run is in no view now", () => {
     expect(removalText(base)).not.toContain("superseded");
     expect(removalText({ ...base, kind: "run", in_view: false })).toContain("A later run superseded it: none of its rows is in a view now");
+    const empty = removalText({ ...base, kind: "run", datasets: [], in_view: false });
+    expect(empty).toContain("It feeds no dataset.");
+    expect(empty).not.toContain("superseded");
   });
 
   it("says when the removal orphaned more than the dialog showed", () => {

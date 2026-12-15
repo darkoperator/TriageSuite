@@ -37,7 +37,8 @@ export function removalText(p: RemovalPreview): string {
   const datasets = p.datasets.length === 0
     ? "It feeds no dataset."
     : `Its rows leave the case from ${counted(p.datasets.length, "dataset", "datasets")} (${p.datasets.join(", ")}); a dataset no other source feeds leaves every view.`;
-  const superseded = p.in_view ? "" : " A later run superseded it: none of its rows is in a view now, so what the datasets show does not change.";
+  // A run that fed no dataset is in no view, but nothing superseded it.
+  const superseded = p.in_view || p.datasets.length === 0 ? "" : " A later run superseded it: none of its rows is in a view now, so what the datasets show does not change.";
   const total = orphanTotal(p.annotations);
   const orphans = total === 0
     ? ""

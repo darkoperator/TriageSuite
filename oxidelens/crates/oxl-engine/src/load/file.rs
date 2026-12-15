@@ -325,8 +325,11 @@ fn load_in(
     // (`MAX_RELATION_NAME`).
     let named_after = match read_from.sheet {
         Some(sheet) => {
+            // `safe_base` puts a `_` before a leading digit, so that
+            // character needs room too.
+            let lead = usize::from(file_name.starts_with(|c: char| c.is_ascii_digit()));
             let room = MAX_RELATION_NAME
-                .saturating_sub(sheet.chars().count() + 1)
+                .saturating_sub(sheet.chars().count() + 1 + lead)
                 .max(1);
             let file: String = file_name.chars().take(room).collect();
             format!("{file}_{sheet}")

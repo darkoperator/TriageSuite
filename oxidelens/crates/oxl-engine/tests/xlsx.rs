@@ -273,6 +273,34 @@ fn a_long_workbook_name_keeps_its_sheets_apart_within_the_cap() {
     assert_ne!(names[0], names[1]);
 }
 
+/// A long workbook name that starts with a digit gets a leading `_`; the cut
+/// leaves room for it, so the sheet's part still ends the relation name whole.
+#[test]
+fn a_long_digit_led_workbook_name_keeps_its_whole_sheet_name() {
+    let (d, mut case) = fresh();
+    let path = d.path().join(format!("2{}.xlsx", "w".repeat(190)));
+    let sheet = "sheet_one".to_string();
+    let mut book = rust_xlsxwriter::Workbook::new();
+    let ws = book.add_worksheet();
+    ws.set_name(&sheet).unwrap();
+    ws.write_string(0, 0, "Note").unwrap();
+    ws.write_string(1, 0, "a row").unwrap();
+    book.save(&path).unwrap();
+
+    let r = load_file(
+        &mut case,
+        &path,
+        FileOptions::default(),
+        Some(sheet.clone()),
+        &analyst(),
+    )
+    .unwrap();
+    let name = &r.relations[0].name;
+    assert!(name.len() <= MAX_RELATION_NAME, "{name}");
+    assert!(name.starts_with("_2"), "{name}");
+    assert!(name.ends_with("_sheet_one"), "{name}");
+}
+
 /// `sheet` picks another worksheet; one the workbook does not have is
 /// `not_found`, naming the sheets it does; a sheet asked of a CSV is
 /// `invalid`.
