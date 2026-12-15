@@ -286,9 +286,21 @@ export function mockEmit<E extends AppEvent>(event: E, payload: EventPayload[E])
 
 // --------------------------------------------------------------------------------------------------- read and write
 
+/** Characters in a query id and in a slot name, as the app checks them (`MAX_ID`, `MAX_SLOT` in `queries.rs`). */
+const MAX_ID = 64;
+const MAX_SLOT = 1024;
+const NAME_CHARS = /^[A-Za-z0-9_\-:.]+$/;
+
+/** The app's `check_name` and `check_slot`: a name the window should never send is `invalid`. */
+function checkName(what: string, value: string, max: number): void {
+  if (value.length > max || !NAME_CHARS.test(value)) fail("invalid", `a ${what} is 1 to ${max} characters of A-Z a-z 0-9 _ - : .`);
+}
+
 /** A read: needs a case, registers on its slot, takes its time, and ends `superseded` or `interrupted` if told to. */
 async function read<T>(slot: string, queryId: string, work: () => T): Promise<T> {
   if (!current) fail("no_case", "no case is open");
+  checkName("slot", slot, MAX_SLOT);
+  checkName("query id", queryId, MAX_ID);
   slotQuery.set(slot, queryId);
   await nap();
   if (cancelled.delete(queryId)) fail("interrupted", "the query was cancelled");

@@ -526,6 +526,15 @@ describe("writes", () => {
     expect(seen).toEqual([]);
   });
 
+  it("checks slots and query ids as the app does: a slot may be long, a query id may not", async () => {
+    await mockCall("case_open", { path: "/cases/acme.case.duckdb" });
+    const long = `tab:dataset:${"a".repeat(300)}:counts`;
+    await expect(mockCall("case_summary", { slot: long, queryId: "q1" })).resolves.toBeTruthy();
+    expect(await rejection(mockCall("case_summary", { slot: "a".repeat(1025), queryId: "q1" }))).toMatchObject({ code: "invalid" });
+    expect(await rejection(mockCall("case_summary", { slot: "a b", queryId: "q1" }))).toMatchObject({ code: "invalid" });
+    expect(await rejection(mockCall("case_summary", { slot: "s", queryId: "q".repeat(65) }))).toMatchObject({ code: "invalid" });
+  });
+
   it("rejects a second write that arrives while one runs with busy", async () => {
     setMockLatency(5);
     await mockCall("case_open", { path: "/cases/acme.case.duckdb" });

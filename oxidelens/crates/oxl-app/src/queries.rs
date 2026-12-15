@@ -50,8 +50,16 @@ pub const REPEAT: Duration = Duration::from_millis(50);
 /// Ids cancelled before their query started that are remembered; the
 /// oldest is forgotten first.
 pub const MAX_PENDING: usize = 256;
-/// Characters in a query id or a slot name.
+/// Characters in a query id. The window makes its ids itself
+/// (`newQueryId`: a counter and a UUID), never from case text.
 pub const MAX_ID: usize = 64;
+/// Characters in a slot name. The window builds a tab's slots from the
+/// tab's id, and a dataset tab's id holds its relation's name
+/// (`tab:dataset:<relation>:page:<offset>`). A loose file's relation is its
+/// file name made safe (`relation_name_for_file`): up to 255 characters, a
+/// leading `_` and a `_<n>` suffix, and a run's relations are shorter. The
+/// limit leaves room for that and the window's longest prefix and suffix.
+pub const MAX_SLOT: usize = 1024;
 
 /// Why the registry stopped a query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,10 +156,19 @@ pub struct QueryRegistry {
     inner: Mutex<Inner>,
 }
 
-/// Refuse a query id or slot name the window should never send.
+/// Refuse a query id the window should never send.
 pub(crate) fn check_name(what: &str, value: &str) -> Result<(), CmdError> {
+    check_chars(what, value, MAX_ID)
+}
+
+/// Refuse a slot name the window should never send.
+pub(crate) fn check_slot(value: &str) -> Result<(), CmdError> {
+    check_chars("slot", value, MAX_SLOT)
+}
+
+fn check_chars(what: &str, value: &str, max: usize) -> Result<(), CmdError> {
     let fits = !value.is_empty()
-        && value.len() <= MAX_ID
+        && value.len() <= max
         && value
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':' | b'.'));
@@ -159,7 +176,7 @@ pub(crate) fn check_name(what: &str, value: &str) -> Result<(), CmdError> {
         Ok(())
     } else {
         Err(CmdError::invalid(format!(
-            "a {what} is 1 to {MAX_ID} characters of A-Z a-z 0-9 _ - : ."
+            "a {what} is 1 to {max} characters of A-Z a-z 0-9 _ - : ."
         )))
     }
 }
@@ -311,7 +328,7 @@ impl QueryRegistry {
         query_id: &str,
         flag: Option<Arc<AtomicBool>>,
     ) -> Result<Ticket<'_>, CmdError> {
-        check_name("slot", slot)?;
+        check_slot(slot)?;
         check_name("query id", query_id)?;
         let mut inner = self.lock();
         if inner.closing {
@@ -423,15 +440,22 @@ mod tests {
 
     #[test]
     fn names_are_checked() {
-        assert!(check_name("slot", "t1:page").is_ok());
+        assert!(check_slot("t1:page").is_ok());
         assert!(check_name("query id", "q-1_2.3").is_ok());
-        assert_eq!(check_name("slot", "").unwrap_err().code, "invalid");
+        assert_eq!(check_slot("").unwrap_err().code, "invalid");
         assert_eq!(
-            check_name("slot", &"a".repeat(65)).unwrap_err().code,
+            check_name("query id", &"a".repeat(65)).unwrap_err().code,
             "invalid"
         );
-        assert_eq!(check_name("slot", "a b").unwrap_err().code, "invalid");
-        assert_eq!(check_name("slot", "<x>").unwrap_err().code, "invalid");
+        // A dataset tab's slot holds its relation's name: a loose file's
+        // can be hundreds of characters.
+        assert!(check_slot(&format!("tab:dataset:{}:page:0", "a".repeat(300))).is_ok());
+        assert!(check_slot(&"a".repeat(MAX_SLOT)).is_ok());
+        let over = check_slot(&"a".repeat(MAX_SLOT + 1)).unwrap_err();
+        assert_eq!(over.code, "invalid");
+        assert!(over.message.contains("1 to 1024"), "{}", over.message);
+        assert_eq!(check_slot("a b").unwrap_err().code, "invalid");
+        assert_eq!(check_slot("<x>").unwrap_err().code, "invalid");
     }
 
     #[test]

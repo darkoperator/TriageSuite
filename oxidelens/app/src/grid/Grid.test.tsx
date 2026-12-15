@@ -7,7 +7,8 @@ import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { GridPage } from "../contract/generated/GridPage";
 import type { GridState } from "../contract/generated/GridState";
 import { HOSTILE } from "../mock/generated";
-import { mockCall } from "../mock/backend";
+import { mockCall, setMockRecorded } from "../mock/backend";
+import { FIXTURES } from "../test/fixtures";
 import { callsOf, overrideCommand } from "../test/backend";
 import { ShellCtx, type ShellContext } from "../shell/context";
 import type { Tab } from "../shell/tabs";
@@ -112,6 +113,18 @@ describe("grid", () => {
     expect(rows.length).toBeGreaterThan(10);
     expect(rows.length).toBeLessThan(80);
     expect(scroller().querySelectorAll("[data-row-index]").length).toBeLessThan(80);
+  });
+
+  // Found loading an EDR's CSV export with a long file name: a dataset tab's slots hold its relation's name
+  // (`tab:dataset:<relation>:page:0`), and the app refused every one over 64 characters, so the tab drew nothing.
+  it("a_dataset_with_a_long_name_renders_its_rows", async () => {
+    const recorded = FIXTURES.overview_relations();
+    const name = `edr_export_detections_${"x".repeat(180)}`;
+    setMockRecorded([{ ...recorded[0], info: { ...recorded[0].info, name } }, ...recorded.slice(1)]);
+    await mount({ id: `dataset:${name}`, kind: "dataset", relation: name });
+    expect(dataRows().length).toBe(recorded[0].rows.length);
+    const slot = (callsOf("grid_page")[0].args as { slot: string }).slot;
+    expect(slot.length).toBeGreaterThan(200);
   });
 
   it("scrolling_fetches_blocks_and_drops_far_ones", async () => {

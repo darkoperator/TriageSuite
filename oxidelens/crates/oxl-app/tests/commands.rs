@@ -172,6 +172,45 @@ fn load_file_takes_its_options() {
     assert_eq!(report.relations[0].rows, 3);
 }
 
+/// Found loading an EDR's CSV export with a long file name: the dataset
+/// opened with `invalid: a slot is 1 to 64 characters`, because the window
+/// names a dataset tab's slots after its relation (`tab:dataset:<relation>
+/// :page:<offset>`) and a loose file's relation is its whole file name.
+#[test]
+fn a_dataset_with_a_long_name_answers_its_tabs_reads() {
+    let l = loaded();
+    let stem = format!("edr_export_detections_{}", "x".repeat(170));
+    let file = l.dir.path().join(format!("{stem}.csv"));
+    std::fs::copy(oxl_fixtures::loose_fw_csv(l.dir.path()), &file).unwrap();
+    let report = load::load_file(&l.state, &file, FileOptions::default()).unwrap();
+    let relation = report.relations[0].name.clone();
+    assert!(relation.len() >= 190, "{relation}");
+
+    // The slots the window builds for the tab (Grid.tsx, useGridData.ts).
+    let tab = format!("tab:dataset:{relation}");
+    let page = g::grid_page(
+        &l.state,
+        At::new("q-long-1", &format!("{tab}:page:0")),
+        &grid(&relation),
+        200,
+        0,
+        &utc(),
+    )
+    .unwrap();
+    assert_eq!(page.row_ids.len(), 3);
+    let histogram = g::grid_histogram(
+        &l.state,
+        At::new("q-long-2", &format!("{tab}:histogram")),
+        &grid(&relation),
+        None,
+        50,
+        "UTC",
+    )
+    .unwrap();
+    assert_eq!(histogram.column, "time");
+    assert_eq!(histogram.buckets.iter().map(|b| b.count).sum::<u64>(), 3);
+}
+
 #[test]
 fn columns_describe_the_relation() {
     let l = loaded();
