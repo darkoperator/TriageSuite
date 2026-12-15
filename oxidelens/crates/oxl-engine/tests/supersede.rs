@@ -751,7 +751,14 @@ fn a_removal_preview_counts_what_the_refusal_counts_and_changes_nothing() {
         (1, 0, 0, 0)
     );
     assert_eq!(preview.annotations.total(), 1);
+    assert!(preview.in_view);
     assert!(!sources(&case).unwrap()[0].removed);
+
+    // The same run again under another id supersedes every dataset and
+    // host the first fed: none of the first's rows is in a view now.
+    let again = load_run(&mut case, &two_hosts_again(&d.path().join("b")), &analyst()).unwrap();
+    assert!(!removal_preview(&case, 1).unwrap().in_view);
+    assert!(removal_preview(&case, again.source_id).unwrap().in_view);
 
     remove_source(&mut case, 1, true, &analyst()).unwrap();
     assert_eq!(code(removal_preview(&case, 1)).0, "refused");

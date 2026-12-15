@@ -5,6 +5,7 @@
  */
 export type JobStarted = { kind: string, 
 /**
- * What the status bar says: the file or folder name being loaded.
+ * What the status bar says: the name of the file or folder a load
+ * reads or an export writes, or `source <id>` for a source removal.
  */
 label: string, };

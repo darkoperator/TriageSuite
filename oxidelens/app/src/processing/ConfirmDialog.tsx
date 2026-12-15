@@ -15,11 +15,14 @@ export interface ConfirmDialogProps {
   keep: string;
   /** What the dialog says while the action it confirmed is under way; `null` when nothing is. */
   pending: string | null;
+  /** Why the action cannot go ahead now (another change to the case is running): the confirm is off and this is said;
+   *  the safe answer still works. `null` or absent when it can. */
+  blocked?: string | null;
   onConfirm(): void;
   onKeep(): void;
 }
 
-export default function ConfirmDialog({ title, body, confirm, keep, pending, onConfirm, onKeep }: ConfirmDialogProps) {
+export default function ConfirmDialog({ title, body, confirm, keep, pending, blocked = null, onConfirm, onKeep }: ConfirmDialogProps) {
   const box = useRef<HTMLDivElement>(null);
   useDialogFocus(box);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -42,9 +45,10 @@ export default function ConfirmDialog({ title, body, confirm, keep, pending, onC
         <h2 id="proc-confirm-title" className="proc-confirm-title">{title}</h2>
         <p id="proc-confirm-body">{body}</p>
         {busy && <p className="proc-confirm-pending" role="status">{pending}</p>}
+        {!busy && blocked !== null && <p className="proc-confirm-pending" role="status">{blocked}</p>}
         <div className="proc-confirm-buttons">
           <button type="button" disabled={busy} onClick={onKeep}>{keep}</button>
-          <button type="button" className="proc-danger" disabled={busy} onClick={onConfirm}>{confirm}</button>
+          <button type="button" className="proc-danger" disabled={busy || blocked !== null} onClick={onConfirm}>{confirm}</button>
         </div>
       </div>
     </div>

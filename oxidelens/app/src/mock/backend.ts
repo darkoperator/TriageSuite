@@ -162,7 +162,8 @@ function liveSource(id: number): SourceInfo {
 
 function removalPreview(id: number): RemovalPreview {
   const s = liveSource(id);
-  return { source_id: id, kind: s.kind, path: s.path, run_id: s.run_id, datasets: datasetsOf(id), annotations: annotationsOf(id) };
+  // The mock's two runs feed separate datasets, so neither supersedes the other: both are in view.
+  return { source_id: id, kind: s.kind, path: s.path, run_id: s.run_id, datasets: datasetsOf(id), in_view: true, annotations: annotationsOf(id) };
 }
 
 /** `remove_source` as the analyst: refused while annotations would be orphaned and the removal is not confirmed. */

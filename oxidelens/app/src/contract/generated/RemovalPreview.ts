@@ -17,6 +17,11 @@ kind: string, path: string, run_id: string | null,
  */
 datasets: Array<string>, 
 /**
+ * Whether any of its rows is in a view now: false for a run a later
+ * run superseded for every dataset and host it fed.
+ */
+in_view: boolean, 
+/**
  * The annotations on its rows. When any is non-zero, removing it
  * needs `confirm_orphans`.
  */

@@ -33,14 +33,26 @@ function orphanParts(r: RemoveReport): string {
 
 /** What the confirmation says about removing the source `p` describes. */
 export function removalText(p: RemovalPreview): string {
+  const what = p.kind === "run" ? "run" : "file";
   const datasets = p.datasets.length === 0
     ? "It feeds no dataset."
-    : `Its ${counted(p.datasets.length, "dataset", "datasets")} (${p.datasets.join(", ")}) leave every view unless another source still feeds them.`;
+    : `Its rows leave the case from ${counted(p.datasets.length, "dataset", "datasets")} (${p.datasets.join(", ")}); a dataset no other source feeds leaves every view.`;
+  const superseded = p.in_view ? "" : " A later run superseded it: none of its rows is in a view now, so what the datasets show does not change.";
   const total = orphanTotal(p.annotations);
   const orphans = total === 0
     ? ""
     : ` ${counted(total, "annotation sits", "annotations sit")} on its rows (${orphanParts(p.annotations)}): ${total === 1 ? "it is" : "they are"} kept, and will show as "source removed".`;
-  return `Remove the ${p.kind === "run" ? "run" : "file"} ${p.path} from the case? ${datasets}${orphans} The file on disk is not changed.`;
+  const disk = p.kind === "run" ? "The run folder on disk is not changed." : "The file on disk is not changed.";
+  return `Remove the ${what} ${p.path} from the case? ${datasets}${superseded}${orphans} ${disk}`;
+}
+
+/** The note after a removal: what it orphaned, and how many of those came after the analyst confirmed. */
+export function removedNote(path: string, shown: RemoveReport, report: RemoveReport): string {
+  const total = orphanTotal(report);
+  if (total === 0) return `Removed ${path}.`;
+  const after = total - orphanTotal(shown);
+  const more = after > 0 ? ` (${fmt(after)} added after you confirmed)` : "";
+  return `Removed ${path}; ${counted(total, "annotation", "annotations")}${more} now show as "source removed".`;
 }
 
 type Asking = { preview: RemovalPreview; pending: string | null };
@@ -49,13 +61,17 @@ export default function Sources({
   sources, busy, onError, onNote,
 }: {
   sources: readonly SourceInfo[];
-  /** A job holds the writer (a load or a removal): *Remove* is off until it ends. */
+  /** A job holds the writer (a load, an import, an export or a removal): *Remove*, and the dialog's confirm, are off
+   *  until it ends. */
   busy: boolean;
   onError(e: unknown): void;
   /** What a removal did, for the status bar. */
   onNote(text: string): void;
 }): ReactNode {
-  const live = sources.filter((s) => !s.removed);
+  // Sources this window removed whose row the summary still lists: the summary after the removal drops them, and until
+  // it arrives their *Remove* must not be offered again.
+  const [gone, setGone] = useState<ReadonlySet<number>>(new Set());
+  const live = sources.filter((s) => !s.removed && !gone.has(s.id));
   // The source whose preview is being read, and the dialog once it is.
   const [reading, setReading] = useState<number | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -76,9 +92,9 @@ export default function Sources({
     setAsking({ ...a, pending: "Removing the source…" });
     try {
       const report = await sourceRemove(a.preview.source_id, orphans);
+      setGone((g) => new Set(g).add(a.preview.source_id));
       setAsking(null);
-      const total = orphanTotal(report);
-      onNote(`Removed ${a.preview.path}${total === 0 ? "" : `; ${counted(total, "annotation", "annotations")} now show as "source removed"`}.`);
+      onNote(removedNote(a.preview.path, a.preview.annotations, report));
     } catch (e) {
       // Annotations were added since the preview: read it again and ask again, with their count.
       if (!orphans && isCmdError(e) && e.code === "refused") {
@@ -144,6 +160,7 @@ export default function Sources({
           confirm={orphanTotal(asking.preview.annotations) > 0 ? "Remove and orphan them" : "Remove"}
           keep="Keep it"
           pending={asking.pending}
+          blocked={busy ? "Another change to the case is running; remove the source once it ends." : null}
           onConfirm={() => void confirm(asking)}
           onKeep={() => setAsking(null)}
         />

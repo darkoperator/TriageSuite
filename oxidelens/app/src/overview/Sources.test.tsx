@@ -5,8 +5,10 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { RemovalPreview } from "../contract/generated/RemovalPreview";
 import { mockCall } from "../mock/backend";
+import { removalText, removedNote } from "./Sources";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
 
@@ -47,8 +49,8 @@ describe("loaded sources", () => {
     await user.click(removeButton(FIRST));
     const d = await dialog();
     expect(d.textContent).toContain(`Remove the run ${FIRST} from the case?`);
-    expect(d.textContent).toContain("Its 4 datasets (");
-    expect(d.textContent).toContain("The file on disk is not changed.");
+    expect(d.textContent).toContain("Its rows leave the case from 4 datasets (");
+    expect(d.textContent).toContain("The run folder on disk is not changed.");
     expect(d.textContent).not.toContain("source removed");
     await user.click(within(d).getByRole("button", { name: "Remove" }));
 
@@ -79,7 +81,7 @@ describe("loaded sources", () => {
     expect(d.textContent).toContain(`${total} annotations sit on its rows`);
     expect(d.textContent).toContain(`${counts.orphaned_marks} mark`);
     expect(d.textContent).toContain('will show as "source removed"');
-    expect(d.textContent).toContain("Its 2 datasets (mock_events, mock_hayabusa)");
+    expect(d.textContent).toContain("from 2 datasets (mock_events, mock_hayabusa)");
     await user.click(within(d).getByRole("button", { name: "Remove and orphan them" }));
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -120,6 +122,38 @@ describe("loaded sources", () => {
     await waitFor(() => expect(removeButton(FIRST)).toBeEnabled());
   });
 
+  it("the_confirm_is_off_while_a_job_holds_the_writer_and_keep_it_still_works", async () => {
+    const user = await openRecent();
+    await user.click(removeButton(FIRST));
+    const d = await dialog();
+    act(() => emitEvent("job-started", { kind: "load_run", label: "run-2" }));
+    await waitFor(() => expect(within(d).getByRole("button", { name: "Remove" })).toBeDisabled());
+    expect(within(d).getByText(/Another change to the case is running/)).toBeInTheDocument();
+    expect(within(d).getByRole("button", { name: "Keep it" })).toBeEnabled();
+    act(() => emitEvent("job-finished", { kind: "load_run", ok: true, message: null }));
+    await waitFor(() => expect(within(d).getByRole("button", { name: "Remove" })).toBeEnabled());
+    await user.click(within(d).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(callsOf("source_remove")).toHaveLength(1));
+  });
+
+  it("a_removed_source_is_not_offered_again_before_the_summary_drops_it", async () => {
+    const user = await openRecent();
+    // The summary after the removal is held: the row would still list the source.
+    let release: (() => void) | null = null;
+    overrideCommand("case_summary", (args) => new Promise<CaseSummary>((resolve) => {
+      release = () => void mockCall<CaseSummary>("case_summary", args).then(resolve);
+    }));
+    await user.click(removeButton(FIRST));
+    await user.click(within(await dialog()).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(within(sourcesTable()).queryByRole("button", { name: `Remove ${FIRST}` })).toBeNull();
+    expect(removeButton(SECOND)).toBeEnabled();
+    await waitFor(() => expect(release).not.toBeNull());
+    await act(async () => release!());
+    await waitFor(() => expect(screen.getByText(/hosts · 1 sources ·/)).toBeInTheDocument());
+    expect(within(sourcesTable()).queryByRole("button", { name: `Remove ${FIRST}` })).toBeNull();
+  });
+
   it("an_open_tab_of_a_dataset_that_leaves_the_case_closes_without_an_error", async () => {
     const user = await openRecent();
     const caseList = () => within(screen.getByRole("complementary", { name: "Case" }));
@@ -143,5 +177,32 @@ describe("loaded sources", () => {
     expect(reread).not.toContain("mock_events");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(JSON.parse(localStorage.getItem("oxl.tabs.v1.0123456789abcdef0123456789abcdef")!).tabs).not.toContainEqual({ relation: "mock_events" });
+  });
+});
+
+describe("what the dialog and the note say", () => {
+  const none = { orphaned_marks: 0, orphaned_tags: 0, orphaned_notes: 0, orphaned_evidence: 0 };
+  const base: RemovalPreview = { source_id: 3, kind: "file", path: "/x/fw.csv", run_id: null, datasets: ["fw"], in_view: true, annotations: none };
+
+  it("names a file or a run and what is on disk", () => {
+    expect(removalText(base)).toContain("Remove the file /x/fw.csv from the case?");
+    expect(removalText(base)).toContain("The file on disk is not changed.");
+    const run = removalText({ ...base, kind: "run", path: "/x/run-1" });
+    expect(run).toContain("Remove the run /x/run-1");
+    expect(run).toContain("The run folder on disk is not changed.");
+  });
+
+  it("says a superseded run is in no view now", () => {
+    expect(removalText(base)).not.toContain("superseded");
+    expect(removalText({ ...base, kind: "run", in_view: false })).toContain("A later run superseded it: none of its rows is in a view now");
+  });
+
+  it("says when the removal orphaned more than the dialog showed", () => {
+    expect(removedNote("/x/fw.csv", none, none)).toBe("Removed /x/fw.csv.");
+    const shown = { ...none, orphaned_marks: 3 };
+    expect(removedNote("/x/fw.csv", shown, shown)).toBe('Removed /x/fw.csv; 3 annotations now show as "source removed".');
+    expect(removedNote("/x/fw.csv", shown, { ...none, orphaned_marks: 5 })).toBe(
+      'Removed /x/fw.csv; 5 annotations (2 added after you confirmed) now show as "source removed".',
+    );
   });
 });

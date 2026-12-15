@@ -583,12 +583,17 @@ answer staying drawn meanwhile:
   `sources`, the kinds the CLI names for `source remove`. Without
   `confirmOrphans` the engine refuses a source whose rows carry annotations
   (`refused`, nothing changes); a refusal for annotations added after the
-  preview reads it again and asks again. *Remove…* is off while a job holds
-  the writer. When the summary after the change arrives, the shell closes
+  preview reads it again and asks again. The preview's `in_view` says whether
+  any of the source's rows is in a view; a run a later run superseded
+  everywhere is named so in the dialog. When the removal orphans more than the
+  dialog counted (an agent annotated a row meanwhile), the status note says how
+  many came after the confirmation. *Remove…*, and the dialog's confirm, are
+  off while a job holds the writer, and a removed source's row is not offered
+  again while the summary after it is read. When the summary after the change arrives, the shell closes
   every tab of a dataset no longer in the case (a dataset tab, a tab opened
   from it, a Stack tab over it); the removal starts from the Overview, so
-  those tabs are hidden and read nothing meanwhile. The file on disk is never
-  changed. The bridge still refuses `source remove`: only the analyst
+  those tabs are hidden and read nothing meanwhile. The file or run folder on
+  disk is never changed. The bridge still refuses `source remove`: only the analyst
   removes a source, from the window.
 
 **Find** (`find/`): one value in every dataset and host. It opens from the

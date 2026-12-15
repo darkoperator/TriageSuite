@@ -53,7 +53,8 @@ pub struct CaseChanged {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct JobStarted {
     pub kind: String,
-    /// What the status bar says: the file or folder name being loaded.
+    /// What the status bar says: the name of the file or folder a load
+    /// reads or an export writes, or `source <id>` for a source removal.
     pub label: String,
 }
 

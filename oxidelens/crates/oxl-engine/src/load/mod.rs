@@ -182,6 +182,9 @@ pub struct RemovalPreview {
     pub run_id: Option<String>,
     /// The relations the source has tables in, sorted.
     pub datasets: Vec<String>,
+    /// Whether any of its rows is in a view now: false for a run a later
+    /// run superseded for every dataset and host it fed.
+    pub in_view: bool,
     /// The annotations on its rows. When any is non-zero, removing it
     /// needs `confirm_orphans`.
     pub annotations: RemoveReport,
@@ -202,12 +205,18 @@ pub fn removal_preview(case: &Case, source_id: i64) -> Result<RemovalPreview> {
     let live = live_source(conn, source_id)?;
     let datasets = source_relations(conn, source_id)?;
     let annotations = annotations_on(conn, source_id, &datasets)?;
+    let active: i64 = conn.query_row(
+        "SELECT count(*) FROM ox.source_dataset WHERE source_id = ? AND active",
+        params![source_id],
+        |r| r.get(0),
+    )?;
     Ok(RemovalPreview {
         source_id,
         kind: live.kind,
         path: live.path,
         run_id: live.run_id,
         datasets,
+        in_view: active > 0,
         annotations,
     })
 }
