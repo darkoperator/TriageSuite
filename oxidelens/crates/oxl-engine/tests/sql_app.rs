@@ -73,13 +73,17 @@ fn first_row(case: &Case) -> i64 {
 fn a_select_runs_while_the_case_is_open_for_writing() {
     let (_d, case) = loaded();
     // The locked path cannot attach a file this process holds read-write,
-    // which is why the app has a path of its own.
-    assert_eq!(
-        query_sql(case.path(), "select 1", 10, 0)
-            .unwrap_err()
-            .code(),
-        "case_locked"
-    );
+    // which is why the app has a path of its own. Only Windows refuses it
+    // within one process: POSIX `fcntl` locks are per process, so on Unix
+    // the second open in the same process succeeds.
+    if cfg!(windows) {
+        assert_eq!(
+            query_sql(case.path(), "select 1", 10, 0)
+                .unwrap_err()
+                .code(),
+            "case_locked"
+        );
+    }
     let r = on(&case, "select count(*) as n from evtxtriage_events").unwrap();
     assert_eq!(
         (r.columns, r.rows),
@@ -110,7 +114,11 @@ fn a_select_runs_while_the_case_is_open_for_writing() {
 fn describe_on_reads_the_case_the_app_holds() {
     let (_d, case) = loaded();
     let path = case.path().to_path_buf();
-    assert_eq!(describe(&path, None).unwrap_err().code(), "case_locked");
+    // Refused within one process on Windows only (`fcntl` locks are per
+    // process on Unix), as in the test above.
+    if cfg!(windows) {
+        assert_eq!(describe(&path, None).unwrap_err().code(), "case_locked");
+    }
     let open = describe_on(&case, None).unwrap();
     let names: Vec<(&str, &str)> = open
         .iter()

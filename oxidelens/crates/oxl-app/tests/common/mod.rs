@@ -149,13 +149,17 @@ pub fn within<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send +
 pub fn oxidelens_exe() -> &'static Path {
     static EXE: OnceLock<PathBuf> = OnceLock::new();
     EXE.get_or_init(|| {
-        // <target>/<profile>/deps/<test>-<hash>(.exe)
-        let me = std::env::current_exe().unwrap();
-        let profile_dir = me.parent().and_then(Path::parent).unwrap().to_path_buf();
-        let profile = profile_dir.file_name().unwrap().to_owned();
+        // Cargo's own temporary folder for integration tests is
+        // `<target>/tmp`; the test executable's location is not used, because
+        // cargo's build-dir layout moves it between releases.
         let target = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|| profile_dir.parent().unwrap().to_path_buf())
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_TARGET_TMPDIR"))
+                    .parent()
+                    .unwrap()
+                    .to_path_buf()
+            })
             .join("oxidelens-bin");
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into());
         let mut build = std::process::Command::new(cargo);
@@ -167,17 +171,29 @@ pub fn oxidelens_exe() -> &'static Path {
                 "oxl-cli",
                 "--bin",
                 "oxidelens",
+                "--message-format=json-render-diagnostics",
                 "--target-dir",
             ])
-            .arg(&target);
-        if profile == "release" {
+            .arg(&target)
+            .stderr(std::process::Stdio::inherit());
+        if !cfg!(debug_assertions) {
             build.arg("--release");
         }
-        let status = build.status().expect("cargo runs");
-        assert!(status.success(), "building oxidelens: {status}");
-        let exe = target
-            .join(&profile)
-            .join(format!("oxidelens{}", std::env::consts::EXE_SUFFIX));
+        let output = build.output().expect("cargo runs");
+        assert!(
+            output.status.success(),
+            "building oxidelens: {}",
+            output.status
+        );
+        // The path cargo reports for the built executable, whatever its layout.
+        let exe = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|msg| {
+                msg["reason"] == "compiler-artifact" && msg["target"]["name"] == "oxidelens"
+            })
+            .find_map(|msg| msg["executable"].as_str().map(PathBuf::from))
+            .expect("cargo reports the oxidelens executable");
         assert!(exe.is_file(), "{} was built", exe.display());
         exe
     })
