@@ -137,6 +137,54 @@ fn a_sniffed_timestamp_is_utc_only_when_every_value_ends_in_z() {
     );
 }
 
+/// A zero offset written `+0000`, `+00:00` or `+00` is UTC as `Z` is, so
+/// such a column is typed and becomes the relation's primary time; a column
+/// that mixes them with `Z` is too.
+#[test]
+fn a_zero_offset_timestamp_is_utc() {
+    let (d, mut case) = fresh();
+    let p = d.path().join("offsets.csv");
+    std::fs::write(
+        &p,
+        "a,b,c,mixed\n\
+         2026-12-11T04:45:00+0000,2026-12-11 04:45:00+00:00,2026-12-11 04:45:00+00,2026-12-11T04:45:00Z\n\
+         2026-12-11T04:46:00+0000,2026-12-11 04:46:00+00:00,2026-12-11 04:46:00+00,2026-12-11T04:46:00+0000\n",
+    )
+    .unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
+    let cols = columns(&case, "offsets_csv").unwrap();
+    for name in ["a", "b", "c", "mixed"] {
+        let c = cols.iter().find(|c| c.name == name).unwrap();
+        assert!(c.typed_column.is_some(), "{name} stayed text");
+        assert_eq!(c.time_semantics, Some(TimeSemantics::Utc), "{name}");
+    }
+    assert_eq!(
+        relation(&case, "offsets_csv")
+            .unwrap()
+            .primary_time
+            .as_deref(),
+        Some("a")
+    );
+}
+
+/// `+0200` is not UTC, and the cast would drop it, so the column stays text.
+#[test]
+fn a_nonzero_offset_without_a_colon_stays_text() {
+    let (d, mut case) = fresh();
+    let p = d.path().join("plus2.csv");
+    std::fs::write(
+        &p,
+        "t\n2026-12-11T04:45:00+0000\n2026-12-11T04:46:00+0200\n",
+    )
+    .unwrap();
+    load_file(&mut case, &p, FileOptions::default(), None, &analyst()).unwrap();
+    let cols = columns(&case, "plus2_csv").unwrap();
+    assert_eq!(
+        cols.iter().find(|c| c.name == "t").unwrap().typed_column,
+        None
+    );
+}
+
 #[test]
 fn a_zoned_timestamp_column_stays_text_as_written() {
     let (d, mut case) = fresh();

@@ -446,10 +446,10 @@ fn load_in(
         let sniffed = match sniffed_type(detected_type) {
             Some(SqlType::Timestamp) => {
                 let semantics = time_semantics(conn, id, &relation, name)?;
-                // DuckDB detects a value ending in `Z` as a zoned timestamp
-                // too. Such a column is typed only when every value is UTC;
-                // an offset such as +02:00 would be applied by the cast, and
-                // step 1 shows times as written, so that column stays text.
+                // DuckDB detects a value ending in `Z` or an offset as a zoned
+                // timestamp. Such a column is typed only when every value is
+                // UTC (`Z` or a zero offset): the cast drops any other offset,
+                // such as +02:00, so that column stays text, as written.
                 let zoned = detected_type.contains("TIME ZONE") || detected_type == "TIMESTAMPTZ";
                 if zoned && semantics != TimeSemantics::Utc {
                     None
@@ -511,7 +511,8 @@ fn load_in(
 }
 
 /// `Utc` when every non-empty value of the timestamp column `column` ends in
-/// `Z`, else `Unknown`: a bare local time says nothing about its zone.
+/// `Z` or a zero offset (`+0000`, `+00:00`, `+00`), else `Unknown`: a bare
+/// local time says nothing about its zone.
 fn time_semantics(
     conn: &Connection,
     source_id: i64,
@@ -520,7 +521,9 @@ fn time_semantics(
 ) -> Result<TimeSemantics> {
     let not_z: i64 = conn.query_row(
         &format!(
-            "SELECT count(*) FROM {}.{} WHERE {col} <> '' AND NOT ends_with({col}, 'Z')",
+            "SELECT count(*) FROM {}.{} WHERE {col} <> '' AND NOT (ends_with({col}, 'Z') \
+             OR ends_with({col}, '+0000') OR ends_with({col}, '+00:00') \
+             OR ends_with({col}, '+00'))",
             quote_ident(&source_schema(source_id)),
             quote_ident(relation),
             col = quote_ident(column)
