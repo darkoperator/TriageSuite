@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { groupChip, groupChips } from "../grid/chips";
-import { activate, closeTab, initialTabs, loadTabs, openDataset, openScoped, saveTabs, type Tab } from "./tabs";
+import { activate, closeGone, closeTab, initialTabs, loadTabs, openDataset, openScoped, saveTabs, type Tab } from "./tabs";
 
 const PINNED = ["sheet:timeline", "sheet:hosts", "sheet:accounts", "sheet:iocs", "review", "processing"];
 const seeded = (id: string): Tab => ({
@@ -32,6 +32,28 @@ describe("tabs opened from a group", () => {
       JSON.stringify({ v: 1, active: "scoped:a", scroll: {}, tabs: [{ relation: "mock_events", id: "scoped:b", title: "t", seed: bad.seed }, { relation: gone.relation, id: "scoped:c", title: "t", seed: gone.seed }, { relation: "mock_events", id: "scoped:a", title: "t", seed: seeded("scoped:a").seed }] }),
     );
     expect(loadTabs("c2", ["mock_events"]).state.tabs.map((t) => t.id)).toEqual(["overview", ...PINNED, "scoped:a"]);
+  });
+});
+
+describe("long titles and gone datasets", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("a saved tab with a title over 300 characters is restored with its title cut, not dropped", () => {
+    const long = { ...seeded("scoped:long"), title: `${"r".repeat(290)} · Security · 4625` };
+    saveTabs("c3", openScoped(initialTabs(), long), {});
+    const back = loadTabs("c3", ["mock_events"]).state.tabs.find((t) => t.id === "scoped:long");
+    expect(back?.title).toHaveLength(300);
+    expect(back?.title?.endsWith("…")).toBe(true);
+  });
+
+  it("closeGone closes the tabs of a dataset no longer in the case and keeps the rest", () => {
+    let s = openDataset(initialTabs(), "mock_events");
+    s = openScoped(s, seeded("scoped:a"));
+    s = openDataset(s, "mock_hayabusa");
+    expect(closeGone(s, new Set(["mock_events", "mock_hayabusa"]))).toBe(s);
+    const after = closeGone(s, new Set(["mock_hayabusa"]));
+    expect(after.tabs.map((t) => t.id)).toEqual(["overview", ...PINNED, "dataset:mock_hayabusa"]);
+    expect(after.active).toBe("dataset:mock_hayabusa");
   });
 });
 

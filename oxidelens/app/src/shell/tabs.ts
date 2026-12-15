@@ -270,6 +270,9 @@ function validSeed(v: unknown, relation: string): TabSeed | null {
   };
 }
 
+/** The characters of a restored tab's title. */
+const MAX_TITLE = 300;
+
 /** The saved tabs of a case, keeping only datasets that still exist; the default when nothing usable is saved. */
 export function loadTabs(caseId: string, relations: readonly string[]): Restored {
   const empty: Restored = { state: initialTabs(), scroll: {} };
@@ -291,8 +294,11 @@ export function loadTabs(caseId: string, relations: readonly string[]): Restored
         continue;
       }
       const seed = validSeed(o.seed, rel);
-      if (seed === null || typeof o.id !== "string" || o.id.length > 100 || typeof o.title !== "string" || o.title.length > 300) continue;
-      state = openScoped(state, { id: o.id, kind: "dataset", relation: rel, title: o.title, seed });
+      if (seed === null || typeof o.id !== "string" || o.id.length > 100 || typeof o.title !== "string") continue;
+      // A title is display text built from the relation's name, which a case loaded before the engine's cap may hold
+      // at hundreds of characters: a long one is cut, never a reason to drop the tab.
+      const title = o.title.length > MAX_TITLE ? `${o.title.slice(0, MAX_TITLE - 1)}…` : o.title;
+      state = openScoped(state, { id: o.id, kind: "dataset", relation: rel, title, seed });
     }
     state = { ...state, active: state.tabs.some((t) => t.id === d.active) ? (d.active as string) : OVERVIEW_ID };
     const scroll: Record<string, number> = {};
