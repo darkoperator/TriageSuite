@@ -43,12 +43,38 @@ pub struct FileOptions {
     pub host: Option<String>,
 }
 
+/// Characters in a relation name the file loader makes or takes. A name is
+/// a key in many places that bound their own (a query slot names a dataset
+/// tab after it, the settings key a layout and colour rules by it), and a
+/// file name can be 255 characters before a sheet or a `_<n>` is added to
+/// it; capping it here keeps every one of those within its limit.
+pub const MAX_RELATION_NAME: usize = 128;
+
 /// The relation name for a file called `file_name`: lower case, every
 /// character outside `[a-z0-9_]` an underscore, a leading digit prefixed
 /// with `_`, `file` when nothing is left, and `_2`, `_3`... until it is not
 /// in `taken` (compared without regard to case, as the run loader compares
-/// relation names: `fold_name`).
+/// relation names: `fold_name`). It is at most `MAX_RELATION_NAME`
+/// characters: a longer base is cut first, and cut further to leave room
+/// for the `_<n>` that makes it unique.
 pub fn relation_name_for_file(file_name: &str, taken: &[String]) -> String {
+    let base = safe_base(file_name);
+    let is_taken = |name: &str| taken.iter().any(|t| fold_name(t) == fold_name(name));
+    let mut candidate = base.clone();
+    let mut n = 2u64;
+    while is_taken(&candidate) {
+        let suffix = format!("_{n}");
+        // `sanitise` leaves only ASCII, so a byte cut is a character cut.
+        let keep = base.len().min(MAX_RELATION_NAME - suffix.len());
+        candidate = format!("{}{suffix}", &base[..keep]);
+        n += 1;
+    }
+    candidate
+}
+
+/// `file_name` made safe as `relation_name_for_file` makes it, before any
+/// suffix, cut to `MAX_RELATION_NAME`.
+fn safe_base(file_name: &str) -> String {
     let mut base = sanitise(file_name);
     if base.is_empty() {
         base.push_str("file");
@@ -56,14 +82,8 @@ pub fn relation_name_for_file(file_name: &str, taken: &[String]) -> String {
     if base.starts_with(|c: char| c.is_ascii_digit()) {
         base.insert(0, '_');
     }
-    let is_taken = |name: &str| taken.iter().any(|t| fold_name(t) == fold_name(name));
-    let mut candidate = base.clone();
-    let mut n = 2u64;
-    while is_taken(&candidate) {
-        candidate = format!("{base}_{n}");
-        n += 1;
-    }
-    candidate
+    base.truncate(MAX_RELATION_NAME);
+    base
 }
 
 fn sanitise(text: &str) -> String {
@@ -301,8 +321,16 @@ fn load_in(
     // A sheet's relation is named after the file and the sheet
     // (`fw_export_xlsx_log`), so a workbook's sheets never take each
     // other's names.
+    // A long file name is cut so that the sheet's part stays in the name
+    // (`MAX_RELATION_NAME`).
     let named_after = match read_from.sheet {
-        Some(sheet) => format!("{file_name}_{sheet}"),
+        Some(sheet) => {
+            let room = MAX_RELATION_NAME
+                .saturating_sub(sheet.chars().count() + 1)
+                .max(1);
+            let file: String = file_name.chars().take(room).collect();
+            format!("{file}_{sheet}")
+        }
         None => file_name.clone(),
     };
     let relation = choose_relation(conn, &named_after, opts.name.as_deref())?;
@@ -522,6 +550,14 @@ fn choose_relation(conn: &Connection, file_name: &str, requested: Option<&str>) 
             .any(|n| fold_name(n) == fold_name(&format!("raw_{name}")))
     };
     if let Some(requested) = requested {
+        // A name the analyst typed is never cut: a shorter one is asked for.
+        let made_safe = sanitise(requested).len()
+            + usize::from(requested.starts_with(|c: char| c.is_ascii_digit()));
+        if made_safe > MAX_RELATION_NAME {
+            return Err(EngineError::Invalid(format!(
+                "a relation name is at most {MAX_RELATION_NAME} characters; this one is {made_safe}"
+            )));
+        }
         let name = relation_name_for_file(requested, &[]);
         if matches!(name.as_str(), "ox" | "main")
             || taken.iter().any(|t| fold_name(t) == fold_name(&name))

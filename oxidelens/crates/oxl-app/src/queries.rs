@@ -55,10 +55,12 @@ pub const MAX_PENDING: usize = 256;
 pub const MAX_ID: usize = 64;
 /// Characters in a slot name. The window builds a tab's slots from the
 /// tab's id, and a dataset tab's id holds its relation's name
-/// (`tab:dataset:<relation>:page:<offset>`). A loose file's relation is its
-/// file name made safe (`relation_name_for_file`): up to 255 characters, a
-/// leading `_` and a `_<n>` suffix, and a run's relations are shorter. The
-/// limit leaves room for that and the window's longest prefix and suffix.
+/// (`tab:dataset:<relation>:page:<offset>`). The engine makes and takes
+/// relation names of at most `oxl_engine::MAX_RELATION_NAME` (128), but a
+/// case loaded before that cap may hold a loose file's whole file name made
+/// safe: up to 255 characters, a workbook's `_<sheet>` (up to 31 more), a
+/// leading `_` and a `_<n>` suffix. The limit leaves room for that and the
+/// window's longest prefix and suffix, so such a case still opens.
 pub const MAX_SLOT: usize = 1024;
 
 /// Why the registry stopped a query.

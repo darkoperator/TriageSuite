@@ -35,9 +35,13 @@ pub const MAX_SETTINGS_BYTES: usize = 1024 * 1024;
 /// binary and config, an output folder); `cmd::processing` holds the paths
 /// it is given to the same.
 pub(crate) const MAX_PATH_CHARS: usize = 4096;
-/// Characters in a dataset name keying a layout or a rule list, and in a
-/// processing profile name.
+/// Characters in a processing profile name.
 pub(crate) const MAX_KEY_CHARS: usize = 256;
+/// Characters in a dataset name keying a layout or a rule list. The engine
+/// makes and takes names of at most `oxl_engine::MAX_RELATION_NAME` (128),
+/// but a case loaded before that cap may hold longer ones, which must still
+/// keep their layouts: the same room as a query slot (`queries::MAX_SLOT`).
+pub(crate) const MAX_DATASET_KEY_CHARS: usize = 1024;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
@@ -246,9 +250,12 @@ impl Settings {
             ));
         }
         let keys = self.layouts.keys().chain(self.colour_rules.keys());
-        if keys.into_iter().any(|k| k.chars().count() > MAX_KEY_CHARS) {
+        if keys
+            .into_iter()
+            .any(|k| k.chars().count() > MAX_DATASET_KEY_CHARS)
+        {
             return invalid(format!(
-                "a dataset name in the settings is at most {MAX_KEY_CHARS} characters"
+                "a dataset name in the settings is at most {MAX_DATASET_KEY_CHARS} characters"
             ));
         }
         for layout in self.layouts.values() {
@@ -303,9 +310,9 @@ impl Settings {
         }
         self.recent = recent;
         self.layouts
-            .retain(|k, _| k.chars().count() <= MAX_KEY_CHARS);
+            .retain(|k, _| k.chars().count() <= MAX_DATASET_KEY_CHARS);
         self.colour_rules
-            .retain(|k, _| k.chars().count() <= MAX_KEY_CHARS);
+            .retain(|k, _| k.chars().count() <= MAX_DATASET_KEY_CHARS);
         for layout in self.layouts.values_mut() {
             for w in layout.widths.values_mut() {
                 *w = (*w).clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH);

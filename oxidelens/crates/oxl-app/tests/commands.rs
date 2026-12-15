@@ -272,7 +272,9 @@ fn a_dataset_with_a_long_name_answers_its_tabs_reads() {
     std::fs::copy(oxl_fixtures::loose_fw_csv(l.dir.path()), &file).unwrap();
     let report = load::load_file(&l.state, &file, FileOptions::default()).unwrap();
     let relation = report.relations[0].name.clone();
-    assert!(relation.len() >= 190, "{relation}");
+    // The engine cuts a derived name to its cap; a case loaded before the
+    // cap may hold longer ones, which the slot limit still takes.
+    assert_eq!(relation.len(), oxl_engine::MAX_RELATION_NAME);
 
     // The slots the window builds for the tab (Grid.tsx, useGridData.ts).
     let tab = format!("tab:dataset:{relation}");
@@ -297,6 +299,16 @@ fn a_dataset_with_a_long_name_answers_its_tabs_reads() {
     .unwrap();
     assert_eq!(histogram.column, "time");
     assert_eq!(histogram.buckets.iter().map(|b| b.count).sum::<u64>(), 3);
+
+    // Its layout and colour rules are kept in the settings under its name.
+    let mut settings = cmd::settings::settings_get(&l.state).unwrap().settings;
+    let layout: oxl_engine::ColumnLayout = serde_json::from_value(
+        json!({ "order": [], "widths": { "time": 180 }, "hidden": [], "pinned": [] }),
+    )
+    .unwrap();
+    settings.layouts.insert(relation.clone(), layout);
+    let saved = cmd::settings::settings_update(&l.state, settings).unwrap();
+    assert!(saved.settings.layouts.contains_key(&relation));
 }
 
 #[test]

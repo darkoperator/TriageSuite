@@ -6,7 +6,7 @@ mod common;
 use common::{analyst, long_dir, n};
 use oxl_engine::{
     columns, count, load_file, page, parse_filter, relation, relation_name_for_file, sources, Case,
-    FileOptions, GridQuery, SqlType, TimeSemantics, TypeOrigin,
+    FileOptions, GridQuery, SqlType, TimeSemantics, TypeOrigin, MAX_RELATION_NAME,
 };
 use oxl_fixtures::{loose_fw_csv, new_case};
 use std::path::Path;
@@ -295,6 +295,58 @@ fn names_are_sanitised_and_unique() {
         "fw_csv_3"
     );
     assert_eq!(relation_name_for_file("", &[]), "file");
+}
+
+/// A name is a key in many places that bound their own (a query slot, a
+/// settings key), so a derived one is cut to `MAX_RELATION_NAME`: the base
+/// first, then again to leave room for the `_<n>` that keeps it unique.
+#[test]
+fn a_long_file_name_is_cut_to_the_cap_and_stays_unique() {
+    let file = format!("{}.csv", "e".repeat(251));
+    assert_eq!(file.len(), 255);
+    let first = relation_name_for_file(&file, &[]);
+    assert_eq!(first.len(), MAX_RELATION_NAME);
+    let second = relation_name_for_file(&file, std::slice::from_ref(&first));
+    assert_eq!(second.len(), MAX_RELATION_NAME);
+    assert!(second.ends_with("_2"), "{second}");
+    let third = relation_name_for_file(&file, &[first.clone(), second.clone()]);
+    assert!(third.ends_with("_3") && third.len() <= MAX_RELATION_NAME);
+    assert!(first != second && second != third && first != third);
+}
+
+/// A name the analyst types is never cut: over the cap it is refused, and
+/// nothing is loaded.
+#[test]
+fn a_typed_name_over_the_cap_is_refused() {
+    let (d, mut case) = fresh();
+    let file = loose_fw_csv(d.path());
+    let options = |name: String| FileOptions {
+        name: Some(name),
+        host: None,
+    };
+    let refused = load_file(
+        &mut case,
+        &file,
+        options("n".repeat(MAX_RELATION_NAME + 1)),
+        None,
+        &analyst(),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code(), "invalid");
+    assert!(
+        refused.to_string().contains("at most 128 characters"),
+        "{refused}"
+    );
+    assert!(sources(&case).unwrap().is_empty());
+    let loaded = load_file(
+        &mut case,
+        &file,
+        options("n".repeat(MAX_RELATION_NAME)),
+        None,
+        &analyst(),
+    )
+    .unwrap();
+    assert_eq!(loaded.relations[0].name.len(), MAX_RELATION_NAME);
 }
 
 #[test]

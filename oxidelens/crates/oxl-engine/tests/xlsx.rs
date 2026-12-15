@@ -10,7 +10,7 @@ use common::{analyst, n};
 use oxl_engine::{
     columns, conversion_counts, declare_type, load_file, page_view, relation, sources,
     xlsx_cell_text, Case, FileOptions, GridState, PageOptions, SearchState, SqlType, TimeSemantics,
-    TypeOrigin, MAX_XLSX_BYTES, MAX_XLSX_CELLS, MAX_XLSX_EXPANDED_BYTES,
+    TypeOrigin, MAX_RELATION_NAME, MAX_XLSX_BYTES, MAX_XLSX_CELLS, MAX_XLSX_EXPANDED_BYTES,
 };
 use oxl_fixtures::{loose_fw_csv, new_case, xlsx_file};
 use std::collections::BTreeSet;
@@ -230,6 +230,47 @@ fn xlsx_loads_its_first_sheet_as_text() {
     );
     assert_eq!(std::fs::read(&path).unwrap(), bytes, "the workbook changed");
     only_case_files(&before, &listing(d.path()));
+}
+
+/// A workbook with a long name keeps each sheet's part in its relation
+/// names: the file's part is cut so the name fits `MAX_RELATION_NAME`, and
+/// two sheets that differ only at the end stay apart.
+#[test]
+fn a_long_workbook_name_keeps_its_sheets_apart_within_the_cap() {
+    let (d, mut case) = fresh();
+    let path = d.path().join(format!("{}.xlsx", "w".repeat(190)));
+    let sheets = [
+        format!("{}a", "s".repeat(30)),
+        format!("{}b", "s".repeat(30)),
+    ];
+    let mut book = rust_xlsxwriter::Workbook::new();
+    for name in &sheets {
+        let sheet = book.add_worksheet();
+        sheet.set_name(name).unwrap();
+        sheet.write_string(0, 0, "Note").unwrap();
+        sheet.write_string(1, 0, "a row").unwrap();
+    }
+    book.save(&path).unwrap();
+
+    let names: Vec<String> = sheets
+        .iter()
+        .map(|sheet| {
+            let r = load_file(
+                &mut case,
+                &path,
+                FileOptions::default(),
+                Some(sheet.clone()),
+                &analyst(),
+            )
+            .unwrap();
+            r.relations[0].name.clone()
+        })
+        .collect();
+    for (name, sheet) in names.iter().zip(&sheets) {
+        assert!(name.len() <= MAX_RELATION_NAME, "{name}");
+        assert!(name.ends_with(&format!("_{sheet}")), "{name}");
+    }
+    assert_ne!(names[0], names[1]);
 }
 
 /// `sheet` picks another worksheet; one the workbook does not have is

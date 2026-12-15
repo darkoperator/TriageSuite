@@ -225,11 +225,14 @@ cancelled.
 query id for each call (`newQueryId()`); the slot names what the answer fills
 on screen. The grid's slots are per tab: `tab:<id>:page:<offset>`,
 `tab:<id>:counts`, `tab:<id>:hist`, `tab:<id>:hist-brush`, `tab:<id>:export`
-and so on. A dataset tab's id holds its relation's name (`dataset:<relation>`),
-and a loose file's relation is its whole file name made safe, so a slot may
-be up to 1,024 characters (`MAX_SLOT`); a query id, which the window makes
-itself, up to 64 (`MAX_ID`). Both are characters of `A-Z a-z 0-9 _ - : .`,
-and the mock backend checks them as the app does.
+and so on. A dataset tab's id holds its relation's name (`dataset:<relation>`).
+The engine cuts a name it derives from a file to 128 characters
+(`MAX_RELATION_NAME`) and refuses a longer typed one, but a case loaded
+before that cap may hold a loose file's whole file name made safe, so a slot
+may be up to 1,024 characters (`MAX_SLOT`), as may a dataset name keying a
+layout or colour rules in the settings; a query id, which the window makes
+itself, up to 64 (`MAX_ID`). Slots and ids are characters of
+`A-Z a-z 0-9 _ - : .`, and the mock backend checks them as the app does.
 
 **A newer query on a slot supersedes the one there.** The registry
 (`src/queries.rs`) interrupts the older query, which answers `superseded`.

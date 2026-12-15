@@ -553,6 +553,7 @@ remain.
 | Search text, terms | 2,000 characters, 50 terms |
 | `find` value | 1,000 characters |
 | Rows an agent marks or tags per call | 1,000 |
+| Relation name of a loose file | 128 characters: a name derived from the file (and a workbook's sheet) is cut to fit, its `_<n>` included; a `--name` longer than that is refused |
 | Tag | 64 characters of `a-z 0-9 : _ . -` (stored lower-case) |
 | Note | 10,000 characters |
 | Entry title, description, technique ids | `capabilities` gives the limits: `entry_title_chars`, `entry_description_chars`, `entry_techniques` |

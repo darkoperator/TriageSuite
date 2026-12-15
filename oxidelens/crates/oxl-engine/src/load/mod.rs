@@ -13,7 +13,7 @@ mod xlsx;
 
 pub use conversion::{conversion_counts, ConversionCount};
 pub(crate) use conversion::{count_every_source, count_tables, keeps_counts};
-pub use file::{load_file, relation_name_for_file, FileOptions};
+pub use file::{load_file, relation_name_for_file, FileOptions, MAX_RELATION_NAME};
 pub(crate) use run::canonical_path;
 pub use run::{load_run, load_run_with, refuse_agent_load};
 pub(crate) use sessions::backfill_sessions;
