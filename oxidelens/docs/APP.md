@@ -792,8 +792,9 @@ is deleted and the listener closes. A request runs through
   (`oxl-cli/src/cmd/kinds.rs`), exactly as the window's own write does. An
   export takes the gate and emits nothing.
 - **Each answered request** is logged (`agent-activity`) with its actor, so
-  the chip and the panel follow it. A request refused before it ran (a wrong
-  token, a malformed request) is not.
+  the chip and the panel follow it. It is logged before its exit code is
+  sent, so a client that has its answer finds it in the log. A request
+  refused before it ran (a wrong token, a malformed request) is not.
 
 `bridge_status` answers whether the bridge serves, its port, the last agent
 and whether one works now; `activity_list` the log. A second app instance

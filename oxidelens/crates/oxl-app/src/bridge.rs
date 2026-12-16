@@ -464,13 +464,13 @@ impl Shared {
             answer(&mut sender, &command, compact, &version_refusal(&job.req));
             return;
         }
-        let code = answer(
+        answer_logged(
             &mut sender,
             &command,
             compact,
             &EngineError::Refused(CLOSED_WAITING.to_string()),
+            |code| self.record(job.arrived, &job.req, info.as_ref(), code, false),
         );
-        self.record(job.arrived, &job.req, info.as_ref(), code, false);
     }
 
     /// Log a request answered with `exit`, and announce it.
@@ -861,32 +861,39 @@ impl Worker {
         // stopping before it looks at what runs: this request either sees
         // the stop or is stopped by it.
         *lock(&self.shared.running) = Some(control.clone());
-        let code = if self.shared.stopping.load(Ordering::SeqCst) {
-            answer(
+        // The request is logged before its exit code is sent, so a client
+        // that has its answer finds the request in the log.
+        let log = |code: u8| {
+            let wrote = control.wrote.load(Ordering::SeqCst);
+            self.shared
+                .record(arrived, &req, info.as_ref(), code, wrote);
+        };
+        if self.shared.stopping.load(Ordering::SeqCst) {
+            answer_logged(
                 &mut sender,
                 &command,
                 compact,
                 &EngineError::Refused(CLOSED_WAITING.to_string()),
-            )
+                log,
+            );
         } else {
-            self.execute(&req, args, &control, &sender)
-        };
+            self.execute(&req, args, &control, &sender, log);
+        }
         *lock(&self.shared.running) = None;
         *lock(&self.shared.current) = None;
-        let wrote = control.wrote.load(Ordering::SeqCst);
-        self.shared
-            .record(arrived, &req, info.as_ref(), code, wrote);
     }
 
     /// Run the request's command line on the held case, its stdout and
-    /// stderr sent as frames, and end the answer with its exit code.
+    /// stderr sent as frames, then `log` its exit code and end the answer
+    /// with it.
     fn execute(
         &self,
         req: &Request,
         args: Vec<OsString>,
         control: &Arc<Control>,
         sender: &Sender,
-    ) -> u8 {
+        log: impl FnOnce(u8),
+    ) {
         let (seconds, note) = read_limit(&req.env);
         let held = Arc::new(HeldRequest {
             served: self.served.clone(),
@@ -896,7 +903,8 @@ impl Worker {
         let (Ok(out), Ok(err), Ok(mut end)) =
             (sender.try_clone(), sender.try_clone(), sender.try_clone())
         else {
-            return internal_exit();
+            log(internal_exit());
+            return;
         };
         let mut out = BufWriter::new(FrameWriter::new(out, OUT));
         let mut err = BufWriter::new(FrameWriter::new(err, ERR));
@@ -914,9 +922,9 @@ impl Worker {
         let _ = out.flush();
         let _ = err.flush();
         let code = u8::try_from(code).unwrap_or_else(|_| internal_exit());
+        log(code);
         let _ = wire::write_frame(&mut end, EXIT, &[code]);
         let _ = end.flush();
-        code
     }
 }
 
@@ -929,6 +937,17 @@ fn internal_exit() -> u8 {
 /// Answer `e` as the CLI would (its envelope on stdout, then its exit
 /// code), without running anything; the code.
 fn answer(sender: &mut Sender, command: &str, compact: bool, e: &EngineError) -> u8 {
+    answer_logged(sender, command, compact, e, |_| {})
+}
+
+/// `answer`, calling `log` with the exit code before it is sent.
+fn answer_logged(
+    sender: &mut Sender,
+    command: &str,
+    compact: bool,
+    e: &EngineError,
+    log: impl FnOnce(u8),
+) -> u8 {
     let doc = oxl_cli::envelope::err(command, e);
     let text = if compact {
         doc.to_string()
@@ -938,6 +957,7 @@ fn answer(sender: &mut Sender, command: &str, compact: bool, e: &EngineError) ->
     let code = u8::try_from(oxl_cli::envelope::exit_code(e)).unwrap_or_else(|_| internal_exit());
     // A client that went away cannot be told.
     let _ = wire::write_frame(sender, OUT, format!("{text}\n").as_bytes());
+    log(code);
     let _ = wire::write_frame(sender, EXIT, &[code]);
     let _ = sender.flush();
     code

@@ -17,10 +17,19 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub struct Recorder {
     events: Mutex<Vec<(String, Value)>>,
+    /// An event to hold before recording, and for how long: a slow window,
+    /// for a test of what is sent before what.
+    slow: Mutex<Option<(String, Duration)>>,
 }
 
 impl EventSink for Recorder {
     fn emit(&self, event: &str, payload: Value) {
+        let slow = self.slow.lock().unwrap().clone();
+        if let Some((name, pause)) = slow {
+            if name == event {
+                std::thread::sleep(pause);
+            }
+        }
         self.events
             .lock()
             .unwrap()
@@ -45,6 +54,11 @@ impl Recorder {
     /// The names of every event, in order.
     pub fn names(&self) -> Vec<String> {
         self.events().into_iter().map(|(name, _)| name).collect()
+    }
+
+    /// Hold each `event` for `pause` before recording it.
+    pub fn slow(&self, event: &str, pause: Duration) {
+        *self.slow.lock().unwrap() = Some((event.to_string(), pause));
     }
 
     pub fn clear(&self) {
