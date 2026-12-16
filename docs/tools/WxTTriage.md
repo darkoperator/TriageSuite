@@ -18,6 +18,12 @@ leftover from an in-place upgrade, or from `ConnectedDevicesPlatform` activity t
 continued after the Timeline UI itself was removed, but WxTTriage's practical target window is
 Windows 10 1803 through roughly 2004/20H2.
 
+An `ActivitiesCache.db` written before 1803 (seen in Server 2016 and Server 2022 profiles)
+has an older `Activity` and `ActivityOperation` layout without `StartTime`, `EndTime`,
+`ClipboardPayload`, `LastModifiedOnClient`, `OriginalLastModifiedOnClient`, `CreatedInCloud`
+or `PackageIdHash`. WxTTriage reads such a database; the columns it lacks are empty in the
+output.
+
 ## Compatibility
 
 Output is compatible with Eric Zimmerman's WxTCmd (compatible fixtures verified against

@@ -36,6 +36,32 @@ fn clip_or_empty(v: &SqliteValue) -> String {
     }
 }
 
+/// `SELECT <wanted> FROM <table>`, each wanted column that `table` lacks
+/// read as NULL: the Timeline gained StartTime, EndTime, ClipboardPayload
+/// and others in Windows 10 1803, and an older database has none of them.
+fn select_present(db: &Database, table: &str, wanted: &[&str]) -> Result<String, rusqlite::Error> {
+    let have: Vec<String> = db
+        .query(&format!("SELECT name FROM pragma_table_info('{table}')"))?
+        .iter()
+        .filter_map(|r| {
+            r.first()
+                .and_then(SqliteValue::as_text)
+                .map(str::to_ascii_lowercase)
+        })
+        .collect();
+    let list: Vec<String> = wanted
+        .iter()
+        .map(|c| {
+            if have.iter().any(|h| *h == c.to_ascii_lowercase()) {
+                format!("\"{c}\"")
+            } else {
+                format!("NULL AS \"{c}\"")
+            }
+        })
+        .collect();
+    Ok(format!("SELECT {} FROM {table}", list.join(", ")))
+}
+
 fn i64_of(v: &SqliteValue) -> i64 {
     v.as_i64().unwrap_or(0)
 }
@@ -48,11 +74,29 @@ pub fn read_activity(db: &Database) -> Result<Vec<ActivityRecord>, rusqlite::Err
     if !db.table_exists("Activity")? {
         return Ok(Vec::new());
     }
-    let rows = db.query(
-        "SELECT Id, AppId, ActivityType, Payload, ClipboardPayload, StartTime, EndTime, \
-         LastModifiedTime, LastModifiedOnClient, OriginalLastModifiedOnClient, ExpirationTime, \
-         CreatedInCloud, IsLocalOnly, ETag, PackageIdHash, PlatformDeviceId FROM Activity",
+    let sql = select_present(
+        db,
+        "Activity",
+        &[
+            "Id",
+            "AppId",
+            "ActivityType",
+            "Payload",
+            "ClipboardPayload",
+            "StartTime",
+            "EndTime",
+            "LastModifiedTime",
+            "LastModifiedOnClient",
+            "OriginalLastModifiedOnClient",
+            "ExpirationTime",
+            "CreatedInCloud",
+            "IsLocalOnly",
+            "ETag",
+            "PackageIdHash",
+            "PlatformDeviceId",
+        ],
     )?;
+    let rows = db.query(&sql)?;
     let mut out = Vec::with_capacity(rows.len());
     for r in &rows {
         let app_id = text_of(&r[1]);
@@ -96,11 +140,28 @@ pub fn read_activity_operation(
     if !db.table_exists("ActivityOperation")? {
         return Ok(Vec::new());
     }
-    let rows = db.query(
-        "SELECT Id, OperationOrder, OperationType, AppId, ActivityType, LastModifiedTime, \
-         ExpirationTime, Payload, CreatedTime, EndTime, LastModifiedOnClient, \
-         OperationExpirationTime, PlatformDeviceId, StartTime, ClipboardPayload FROM ActivityOperation",
+    let sql = select_present(
+        db,
+        "ActivityOperation",
+        &[
+            "Id",
+            "OperationOrder",
+            "OperationType",
+            "AppId",
+            "ActivityType",
+            "LastModifiedTime",
+            "ExpirationTime",
+            "Payload",
+            "CreatedTime",
+            "EndTime",
+            "LastModifiedOnClient",
+            "OperationExpirationTime",
+            "PlatformDeviceId",
+            "StartTime",
+            "ClipboardPayload",
+        ],
     )?;
+    let rows = db.query(&sql)?;
     let mut out = Vec::with_capacity(rows.len());
     for r in &rows {
         let app_id = text_of(&r[3]);
@@ -242,6 +303,77 @@ mod tests {
         assert_eq!(r.etag, 42);
         assert_eq!(r.device_platform, "Windows");
         assert_eq!(r.clipboard_payload, "");
+    }
+
+    /// The Timeline as Windows 10 wrote it before 1803 (seen on Server
+    /// 2016 and 2022 profiles): no StartTime, EndTime, ClipboardPayload,
+    /// LastModifiedOnClient, OriginalLastModifiedOnClient, CreatedInCloud or
+    /// PackageIdHash.
+    fn build_old_timeline(path: &Path) {
+        let c = Connection::open(path).unwrap();
+        c.execute_batch(
+            "CREATE TABLE Activity(
+                Id BLOB, AppId TEXT, ActivityType INTEGER, ParentActivityId BLOB, Tag TEXT,
+                [Group] TEXT, MatchId TEXT, LastModifiedTime INTEGER, ExpirationTime INTEGER,
+                Payload BLOB, Priority INTEGER, OriginatingDevice TEXT, IsLocalOnly INTEGER,
+                PlatformDeviceId TEXT, ETag INTEGER);
+             CREATE TABLE ActivityOperation(
+                OperationOrder INTEGER, Id BLOB, OperationType INTEGER, AppId TEXT,
+                ActivityType INTEGER, ParentActivityId BLOB, Tag TEXT, [Group] TEXT,
+                MatchId TEXT, LastModifiedTime INTEGER, ExpirationTime INTEGER, Payload BLOB,
+                Priority INTEGER, OriginatingDevice TEXT, CreatedTime INTEGER,
+                Attachments TEXT, PlatformDeviceId TEXT, ETag INTEGER);",
+        )
+        .unwrap();
+        let guid = [0x10u8; 16];
+        let app = r#"[{"Application":"C:\\app\\old.exe","Platform":"windows_win32"}]"#;
+        let payload = r#"{"displayText":"Old","devicePlatform":"Windows","userTimezone":"UTC"}"#;
+        c.execute(
+            "INSERT INTO Activity (Id, AppId, ActivityType, LastModifiedTime, ExpirationTime, \
+             Payload, IsLocalOnly, PlatformDeviceId, ETag) \
+             VALUES (?1, ?2, 5, 1681999300, 1690000000, ?3, 0, 'devid', 7)",
+            rusqlite::params![guid.to_vec(), app, payload.as_bytes().to_vec()],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO ActivityOperation (OperationOrder, Id, OperationType, AppId, \
+             ActivityType, LastModifiedTime, ExpirationTime, Payload, CreatedTime, \
+             PlatformDeviceId) VALUES (3, ?1, 1, ?2, 5, 1681999300, 1690000000, ?3, \
+             1681999200, 'devid')",
+            rusqlite::params![guid.to_vec(), app, payload.as_bytes().to_vec()],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn an_old_timeline_without_the_newer_columns_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("ActivitiesCache.db");
+        build_old_timeline(&p);
+        let db = Database::open(&p).unwrap();
+
+        let recs = read_activity(&db).unwrap();
+        assert_eq!(recs.len(), 1);
+        let r = &recs[0];
+        assert_eq!(r.activity_type, "ExecuteOpen");
+        assert_eq!(r.executable, "C:\\app\\old.exe");
+        assert_eq!(r.display_text, "Old");
+        assert_eq!(r.etag, 7);
+        assert_eq!(r.platform_device_id, "devid");
+        assert_eq!(r.last_modified_time, epoch_ts(1_681_999_300));
+        // What the old layout lacks is empty.
+        assert_eq!(r.start_time, epoch_ts(0));
+        assert_eq!(r.end_time, epoch_ts(0));
+        assert_eq!(r.duration, "");
+        assert_eq!(r.clipboard_payload, "");
+        assert_eq!(r.package_id_hash, "");
+
+        let ops = read_activity_operation(&db).unwrap();
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0].operation_order, 3);
+        assert_eq!(ops[0].created_time, epoch_ts(1_681_999_200));
+        assert_eq!(ops[0].start_time, epoch_ts(0));
+        assert_eq!(ops[0].clipboard_payload, "");
     }
 
     #[test]
