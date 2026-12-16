@@ -400,6 +400,7 @@ mod individual_tests {
             keywords: String::new(),
             extra_data_offset: 0,
             payload: String::new(),
+            rendering_info: String::new(),
         }
     }
 

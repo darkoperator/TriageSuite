@@ -7,7 +7,7 @@ use roxmltree::Document;
 use time::OffsetDateTime;
 
 use crate::error::{EvtxTriageError, Result};
-use crate::maps::{normalize_binxml_value, resolve_entry, MapIndex};
+use crate::maps::{normalize_binxml_value, MapIndex};
 use crate::record::EventRecord;
 
 // ---------------------------------------------------------------------------
@@ -160,52 +160,100 @@ fn extract_event_data_raw(doc: &Document<'_>) -> Vec<String> {
 }
 
 // ---------------------------------------------------------------------------
-// Level name helper
+// Level, Keywords and RenderingInfo, as EvtxECmd names them
 // ---------------------------------------------------------------------------
 
-fn level_name(level: u8) -> &'static str {
+/// `System/Level` as EvtxECmd names it (EventRecord.cs `LevelName`); any
+/// other value is kept as it is.
+fn level_name(level: &str) -> String {
     match level {
-        0 => "LogAlways",
-        1 => "Critical",
-        2 => "Error",
-        3 => "Warning",
-        4 => "Information",
-        5 => "Verbose",
-        _ => "Unknown",
+        "0" => "LogAlways",
+        "1" => "Critical",
+        "2" => "Error",
+        "3" => "Warning",
+        "4" => "Info",
+        "5" => "Verbose",
+        "8" => "Success",
+        "16" => "Failure",
+        other => other,
     }
+    .to_string()
 }
 
-// ---------------------------------------------------------------------------
-// Keywords
-// ---------------------------------------------------------------------------
+/// `System/Keywords` as EvtxECmd names it (EventRecord.cs `KeywordsName`):
+/// exact matches on the whole value, which EvtxECmd writes as `0x` and
+/// upper-case hex; any other value is kept as it is.
+fn keywords_name(keywords: &str) -> String {
+    match keywords {
+        "0x8010000000000000" => "Audit failure",
+        "0x8020000000000000" => "Audit success",
+        "0x8000000000000010" => "Time",
+        "0x8000000000000080" => "State",
+        "0x8000000000000040" => "Reboot",
+        "0x8000000000000018" => "Installation",
+        "0x8000000000000014" => "Download",
+        "0x8080000000000000" => "Audit success, classic",
+        "0x8000000000000000" => "Classic",
+        other => other,
+    }
+    .to_string()
+}
 
-/// Translate a `System/Keywords` value into EvtxECmd's friendly text. Only the
-/// standard reserved audit keywords are named; any other value (provider-defined
-/// keywords need the provider manifest, which we don't carry) is returned as the
-/// original hex string.
-fn keywords_friendly(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
+/// The `RenderingInfo` column (EventRecord.cs `RenderingInfoJson`): the
+/// element's names and message as JSON, in `RenderingInfoData`'s declaration
+/// order with absent ones left out (ServiceStack's `ToJson`); `Keywords` is
+/// its `Keyword` children joined with `,`, or its own text when it has none.
+/// Empty when the event has no `RenderingInfo`.
+fn rendering_info(doc: &Document<'_>) -> String {
+    let Some(info) = doc
+        .root_element()
+        .children()
+        .find(|n| n.is_element() && n.tag_name().name() == "RenderingInfo")
+    else {
         return String::new();
-    }
-    let hex = trimmed.trim_start_matches("0x").trim_start_matches("0X");
-    let Ok(bits) = u64::from_str_radix(hex, 16) else {
-        return trimmed.to_string();
     };
-    const AUDIT_SUCCESS: u64 = 0x0020_0000_0000_0000;
-    const AUDIT_FAILURE: u64 = 0x0010_0000_0000_0000;
-    let mut names = Vec::new();
-    if bits & AUDIT_SUCCESS != 0 {
-        names.push("Audit success");
+    let text = |n: roxmltree::Node<'_, '_>| -> String {
+        n.descendants()
+            .filter(|d| d.is_text())
+            .filter_map(|d| d.text())
+            .collect()
+    };
+    let mut fields: [(&str, Option<String>); 7] = [
+        ("Level", None),
+        ("Opcode", None),
+        ("Task", None),
+        ("Channel", None),
+        ("Provider", None),
+        ("Keywords", None),
+        ("Message", None),
+    ];
+    for child in info.children().filter(|n| n.is_element()) {
+        let name = child.tag_name().name();
+        let value = if name == "Keywords" {
+            let keywords: Vec<String> = child
+                .children()
+                .filter(|k| k.is_element() && k.tag_name().name() == "Keyword")
+                .map(text)
+                .collect();
+            if keywords.is_empty() && !text(child).is_empty() {
+                text(child)
+            } else {
+                keywords.join(",")
+            }
+        } else {
+            text(child)
+        };
+        if let Some(slot) = fields.iter_mut().find(|(n, _)| *n == name) {
+            slot.1 = Some(value);
+        }
     }
-    if bits & AUDIT_FAILURE != 0 {
-        names.push("Audit failure");
+    let mut object = serde_json::Map::new();
+    for (name, value) in fields {
+        if let Some(value) = value {
+            object.insert(name.to_string(), serde_json::Value::String(value));
+        }
     }
-    if names.is_empty() {
-        trimmed.to_string()
-    } else {
-        names.join(", ")
-    }
+    serde_json::Value::Object(object).to_string()
 }
 
 // ---------------------------------------------------------------------------
@@ -371,20 +419,18 @@ fn process_record(
     }
 
     let provider = xml_attr(&doc, &["System", "Provider"], "Name").to_owned();
-    let level = level_name(
-        xml_text(&doc, &["System", "Level"])
-            .trim()
-            .parse::<u8>()
-            .unwrap_or(0),
-    )
-    .to_owned();
+    let level = level_name(xml_text(&doc, &["System", "Level"]).trim());
     let computer = xml_text(&doc, &["System", "Computer"]).to_owned();
     let process_id = xml_attr(&doc, &["System", "Execution"], "ProcessID").to_owned();
     let thread_id = xml_attr(&doc, &["System", "Execution"], "ThreadID").to_owned();
     // The record's own security principal (a SID). EvtxECmd puts this in UserId,
     // distinct from the map-derived UserName.
     let user_id = xml_attr(&doc, &["System", "Security"], "UserID").to_owned();
-    let keywords = keywords_friendly(xml_text(&doc, &["System", "Keywords"]));
+    let keywords = keywords_name(&normalize_binxml_value(xml_text(
+        &doc,
+        &["System", "Keywords"],
+    )));
+    let rendering_info = rendering_info(&doc);
     let payload = build_payload(&doc);
 
     // Maps: resolve each entry's template, assign to its named output column.
@@ -394,23 +440,14 @@ fn process_record(
     let mut executable_info = String::new();
     let mut payload_slots: [String; 6] = Default::default();
 
-    if let Some(map) = maps.lookup(&channel, event_id) {
-        map_description = map.description.clone();
-        for entry in &map.entries {
-            let resolved = resolve_entry(entry, xml);
-            match entry.property.as_str() {
-                "UserName" => user_name = resolved,
-                "RemoteHost" => remote_host = resolved,
-                "ExecutableInfo" => executable_info = resolved,
-                "MapDescription" => map_description = resolved,
-                "PayloadData1" => payload_slots[0] = resolved,
-                "PayloadData2" => payload_slots[1] = resolved,
-                "PayloadData3" => payload_slots[2] = resolved,
-                "PayloadData4" => payload_slots[3] = resolved,
-                "PayloadData5" => payload_slots[4] = resolved,
-                "PayloadData6" => payload_slots[5] = resolved,
-                _ => {}
-            }
+    if let Some(map) = maps.lookup(event_id, &channel, &provider) {
+        let mapped = map.apply(&doc);
+        map_description = mapped.description;
+        user_name = mapped.user_name.unwrap_or_default();
+        remote_host = mapped.remote_host.unwrap_or_default();
+        executable_info = mapped.executable_info.unwrap_or_default();
+        for (slot, value) in payload_slots.iter_mut().zip(mapped.payload) {
+            *slot = value.unwrap_or_default();
         }
     } else {
         let raw = extract_event_data_raw(&doc);
@@ -450,6 +487,7 @@ fn process_record(
         keywords,
         extra_data_offset: 0,
         payload,
+        rendering_info,
     });
 }
 
@@ -473,6 +511,74 @@ mod tests {
 
     fn empty_maps() -> MapIndex {
         MapIndex::load(std::path::Path::new("/nonexistent"))
+    }
+
+    /// EventRecord.cs `LevelName` (EricZimmerman/evtx master d1364c1e59),
+    /// transcribed case by case; anything else is the text itself.
+    #[test]
+    fn level_names_are_evtxecmds() {
+        let table = [
+            ("0", "LogAlways"),
+            ("1", "Critical"),
+            ("2", "Error"),
+            ("3", "Warning"),
+            ("4", "Info"),
+            ("5", "Verbose"),
+            ("8", "Success"),
+            ("16", "Failure"),
+            ("6", "6"),
+            ("", ""),
+            ("x", "x"),
+        ];
+        for (level, name) in table {
+            assert_eq!(level_name(level), name, "level {level:?}");
+        }
+    }
+
+    /// EventRecord.cs `KeywordsName`, transcribed case by case; anything
+    /// else is the text itself.
+    #[test]
+    fn keyword_names_are_evtxecmds() {
+        let table = [
+            ("0x8010000000000000", "Audit failure"),
+            ("0x8020000000000000", "Audit success"),
+            ("0x8000000000000010", "Time"),
+            ("0x8000000000000080", "State"),
+            ("0x8000000000000040", "Reboot"),
+            ("0x8000000000000018", "Installation"),
+            ("0x8000000000000014", "Download"),
+            ("0x8080000000000000", "Audit success, classic"),
+            ("0x8000000000000000", "Classic"),
+            ("0x4000000000000000", "0x4000000000000000"),
+            ("", ""),
+        ];
+        for (kw, name) in table {
+            assert_eq!(keywords_name(kw), name, "keywords {kw:?}");
+        }
+    }
+
+    /// EventRecord.cs `RenderingInfoJson`: the names and message in
+    /// declaration order (Level, Opcode, Task, Channel, Provider, Keywords,
+    /// Message), absent ones left out (ServiceStack's ToJson), Keyword
+    /// elements joined with ","; no RenderingInfo element is empty.
+    #[test]
+    fn rendering_info_is_evtxecmds_json() {
+        let with = r#"<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System/>
+<RenderingInfo Culture="en-US"><Message>An account was logged on.</Message><Level>Information</Level>
+<Task>Logon</Task><Opcode>Info</Opcode><Channel>Security</Channel>
+<Provider>Microsoft Windows security auditing.</Provider>
+<Keywords><Keyword>Audit Success</Keyword><Keyword>Classic</Keyword></Keywords></RenderingInfo></Event>"#;
+        let doc = Document::parse(with).unwrap();
+        assert_eq!(
+            rendering_info(&doc),
+            r#"{"Level":"Information","Opcode":"Info","Task":"Logon","Channel":"Security","Provider":"Microsoft Windows security auditing.","Keywords":"Audit Success,Classic","Message":"An account was logged on."}"#
+        );
+        let partial =
+            r#"<Event><RenderingInfo><Keywords>Classic</Keywords></RenderingInfo></Event>"#;
+        let doc = Document::parse(partial).unwrap();
+        assert_eq!(rendering_info(&doc), r#"{"Keywords":"Classic"}"#);
+        let none = r#"<Event><System/><EventData/></Event>"#;
+        assert_eq!(rendering_info(&Document::parse(none).unwrap()), "");
     }
 
     // vendored from EVTXTriage: the standalone project's `crate::collection`
@@ -573,22 +679,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn level_zero_is_log_always() {
-        assert_eq!(level_name(0), "LogAlways");
-    }
-
-    #[test]
-    fn keywords_audit_success_is_named() {
-        assert_eq!(keywords_friendly("0x8020000000000000"), "Audit success");
-        assert_eq!(keywords_friendly("0x8010000000000000"), "Audit failure");
-        // Unknown provider keywords fall back to the raw hex.
-        assert_eq!(
-            keywords_friendly("0x0000000000000080"),
-            "0x0000000000000080"
-        );
-    }
-
     const SECURITY_4624_XML: &str = r#"<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
   <System>
     <Provider Name="Microsoft-Windows-Security-Auditing"/>
@@ -614,7 +704,9 @@ mod tests {
 </Event>"#;
 
     const SECURITY_4624_MAP: &str = r#"
+Author: test
 Channel: Security
+Provider: Microsoft-Windows-Security-Auditing
 EventId: 4624
 Description: Successful logon
 Maps:
@@ -668,7 +760,8 @@ Maps:
         assert_eq!(r.user_id, ""); // Security@UserID absent -> empty, not a fallback
         assert_eq!(r.user_name, "HOST01$"); // map-derived, lives in its own column
         assert_eq!(r.remote_host, "fe80::1");
-        assert_eq!(r.executable_info, "-");
+        // An entry with no values fills nothing (ApplyMap's NOMATCH).
+        assert_eq!(r.executable_info, "");
         assert_eq!(r.payload_data1, "Target: EXAMPLE.TEST\\HOST01$");
         assert_eq!(r.keywords, "Audit success");
         assert_eq!(r.hidden_record, "False");

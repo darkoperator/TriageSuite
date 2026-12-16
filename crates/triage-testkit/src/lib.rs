@@ -10,6 +10,7 @@
 //! harness fails on any undocumented divergence.
 
 pub mod boundary;
+pub mod captures;
 
 use std::collections::BTreeMap;
 use std::path::Path;

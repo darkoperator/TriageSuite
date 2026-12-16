@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 /// One output row. Field order is the column order, and `#[serde(rename)]`
 /// supplies the header names — both chosen to match EvtxECmd's CSV exactly
-/// (27 columns, same order). JSON output uses the same renamed keys.
+/// (28 columns, same order). JSON output uses the same renamed keys.
 #[derive(Debug, Clone, Serialize)]
 pub struct EventRecord {
     #[serde(rename = "RecordNumber")]
@@ -60,6 +60,8 @@ pub struct EventRecord {
     pub extra_data_offset: i64,
     #[serde(rename = "Payload")]
     pub payload: String,
+    #[serde(rename = "RenderingInfo")]
+    pub rendering_info: String,
 }
 
 #[cfg(test)]
@@ -95,10 +97,12 @@ mod tests {
             keywords: "Audit success".into(),
             extra_data_offset: 0,
             payload: r#"{"EventData":{"Data":[]}}"#.into(),
+            rendering_info: String::new(),
         }
     }
 
-    /// The CSV header must match EvtxECmd's 27 columns in this exact order.
+    /// The CSV header must match EvtxECmd 2026.10's 28 columns in this exact
+    /// order.
     #[test]
     fn csv_header_matches_evtxecmd_order() {
         let mut buf = Vec::new();
@@ -111,7 +115,7 @@ mod tests {
         let header = csv.lines().next().unwrap();
         assert_eq!(
             header,
-            "RecordNumber,EventRecordId,TimeCreated,EventId,Level,Provider,Channel,ProcessId,ThreadId,Computer,ChunkNumber,UserId,MapDescription,UserName,RemoteHost,PayloadData1,PayloadData2,PayloadData3,PayloadData4,PayloadData5,PayloadData6,ExecutableInfo,HiddenRecord,SourceFile,Keywords,ExtraDataOffset,Payload"
+            "RecordNumber,EventRecordId,TimeCreated,EventId,Level,Provider,Channel,ProcessId,ThreadId,Computer,ChunkNumber,UserId,MapDescription,UserName,RemoteHost,PayloadData1,PayloadData2,PayloadData3,PayloadData4,PayloadData5,PayloadData6,ExecutableInfo,HiddenRecord,SourceFile,Keywords,ExtraDataOffset,Payload,RenderingInfo"
         );
     }
 

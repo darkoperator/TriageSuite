@@ -1,6 +1,6 @@
 # EvtxTriage
 
-EvtxTriage parses Windows Event Log (`.evtx`) files, streaming each record out of the file chunk-by-chunk rather than buffering the whole log in memory (`triage_evtx::visit_evtx_file` iterates the parser's chunks and hands each parsed record to a callback as it is produced). Each record is enriched using a bundled corpus of per-`(Channel, EventId)` "maps" — YAML definitions that pull specific fields out of an event's XML body via a small XPath-like selector and assemble them into human-readable columns (a logon event's target user and source IP, for example, rather than a raw `EventData` blob). The underlying streaming parser and maps engine live in the `triage-evtx` crate; the `evtx-triage` crate wraps it with the CLI, the embedded maps corpus, and TriageSuite's shared orchestrator/output plumbing.
+EvtxTriage parses Windows Event Log (`.evtx`) files, streaming each record out of the file chunk-by-chunk rather than buffering the whole log in memory (`triage_evtx::visit_evtx_file` iterates the parser's chunks and hands each parsed record to a callback as it is produced). Each record is enriched using a bundled corpus of EvtxECmd "maps", one per event id, channel and provider: YAML definitions that pull specific fields out of an event's XML body by XPath and assemble them into human-readable columns (a logon event's target user and source IP, for example, rather than a raw `EventData` blob). The underlying streaming parser and maps engine live in the `triage-evtx` crate; the `evtx-triage` crate wraps it with the CLI, the embedded maps corpus, and TriageSuite's shared orchestrator/output plumbing.
 
 ## Target Windows versions
 
@@ -10,7 +10,7 @@ The modern `.evtx` binary XML format was introduced in Windows Vista / Windows S
 
 Output is compatible with Eric Zimmerman's EvtxECmd: the `EventRecord` struct's field order and `#[serde(rename)]` header names are chosen to match EvtxECmd's 27-column CSV exactly, and this is enforced by a unit test (`csv_header_matches_evtxecmd_order`) plus an integration test (`compat_evtxecmd.rs`) that diffs EvtxTriage's CSV against real EvtxECmd CSV fixtures. Value-level details are matched too — e.g. hex integers are uppercased and GUIDs lowercased in `PayloadData*`/`Payload` fields (`normalize_binxml_value`) to mirror EvtxECmd's casing convention, since the underlying `evtx` crate emits the opposite casing for both.
 
-The bundled maps corpus uses EvtxECmd's own compatible maps format: each `.map` file is a YAML document with `Channel`, `EventId`, `Description`, and a `Maps:` list of `{Property, PropertyValue, Values}` entries, the same shape used by EricZimmerman/evtx's `Maps/` directory. `--sync` downloads maps directly from that upstream repository's file tree, so the bundled maps are the current stock EvtxECmd corpus.
+The bundled maps corpus uses EvtxECmd's own compatible maps format: each `.map` file is a YAML document with `Author`, `Description`, `EventId`, `Channel`, `Provider`, a `Maps:` list of `{Property, PropertyValue, Values}` entries (each value a `Name`, an XPath `Value`, and an optional `Refine` regex), and optional `Lookups`, the same shape used by EricZimmerman/evtx's `Maps/` directory. `--sync` downloads maps directly from that upstream repository's file tree, so the bundled maps are the current stock EvtxECmd corpus.
 
 ## Flags
 
@@ -32,10 +32,13 @@ At least one of `--csv`/`--json` and one of `--directory`/`--file` is required (
 
 ## Maps
 
-The maps system is the mechanism that turns a raw event's `EventData`/`UserData` XML into EvtxECmd-style readable columns. For each parsed record, `MapIndex::lookup(channel, event_id)` looks for a map keyed by that exact `(Channel, EventId)` pair:
+The maps system is the mechanism that turns a raw event's `EventData`/`UserData` XML into EvtxECmd-style readable columns. It follows EvtxECmd's own rules (EricZimmerman/evtx `EventLog.LoadMaps`, `EventLogMap.cs` and `EventRecord.ApplyMap`):
 
-- **If a map matches**: its `Description` becomes `MapDescription` (unless a map entry overrides it), and each `MapEntry` resolves an XPath-like `Values` selector against the event XML, substitutes the extracted value(s) into the entry's `%placeholder%` template (`PropertyValue`), and assigns the result to a named output column — `UserName`, `RemoteHost`, `ExecutableInfo`, `MapDescription`, or `PayloadData1`–`PayloadData6`.
+- **Loading.** Maps load in file-name order. A map needs `Author`, `Description`, `EventId`, `Channel` and `Provider`; each entry's `Property` must be `UserName`, `RemoteHost`, `ExecutableInfo` or `PayloadData1`–`PayloadData6` (compared without regard to case) with a `PropertyValue`; a map that fails any of these, or whose paths fall outside the XPath subset below, is skipped with a warning. Maps are keyed by event id, channel and provider (channel and provider compared without regard to case); a second map for a key already taken is skipped with a warning, so two providers that share an event id on one channel each keep their own map.
+- **If a map matches** the record's event id, channel and provider: its `Description` becomes `MapDescription`, and each entry fills its column. Each value is the string value of the first node its path selects (an element's text, or an attribute's value), or empty when it selects nothing. A `Refine` regex (case-insensitive, lookarounds allowed) replaces the value with all of its matches joined with ` | `, or leaves it when nothing matches or the pattern does not compile. A `Lookups` table of the value's name (compared without regard to case) then replaces it with its entry, or with `Default (value)` when it has none. Each `%Name%` in the template is replaced with its value. An entry with no `Values` fills nothing.
 - **If no map matches**: EvtxTriage falls back to dumping the raw `EventData/Data` elements (name-prefixed when a `Name` attribute is present) directly into `PayloadData1`–`PayloadData6`, up to six values.
+
+The XPath subset is what the bundled maps use: absolute child steps, each with an optional `[@Name="value"]` (or single-quoted) or `[n]` predicate, optionally ending in `/@attribute`.
 
 The bundled corpus lives at `resources/evtx-maps/` in the workspace root (468 `.map` files at the time of writing) and is embedded into the `EvtxTriage` binary at compile time via `include_dir!` (`crates/evtx-triage/src/maps_embed.rs`). `--maps <DIR>` overrides this with an on-disk directory loaded at runtime instead (`MapIndex::load`).
 
@@ -79,7 +82,7 @@ Hayabusa/Takajo stage) honors a run-wide time range; see "Time-range filtering" 
 
 ## Output fields
 
-The base `EventRecord` struct (`crates/triage-evtx/src/record.rs`) has 27 fields, in this exact order (also the CSV column order, verified by a unit test against EvtxECmd's header):
+The base `EventRecord` struct (`crates/triage-evtx/src/record.rs`) has 28 fields, in this exact order (also the CSV column order, verified by a unit test against EvtxECmd 2026.10's header):
 
 | # | Column | Notes |
 |---|---|---|
@@ -87,7 +90,7 @@ The base `EventRecord` struct (`crates/triage-evtx/src/record.rs`) has 27 fields
 | 2 | `EventRecordId` | The event's record ID within the log. |
 | 3 | `TimeCreated` | ISO 8601 UTC, `yyyy-MM-ddTHH:mm:ss.fffffffZ`. Recovers full 100ns FILETIME precision from the record's binary header timestamp when it denotes the same instant as the XML `SystemTime`; otherwise falls back to the (microsecond-precision) XML `SystemTime`. |
 | 4 | `EventId` | |
-| 5 | `Level` | Friendly name: `LogAlways`, `Critical`, `Error`, `Warning`, `Information`, `Verbose`, or `Unknown`. |
+| 5 | `Level` | EvtxECmd's names: `0` `LogAlways`, `1` `Critical`, `2` `Error`, `3` `Warning`, `4` `Info`, `5` `Verbose`, `8` `Success`, `16` `Failure`; any other value as it is. |
 | 6 | `Provider` | `System/Provider@Name`. |
 | 7 | `Channel` | |
 | 8 | `ProcessId` | `System/Execution@ProcessID`. |
@@ -95,7 +98,7 @@ The base `EventRecord` struct (`crates/triage-evtx/src/record.rs`) has 27 fields
 | 10 | `Computer` | |
 | 11 | `ChunkNumber` | 0-based index of the `.evtx` chunk the record lives in. |
 | 12 | `UserId` | `System/Security@UserID` (the record's own security principal SID) — distinct from map-derived `UserName`. |
-| 13 | `MapDescription` | From the matching map's `Description`, or a map entry with `Property: MapDescription`. |
+| 13 | `MapDescription` | The matching map's `Description`. |
 | 14 | `UserName` | Map-derived. |
 | 15 | `RemoteHost` | Map-derived. |
 | 16 | `PayloadData1` | Map-derived, or raw `EventData` fallback when no map matches. |
@@ -107,9 +110,10 @@ The base `EventRecord` struct (`crates/triage-evtx/src/record.rs`) has 27 fields
 | 22 | `ExecutableInfo` | Map-derived. |
 | 23 | `HiddenRecord` | Always `"False"` — EvtxTriage only parses live records, never slack/recovered ones. |
 | 24 | `SourceFile` | Path to the source `.evtx`. |
-| 25 | `Keywords` | Friendly name for the standard audit keywords (`Audit success`, `Audit failure`), else the raw hex keyword value. |
+| 25 | `Keywords` | EvtxECmd's names for whole keyword values: `0x8010000000000000` `Audit failure`, `0x8020000000000000` `Audit success`, `0x8000000000000010` `Time`, `0x8000000000000080` `State`, `0x8000000000000040` `Reboot`, `0x8000000000000018` `Installation`, `0x8000000000000014` `Download`, `0x8080000000000000` `Audit success, classic`, `0x8000000000000000` `Classic`; any other value as upper-case hex. |
 | 26 | `ExtraDataOffset` | Always `0` in the current implementation. |
 | 27 | `Payload` | The full `EventData`/`UserData` rendered as JSON, e.g. `{"EventData":{"Data":[{"@Name":"X","#text":"Y"}]}}`, with the same hex-uppercase/GUID-lowercase normalization applied to values. |
+| 28 | `RenderingInfo` | For an event that carries a `RenderingInfo` element (forwarded events), its names and message as JSON in this order, absent ones left out: `Level`, `Opcode`, `Task`, `Channel`, `Provider`, `Keywords` (the `Keyword` elements joined with `,`), `Message`. Empty otherwise. |
 
 Map-derived extra fields are not a separate side payload — they are written directly into the base record's own named columns (`MapDescription`, `UserName`, `RemoteHost`, `ExecutableInfo`, `PayloadData1`–`PayloadData6`). There is no separate `ExtraDataMapped`-style column; the full raw event body is always available in the `Payload` JSON column regardless of whether a map matched.
 

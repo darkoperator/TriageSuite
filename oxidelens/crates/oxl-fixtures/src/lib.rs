@@ -411,7 +411,7 @@ fn write_manifest_hosts(root: &Path, run_id: &str, hosts: Vec<serde_json::Value>
 
 /// The header EvtxTriage writes for `events`: `EventRecord`'s fields in
 /// order, as `triage-evtx/src/record.rs` renames them.
-pub const EVTX_REAL_HEADER: &str = "RecordNumber,EventRecordId,TimeCreated,EventId,Level,Provider,Channel,ProcessId,ThreadId,Computer,ChunkNumber,UserId,MapDescription,UserName,RemoteHost,PayloadData1,PayloadData2,PayloadData3,PayloadData4,PayloadData5,PayloadData6,ExecutableInfo,HiddenRecord,SourceFile,Keywords,ExtraDataOffset,Payload";
+pub const EVTX_REAL_HEADER: &str = "RecordNumber,EventRecordId,TimeCreated,EventId,Level,Provider,Channel,ProcessId,ThreadId,Computer,ChunkNumber,UserId,MapDescription,UserName,RemoteHost,PayloadData1,PayloadData2,PayloadData3,PayloadData4,PayloadData5,PayloadData6,ExecutableInfo,HiddenRecord,SourceFile,Keywords,ExtraDataOffset,Payload,RenderingInfo";
 
 /// The header MFTriage writes for `mft`: `MftRecord`'s fields in order, as
 /// `triage-mft/src/mft.rs` names them (PascalCase, `SI<FN`, `uSecZeros`).
@@ -449,7 +449,7 @@ pub fn real_headers_run(dir: &Path) -> PathBuf {
                     path: &evtx,
                     header: EVTX_REAL_HEADER,
                     rows: &[
-                        r#"7351,7351,2026-01-05T02:13:58.2040000Z,4625,Information,Microsoft-Windows-Security-Auditing,Security,684,1220,WS01.acme.local,3,,Failed logon,Administrator,203.0.113.7,LogonType 10,,,,,,,,C:\Windows\System32\winevt\Logs\Security.evtx,Audit Failure,0,"{""EventData"":{""TargetUserName"":""Administrator""}}""#,
+                        r#"7351,7351,2026-01-05T02:13:58.2040000Z,4625,Information,Microsoft-Windows-Security-Auditing,Security,684,1220,WS01.acme.local,3,,Failed logon,Administrator,203.0.113.7,LogonType 10,,,,,,,,C:\Windows\System32\winevt\Logs\Security.evtx,Audit Failure,0,"{""EventData"":{""TargetUserName"":""Administrator""}}","#,
                     ],
                 }],
             },
