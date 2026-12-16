@@ -830,18 +830,19 @@ pub(crate) fn build_tree_from_binxml_bytes_direct<'a>(
 ) -> Result<(IrTree<'a>, u32)> {
     let mut arena =
         IrArena::with_capacity_in(estimate_node_capacity(bytes.len() as u32), &chunk.arena);
-    let (root, read) = build_tree_from_binxml_bytes_direct_with_mode_read(BuildTreeFromBinXmlBytesDirectArgs {
-        bytes,
-        data: chunk.data,
-        chunk: Some(chunk),
-        cache,
-        ansi_codec: chunk.settings.get_ansi_codec(),
-        bump: &chunk.arena,
-        arena: &mut arena,
-        mode: BuildMode::Record,
-        has_dep_id: false,
-        name_encoding: BinXmlNameEncoding::Offset,
-    })?;
+    let (root, read) =
+        build_tree_from_binxml_bytes_direct_with_mode_read(BuildTreeFromBinXmlBytesDirectArgs {
+            bytes,
+            data: chunk.data,
+            chunk: Some(chunk),
+            cache,
+            ansi_codec: chunk.settings.get_ansi_codec(),
+            bump: &chunk.arena,
+            arena: &mut arena,
+            mode: BuildMode::Record,
+            has_dep_id: false,
+            name_encoding: BinXmlNameEncoding::Offset,
+        })?;
     Ok((IrTree::new(arena, root), read))
 }
 

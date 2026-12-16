@@ -27,6 +27,9 @@ EvtxECmd does:
   looks for a record hidden in a record's slack right after its tokens end,
   and reads it from there.
 
+The source is also run through `cargo fmt`, because the gate's
+`cargo fmt --all --check` covers path dependencies; that changes layout only.
+
 To update: copy the new release's `src/` over this one, drop `src/bin` and
 `src/benches`, rebuild `Cargo.toml` without the `[[bin]]`, `[[test]]` and
-`[[bench]]` entries, and re-apply the change above.
+`[[bench]]` entries, re-apply the changes above, and run `cargo fmt` in this directory.

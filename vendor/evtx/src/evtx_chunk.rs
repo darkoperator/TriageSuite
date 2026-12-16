@@ -387,7 +387,10 @@ impl<'a> IterChunkRecords<'a> {
     /// bytes into the chunk, read with this iterator's template cache,
     /// without moving the iterator. For a record hidden in another record's
     /// slack.
-    pub fn record_at(&mut self, record_start: u64) -> std::result::Result<EvtxRecord<'a>, EvtxError> {
+    pub fn record_at(
+        &mut self,
+        record_start: u64,
+    ) -> std::result::Result<EvtxRecord<'a>, EvtxError> {
         let start = usize::try_from(record_start).unwrap_or(usize::MAX);
         let record_header = EvtxRecordHeader::from_bytes_at(self.chunk.data, start)
             .map_err(EvtxError::DeserializationError)?;
