@@ -52,6 +52,14 @@ pub(crate) fn source_schema(source_id: i64) -> String {
 /// on a real run, a 3.75 M-row USN journal with no repeated row spent
 /// 14 s of 30 in that window, against 1 s for finding and numbering the
 /// repeats afterwards.
+///
+/// The ids are one block taken from `ox.row_seq` after the copy, given in
+/// the order the rows were stored, which DuckDB keeps as the order read
+/// (`preserve_insertion_order`). Taking them in the copy itself and sorting
+/// by them, as the engine once did, put them in the order the threads
+/// asked for them, not the order read, and the sort of every row ran a
+/// seven-host EvtxTriage dataset (7.6 M rows, 7.3 GB) out of the case's
+/// 8 GiB.
 pub(crate) fn materialize(
     conn: &Connection,
     source_id: i64,
@@ -89,12 +97,16 @@ pub(crate) fn materialize(
         "CREATE SCHEMA IF NOT EXISTS {schema};
          CREATE TABLE {target} AS
          SELECT *,
-                nextval('ox.row_seq') AS _ox_row,
+                CAST(NULL AS BIGINT) AS _ox_row,
                 {hash} AS _ox_hash,
                 CAST(1 AS BIGINT) AS _ox_occ
-         FROM {staged}
-         ORDER BY _ox_row;
-         UPDATE {target} AS ox_t SET _ox_occ = ox_d.occ
+         FROM {staged};",
+        schema = quote_ident(&source_schema(source_id)),
+        hash = row_hash_sql(hash_columns),
+    ))?;
+    number_rows(conn, &target)?;
+    conn.execute_batch(&format!(
+        "UPDATE {target} AS ox_t SET _ox_occ = ox_d.occ
          FROM (
              SELECT _ox_row,
                     row_number() OVER (PARTITION BY _ox_hash ORDER BY _ox_row) AS occ
@@ -103,9 +115,7 @@ pub(crate) fn materialize(
                  SELECT _ox_hash FROM {target} GROUP BY _ox_hash HAVING count(*) > 1
              )
          ) AS ox_d
-         WHERE ox_t._ox_row = ox_d._ox_row AND ox_d.occ > 1;",
-        schema = quote_ident(&source_schema(source_id)),
-        hash = row_hash_sql(hash_columns),
+         WHERE ox_t._ox_row = ox_d._ox_row AND ox_d.occ > 1;"
     ))?;
 
     let (rows, first, last): (i64, Option<i64>, Option<i64>) = conn.query_row(
@@ -118,6 +128,39 @@ pub(crate) fn materialize(
         first.unwrap_or(0),
         last.unwrap_or(0),
     ))
+}
+
+/// Give `target`'s rows (`_ox_row` NULL) a block of ids from `ox.row_seq`,
+/// in the order they are stored. Inside a transaction a new table's
+/// `rowid` starts at a large offset, so the ids count from its smallest.
+/// One write at a time holds the case, so the block is contiguous; if it
+/// were not, or the rowids were not, the load fails rather than number
+/// rows out of order.
+fn number_rows(conn: &Connection, target: &str) -> Result<()> {
+    let (rows, low_rowid, high_rowid): (i64, Option<i64>, Option<i64>) = conn.query_row(
+        &format!("SELECT count(*), min(rowid), max(rowid) FROM {target}"),
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let (Some(low_rowid), Some(high_rowid)) = (low_rowid, high_rowid) else {
+        return Ok(());
+    };
+    let (low, high): (i64, i64) = conn.query_row(
+        "SELECT min(v), max(v) FROM (SELECT nextval('ox.row_seq') AS v FROM range(?))",
+        params![rows],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if high - low + 1 != rows || high_rowid - low_rowid + 1 != rows {
+        return Err(EngineError::Internal(format!(
+            "{target}: {rows} rows got ids {low}..={high} over rowids \
+             {low_rowid}..={high_rowid}; a load numbers its rows in one block"
+        )));
+    }
+    conn.execute(
+        &format!("UPDATE {target} SET _ox_row = ? + (rowid - ?)"),
+        params![low, low_rowid],
+    )?;
+    Ok(())
 }
 
 /// The SQL expression for a row's `_ox_hash`: the SHA-256 of the JSON array
@@ -378,6 +421,44 @@ mod tests {
             )
             .unwrap();
         assert_eq!(ty, "BIGINT");
+    }
+
+    /// A load runs in one transaction on several threads. However the copy
+    /// is split between threads, the ids are one contiguous block from the
+    /// sequence and follow the order the rows were read, which is what the
+    /// grid shows before any sort.
+    #[test]
+    fn ids_follow_read_order_in_a_transaction_on_many_threads() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "SET threads = 8; CREATE SCHEMA ox; CREATE SEQUENCE ox.row_seq START 1000;
+             CREATE SCHEMA stage;
+             CREATE TABLE stage.t AS SELECT range AS k, range % 97 AS x FROM range(300000);",
+        )
+        .unwrap();
+        // Something else took ids first: the block starts after them.
+        conn.execute_batch("SELECT nextval('ox.row_seq') FROM range(3);")
+            .unwrap();
+        let columns = [HashColumn {
+            name: "x".into(),
+            text_expr: "x".into(),
+        }];
+        let tx = conn.transaction().unwrap();
+        let (rows, first, last) = materialize(&tx, 7, "t", "stage.t", &columns).unwrap();
+        assert_eq!((rows, first, last), (300_000, 1003, 301_002));
+        let misplaced: i64 = tx
+            .query_row(
+                "SELECT count(*) FROM src_7.t WHERE _ox_row <> 1003 + k",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(misplaced, 0, "ids follow the order read");
+        tx.commit().unwrap();
+        let next: i64 = conn
+            .query_row("SELECT nextval('ox.row_seq')", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(next, 301_003, "the sequence is past the block");
     }
 
     #[test]
