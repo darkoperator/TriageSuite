@@ -3395,6 +3395,7 @@ dependencies = [
  "serde",
  "tempfile",
  "triage-core",
+ "triage-testkit",
 ]
 
 [[package]]

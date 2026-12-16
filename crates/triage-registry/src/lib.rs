@@ -4,6 +4,7 @@
 
 pub mod hive;
 pub mod hivetype;
+pub mod replay;
 pub mod value;
 
 pub use hive::{Hive, HiveError};

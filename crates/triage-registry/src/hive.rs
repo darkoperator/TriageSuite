@@ -3,6 +3,7 @@
 //! traversal primitives RETriage's batch engine needs.
 
 use crate::hivetype::HiveType;
+use crate::replay::{replay, Replayed};
 use notatin::cell_key_node::CellKeyNode;
 use notatin::parser::Parser;
 use notatin::parser_builder::ParserBuilder;
@@ -35,22 +36,39 @@ impl Hive {
     /// Open `primary`, replaying each transaction log in `logs` and recovering
     /// deleted records. Hive type is detected from the primary's file name.
     /// `logs` is an ordered slice of `.LOG1`/`.LOG2` siblings (LOG1 then LOG2).
+    ///
+    /// With recovery and logs, the logs are replayed here first (`replay`)
+    /// and notatin recovers from the result in one pass; notatin's own
+    /// replay walks the whole hive once per log entry when recovering.
     pub fn open(
         primary: &Path,
         logs: &[PathBuf],
         recover_deleted: bool,
     ) -> Result<Hive, HiveError> {
-        // `from_path` requires `P: 'static`, so a borrowed `&Path` does not satisfy
-        // the bound; an owned `PathBuf` is required — `.to_path_buf()` is not redundant.
-        #[allow(clippy::unnecessary_to_owned)]
-        let mut builder = ParserBuilder::from_path(primary.to_path_buf());
-        builder.recover_deleted(recover_deleted);
-        for log in logs {
-            builder.with_transaction_log(log.clone());
+        let replayed = if recover_deleted && !logs.is_empty() {
+            replayed(primary, logs)
+        } else {
+            None
+        };
+        let parser = match replayed {
+            Some(image) => {
+                let mut builder = ParserBuilder::from_file(std::io::Cursor::new(image));
+                builder.recover_deleted(true);
+                builder.build()
+            }
+            None => {
+                // `from_path` requires `P: 'static`, so a borrowed `&Path` does not satisfy
+                // the bound; an owned `PathBuf` is required — `.to_path_buf()` is not redundant.
+                #[allow(clippy::unnecessary_to_owned)]
+                let mut builder = ParserBuilder::from_path(primary.to_path_buf());
+                builder.recover_deleted(recover_deleted);
+                for log in logs {
+                    builder.with_transaction_log(log.clone());
+                }
+                builder.build()
+            }
         }
-        let parser = builder
-            .build()
-            .map_err(|e| HiveError::Open(format!("{e}")))?;
+        .map_err(|e| HiveError::Open(format!("{e}")))?;
         let hive_name = primary
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
@@ -85,6 +103,22 @@ impl Hive {
     /// Direct subkeys of `key`.
     pub fn sub_keys(&mut self, key: &mut CellKeyNode) -> Vec<CellKeyNode> {
         key.read_sub_keys(&mut self.parser)
+    }
+}
+
+/// `primary` with `logs` replayed, or `None` to let notatin open them as
+/// before: a file that does not read, or a hive or logs `replay` does not
+/// support.
+fn replayed(primary: &Path, logs: &[PathBuf]) -> Option<Vec<u8>> {
+    let image = std::fs::read(primary).ok()?;
+    let logs: Vec<Vec<u8>> = logs
+        .iter()
+        .map(std::fs::read)
+        .collect::<std::io::Result<_>>()
+        .ok()?;
+    match replay(image, &logs) {
+        Replayed::Hive(image) => Some(image),
+        Replayed::Unsupported => None,
     }
 }
 
@@ -132,6 +166,118 @@ mod tests {
             }
         }
         out
+    }
+
+    /// Every live key of `parser` with its last-write time and its live
+    /// values' names, types and contents, in a stable order.
+    fn live_state(parser: &Parser) -> std::collections::BTreeSet<String> {
+        let mut out = std::collections::BTreeSet::new();
+        for key in notatin::parser::ParserIterator::new(parser).iter() {
+            if key.cell_state.is_deleted() {
+                continue;
+            }
+            out.insert(format!(
+                "K {} {}",
+                key.path,
+                key.last_key_written_date_and_time()
+            ));
+            for v in key.value_iter() {
+                if v.cell_state.is_deleted() {
+                    continue;
+                }
+                out.insert(format!(
+                    "V {} {:?} {:?} {:?}",
+                    key.path,
+                    v.get_pretty_name(),
+                    v.data_type,
+                    v.get_content().0
+                ));
+            }
+        }
+        out
+    }
+
+    /// The dirty hives (primary and secondary sequence numbers differ) with
+    /// transaction logs beside them, under `root`.
+    fn dirty_hives(root: &Path) -> Vec<(PathBuf, Vec<PathBuf>)> {
+        let mut out = Vec::new();
+        for p in walkdir_min(root) {
+            let Ok(head) = std::fs::read(&p).map(|b| b.get(..12).map(<[u8]>::to_vec)) else {
+                continue;
+            };
+            let Some(head) = head else { continue };
+            if !head.starts_with(b"regf") || head[4..8] == head[8..12] {
+                continue;
+            }
+            let name = p.file_name().unwrap().to_string_lossy().to_lowercase();
+            let logs: Vec<PathBuf> = ["log1", "log2"]
+                .iter()
+                .map(|ext| p.with_file_name(format!("{name}.{ext}")))
+                .filter_map(|want| {
+                    std::fs::read_dir(want.parent()?)
+                        .ok()?
+                        .flatten()
+                        .map(|e| e.path())
+                        .find(|e| {
+                            e.file_name().is_some_and(|f| {
+                                f.to_string_lossy().eq_ignore_ascii_case(
+                                    &want.file_name().unwrap().to_string_lossy(),
+                                )
+                            })
+                        })
+                })
+                .collect();
+            if !logs.is_empty() {
+                out.push((p, logs));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// Replaying the logs here and recovering in one pass gives the same
+    /// live keys and values as notatin's own replay, on every dirty hive of
+    /// the smallest capture, and finds the deleted keys recovery finds.
+    #[test]
+    fn replay_then_recover_matches_notatins_replay() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test captures/Collection-DESKTOP-OA8SHHC-2026-03-12T22_54_56Z");
+        if triage_testkit::skip_if_missing(&root, "DESKTOP-OA8SHHC capture") {
+            return;
+        }
+        let hives = dirty_hives(&root);
+        assert!(hives.len() >= 5, "dirty hives found: {}", hives.len());
+        let mut replayed_any = 0;
+        for (primary, logs) in &hives {
+            let notatin = {
+                // `from_path` needs an owned, 'static path.
+                #[allow(clippy::unnecessary_to_owned)]
+                let mut b = ParserBuilder::from_path(primary.to_path_buf());
+                b.recover_deleted(false);
+                for l in logs {
+                    b.with_transaction_log(l.clone());
+                }
+                b.build().expect("notatin open")
+            };
+            let Some(image) = replayed(primary, logs) else {
+                panic!("replay unsupported for {}", primary.display());
+            };
+            let ours = {
+                let mut b = ParserBuilder::from_file(std::io::Cursor::new(image));
+                b.recover_deleted(true);
+                b.build().expect("replayed open")
+            };
+            let (a, b) = (live_state(&notatin), live_state(&ours));
+            let only_notatin: Vec<_> = a.difference(&b).take(5).collect();
+            let only_ours: Vec<_> = b.difference(&a).take(5).collect();
+            assert!(
+                only_notatin.is_empty() && only_ours.is_empty(),
+                "{}: only notatin {only_notatin:?}; only ours {only_ours:?}",
+                primary.display()
+            );
+            replayed_any += 1;
+        }
+        assert_eq!(replayed_any, hives.len());
     }
 
     #[test]

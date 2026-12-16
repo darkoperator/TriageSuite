@@ -47,6 +47,23 @@ Diagnostics:
   --debug                       Emit debug-level diagnostics to stderr
 ```
 
+### Transaction logs and deleted records
+
+A hive's `.LOG1`/`.LOG2` siblings are replayed into it before it is read
+(`--nl` skips them), and deleted keys and values are recovered from the
+hive's free cells (`--recover false` skips that). With both, RETriage
+replays the logs itself (`triage-registry`'s `replay`) and recovery then
+runs once over the replayed hive, as RECmd does. notatin's own replay,
+used when recovery is off, walks the whole hive once per log entry when
+recovery is on, which on a 245 MB SYSTEM hive with 58 MB of logs did not
+finish. Keys that were created and deleted again within the logs' window
+are not recovered.
+
+Each log is written in a circle, so its newest entries are followed by
+older, overwritten ones: the first entry whose hashes fail, or whose
+sequence number does not follow the last one applied, ends that log, and
+the other log carries on from there.
+
 ### Search flags
 
 RETriage supports key-path and value-name search (mirrors RECmd's `--sk`/`--sv`/`--sd`

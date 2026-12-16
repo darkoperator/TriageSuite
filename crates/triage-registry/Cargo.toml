@@ -18,6 +18,7 @@ base64.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+triage-testkit = { path = "../triage-testkit" }
 
 [lints]
 workspace = true

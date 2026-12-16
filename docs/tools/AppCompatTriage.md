@@ -66,6 +66,10 @@ AppCompatTriage options:
 --nl                          Skip pairing the SYSTEM hive with its .LOG1/.LOG2 transaction-log siblings
 ```
 
+The SYSTEM hive is read with its logs replayed but without deleted-record
+recovery: the ShimCache value is read from the hive's current state only,
+and recovery made a large hive with large logs take hours.
+
 Diagnostics:
 ```
 -q, --quiet                   Suppress per-file informational messages

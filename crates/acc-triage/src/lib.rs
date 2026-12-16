@@ -100,7 +100,8 @@ impl Tool for AppCompatTool {
         } else {
             find_log_siblings(path)
         };
-        let mut hive = Hive::open(path, &logs, true).map_err(|e| TriageError::Artifact {
+        // ShimCache reads the current value only: no deleted-record recovery.
+        let mut hive = Hive::open(path, &logs, false).map_err(|e| TriageError::Artifact {
             path: path.to_path_buf(),
             message: e.to_string(),
         })?;
