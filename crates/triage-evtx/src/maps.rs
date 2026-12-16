@@ -585,34 +585,6 @@ fn is_name(s: &str) -> bool {
         && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
-/// Render a binxml-derived scalar the way EvtxECmd does, so PayloadData and
-/// Payload values match: hex integers (`0x…`) uppercased, GUIDs lowercased.
-/// The `evtx` crate emits the opposite casing for both. Anything else is
-/// returned unchanged.
-pub(crate) fn normalize_binxml_value(s: &str) -> String {
-    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        if !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return format!("0x{}", hex.to_ascii_uppercase());
-        }
-    }
-    if is_guid(s) {
-        return s.to_ascii_lowercase();
-    }
-    s.to_string()
-}
-
-/// True for a canonical 8-4-4-4-12 hyphenated GUID (hex digits + hyphens).
-fn is_guid(s: &str) -> bool {
-    let b = s.as_bytes();
-    if b.len() != 36 {
-        return false;
-    }
-    b.iter().enumerate().all(|(i, &c)| match i {
-        8 | 13 | 18 | 23 => c == b'-',
-        _ => c.is_ascii_hexdigit(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -861,15 +833,5 @@ Lookups:
         let index = MapIndex::load(&dir);
         assert!(index.warnings().is_empty(), "{:#?}", index.warnings());
         assert_eq!(index.len(), files);
-    }
-
-    #[test]
-    fn normalize_binxml_value_matches_evtxecmd_casing() {
-        assert_eq!(normalize_binxml_value("0x3e7"), "0x3E7");
-        assert_eq!(
-            normalize_binxml_value("00000000-0000-0000-C000-000000000046"),
-            "00000000-0000-0000-c000-000000000046"
-        );
-        assert_eq!(normalize_binxml_value("plain"), "plain");
     }
 }

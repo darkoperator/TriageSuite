@@ -7,6 +7,7 @@ pub mod error;
 pub mod maps;
 pub mod parser;
 pub mod record;
+mod render;
 
 pub use error::{EvtxTriageError, Result};
 pub use maps::MapIndex;

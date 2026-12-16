@@ -7,7 +7,7 @@ use roxmltree::Document;
 use time::OffsetDateTime;
 
 use crate::error::{EvtxTriageError, Result};
-use crate::maps::{normalize_binxml_value, MapIndex};
+use crate::maps::MapIndex;
 use crate::record::EventRecord;
 
 // ---------------------------------------------------------------------------
@@ -18,34 +18,16 @@ use crate::record::EventRecord;
 // the shared `triage_core::timestamp::format_iso8601`.
 use triage_core::timestamp::format_iso8601 as format_time;
 
+/// `TimeCreated/@SystemTime`: as the renderer writes it (EvtxECmd's
+/// `yyyy-MM-dd HH:mm:ss.fffffff`, UTC), or RFC 3339.
 fn parse_system_time(s: &str) -> Option<OffsetDateTime> {
-    OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).ok()
-}
-
-/// Convert the record's binary header timestamp (`jiff::Timestamp`, re-exported
-/// as `evtx::Timestamp`) to a `time::OffsetDateTime`, preserving full 100ns
-/// FILETIME precision.
-fn jiff_to_offset(ts: evtx::Timestamp) -> Option<OffsetDateTime> {
-    OffsetDateTime::from_unix_timestamp_nanos(ts.as_nanosecond()).ok()
-}
-
-/// The event's TimeCreated, at full 100ns precision when recoverable.
-///
-/// The `evtx` crate's XML `SystemTime` is only microsecond-precise, so the 7th
-/// fractional digit is lost (EvtxECmd reads the raw FILETIME and keeps it). The
-/// record's binary header timestamp *does* carry the 100ns tick. When the
-/// header timestamp denotes the same instant as the XML SystemTime (equal to
-/// the microsecond), use it to recover the lost digit; otherwise — e.g.
-/// forwarded events whose write-time differs from the event time — keep the
-/// authoritative XML SystemTime.
-fn time_created(system_time: OffsetDateTime, header_ts: evtx::Timestamp) -> String {
-    if let Some(ht) = jiff_to_offset(header_ts) {
-        let micros = |t: OffsetDateTime| t.unix_timestamp_nanos() / 1_000;
-        if micros(ht) == micros(system_time) {
-            return format_time(ht);
-        }
-    }
-    format_time(system_time)
+    let evtxecmd = time::macros::format_description!(
+        "[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:7]"
+    );
+    time::PrimitiveDateTime::parse(s, &evtxecmd)
+        .map(time::PrimitiveDateTime::assume_utc)
+        .or_else(|_| OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339))
+        .ok()
 }
 
 // ---------------------------------------------------------------------------
@@ -257,42 +239,158 @@ fn rendering_info(doc: &Document<'_>) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Payload (raw event data as JSON, matching EvtxECmd's Payload column)
+// Payload: the event's data as JSON, as EvtxECmd writes it
 // ---------------------------------------------------------------------------
 
-/// Build the `Payload` column: the event's `EventData`/`UserData` rendered as
-/// JSON in the same shape EvtxECmd emits, e.g.
-/// `{"EventData":{"Data":[{"@Name":"X","#text":"Y"}]}}`.
+/// The `Payload` column (EricZimmerman/evtx `EventRecord.PayloadAsJson` and
+/// `BinXml/JsonOutput.cs`, master d1364c1e59): the event's `EventData` or
+/// `UserData` element (the last one, as `BuildProperties` picks it), or the
+/// first element after `System` when it has neither, written as Json.NET's
+/// `SerializeXmlNode` writes it; empty when there is none.
 fn build_payload(doc: &Document<'_>) -> String {
     let root = doc.root_element();
-    for container in ["EventData", "UserData"] {
-        if let Some(node) = root
-            .children()
-            .find(|n| n.is_element() && n.tag_name().name() == container)
-        {
-            let data: Vec<serde_json::Value> = node
-                .children()
-                .filter(|n| n.is_element() && n.tag_name().name() == "Data")
-                .map(|n| {
-                    // EvtxECmd omits the "#text" key entirely when a Data
-                    // element has no value node (e.g. <Data Name="ProcessName"/>).
-                    let name = n.attribute("Name");
-                    let text = n.text().map(normalize_binxml_value);
-                    match (name, text) {
-                        (Some(name), Some(text)) => {
-                            serde_json::json!({ "@Name": name, "#text": text })
-                        }
-                        (Some(name), None) => serde_json::json!({ "@Name": name }),
-                        (None, Some(text)) => serde_json::json!({ "#text": text }),
-                        (None, None) => serde_json::json!({}),
-                    }
-                })
-                .collect();
-            let obj = serde_json::json!({ container: { "Data": data } });
-            return obj.to_string();
+    let mut payload = None;
+    let mut after_system = false;
+    let mut first_after_system = None;
+    for e in root.children().filter(|n| n.is_element()) {
+        let name = e.tag_name().name();
+        if name == "EventData" || name == "UserData" {
+            payload = Some(e);
+        }
+        if after_system && first_after_system.is_none() {
+            first_after_system = Some(e);
+        }
+        if name == "System" {
+            after_system = true;
         }
     }
-    String::new()
+    let Some(payload) = payload.or(first_after_system) else {
+        return String::new();
+    };
+    let mut out = String::with_capacity(256);
+    out.push('{');
+    json_string(payload.tag_name().name(), &mut out);
+    out.push(':');
+    json_element(payload, &mut out);
+    out.push('}');
+    out
+}
+
+/// `JsonOutput.AppendElement`: attributes as `"@name"`, text as `"#text"`,
+/// same-named children grouped into an array at the first one's place, an
+/// element with only text as that text, an empty element as `""`.
+///
+/// Json.NET writes an empty element that was an empty tag (`<x/>`) as `null`;
+/// the `evtx` crate's tree does not keep that difference, so it is `""` here
+/// too.
+fn json_element(e: roxmltree::Node<'_, '_>, out: &mut String) {
+    let children: Vec<roxmltree::Node<'_, '_>> = e
+        .children()
+        // LoadedChildren: whitespace-only text is dropped.
+        .filter(|n| {
+            n.is_element()
+                || n.text()
+                    .is_some_and(|t| !t.chars().all(|c| matches!(c, ' ' | '\t' | '\r' | '\n')))
+        })
+        .collect();
+    let has_attributes = e.attributes().len() > 0;
+    if !has_attributes {
+        match children.as_slice() {
+            [] => {
+                out.push_str("\"\"");
+                return;
+            }
+            [only] if only.is_text() => {
+                json_string(&lf(only.text().unwrap_or_default()), out);
+                return;
+            }
+            _ => {}
+        }
+    }
+    out.push('{');
+    let mut first = true;
+    let mut comma = |out: &mut String| {
+        if !std::mem::take(&mut first) {
+            out.push(',');
+        }
+    };
+    for a in e.attributes() {
+        comma(out);
+        json_string(&format!("@{}", a.name()), out);
+        out.push(':');
+        json_string(a.value(), out);
+    }
+    let name_of = |n: &roxmltree::Node<'_, '_>| -> String {
+        if n.is_text() {
+            "#text".to_string()
+        } else {
+            n.tag_name().name().to_string()
+        }
+    };
+    let mut order: Vec<(String, Vec<roxmltree::Node<'_, '_>>)> = Vec::new();
+    for c in children {
+        let name = name_of(&c);
+        match order.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, group)) => group.push(c),
+            None => order.push((name, vec![c])),
+        }
+    }
+    for (name, group) in order {
+        comma(out);
+        json_string(&name, out);
+        out.push(':');
+        if let [only] = group.as_slice() {
+            json_value(*only, out);
+            continue;
+        }
+        out.push('[');
+        for (i, node) in group.into_iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            json_value(node, out);
+        }
+        out.push(']');
+    }
+    out.push('}');
+}
+
+fn json_value(n: roxmltree::Node<'_, '_>, out: &mut String) {
+    if n.is_text() {
+        json_string(&lf(n.text().unwrap_or_default()), out);
+    } else {
+        json_element(n, out);
+    }
+}
+
+/// `XmlTextOutput.TextValue`: the payload's line breaks are LF.
+fn lf(s: &str) -> String {
+    s.replace("\r\n", "\n")
+}
+
+/// `JsonOutput.AppendString`: a JSON string as Json.NET escapes it by default.
+fn json_string(s: &str, out: &mut String) {
+    use std::fmt::Write as _;
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\u{85}' | '\u{2028}' | '\u{2029}' => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c if c < ' ' => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
 }
 
 // ---------------------------------------------------------------------------
@@ -349,33 +447,50 @@ pub fn visit_evtx_file<E>(
                 continue;
             }
         };
-        for rec_res in chunk.iter() {
-            let serialized = match rec_res.and_then(|r| r.into_xml()) {
-                Ok(s) => s,
+        let mut records = chunk.iter();
+        while let Some(rec_res) = records.next() {
+            let record = match rec_res {
+                Ok(r) => r,
                 Err(e) => {
                     eprintln!("warning: skipping record in {}: {e}", path.display());
                     continue;
                 }
             };
-            let mut visitor_error = None;
-            process_record(
-                &serialized.data,
-                serialized.event_record_id,
-                serialized.timestamp,
-                chunk_idx as i64,
-                path,
-                opts,
-                maps,
-                &mut |record| {
+            let slack = Slack::of(&record);
+            // EvtxECmd's ChunkInfo: a record hidden in this one's slack is
+            // read after it, flagged as hidden.
+            let hidden = slack.hidden_record(record.event_record_id).and_then(|at| {
+                records
+                    .record_at(at)
+                    .map_err(|e| {
+                        eprintln!(
+                            "warning: a hidden record in {} could not be read: {e}",
+                            path.display()
+                        );
+                    })
+                    .ok()
+            });
+            for (record, is_hidden) in
+                std::iter::once((record, false)).chain(hidden.map(|r| (r, true)))
+            {
+                let at = RecordAt {
+                    event_record_id: record.event_record_id,
+                    chunk_number: chunk_idx as i64,
+                    hidden: is_hidden,
+                    extra_data_offset: Slack::of(&record).extra_data_offset,
+                };
+                let xml = crate::render::render_xml(&record.tree);
+                let mut visitor_error = None;
+                process_record(&xml, &at, path, opts, maps, &mut |record| {
                     if visitor_error.is_none() {
                         if let Err(error) = on_record(record) {
                             visitor_error = Some(error);
                         }
                     }
-                },
-            );
-            if let Some(error) = visitor_error {
-                return Err(VisitError::Visitor(error));
+                });
+                if let Some(error) = visitor_error {
+                    return Err(VisitError::Visitor(error));
+                }
             }
         }
     }
@@ -383,15 +498,105 @@ pub fn visit_evtx_file<E>(
     Ok(())
 }
 
+/// EvtxECmd's ProcessId and ThreadId are `int`s read with `int.TryParse`
+/// (`EventRecord.BuildProperties`): a value that is not one, or none, is 0.
+fn dotnet_int(s: &str) -> String {
+    s.trim().parse::<i32>().unwrap_or(0).to_string()
+}
+
+/// What a record's header and place in the chunk say about it.
+struct RecordAt {
+    event_record_id: u64,
+    chunk_number: i64,
+    hidden: bool,
+    extra_data_offset: i64,
+}
+
+/// A record's slack: what follows its BinXML, before the copy of its size.
+/// EricZimmerman/evtx (master d1364c1e59) `EventRecord.FindHiddenRecord` and
+/// `HasHiddenRecord`, and `ChunkInfo.AddHiddenRecord`.
+struct Slack<'a> {
+    chunk: &'a [u8],
+    /// Where the record starts in the chunk.
+    position: usize,
+    /// The record's size, from its header.
+    size: usize,
+    /// Where a record signature (`**`) starts in the slack, from `position`;
+    /// 0 for none.
+    extra_data_offset: i64,
+}
+
+impl<'a> Slack<'a> {
+    const RECORD_HEADER_SIZE: usize = 0x18;
+
+    fn of(record: &evtx::EvtxRecord<'a>) -> Self {
+        let binxml = usize::try_from(record.binxml_offset).unwrap_or(usize::MAX);
+        let size = usize::try_from(record.binxml_size)
+            .unwrap_or(usize::MAX)
+            .saturating_add(Self::RECORD_HEADER_SIZE + 4);
+        let read = usize::try_from(record.binxml_read).unwrap_or(usize::MAX);
+        Self::new(
+            record.chunk.data,
+            binxml.saturating_sub(Self::RECORD_HEADER_SIZE),
+            size,
+            read,
+        )
+    }
+
+    /// The record of `size` bytes at `position` in `chunk`, whose BinXML
+    /// tokens took `read` bytes.
+    fn new(chunk: &'a [u8], position: usize, size: usize, read: usize) -> Self {
+        let start = position
+            .saturating_add(Self::RECORD_HEADER_SIZE)
+            .saturating_add(read);
+        let end = position
+            .saturating_add(size)
+            .saturating_sub(4)
+            .min(chunk.len());
+        // The first 0x2A within 16 bytes of the end of the event data,
+        // followed by another.
+        let last = start.saturating_add(16).min(end.saturating_sub(1));
+        let mut extra_data_offset = 0;
+        if let Some(i) = (start..last).find(|&i| chunk[i] == 0x2A) {
+            if chunk[i + 1] == 0x2A {
+                extra_data_offset = i64::try_from(i - position).unwrap_or(0);
+            }
+        }
+        Slack {
+            chunk,
+            position,
+            size,
+            extra_data_offset,
+        }
+    }
+
+    /// Where a whole record (signature, a size that fits, a number that is
+    /// not this one's) starts in the slack, as an offset into the chunk.
+    fn hidden_record(&self, record_number: u64) -> Option<u64> {
+        let offset = usize::try_from(self.extra_data_offset)
+            .ok()
+            .filter(|&o| o > 0)?;
+        let i = self.position.checked_add(offset)?;
+        let end = self.position.checked_add(self.size)?.min(self.chunk.len());
+        let read = |at: usize, n: usize| self.chunk.get(at..at.checked_add(n)?);
+        if i.checked_add(Self::RECORD_HEADER_SIZE + 4)? > end || read(i, 4)? != [0x2A, 0x2A, 0, 0] {
+            return None;
+        }
+        let size = usize::try_from(u32::from_le_bytes(read(i + 4, 4)?.try_into().ok()?)).ok()?;
+        let number = u64::from_le_bytes(read(i + 8, 8)?.try_into().ok()?);
+        let fits = size >= Self::RECORD_HEADER_SIZE + 4 && i.checked_add(size)? <= end;
+        (fits && number != record_number)
+            .then(|| u64::try_from(i).ok())
+            .flatten()
+    }
+}
+
 /// Parse one record's XML into an `EventRecord`, applying filters and maps.
 /// Skips the record (no callback) on malformed XML, an unparseable timestamp,
 /// or a filter miss.
-#[allow(clippy::too_many_arguments)]
 fn process_record(
     xml: &str,
-    event_record_id: u64,
-    header_ts: evtx::Timestamp,
-    chunk_number: i64,
+    at: &RecordAt,
     path: &Path,
     opts: &ParseOptions,
     maps: &MapIndex,
@@ -421,15 +626,12 @@ fn process_record(
     let provider = xml_attr(&doc, &["System", "Provider"], "Name").to_owned();
     let level = level_name(xml_text(&doc, &["System", "Level"]).trim());
     let computer = xml_text(&doc, &["System", "Computer"]).to_owned();
-    let process_id = xml_attr(&doc, &["System", "Execution"], "ProcessID").to_owned();
-    let thread_id = xml_attr(&doc, &["System", "Execution"], "ThreadID").to_owned();
+    let process_id = dotnet_int(xml_attr(&doc, &["System", "Execution"], "ProcessID"));
+    let thread_id = dotnet_int(xml_attr(&doc, &["System", "Execution"], "ThreadID"));
     // The record's own security principal (a SID). EvtxECmd puts this in UserId,
     // distinct from the map-derived UserName.
     let user_id = xml_attr(&doc, &["System", "Security"], "UserID").to_owned();
-    let keywords = keywords_name(&normalize_binxml_value(xml_text(
-        &doc,
-        &["System", "Keywords"],
-    )));
+    let keywords = keywords_name(xml_text(&doc, &["System", "Keywords"]));
     let rendering_info = rendering_info(&doc);
     let payload = build_payload(&doc);
 
@@ -459,9 +661,9 @@ fn process_record(
     let [p1, p2, p3, p4, p5, p6] = payload_slots;
     on_record(EventRecord {
         // EvtxECmd's RecordNumber equals the EventRecordId.
-        record_number: event_record_id,
-        event_record_id,
-        time_created: time_created(system_time, header_ts),
+        record_number: at.event_record_id,
+        event_record_id: at.event_record_id,
+        time_created: format_time(system_time),
         event_id,
         level,
         provider,
@@ -469,7 +671,7 @@ fn process_record(
         process_id,
         thread_id,
         computer,
-        chunk_number,
+        chunk_number: at.chunk_number,
         user_id,
         map_description,
         user_name,
@@ -482,10 +684,10 @@ fn process_record(
         payload_data6: p6,
         executable_info,
         // We only parse live records, never slack/recovered ones.
-        hidden_record: "False".to_owned(),
+        hidden_record: if at.hidden { "True" } else { "False" }.to_owned(),
         source_file: path.to_owned(),
         keywords,
-        extra_data_offset: 0,
+        extra_data_offset: at.extra_data_offset,
         payload,
         rendering_info,
     });
@@ -511,6 +713,125 @@ mod tests {
 
     fn empty_maps() -> MapIndex {
         MapIndex::load(std::path::Path::new("/nonexistent"))
+    }
+
+    /// A record of `size` bytes at `position` whose tokens took `read`
+    /// bytes, with `slack` written right after them.
+    fn chunk_with(position: usize, size: usize, read: usize, slack: &[u8]) -> Vec<u8> {
+        let mut chunk = vec![0u8; position + size + 8];
+        let start = position + 0x18 + read;
+        chunk[start..start + slack.len()].copy_from_slice(slack);
+        chunk
+    }
+
+    /// A hidden record header: signature, size, record number.
+    fn header(size: u32, number: u64) -> Vec<u8> {
+        let mut h = vec![0x2A, 0x2A, 0, 0];
+        h.extend(size.to_le_bytes());
+        h.extend(number.to_le_bytes());
+        h.extend([0u8; 8]);
+        h
+    }
+
+    /// `EventRecord.FindHiddenRecord`: the first 0x2A within 16 bytes after
+    /// the event data, when another follows it, at its offset from the
+    /// record's start; `HasHiddenRecord`: a whole record there whose number
+    /// is not the host's.
+    #[test]
+    fn a_record_in_the_slack_is_found() {
+        let mut slack = vec![0u8; 3];
+        slack.extend(header(0x40, 2));
+        let chunk = chunk_with(0x200, 0x100, 0x30, &slack);
+        let s = Slack::new(&chunk, 0x200, 0x100, 0x30);
+        assert_eq!(s.extra_data_offset, 0x18 + 0x30 + 3);
+        assert_eq!(s.hidden_record(1), Some(0x200 + 0x18 + 0x30 + 3));
+        // The host's own number is not a hidden record.
+        assert_eq!(s.hidden_record(2), None);
+
+        // A size that does not fit in the host is not a record.
+        let mut slack = vec![0u8; 3];
+        slack.extend(header(0x1000, 2));
+        let chunk = chunk_with(0x200, 0x100, 0x30, &slack);
+        let s = Slack::new(&chunk, 0x200, 0x100, 0x30);
+        assert_eq!(s.extra_data_offset, 0x18 + 0x30 + 3);
+        assert_eq!(s.hidden_record(1), None);
+
+        // A lone 0x2A ends the search; a pair 16 bytes on is not looked at.
+        let chunk = chunk_with(0x200, 0x100, 0x30, &[0, 0x2A, 0, 0x2A, 0x2A]);
+        assert_eq!(Slack::new(&chunk, 0x200, 0x100, 0x30).extra_data_offset, 0);
+        let mut far = vec![0u8; 16];
+        far.extend([0x2A, 0x2A]);
+        let chunk = chunk_with(0x200, 0x100, 0x30, &far);
+        assert_eq!(Slack::new(&chunk, 0x200, 0x100, 0x30).extra_data_offset, 0);
+    }
+
+    /// Any position, size and length read, in or out of the chunk, gives an
+    /// offset and an answer without panicking.
+    #[test]
+    fn slack_reading_is_total() {
+        let chunk = vec![0x2Au8; 0x300];
+        for position in [0usize, 1, 0x100, 0x2FF, 0x300, 0x1000, usize::MAX] {
+            for size in [0usize, 1, 0x1C, 0x40, 0x200, 0x1000, usize::MAX] {
+                for read in [0usize, 1, 0x40, 0x2FF, usize::MAX] {
+                    let s = Slack::new(&chunk, position, size, read);
+                    let _ = s.hidden_record(0);
+                    let _ = s.hidden_record(u64::MAX);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn process_and_thread_ids_are_ints() {
+        assert_eq!(dotnet_int("796"), "796");
+        assert_eq!(dotnet_int(" 7 "), "7");
+        assert_eq!(dotnet_int(""), "0");
+        assert_eq!(dotnet_int("4294967295"), "0");
+        assert_eq!(dotnet_int("-1"), "-1");
+    }
+
+    fn payload_of(xml: &str) -> String {
+        build_payload(&Document::parse(xml).unwrap())
+    }
+
+    /// `JsonOutput.cs` (EricZimmerman/evtx master d1364c1e59): an element
+    /// with only text is that text, an empty one `""`, attributes are
+    /// `"@name"`, same-named children an array at the first one's place, and
+    /// the payload's line breaks LF.
+    #[test]
+    fn payload_has_json_nets_shape() {
+        assert_eq!(
+            payload_of(
+                "<Event><System/><EventData><Data>a, b</Data><Binary></Binary></EventData></Event>"
+            ),
+            r#"{"EventData":{"Data":"a, b","Binary":""}}"#
+        );
+        assert_eq!(
+            payload_of(
+                r#"<Event><System/><EventData><Data Name="A">1</Data><Data Name="B"/><X>y</X><Data>3</Data></EventData></Event>"#
+            ),
+            r##"{"EventData":{"Data":[{"@Name":"A","#text":"1"},{"@Name":"B"},"3"],"X":"y"}}"##
+        );
+        assert_eq!(
+            payload_of(
+                r#"<Event><System/><UserData><E xmlns="urn:x"><F>l1&#13;&#10;l2 "q" \ &#9;</F></E></UserData></Event>"#
+            ),
+            r#"{"UserData":{"E":{"F":"l1\nl2 \"q\" \\ \t"}}}"#
+        );
+        // No EventData or UserData: the first element after System.
+        assert_eq!(
+            payload_of("<Event><System/><ProcessingErrorData><ErrorCode>15005</ErrorCode></ProcessingErrorData></Event>"),
+            r#"{"ProcessingErrorData":{"ErrorCode":"15005"}}"#
+        );
+        assert_eq!(payload_of("<Event><System/></Event>"), "");
+    }
+
+    /// `JsonOutput.AppendString`: Json.NET's default escaping.
+    #[test]
+    fn payload_strings_are_escaped_as_json_net() {
+        let mut out = String::new();
+        json_string("a\u{1}\u{8}\u{c}\u{85}\u{2028}é/", &mut out);
+        assert_eq!(out, r#""a\u0001\b\f\u0085\u2028é/""#);
     }
 
     /// EventRecord.cs `LevelName` (EricZimmerman/evtx master d1364c1e59),
@@ -735,13 +1056,15 @@ Maps:
         let maps = MapIndex::from_contents([("Security_4624.map", SECURITY_4624_MAP)]);
         let opts = ParseOptions::new();
         let mut out = Vec::new();
+        let at = RecordAt {
+            event_record_id: 1837248,
+            chunk_number: 0,
+            hidden: false,
+            extra_data_offset: 0,
+        };
         process_record(
             SECURITY_4624_XML,
-            1837248,
-            // Header timestamp at epoch (≠ the event SystemTime) so TimeCreated
-            // falls back to the authoritative XML SystemTime in this unit test.
-            evtx::Timestamp::UNIX_EPOCH,
-            0,
+            &at,
             std::path::Path::new("Security.evtx"),
             &opts,
             &maps,
@@ -773,32 +1096,6 @@ Maps:
             "payload was: {}",
             r.payload
         );
-        // EvtxECmd casing convention: hex uppercased, GUID lowercased.
-        assert!(
-            r.payload.contains(r##""#text":"0x17BA98AF""##),
-            "hex not uppercased in payload: {}",
-            r.payload
-        );
-        assert!(
-            r.payload
-                .contains(r##""#text":"a3f72d14-dc88-456c-ed77-ac006bc206a1""##),
-            "GUID not lowercased in payload: {}",
-            r.payload
-        );
-    }
-
-    #[test]
-    fn normalize_binxml_value_matches_evtxecmd_casing() {
-        use crate::maps::normalize_binxml_value;
-        assert_eq!(normalize_binxml_value("0x17ba98af"), "0x17BA98AF");
-        assert_eq!(normalize_binxml_value("0x0"), "0x0");
-        assert_eq!(
-            normalize_binxml_value("A3F72D14-DC88-456C-ED77-AC006BC206A1"),
-            "a3f72d14-dc88-456c-ed77-ac006bc206a1"
-        );
-        // Non-hex / non-GUID values pass through unchanged.
-        assert_eq!(normalize_binxml_value("HOST01$"), "HOST01$");
-        assert_eq!(normalize_binxml_value("fe80::1"), "fe80::1");
-        assert_eq!(normalize_binxml_value("%%1842"), "%%1842");
+        // Value casing (hex, GUIDs) is the renderer's: render::tests.
     }
 }

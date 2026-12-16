@@ -8,7 +8,8 @@ description = "Windows .evtx event-log parser + Zimmerman maps engine (vendored 
 
 [dependencies]
 triage-core = { path = "../triage-core" }
-evtx = "0.11.2"
+# Vendored with one change; see vendor/evtx/PATCHES.md.
+evtx = { path = "../../vendor/evtx", version = "0.11.2" }
 roxmltree = "0.20"
 serde_yml = "0.0.13"
 fancy-regex = "0.14"

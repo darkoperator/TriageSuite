@@ -3,7 +3,8 @@ resolver = "2"
 members = ["crates/*"]
 # oxidelens/ is its own workspace: it bundles DuckDB, which this workspace
 # and its release must never build.
-exclude = ["spike", "oxidelens"]
+# vendor/evtx is a path dependency, which would otherwise make it a member.
+exclude = ["spike", "oxidelens", "vendor/evtx"]
 
 [workspace.package]
 version = "0.3.0"

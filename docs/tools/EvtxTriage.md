@@ -88,13 +88,13 @@ The base `EventRecord` struct (`crates/triage-evtx/src/record.rs`) has 28 fields
 |---|---|---|
 | 1 | `RecordNumber` | Mirrors `EventRecordId` (EvtxECmd parity). |
 | 2 | `EventRecordId` | The event's record ID within the log. |
-| 3 | `TimeCreated` | ISO 8601 UTC, `yyyy-MM-ddTHH:mm:ss.fffffffZ`. Recovers full 100ns FILETIME precision from the record's binary header timestamp when it denotes the same instant as the XML `SystemTime`; otherwise falls back to the (microsecond-precision) XML `SystemTime`. |
+| 3 | `TimeCreated` | ISO 8601 UTC, `yyyy-MM-ddTHH:mm:ss.fffffffZ`: `System/TimeCreated@SystemTime` at full 100ns precision. |
 | 4 | `EventId` | |
 | 5 | `Level` | EvtxECmd's names: `0` `LogAlways`, `1` `Critical`, `2` `Error`, `3` `Warning`, `4` `Info`, `5` `Verbose`, `8` `Success`, `16` `Failure`; any other value as it is. |
 | 6 | `Provider` | `System/Provider@Name`. |
 | 7 | `Channel` | |
-| 8 | `ProcessId` | `System/Execution@ProcessID`. |
-| 9 | `ThreadId` | `System/Execution@ThreadID`. |
+| 8 | `ProcessId` | `System/Execution@ProcessID` as an integer, as EvtxECmd reads it: `0` when it is absent or not a 32-bit integer. |
+| 9 | `ThreadId` | `System/Execution@ThreadID`, as `ProcessId`. |
 | 10 | `Computer` | |
 | 11 | `ChunkNumber` | 0-based index of the `.evtx` chunk the record lives in. |
 | 12 | `UserId` | `System/Security@UserID` (the record's own security principal SID) — distinct from map-derived `UserName`. |
@@ -108,12 +108,20 @@ The base `EventRecord` struct (`crates/triage-evtx/src/record.rs`) has 28 fields
 | 20 | `PayloadData5` | " |
 | 21 | `PayloadData6` | " |
 | 22 | `ExecutableInfo` | Map-derived. |
-| 23 | `HiddenRecord` | Always `"False"` — EvtxTriage only parses live records, never slack/recovered ones. |
+| 23 | `HiddenRecord` | `True` for a record hidden in another record's slack (see below), emitted right after the record that holds it; `False` otherwise. |
 | 24 | `SourceFile` | Path to the source `.evtx`. |
 | 25 | `Keywords` | EvtxECmd's names for whole keyword values: `0x8010000000000000` `Audit failure`, `0x8020000000000000` `Audit success`, `0x8000000000000010` `Time`, `0x8000000000000080` `State`, `0x8000000000000040` `Reboot`, `0x8000000000000018` `Installation`, `0x8000000000000014` `Download`, `0x8080000000000000` `Audit success, classic`, `0x8000000000000000` `Classic`; any other value as upper-case hex. |
-| 26 | `ExtraDataOffset` | Always `0` in the current implementation. |
-| 27 | `Payload` | The full `EventData`/`UserData` rendered as JSON, e.g. `{"EventData":{"Data":[{"@Name":"X","#text":"Y"}]}}`, with the same hex-uppercase/GUID-lowercase normalization applied to values. |
+| 26 | `ExtraDataOffset` | Where a record signature (`**`) starts in the record's slack, counted from the record's start: the first `0x2A` within 16 bytes after the record's BinXML, when another follows it. `0` for none. |
+| 27 | `Payload` | The event's `EventData` or `UserData` element (or, with neither, the first element after `System`) as JSON, in the shape Json.NET's `SerializeXmlNode` gives it, as EvtxECmd writes it: attributes as `"@Name"`, text as `"#text"`, same-named children as an array, an element with only text as that text, an empty element as `""`, line breaks as LF. Empty when there is none. |
 | 28 | `RenderingInfo` | For an event that carries a `RenderingInfo` element (forwarded events), its names and message as JSON in this order, absent ones left out: `Level`, `Opcode`, `Task`, `Channel`, `Provider`, `Keywords` (the `Keyword` elements joined with `,`), `Message`. Empty otherwise. |
+
+### Values and hidden records
+
+Values are rendered as EvtxECmd renders them (EricZimmerman/evtx `ValueFormatter.cs` and `XmlOutput.cs`), and the map paths and `Payload` read that rendering: times as `yyyy-MM-dd HH:mm:ss.fffffff` UTC, GUIDs in lower case without braces, hex integers as `0x` and upper case, binary as `AA-BB`, booleans as `True`/`False`, a substituted string with its NULs trimmed and each run of control characters made `, `, and an array substitution as one element holding its items joined with `, ` (strings) or `,` (the rest), where other renderings repeat the element once per item. The `evtx` crate is vendored for this (`vendor/evtx/PATCHES.md`).
+
+A record whose slack holds a whole record with another record number (DanderSpritz's `eventlogedit` hides records this way) is followed by that record, with `HiddenRecord` `True`, as EvtxECmd does.
+
+One difference remains: Json.NET writes an empty element that was written as an empty tag (`<x/>`) as `null` in `Payload`, and the `evtx` crate does not keep that distinction, so EvtxTriage writes `""` for both.
 
 Map-derived extra fields are not a separate side payload — they are written directly into the base record's own named columns (`MapDescription`, `UserName`, `RemoteHost`, `ExecutableInfo`, `PayloadData1`–`PayloadData6`). There is no separate `ExtraDataMapped`-style column; the full raw event body is always available in the `Payload` JSON column regardless of whether a map matched.
 
