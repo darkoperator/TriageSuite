@@ -14,9 +14,10 @@
 //! (`stale`, `rebuild_source_views`).
 
 use super::stage::{hash_columns, rebuild_relations, row_hash_sql, source_schema};
+use crate::catalog::{companion_fills, physical_columns};
 use crate::error::{EngineError, Result};
 use duckdb::{params, Connection};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use triage_core::output::duckdb::inventory::{EffectiveType, MetadataColumns};
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
@@ -39,10 +40,6 @@ pub(crate) fn create_source_view(
 ) -> Result<()> {
     let data_dir = std::path::absolute(data_dir)?;
     let hash = row_hash_sql(&source_hash_columns(conn, source_id, relation)?);
-    let companions: String = companion_columns(conn, source_id, relation)?
-        .iter()
-        .map(|c| format!(", {c}"))
-        .collect();
     let files: Vec<(String, i64)> = conn
         .prepare(
             "SELECT file, first_row FROM ox.source_file \
@@ -50,11 +47,18 @@ pub(crate) fn create_source_view(
         )?
         .query_map(params![source_id, relation], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<std::result::Result<_, _>>()?;
-    if files.is_empty() {
+    let Some((first_file, _)) = files.first() else {
         return Err(EngineError::Internal(format!(
             "source {source_id} keeps {relation} as Parquet but lists no file of it"
         )));
-    }
+    };
+    // Every file of a source's relation was written from one staged
+    // relation, so the first has the columns of all.
+    let held = file_columns(conn, &data_dir.join(first_file))?;
+    let companions: String = companion_columns(conn, relation, &held)?
+        .iter()
+        .map(|c| format!(", {c}"))
+        .collect();
     let arms: Vec<String> = files
         .iter()
         .map(|(file, first_row)| {
@@ -85,6 +89,13 @@ pub(crate) fn rebuild_source_views(conn: &Connection, data_dir: &Path) -> Result
         create_source_view(conn, data_dir, source_id, &relation)?;
     }
     rebuild_relations(conn)?;
+    record_data_dir(conn, data_dir)
+}
+
+/// Record `data_dir` in `ox.meta` as the folder the source views read; a
+/// load that made Parquet views calls it in its own transaction, so the
+/// case never holds views for an unrecorded folder.
+pub(crate) fn record_data_dir(conn: &Connection, data_dir: &Path) -> Result<()> {
     conn.execute(
         "INSERT INTO ox.meta (key, value) VALUES (?, ?) \
          ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -132,7 +143,7 @@ fn recorded_form(data_dir: &Path) -> Result<String> {
 
 /// `path` as a view names it: forward slashes, which DuckDB reads on every
 /// platform.
-fn view_path(path: &Path) -> String {
+pub(super) fn view_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
@@ -172,13 +183,99 @@ fn source_hash_columns(
     hash_columns(conn, relation, &meta, &columns, &types)
 }
 
-/// The companion columns the catalog adds to source `source_id`'s
-/// `relation` beyond what its files hold, each a `<expr> AS <name>` the view
-/// selects. None yet: the files hold the suite's typing, and companions the
-/// app or an analyst adds later (`catalog::sync_companions`) become
-/// expressions here with the catalog's change to Parquet sources.
-fn companion_columns(_conn: &Connection, _source_id: i64, _relation: &str) -> Result<Vec<String>> {
-    Ok(Vec::new())
+/// The companion columns the catalog names for `relation` that a source's
+/// files, holding the columns `held` (lowercased), lack and can be filled
+/// from (their text column is held), each a `<fill> AS <typed>` the view
+/// selects: the expression `catalog::sync_companions` stores in a table
+/// source's column.
+fn companion_columns(
+    conn: &Connection,
+    relation: &str,
+    held: &BTreeSet<String>,
+) -> Result<Vec<String>> {
+    Ok(companion_fills(conn, relation)?
+        .into_iter()
+        .filter(|c| {
+            !held.contains(&c.typed.to_lowercase()) && held.contains(&c.text.to_lowercase())
+        })
+        .map(|c| format!("{} AS {}", c.fill, quote_ident(&c.typed)))
+        .collect())
+}
+
+/// The columns of the Parquet file at `path`, lowercased.
+fn file_columns(conn: &Connection, path: &Path) -> Result<BTreeSet<String>> {
+    Ok(conn
+        .prepare(&format!(
+            "SELECT lower(column_name) FROM (DESCRIBE SELECT * FROM read_parquet({}))",
+            quote_literal(&view_path(path))
+        ))?
+        .query_map([], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?)
+}
+
+/// Whether source `source_id` keeps `relation` as Parquet. Never in a
+/// case before format 7, which has no `storage` to say so (only tests
+/// write to one).
+pub(crate) fn is_parquet(conn: &Connection, source_id: i64, relation: &str) -> Result<bool> {
+    if !has_storage(conn)? {
+        return Ok(false);
+    }
+    let n: i64 = conn.query_row(
+        "SELECT count(*) FROM ox.source_table \
+         WHERE source_id = ? AND relation = ? AND storage = 'parquet'",
+        params![source_id, relation],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
+/// Whether the case's `ox.source_table` has its `storage` column (format 7
+/// and later).
+pub(crate) fn has_storage(conn: &Connection) -> Result<bool> {
+    let n: i64 = conn.query_row(
+        "SELECT count(*) FROM duckdb_columns() WHERE database_name = current_database() \
+         AND schema_name = 'ox' AND table_name = 'source_table' AND column_name = 'storage'",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
+/// Make Parquet source `source_id`'s view of `relation` again when the
+/// catalog names a companion its view lacks, or when `replaced`, a
+/// companion the view has, was just retyped; true when it did. What a
+/// table source gets from `ALTER TABLE ... ADD COLUMN`.
+pub(crate) fn sync_companions(
+    conn: &Connection,
+    source_id: i64,
+    relation: &str,
+    replaced: Option<&str>,
+) -> Result<bool> {
+    let shown = physical_columns(conn, &source_schema(source_id), relation)?;
+    let missing = companion_fills(conn, relation)?
+        .iter()
+        .any(|c| !shown.contains(&c.typed.to_lowercase()));
+    let retyped = replaced.is_some_and(|r| shown.contains(&r.to_lowercase()));
+    if !(missing || retyped) {
+        return Ok(false);
+    }
+    create_source_view(conn, &recorded_data_dir(conn)?, source_id, relation)?;
+    // A companion whose text column the files lack stays missing; the view
+    // was made again all the same, and shows nothing new.
+    let now = physical_columns(conn, &source_schema(source_id), relation)?;
+    Ok(retyped || now != shown)
+}
+
+/// The data folder `ox.meta` records as the one the views read.
+fn recorded_data_dir(conn: &Connection) -> Result<std::path::PathBuf> {
+    let recorded: Option<String> = conn
+        .prepare("SELECT value FROM ox.meta WHERE key = ?")?
+        .query_map(params![DATA_DIR_KEY], |r| r.get(0))?
+        .next()
+        .transpose()?;
+    recorded.map(std::path::PathBuf::from).ok_or_else(|| {
+        EngineError::Internal("the case has Parquet sources but records no data folder".into())
+    })
 }
 
 #[cfg(test)]
@@ -186,7 +283,7 @@ mod tests {
     use super::*;
     use crate::actor::Actor;
     use crate::case::Case;
-    use crate::load::load_run;
+    use crate::load::load_run_as_tables;
 
     const REL: &str = "evtxtriage_events";
 
@@ -199,7 +296,7 @@ mod tests {
     /// `oxl_fixtures`; the case is this crate's.)
     fn table_case(dir: &Path) -> Case {
         let mut case = Case::create(&dir.join("t.case.duckdb"), "T", &analyst()).unwrap();
-        load_run(
+        load_run_as_tables(
             &mut case,
             &oxl_fixtures::two_hosts(&dir.join("run")),
             &analyst(),

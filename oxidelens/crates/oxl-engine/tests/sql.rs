@@ -260,7 +260,8 @@ fn everything_that_is_not_one_select_is_refused() {
     );
     // None of it wrote anything.
     let case = Case::open(&path).unwrap();
-    assert_eq!(common::n(&case, "SELECT count(*) FROM ox.meta"), 5);
+    // Five keys a new case has, and the data folder its run's views read.
+    assert_eq!(common::n(&case, "SELECT count(*) FROM ox.meta"), 6);
     assert_eq!(common::n(&case, "SELECT count(*) FROM ox.tag"), 0);
     assert!(!path.with_file_name("x.duckdb").exists());
 }
@@ -508,7 +509,8 @@ fn describe_lists_relations_and_case_tables_with_comments() {
         .iter()
         .find(|t| t.schema == "ox" && t.name == "meta")
         .unwrap();
-    assert_eq!(meta.rows, Some(5));
+    // Five keys a new case has, and the data folder its run's views read.
+    assert_eq!(meta.rows, Some(6));
 
     assert_eq!(
         describe(&path, Some("no_such_relation"))

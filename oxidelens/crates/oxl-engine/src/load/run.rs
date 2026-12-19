@@ -8,12 +8,15 @@
 //! collection that moved since it was written loads without regenerating.
 
 use super::conversion::{count_tables, keeps_counts};
+use super::parquet::record_data_dir;
 use super::sessions::{read_sessions, store_sessions, RunSessions};
-use super::stage::{hash_columns, materialize, rebuild_relations, source_schema};
+use super::stage::{
+    hash_columns, materialize, materialize_parquet, rebuild_relations, source_schema,
+};
 use super::supersede::supersede;
 use super::{fold_name, LoadReport, LoadThreads, LoadedRelation, RunOptions, SkippedDataset};
 use crate::actor::Actor;
-use crate::case::{Case, FORMAT_2};
+use crate::case::{Case, FORMAT_2, FORMAT_7};
 use crate::catalog::{catalog_dataset, check_sql_type, check_typing};
 use crate::error::{EngineError, Result};
 use crate::time::now_iso;
@@ -65,11 +68,43 @@ pub fn load_run(case: &mut Case, out_root: &Path, actor: &Actor) -> Result<LoadR
     load_run_with(case, out_root, RunOptions::default(), actor)
 }
 
+/// `load_run`, its rows copied into tables as cases before format 7 held
+/// them, for tests that need such a source beside Parquet ones. Only a
+/// test build has it: every load the app or CLI makes writes Parquet.
+#[cfg(any(test, feature = "test-support"))]
+pub fn load_run_as_tables(case: &mut Case, out_root: &Path, actor: &Actor) -> Result<LoadReport> {
+    load_run_stored(case, out_root, RunOptions::default(), Storage::Table, actor)
+}
+
+/// Where a run load keeps its rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Storage {
+    /// Parquet files in the case data folder, read through views: every
+    /// load the app or CLI makes.
+    Parquet,
+    /// Tables in the case file, as before format 7: for a case of an
+    /// earlier format, which has nowhere to list files (only tests write
+    /// one, `Case::create_at_format_1` and the like), and for
+    /// `load_run_as_tables`.
+    Table,
+}
+
 /// `load_run`, with `options`.
 pub fn load_run_with(
     case: &mut Case,
     out_root: &Path,
     options: RunOptions,
+    actor: &Actor,
+) -> Result<LoadReport> {
+    load_run_stored(case, out_root, options, Storage::Parquet, actor)
+}
+
+/// `load_run_with`, its rows kept as `storage` says.
+fn load_run_stored(
+    case: &mut Case,
+    out_root: &Path,
+    options: RunOptions,
+    storage: Storage,
     actor: &Actor,
 ) -> Result<LoadReport> {
     refuse_agent_load(actor)?;
@@ -94,6 +129,12 @@ pub fn load_run_with(
         actor,
         sessions: sessions.as_ref(),
         counts: keeps_counts(case),
+        storage: if case.format() >= FORMAT_7 {
+            storage
+        } else {
+            Storage::Table
+        },
+        data_dir: case.data_dir(),
     };
     let conn = case.conn_mut();
     let mut source_id = None;
@@ -110,6 +151,9 @@ pub fn load_run_with(
         Err(e) => {
             drop(tx);
             discard(conn, source_id);
+            if let Some(id) = source_id {
+                remove_source_folder(&load.data_dir, id);
+            }
             let _ = threads.restore(conn);
             Err(e)
         }
@@ -131,6 +175,14 @@ pub(super) fn discard(conn: &Connection, source_id: Option<i64>) {
             quote_ident(&source_schema(id))
         ));
     }
+}
+
+/// After a rolled-back load: delete the Parquet files it wrote, the folder
+/// `src_<id>` of the case data folder. Best effort, as `discard` is: a
+/// folder left behind is removed at the next read-write open, since no
+/// source of the case has its id.
+fn remove_source_folder(data_dir: &Path, source_id: i64) {
+    let _ = std::fs::remove_dir_all(data_dir.join(source_schema(source_id)));
 }
 
 /// Refuse a load by an agent: only an analyst loads a source (spec rule:
@@ -337,6 +389,10 @@ struct Load<'a> {
     sessions: Option<&'a RunSessions>,
     /// Whether the case keeps conversion counts (`keeps_counts`).
     counts: bool,
+    /// Where the rows go.
+    storage: Storage,
+    /// The case data folder, which Parquet files are written under.
+    data_dir: PathBuf,
 }
 
 impl Load<'_> {
@@ -442,6 +498,17 @@ fn load_in(
         ],
     )?;
 
+    // The whole inventory: the case says what the run held, loaded or not.
+    // Before the datasets: a Parquet source's view hashes its rows over the
+    // columns its record names.
+    record_inventory(conn, id, full)?;
+    if load.storage == Storage::Parquet {
+        // The views this load makes read this folder; a case that did not
+        // say so would refuse a read-only open as moved. A companion added
+        // to an older source's view later in the load reads it from here.
+        record_data_dir(conn, &load.data_dir)?;
+    }
+
     let mut relations = Vec::new();
     let mut warnings = Vec::new();
     // The tables to count: each the load makes, and each older one a
@@ -460,7 +527,7 @@ fn load_in(
             ));
             continue;
         }
-        relations.push(load_dataset(conn, id, dataset, &included)?);
+        relations.push(load_dataset(conn, load, id, dataset, &included)?);
         let filled = catalog_dataset(conn, dataset)?;
         to_count.insert((id, dataset.view.clone()));
         to_count.extend(filled.into_iter().map(|s| (s, dataset.view.clone())));
@@ -469,8 +536,6 @@ fn load_in(
         count_tables(conn, &to_count)?;
     }
 
-    // The whole inventory: the case says what the run held, loaded or not.
-    record_inventory(conn, id, full)?;
     if let Some(sessions) = load.sessions {
         store_sessions(conn, id, sessions)?;
     }
@@ -612,6 +677,7 @@ fn loads(dataset: &Dataset) -> bool {
 /// its relation.
 fn load_dataset(
     conn: &Connection,
+    load: &Load<'_>,
     source_id: i64,
     dataset: &Dataset,
     included: &[&DatasetFile],
@@ -619,15 +685,40 @@ fn load_dataset(
     check_relation_names(conn, &dataset.view)?;
 
     let meta = &dataset.metadata_columns;
-    let hash_columns = hash_columns(
-        conn,
-        &dataset.view,
-        meta,
-        &dataset.columns,
-        &dataset.effective_types,
-    )?;
     let staged = format!("{}.{}", quote_ident(STAGE), quote_ident(&dataset.view));
-    let (rows, first, last) = materialize(conn, source_id, &dataset.view, &staged, &hash_columns)?;
+    let hosts: BTreeSet<&str> = included.iter().map(|f| f.host.as_str()).collect();
+    let (rows, first, last) = match load.storage {
+        Storage::Parquet => {
+            // In inventory order, the order the staged view reads them in,
+            // so the ids follow the order a table load gave them.
+            let mut listed: Vec<String> = Vec::new();
+            for file in included {
+                if !listed.contains(&file.host) {
+                    listed.push(file.host.clone());
+                }
+            }
+            materialize_parquet(
+                conn,
+                &load.data_dir,
+                source_id,
+                &dataset.view,
+                &staged,
+                Some((&meta.host, &listed)),
+            )?
+        }
+        Storage::Table => {
+            // A Parquet source's view hashes over the same list, built from
+            // its recorded inventory (`parquet::create_source_view`).
+            let hashed = hash_columns(
+                conn,
+                &dataset.view,
+                meta,
+                &dataset.columns,
+                &dataset.effective_types,
+            )?;
+            materialize(conn, source_id, &dataset.view, &staged, &hashed)?
+        }
+    };
     let (first, last) = if rows == 0 {
         (None, None)
     } else {
@@ -647,8 +738,15 @@ fn load_dataset(
             i64::try_from(rows).unwrap_or(i64::MAX)
         ],
     )?;
+    // A table's storage is the column's default, which a case before
+    // format 7 has no column for.
+    if load.storage == Storage::Parquet {
+        conn.execute(
+            "UPDATE ox.source_table SET storage = 'parquet' WHERE source_id = ? AND relation = ?",
+            params![source_id, dataset.view],
+        )?;
+    }
 
-    let hosts: BTreeSet<&str> = included.iter().map(|f| f.host.as_str()).collect();
     let count_sql = format!(
         "SELECT count(*) FROM {}.{} WHERE {} = ?",
         quote_ident(&schema),

@@ -1194,6 +1194,27 @@ pub fn write_session(root: &Path, name: &str, files: &[&str]) -> PathBuf {
     path
 }
 
+/// Copy the closed case at `from` to `to`, with its data folder (the
+/// Parquet files its runs' rows are read from), as an analyst copies a
+/// case: `X.duckdb` beside `X.data`; then open the copy read-write once,
+/// as an analyst would, which points its views at its own data folder (a
+/// read-only open of a moved case is refused until then).
+pub fn copy_case(from: &Path, to: &Path) {
+    std::fs::copy(from, to).expect("copy a case file");
+    let data = |case: &Path| {
+        let name = case
+            .file_name()
+            .expect("a case file name")
+            .to_string_lossy();
+        let stem = name.strip_suffix(".duckdb").unwrap_or(&name);
+        case.with_file_name(format!("{stem}.data"))
+    };
+    if data(from).is_dir() {
+        copy_tree(&data(from), &data(to));
+    }
+    drop(Case::open(to).expect("open the copied case"));
+}
+
 /// Copy the tree at `from` to `to`.
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("create a directory of the copy");
@@ -1689,6 +1710,51 @@ pub fn empty_dataset(dir: &Path) -> PathBuf {
                 rows: &[],
             }],
         }],
+    )
+}
+
+/// A run of one host whose name holds path characters, `WS01/..:é`, with
+/// its `petriage_timeline` (the four WS01 rows of [`two_hosts`]). A
+/// loader that put a host's name into a file name would write outside its
+/// folder or fail. Run id `20260110000000-jjjj`.
+pub fn path_character_host_run(dir: &Path) -> PathBuf {
+    write_run(
+        &dir.join("run-20260110000000-jjjj"),
+        "20260110000000-jjjj",
+        vec![petriage_timeline(vec![FileSpec {
+            host: "WS01/..:é",
+            path: "Processed-WS01-20260110000000/Execution/pf.csv",
+            header: PF_HEADER,
+            rows: PF_WS01,
+        }])],
+    )
+}
+
+/// A run of WS01 whose first dataset, `petriage_timeline` (the four WS01
+/// rows of [`two_hosts`]), is sound and whose second, `odd_columns`
+/// (untyped, two rows), has a column named `column` beside `Name`. Run id
+/// `20260111000000-kkkk`.
+pub fn second_dataset_with_column(dir: &Path, column: &str) -> PathBuf {
+    let header = format!("Name,{column}");
+    write_run(
+        &dir.join("run-20260111000000-kkkk"),
+        "20260111000000-kkkk",
+        vec![
+            petriage_timeline(vec![FileSpec {
+                host: "WS01",
+                path: "Processed-WS01-20260111000000/Execution/pf.csv",
+                header: PF_HEADER,
+                rows: PF_WS01,
+            }]),
+            untyped(
+                "OddTool",
+                "odd",
+                "odd_columns",
+                "Processed-WS01-20260111000000/Odd/odd.csv",
+                &header,
+                &["alpha,1", "beta,2"],
+            ),
+        ],
     )
 }
 

@@ -2,9 +2,10 @@
 //! run's, relation by relation and host by host, and the analyst's
 //! annotations follow the rows that are the same in both.
 //!
-//! A row is "the same" when its `_ox_hash` and `_ox_occ` match: the hash is
-//! blind to the run id and the output path, and the occurrence tells two
-//! byte-identical rows apart. An annotated row with no such counterpart
+//! A row is "the same" when its `_ox_hash` and occurrence match: the hash
+//! is blind to the run id and the output path, and the occurrence tells two
+//! byte-identical rows apart (`occurrence`, which numbers them only for the
+//! rows an annotation is on). An annotated row with no such counterpart
 //! keeps its annotations where they are and is reported as left behind; its
 //! old row stays in the case, just no longer in the view.
 //!
@@ -14,6 +15,7 @@
 //! Only runs supersede and are superseded. A loose file feeds a relation of
 //! its own and is left alone.
 
+use super::occurrence::{find_matches, occurrences};
 use super::stage::{host_column, source_schema};
 use super::{has_evidence, Superseded};
 use crate::actor::Actor;
@@ -245,8 +247,7 @@ fn evidence_entry(evidence: (i64, bool), from_row: i64, to_row: Option<i64>) -> 
 
 /// Repoint every mark, tag, note and evidence row on an annotated row of
 /// `from_source`'s `relation` for `host` at the row of `to_source` with the
-/// same hash and
-/// occurrence. Supersession moves them forward to the new run; removing
+/// same hash and occurrence (`occurrence::find_matches`). Supersession moves them forward to the new run; removing
 /// that run moves them back to the run it had superseded.
 ///
 /// Counted per annotation record (see `Rebound`); a deleted note moves with
@@ -292,18 +293,33 @@ pub(super) fn rebind(
         .map(|t| format!("SELECT row_id FROM {t}"))
         .collect::<Vec<_>>()
         .join(" UNION ");
-    let pairs: Vec<(i64, Option<i64>)> = conn
+    let annotated_rows: Vec<i64> = conn
         .prepare(&format!(
-            "SELECT o._ox_row, n._ox_row FROM {from} o \
-             LEFT JOIN {to} n ON n._ox_hash = o._ox_hash AND n._ox_occ = o._ox_occ \
-                             AND n.{host_column} = ? \
+            "SELECT o._ox_row FROM {from} o \
              WHERE o.{host_column} = ? AND o._ox_row IN ({annotated}) \
              ORDER BY o._ox_row",
             from = table(from_source),
-            to = table(to_source),
         ))?
-        .query_map(params![host, host], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map(params![host], |r| r.get(0))?
         .collect::<std::result::Result<_, _>>()?;
+    // Hash and occurrence of the annotated rows only, then the rows of the
+    // other run with the same; both sources' rows hash alike, whichever
+    // storage holds them.
+    let found = occurrences(conn, from_source, relation, &annotated_rows)?;
+    let wanted: Vec<_> = annotated_rows
+        .iter()
+        .filter_map(|row| found.get(row).cloned())
+        .collect();
+    let matches = find_matches(conn, to_source, relation, &wanted)?;
+    let pairs: Vec<(i64, Option<i64>)> = annotated_rows
+        .iter()
+        .map(|row| {
+            let to = found
+                .get(row)
+                .and_then(|o| matches.get(&(o.hash.clone(), o.occ)).copied());
+            (*row, to)
+        })
+        .collect();
 
     let mut out = Rebound {
         moved: 0,

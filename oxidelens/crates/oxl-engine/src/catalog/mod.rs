@@ -419,7 +419,12 @@ fn declare_in(
     // one is named.
     let reuse = match &before.typed_column {
         Some(companion) => {
-            for (_, schema) in source_tables(conn, relation)? {
+            for (source_id, schema) in source_tables(conn, relation)? {
+                // A Parquet source's companion is an expression of its view,
+                // which `sync_companions` makes again below.
+                if crate::load::parquet::is_parquet(conn, source_id, relation)? {
+                    continue;
+                }
                 if physical_columns(conn, &schema, relation)?.contains(&companion.to_lowercase()) {
                     conn.execute_batch(&format!(
                         "ALTER TABLE {} DROP COLUMN {};",
@@ -436,11 +441,11 @@ fn declare_in(
         conn,
         relation,
         column,
-        reuse,
+        reuse.clone(),
         (sql_type, semantics),
         TypeOrigin::Analyst,
     )?;
-    let filled = sync_companions(conn, relation)?;
+    let filled = sync_companions_replacing(conn, relation, reuse.as_deref())?;
     // As a load would: a relation with no primary time, and none an analyst
     // chose (none counts), takes one by the load's rule, its listed primary
     // time or else its first catalogued timestamp; usually the one just
@@ -523,25 +528,73 @@ fn set_primary_in(
 /// the sources whose table got a companion: what it holds changed, so its
 /// conversion counts are to be counted again.
 fn sync_companions(conn: &Connection, relation: &str) -> Result<BTreeSet<i64>> {
+    sync_companions_replacing(conn, relation, None)
+}
+
+/// `sync_companions`, after `declare_in` retyped the companion `replaced`
+/// under its old name: a Parquet source whose view has it makes its view
+/// again, as a table source, whose column was dropped, fills it again.
+fn sync_companions_replacing(
+    conn: &Connection,
+    relation: &str,
+    replaced: Option<&str>,
+) -> Result<BTreeSet<i64>> {
     let mut filled = BTreeSet::new();
-    let companions: Vec<ColumnInfo> = read_columns(conn, relation)?
-        .into_iter()
-        .filter(|c| c.typed_column.as_ref().is_some_and(|t| *t != c.name))
-        .collect();
+    let companions = companion_fills(conn, relation)?;
     if companions.is_empty() {
         return Ok(filled);
     }
     for (source_id, schema) in source_tables(conn, relation)? {
+        if crate::load::parquet::is_parquet(conn, source_id, relation)? {
+            if crate::load::parquet::sync_companions(conn, source_id, relation, replaced)? {
+                filled.insert(source_id);
+            }
+            continue;
+        }
         let present = physical_columns(conn, &schema, relation)?;
-        for column in &companions {
-            let (Some(typed), Some(sql_type)) = (&column.typed_column, column.sql_type) else {
-                continue;
-            };
-            if present.contains(&typed.to_lowercase())
-                || !present.contains(&column.text_column.to_lowercase())
-            {
+        for companion in &companions {
+            let CompanionFill {
+                typed,
+                text,
+                sql_type,
+                fill,
+            } = companion;
+            if present.contains(&typed.to_lowercase()) || !present.contains(&text.to_lowercase()) {
                 continue;
             }
+            let target = table(&schema, relation);
+            conn.execute_batch(&format!(
+                "ALTER TABLE {target} ADD COLUMN {typed} {ty};
+                 UPDATE {target} SET {typed} = {fill};",
+                typed = quote_ident(typed),
+                ty = sql_type.sql(),
+            ))?;
+            filled.insert(source_id);
+        }
+    }
+    Ok(filled)
+}
+
+/// A companion column the catalog names for a relation: the typed column,
+/// the text column it is filled from, its type, and the SQL expression over
+/// that text that fills it.
+pub(crate) struct CompanionFill {
+    pub typed: String,
+    pub text: String,
+    pub sql_type: SqlType,
+    pub fill: String,
+}
+
+/// Every companion `relation`'s catalog names (a typed column other than
+/// the column itself), with what fills it: `TRY_CAST` of the text, or for
+/// an app-map column under `AppRule::UtcWhenTextEndsInZ` only a text that
+/// ends in `Z`.
+pub(crate) fn companion_fills(conn: &Connection, relation: &str) -> Result<Vec<CompanionFill>> {
+    Ok(read_columns(conn, relation)?
+        .into_iter()
+        .filter_map(|column| {
+            let typed = column.typed_column.clone().filter(|t| *t != column.name)?;
+            let sql_type = column.sql_type?;
             let rule = match column.origin {
                 Some(TypeOrigin::AppMap) => rule_for(relation, &column.name),
                 _ => None,
@@ -554,17 +607,14 @@ fn sync_companions(conn: &Connection, relation: &str) -> Result<BTreeSet<i64>> {
                 }
                 None => cast,
             };
-            let target = table(&schema, relation);
-            conn.execute_batch(&format!(
-                "ALTER TABLE {target} ADD COLUMN {typed} {ty};
-                 UPDATE {target} SET {typed} = {fill};",
-                typed = quote_ident(typed),
-                ty = sql_type.sql(),
-            ))?;
-            filled.insert(source_id);
-        }
-    }
-    Ok(filled)
+            Some(CompanionFill {
+                typed,
+                text: column.text_column,
+                sql_type,
+                fill,
+            })
+        })
+        .collect())
 }
 
 /// Give `relation` its default primary time unless an analyst ever chose

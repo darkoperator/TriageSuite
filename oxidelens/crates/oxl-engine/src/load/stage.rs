@@ -2,8 +2,11 @@
 //! an analyst queries.
 //!
 //! A load first exposes its input as a relation in a staging schema (for a
-//! run, the suite's own rendered views). `materialize` copies it into
-//! `src_<id>`, adding the three columns every loaded row carries:
+//! run, the suite's own rendered views). A run's relation is written as
+//! Parquet files (`materialize_parquet`), whose view in `src_<id>` computes
+//! `_ox_row` and `_ox_hash` and keeps no `_ox_occ` (`occurrence` numbers
+//! repeats when they are needed). A loose file's is copied into a table in
+//! `src_<id>` by `materialize`, adding the three columns such a row carries:
 //!
 //! - `_ox_row`: a case-wide unique id from `ox.row_seq`. Annotations hang off it.
 //! - `_ox_hash`: a digest of the row's content (host, identity and every
@@ -124,21 +127,7 @@ pub(crate) fn materialize(
     staged: &str,
     hash_columns: &[HashColumn],
 ) -> Result<(u64, i64, i64)> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT column_name FROM (DESCRIBE SELECT * FROM {staged})"
-    ))?;
-    let names = stmt.query_map([], |r| r.get::<_, String>(0))?;
-    for name in names {
-        let name = name?;
-        // DuckDB resolves identifiers case-insensitively, so `_OX_ROW` would
-        // collide with the engine's `_ox_row` just as surely.
-        if name.to_lowercase().starts_with(RESERVED_PREFIX) {
-            return Err(EngineError::Invalid(format!(
-                "{relation} has a column {name:?}; names starting {RESERVED_PREFIX} \
-                 are reserved for the engine"
-            )));
-        }
-    }
+    check_staged_columns(conn, relation, staged, &[])?;
     if hash_columns.is_empty() {
         return Err(EngineError::Invalid(format!(
             "{relation}: no columns to hash"
@@ -185,6 +174,167 @@ pub(crate) fn materialize(
         first.unwrap_or(0),
         last.unwrap_or(0),
     ))
+}
+
+/// Refuse `staged` (a relation about to be loaded as `relation`) when one of
+/// its columns takes a name the engine adds: one starting `RESERVED_PREFIX`,
+/// or one of `also` (compared without regard to case, as DuckDB resolves
+/// names).
+fn check_staged_columns(
+    conn: &Connection,
+    relation: &str,
+    staged: &str,
+    also: &[&str],
+) -> Result<()> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT column_name FROM (DESCRIBE SELECT * FROM {staged})"
+    ))?;
+    let names = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    for name in names {
+        let name = name?;
+        let folded = name.to_lowercase();
+        // DuckDB resolves identifiers case-insensitively, so `_OX_ROW` would
+        // collide with the engine's `_ox_row` just as surely.
+        if folded.starts_with(RESERVED_PREFIX) {
+            return Err(EngineError::Invalid(format!(
+                "{relation} has a column {name:?}; names starting {RESERVED_PREFIX} \
+                 are reserved for the engine"
+            )));
+        }
+        if also.contains(&folded.as_str()) {
+            return Err(EngineError::Invalid(format!(
+                "{relation} has a column {name:?}; that name is reserved for the engine, \
+                 which numbers a source's rows by it"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The column DuckDB adds to a Parquet read that numbers the file's rows;
+/// a Parquet source's view numbers rows by it (`parquet::create_source_view`).
+const FILE_ROW_NUMBER: &str = "file_row_number";
+
+/// Write `staged` (a schema-qualified, quoted relation) as Parquet files of
+/// source `source_id` under `data_dir`, and make `src_<source_id>."<relation>"`
+/// the view over them (`parquet::create_source_view`, which reads the
+/// source's `ox.inventory_dataset` record, so that is written first).
+/// Returns what `materialize` does: the row count and the first and last
+/// `_ox_row`, both 0 when there are no rows.
+///
+/// `by_host` is the relation's host column and the hosts to write: one
+/// file per host (the rows whose host column holds it), or one for the whole
+/// relation when it is `None`; a host with no rows gets none. A relation with no rows at all gets one
+/// empty file, so that its view has its columns. Files are named
+/// `src_<id>/<n>.parquet`, `n` counting the source's files from 0: a host's
+/// name never reaches the file system. Each is written in the staged
+/// relation's own row order (no sort, `preserve_insertion_order`), which is
+/// the order the view numbers them in.
+///
+/// The ids are one block from `ox.row_seq`, taken after the files are
+/// written, and given to the files in turn: nothing is stored per row.
+pub(crate) fn materialize_parquet(
+    conn: &Connection,
+    data_dir: &std::path::Path,
+    source_id: i64,
+    relation: &str,
+    staged: &str,
+    by_host: Option<(&str, &[String])>,
+) -> Result<(u64, i64, i64)> {
+    check_staged_columns(conn, relation, staged, &[FILE_ROW_NUMBER])?;
+    let schema = source_schema(source_id);
+    let folder = std::path::absolute(data_dir)?.join(&schema);
+    std::fs::create_dir_all(&folder)?;
+    let mut next: i64 = conn.query_row(
+        "SELECT count(*) FROM ox.source_file WHERE source_id = ?",
+        params![source_id],
+        |r| r.get(0),
+    )?;
+    conn.execute_batch("SET preserve_insertion_order = true;")?;
+
+    let selections: Vec<(Option<&String>, String)> = match by_host {
+        Some((column, hosts)) => hosts
+            .iter()
+            .map(|host| {
+                (
+                    Some(host),
+                    format!(
+                        "SELECT * FROM {staged} WHERE {} = {}",
+                        quote_ident(column),
+                        quote_literal(host)
+                    ),
+                )
+            })
+            .collect(),
+        None => vec![(None, format!("SELECT * FROM {staged}"))],
+    };
+    // (file, host, rows) of each file kept.
+    let mut written: Vec<(String, Option<&String>, i64)> = Vec::new();
+    for (host, select) in selections {
+        let file = format!("{schema}/{next}.parquet");
+        let path = folder.join(format!("{next}.parquet"));
+        let rows = copy_parquet(conn, &select, &path)?;
+        if rows == 0 {
+            std::fs::remove_file(&path)?;
+            continue;
+        }
+        written.push((file, host, rows));
+        next += 1;
+    }
+    let total: i64 = written.iter().map(|(_, _, rows)| rows).sum();
+    if total == 0 {
+        // Its columns, for the view; no row, so no id: `first_row` is 0,
+        // which numbers nothing.
+        let file = format!("{schema}/{next}.parquet");
+        copy_parquet(
+            conn,
+            &format!("SELECT * FROM {staged} LIMIT 0"),
+            &folder.join(format!("{next}.parquet")),
+        )?;
+        conn.execute(
+            "INSERT INTO ox.source_file (source_id, relation, host, file, first_row, rows) \
+             VALUES (?, ?, NULL, ?, 0, 0)",
+            params![source_id, relation, file],
+        )?;
+        super::parquet::create_source_view(conn, data_dir, source_id, relation)?;
+        return Ok((0, 0, 0));
+    }
+
+    let (low, high): (i64, i64) = conn.query_row(
+        "SELECT min(v), max(v) FROM (SELECT nextval('ox.row_seq') AS v FROM range(?))",
+        params![total],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if high - low + 1 != total {
+        return Err(EngineError::Internal(format!(
+            "{relation}: {total} rows got ids {low}..={high}; a load numbers its rows in one block"
+        )));
+    }
+    let mut first_row = low;
+    for (file, host, rows) in &written {
+        conn.execute(
+            "INSERT INTO ox.source_file (source_id, relation, host, file, first_row, rows) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+            params![source_id, relation, host, file, first_row, rows],
+        )?;
+        first_row += rows;
+    }
+    super::parquet::create_source_view(conn, data_dir, source_id, relation)?;
+    Ok((u64::try_from(total).unwrap_or_default(), low, high))
+}
+
+/// Write `select`'s rows, in the order it gives them, to the Parquet file
+/// `path`, and return how many there were.
+fn copy_parquet(conn: &Connection, select: &str, path: &std::path::Path) -> Result<i64> {
+    let rows = conn.execute(
+        &format!(
+            "COPY ({select}) TO {} \
+             (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 122880)",
+            quote_literal(&super::parquet::view_path(path))
+        ),
+        [],
+    )?;
+    Ok(i64::try_from(rows).unwrap_or(i64::MAX))
 }
 
 /// Give `target`'s rows (`_ox_row` NULL) a block of ids from `ox.row_seq`,
@@ -247,7 +397,9 @@ pub(crate) fn row_hash_sql(columns: &[HashColumn]) -> String {
 
 /// Recreate, for every relation in `ox.relation`, the view `main."<name>"`
 /// over its active source tables and the all-text view `main."raw_<name>"`,
-/// which shows every catalogued column's text under the column's own name.
+/// which shows every catalogued column's text under the column's own name,
+/// then `_ox_row` and `_ox_hash` (not `_ox_occ`, which a Parquet source does
+/// not have).
 ///
 /// Each source's table is one arm of a `UNION ALL BY NAME`, filtered to the
 /// hosts that are active for it in `ox.source_dataset`; a removed source
@@ -306,7 +458,7 @@ pub(crate) fn rebuild_relations(conn: &Connection) -> Result<()> {
                 format!("{source} AS {}", quote_ident(name))
             })
             .collect();
-        select.extend(["_ox_row", "_ox_hash", "_ox_occ"].map(String::from));
+        select.extend(["_ox_row", "_ox_hash"].map(String::from));
         conn.execute_batch(&format!(
             "CREATE OR REPLACE VIEW {raw_view} AS SELECT {} FROM {view};",
             select.join(", ")

@@ -5,6 +5,7 @@
 
 mod conversion;
 mod file;
+pub(crate) mod occurrence;
 pub(crate) mod parquet;
 mod run;
 mod sessions;
@@ -16,6 +17,8 @@ pub use conversion::{conversion_counts, ConversionCount};
 pub(crate) use conversion::{count_every_source, count_tables, keeps_counts};
 pub use file::{load_file, relation_name_for_file, FileOptions, MAX_RELATION_NAME};
 pub(crate) use run::canonical_path;
+#[cfg(any(test, feature = "test-support"))]
+pub use run::load_run_as_tables;
 pub use run::{load_run, load_run_with, refuse_agent_load};
 pub(crate) use sessions::backfill_sessions;
 pub use sessions::{sessions, Session, SessionRelation};

@@ -2,7 +2,7 @@
   "path": "/fixture/case.duckdb",
   "name": "WS01 triage",
   "case_id": "0123456789abcdef0123456789abcdef",
-  "format": 6,
+  "format": 7,
   "display_zone": "UTC",
   "hosts": [
     "SRV01",

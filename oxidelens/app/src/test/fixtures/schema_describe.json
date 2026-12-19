@@ -108,12 +108,6 @@
           "sql_type": "VARCHAR",
           "comment": null,
           "time_semantics": null
-        },
-        {
-          "name": "_ox_occ",
-          "sql_type": "BIGINT",
-          "comment": null,
-          "time_semantics": null
         }
       ]
     },
@@ -213,12 +207,6 @@
           "sql_type": "VARCHAR",
           "comment": null,
           "time_semantics": null
-        },
-        {
-          "name": "_ox_occ",
-          "sql_type": "BIGINT",
-          "comment": null,
-          "time_semantics": null
         }
       ]
     },
@@ -304,12 +292,6 @@
         {
           "name": "_ox_hash",
           "sql_type": "VARCHAR",
-          "comment": null,
-          "time_semantics": null
-        },
-        {
-          "name": "_ox_occ",
-          "sql_type": "BIGINT",
           "comment": null,
           "time_semantics": null
         },
@@ -405,12 +387,6 @@
           "sql_type": "VARCHAR",
           "comment": null,
           "time_semantics": null
-        },
-        {
-          "name": "_ox_occ",
-          "sql_type": "BIGINT",
-          "comment": null,
-          "time_semantics": null
         }
       ]
     },
@@ -486,12 +462,6 @@
           "sql_type": "VARCHAR",
           "comment": null,
           "time_semantics": null
-        },
-        {
-          "name": "_ox_occ",
-          "sql_type": "BIGINT",
-          "comment": null,
-          "time_semantics": null
         }
       ]
     },
@@ -555,12 +525,6 @@
           "sql_type": "VARCHAR",
           "comment": null,
           "time_semantics": null
-        },
-        {
-          "name": "_ox_occ",
-          "sql_type": "BIGINT",
-          "comment": null,
-          "time_semantics": null
         }
       ]
     },
@@ -618,12 +582,6 @@
           "sql_type": "VARCHAR",
           "comment": null,
           "time_semantics": null
-        },
-        {
-          "name": "_ox_occ",
-          "sql_type": "BIGINT",
-          "comment": null,
-          "time_semantics": null
         }
       ]
     },
@@ -679,12 +637,6 @@
         {
           "name": "_ox_hash",
           "sql_type": "VARCHAR",
-          "comment": null,
-          "time_semantics": null
-        },
-        {
-          "name": "_ox_occ",
-          "sql_type": "BIGINT",
           "comment": null,
           "time_semantics": null
         }
@@ -1610,7 +1562,7 @@
       "name": "meta",
       "kind": "table",
       "comment": "Facts about the case file itself: name, format, created_by, created_at, case_id (32 lowercase hex digits, random, fixed for the life of the case).",
-      "rows": 5,
+      "rows": 6,
       "columns": [
         {
           "name": "key",
@@ -2204,6 +2156,51 @@
     },
     {
       "schema": "ox",
+      "name": "source_file",
+      "kind": "table",
+      "comment": "One row per Parquet file of a source stored as parquet: the rows of one relation (and host) it holds, and the row-id range it took.",
+      "rows": 7,
+      "columns": [
+        {
+          "name": "source_id",
+          "sql_type": "BIGINT",
+          "comment": "The ox.source the file belongs to.",
+          "time_semantics": null
+        },
+        {
+          "name": "relation",
+          "sql_type": "VARCHAR",
+          "comment": "The relation (view name) the file feeds.",
+          "time_semantics": null
+        },
+        {
+          "name": "host",
+          "sql_type": "VARCHAR",
+          "comment": "The host whose rows the file holds; NULL when the relation has no host.",
+          "time_semantics": null
+        },
+        {
+          "name": "file",
+          "sql_type": "VARCHAR",
+          "comment": "The file, relative to the case data folder (for example src_12/3.parquet).",
+          "time_semantics": null
+        },
+        {
+          "name": "first_row",
+          "sql_type": "BIGINT",
+          "comment": "The _ox_row of the file's first row; its rows are numbered consecutively from it.",
+          "time_semantics": null
+        },
+        {
+          "name": "rows",
+          "sql_type": "BIGINT",
+          "comment": "Row count of the file.",
+          "time_semantics": null
+        }
+      ]
+    },
+    {
+      "schema": "ox",
       "name": "source_table",
       "kind": "table",
       "comment": "One row per table a source materialized, and the row-id range it took.",
@@ -2243,6 +2240,12 @@
           "name": "rows",
           "sql_type": "BIGINT",
           "comment": "Row count at load time.",
+          "time_semantics": null
+        },
+        {
+          "name": "storage",
+          "sql_type": "VARCHAR",
+          "comment": "Where the relation's rows are kept: table (a DuckDB table in schema src_<source id>) or parquet (files listed in ox.source_file, read through a view of the same name).",
           "time_semantics": null
         }
       ]

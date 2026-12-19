@@ -369,7 +369,14 @@ fn row_ids_are_unique_and_identical_rows_share_a_hash() {
         ),
         10
     );
-    assert_eq!(n(&case, "select max(_ox_occ) from evtxtriage_events"), 2);
+    // The two identical rows are two rows of one hash.
+    assert_eq!(
+        n(
+            &case,
+            "select max(c) from (select count(*) as c from evtxtriage_events group by _ox_hash)"
+        ),
+        2
+    );
 }
 
 #[test]

@@ -556,12 +556,24 @@ impl Case {
     /// copy and its log by name, then the directory, and stops at anything
     /// else in it; when it cannot finish, the error names the directory.
     ///
+    /// The case's Parquet sources' files are copied into the copy's own data
+    /// folder (`data_dir`), which must not exist yet, and the copy is then
+    /// opened read-write once so that its views read them there.
+    ///
     /// The directory of `out` is the analyst's own, and is trusted while
     /// the call runs: another process writing into the new working
     /// directory, or a log beside `out`, during those seconds is not
     /// defended against.
     pub fn compact_to(&self, out: &Path) -> Result<CompactReport> {
         check_new_path(out)?;
+        let out_data = data_dir_of(out);
+        if out_data.try_exists()? {
+            return Err(EngineError::Invalid(format!(
+                "{} already exists; a new case's data folder never overwrites one",
+                out_data.display()
+            )));
+        }
+        let parquet = parquet_source_ids(self.conn())?;
         // DuckDB is handed the path as text, so it must be the exact path.
         if out.to_str().is_none() {
             return Err(EngineError::Invalid(format!(
@@ -600,8 +612,17 @@ impl Case {
             });
         }
         result?;
-        // The published name, which this call just created, opens as a case.
-        if let Err(e) = Case::open_read_only(out) {
+        // The published name, which this call just created, opens as a
+        // case; one with Parquet sources is opened read-write, once its
+        // files are beside it, which points its views at them.
+        let opened = if parquet.is_empty() {
+            Case::open_read_only(out).map(drop)
+        } else {
+            copy_source_folders(&self.data_dir(), &out_data, &parquet)
+                .and_then(|()| Case::open(out).map(drop))
+        };
+        if let Err(e) = opened {
+            let _ = std::fs::remove_dir_all(&out_data);
             return Err(match std::fs::remove_file(out) {
                 Ok(()) => e,
                 Err(left) => EngineError::Io(std::io::Error::other(format!(
@@ -650,7 +671,9 @@ impl Case {
             ))
             .map_err(EngineError::from);
         copied.and(detached)?;
-        Case::open_read_only(copy)?;
+        // A case file: its views of Parquet sources still name this case's
+        // data folder, and are pointed at the copy's by `compact_to`.
+        check_format(&connect(copy, AccessMode::ReadOnly)?, copy)?;
         // Detaching checkpoints the copy; a log left over would be lost when
         // the file alone is published.
         refuse_wal(copy)
@@ -926,9 +949,47 @@ fn repoint_source_views(conn: &mut Connection, data_dir: &Path, writable: bool) 
             "this case was moved; open it once read-write to re-point its data folder".to_string(),
         ));
     }
+    if !data_dir.is_dir() {
+        return Err(EngineError::Invalid(format!(
+            "this case's data folder is not at {}; a case is moved or copied together \
+             with its data folder, which holds its runs' rows",
+            std::path::absolute(data_dir)?.display()
+        )));
+    }
     let tx = conn.transaction()?;
     crate::load::parquet::rebuild_source_views(&tx, data_dir)?;
     tx.commit()?;
+    Ok(())
+}
+
+/// The ids of the sources still in the case that keep a relation as
+/// Parquet, each once, ascending.
+fn parquet_source_ids(conn: &Connection) -> Result<Vec<i64>> {
+    if !crate::load::parquet::has_storage(conn)? {
+        return Ok(Vec::new());
+    }
+    Ok(conn
+        .prepare(
+            "SELECT DISTINCT st.source_id FROM ox.source_table st \
+             JOIN ox.source s ON s.id = st.source_id \
+             WHERE st.storage = 'parquet' AND NOT s.removed ORDER BY st.source_id",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?)
+}
+
+/// Copy the folder `src_<id>` of each of `ids` from data folder `from` into
+/// data folder `to`, creating it.
+fn copy_source_folders(from: &Path, to: &Path, ids: &[i64]) -> Result<()> {
+    for id in ids {
+        let name = format!("src_{id}");
+        let target = to.join(&name);
+        std::fs::create_dir_all(&target)?;
+        for entry in std::fs::read_dir(from.join(&name))? {
+            let entry = entry?;
+            std::fs::copy(entry.path(), target.join(entry.file_name()))?;
+        }
+    }
     Ok(())
 }
 

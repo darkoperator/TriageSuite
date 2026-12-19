@@ -3892,7 +3892,7 @@ fn the_agent_walkthrough_over_the_bridge() {
     let case_path = scratch.path().join("t.case.duckdb");
     // The same case for step 6, run direct with the app closed.
     let copy = scratch.path().join("direct.case.duckdb");
-    std::fs::copy(&case_path, &copy).unwrap();
+    oxl_fixtures::copy_case(&case_path, &copy);
     let bridge = BridgeDir::new();
     let (events, state) = bridge.app();
     let analyst = state.actor().label();
