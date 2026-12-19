@@ -100,8 +100,8 @@ binary's `logon-summary --help`, which doesn't list them (and errors on unrecogn
 The orchestrator's own `--start`/`--end` (see `docs/tools/TriageSuite.md`) unconditionally
 overwrite `timeline_start`/`timeline_end` for the run when given -- an overwrite, not a merge,
 same as `--skip` already wins over the config file for `enabled` (`main.rs`'s `run` function).
-Hayabusa and EvtxTriage are the only two tools `--start`/`--end` reach; Takajo inherits the
-effect transitively, since it only ever consumes Hayabusa's already-filtered JSONL.
+`--start`/`--end` reach Hayabusa, EvtxTriage, IISTriage and the MFTriage USN journal; Takajo
+inherits the Hayabusa effect transitively, since it only ever consumes Hayabusa's already-filtered JSONL.
 
 All 21 fields above were checked field-by-field against the current
 `HayabusaConfig` struct and its `Default` impl and match the design spec exactly — no

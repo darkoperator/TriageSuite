@@ -78,8 +78,8 @@ events -- `resolve_individual_stem` in `crates/evtx-triage/src/lib.rs` keeps the
 lexicographically-smaller spelling as the canonical filename regardless of write order, while
 every row's own `Channel` column still carries its exact original casing.
 
-Only `EvtxTriage` (and, via the orchestrator's `--start`/`--end` passthrough, the external
-Hayabusa/Takajo stage) honors a run-wide time range; see "Time-range filtering" in
+The orchestrator's `--start`/`--end` reach `EvtxTriage` (and the external Hayabusa/Takajo
+stage), IISTriage and the USN journal of MFTriage; every other tool emits its full output; see "Time-range filtering" in
 `docs/tools/TriageSuite.md`.
 
 ## Output fields

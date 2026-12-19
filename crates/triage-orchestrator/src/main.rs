@@ -164,11 +164,10 @@ struct RunArgs {
     /// captures, so a synthetic capture built for testing needs this.
     #[arg(long)]
     no_validate: bool,
-    /// Run-wide time-range floor, ISO 8601 UTC. Passthrough only: it reaches
-    /// EvtxTriage and Hayabusa (Takajo inherits through Hayabusa's already-
-    /// filtered JSONL) -- every other tool has no shared notion of "the"
-    /// record timestamp to filter on, so it emits its full output regardless
-    /// and the manifest/logs/SysInfo report all say so.
+    /// Run-wide time-range floor, ISO 8601 UTC. It reaches event
+    /// logs (EvtxTriage, Hayabusa, Takajo), IIS logs (IISTriage) and the USN
+    /// journal (MFTriage `$J`); every other tool and dataset emits its full
+    /// output, and the manifest/logs/SysInfo say so.
     #[arg(long)]
     start: Option<String>,
     /// Run-wide time-range ceiling, ISO 8601 UTC. Paired with `--start`

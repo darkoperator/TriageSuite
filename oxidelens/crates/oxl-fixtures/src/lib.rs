@@ -345,7 +345,8 @@ pub fn write_run_manifest(root: &Path, run_id: &str, files: &[ManifestFile<'_>])
                     serde_json::json!({
                         "tool": tool,
                         "key": tool.to_lowercase(),
-                        "time_filter": null, "time_filtered_datasets": [],
+                        "time_filter": null,
+                        "time_filtered_datasets": [],
                         "files_matched": 1,
                         "discovered_candidates": 1,
                         "supported": 1,
@@ -1999,7 +2000,8 @@ pub fn attention_run(dir: &Path) -> PathBuf {
         let mut entry = serde_json::json!({
             "tool": name,
             "key": name.to_lowercase(),
-            "time_filter": null, "time_filtered_datasets": [],
+            "time_filter": null,
+            "time_filtered_datasets": [],
             "files_matched": u64::from(records > 0),
             "discovered_candidates": u64::from(records > 0),
             "supported": u64::from(records > 0),
@@ -2132,7 +2134,8 @@ pub fn attention_rerun(dir: &Path, host: &str) -> PathBuf {
     write_run(&root, run_id, specs);
     let tool = |name: &str, error: Option<&str>, failed: u64, records: u64| {
         let mut entry = serde_json::json!({
-            "tool": name, "key": name.to_lowercase(), "time_filter": null, "time_filtered_datasets": [],
+            "tool": name, "key": name.to_lowercase(), "time_filter": null,
+            "time_filtered_datasets": [],
             "files_matched": 1, "discovered_candidates": 1, "supported": 1,
             "unsupported": 0, "corrupt": 0, "unreadable": 0, "parsed": 0,
             "failed": failed, "deduplicated": 0, "records": records,

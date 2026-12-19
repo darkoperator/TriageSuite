@@ -181,6 +181,9 @@ backslash); alternate-data-stream rows are excluded from this dataset.
 
 ### $J / UsnJrnl records (13 columns)
 
+The orchestrator's `--start`/`--end` (and `--sd`/`--ed`) filter this dataset only, on `UpdateTimestamp`;
+`$MFT`, file-listing and `$Boot` output is never filtered.
+
 `Name, Extension, EntryNumber, SequenceNumber, ParentEntryNumber,
 ParentSequenceNumber, ParentPath, UpdateSequenceNumber, UpdateTimestamp,
 UpdateReasons, FileAttributes, OffsetToData, SourceFile`

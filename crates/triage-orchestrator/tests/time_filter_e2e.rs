@@ -37,7 +37,7 @@ fn run_with(td: &TempDir, extra: &[&str]) -> (assert_cmd::assert::Assert, std::p
 }
 
 #[test]
-fn the_range_reaches_evtx_and_is_marked_not_applicable_elsewhere() {
+fn the_range_is_applied_to_evtx_partial_for_mft_and_not_applicable_elsewhere() {
     let td = TempDir::new().unwrap();
     let (assert, out) = run_with(
         &td,
