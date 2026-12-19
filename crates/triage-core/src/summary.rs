@@ -14,6 +14,9 @@ pub struct RunSummary {
     pub unreadable: u64,
     pub parsed: u64,
     pub skipped: u64,
+    /// Files ruled out by the run's time range before parsing. Counted apart
+    /// from `skipped` so "unsupported" and "out of range" stay distinguishable.
+    pub outside_range: u64,
     pub deduped: u64,
     pub failed: u64,
     pub records: u64,
@@ -46,6 +49,11 @@ impl fmt::Display for RunSummary {
         writeln!(f, "Unreadable: {}", self.unreadable)?;
         writeln!(f, "Parsed: {}", self.parsed)?;
         writeln!(f, "Skipped: {}", self.skipped)?;
+        // Only when a time range ruled something out, so an unranged run's
+        // summary is unchanged.
+        if self.outside_range > 0 {
+            writeln!(f, "Outside time range: {}", self.outside_range)?;
+        }
         writeln!(f, "Deduplicated: {}", self.deduped)?;
         writeln!(f, "Failed: {}", self.failed)?;
         writeln!(f, "Inaccessible: {}", self.inaccessible)?;
@@ -74,6 +82,12 @@ mod tests {
     }
 
     #[test]
+    fn outside_range_line_is_omitted_when_zero() {
+        let text = RunSummary::default().to_string();
+        assert!(!text.contains("Outside time range"), "got {text:?}");
+    }
+
+    #[test]
     fn display_includes_all_required_counts() {
         let s = RunSummary {
             discovered: 7,
@@ -84,6 +98,7 @@ mod tests {
             unreadable: 0,
             parsed: 5,
             skipped: 1,
+            outside_range: 3,
             deduped: 0,
             failed: 1,
             records: 1234,
@@ -95,6 +110,7 @@ mod tests {
             "Validated: 6",
             "Parsed: 5",
             "Skipped: 1",
+            "Outside time range: 3",
             "Deduplicated: 0",
             "Failed: 1",
             "Records emitted: 1234",

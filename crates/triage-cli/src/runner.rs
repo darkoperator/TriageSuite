@@ -247,7 +247,7 @@ fn run_inner(
                 tracing::warn!("unreadable {}: {error}", path.display());
             }
             Validation::OutsideTimeRange { reason } => {
-                summary.skipped += 1;
+                summary.outside_range += 1;
                 tracing::info!("outside time range {}: {reason}", path.display());
             }
         }
