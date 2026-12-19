@@ -25,6 +25,18 @@ fn marker_path(extracted_root: &Path, stem: &str) -> PathBuf {
     extracted_root.join(format!("{stem}.source.json"))
 }
 
+/// Marker for an extraction that left entries packed because of a time range.
+/// It has a different name on purpose: a binary that predates the range looks
+/// only for `<stem>.source.json`, finds none, and treats the extraction as
+/// incomplete instead of reusing a tree that lacks files it would need.
+fn limited_marker_path(extracted_root: &Path, stem: &str) -> PathBuf {
+    extracted_root.join(format!("{stem}.source.limited.json"))
+}
+
+/// Highest marker `schema_version` this build understands. A newer marker is
+/// unknown, so the extraction it describes counts as incomplete.
+const MARKER_SCHEMA_VERSION: u32 = 2;
+
 #[derive(Debug, Clone)]
 pub struct SkippedArchive {
     pub archive: PathBuf,
@@ -107,6 +119,9 @@ struct SourceMarker {
     /// a schema-1 marker, which never limited anything, reads as).
     #[serde(default)]
     range: Option<TimeRange>,
+    /// Entries left packed by `range`, so a reused extraction reports them.
+    #[serde(default)]
+    entries_outside_range: u64,
 }
 
 fn archive_identity(path: &Path) -> Option<(String, u64, i64)> {
@@ -121,23 +136,52 @@ fn archive_identity(path: &Path) -> Option<(String, u64, i64)> {
     Some((name, md.len(), mtime))
 }
 
-fn read_marker(path: &Path) -> Option<SourceMarker> {
-    let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).ok()
+/// The marker describing the extraction at `stem`: the complete one when both
+/// exist, else the range-limited one. A marker from a newer schema is unknown
+/// and reads as absent.
+fn read_marker(extracted_root: &Path, stem: &str) -> Option<SourceMarker> {
+    [
+        marker_path(extracted_root, stem),
+        limited_marker_path(extracted_root, stem),
+    ]
+    .iter()
+    .find(|p| p.is_file())
+    .and_then(|p| {
+        let text = std::fs::read_to_string(p).ok()?;
+        let marker: SourceMarker = serde_json::from_str(&text).ok()?;
+        (marker.schema_version <= MARKER_SCHEMA_VERSION).then_some(marker)
+    })
 }
 
-fn write_marker(path: &Path, archive: &Path, report: &ExtractReport, range: &TimeRange) {
+fn remove_markers(extracted_root: &Path, stem: &str) {
+    let _ = std::fs::remove_file(marker_path(extracted_root, stem));
+    let _ = std::fs::remove_file(limited_marker_path(extracted_root, stem));
+}
+
+fn write_marker(
+    extracted_root: &Path,
+    stem: &str,
+    archive: &Path,
+    report: &ExtractReport,
+    range: &TimeRange,
+) {
+    let path = if report.range_limited {
+        limited_marker_path(extracted_root, stem)
+    } else {
+        marker_path(extracted_root, stem)
+    };
     let Some((archive_name, archive_size, archive_mtime_secs)) = archive_identity(archive) else {
         return;
     };
     let marker = SourceMarker {
-        schema_version: 2,
+        schema_version: MARKER_SCHEMA_VERSION,
         archive_name,
         archive_size,
         archive_mtime_secs,
         files_written: report.files_written,
         bytes_written: report.bytes_written,
         range: report.range_limited.then_some(*range),
+        entries_outside_range: report.entries_outside_range,
     };
     if let Ok(text) = serde_json::to_string_pretty(&marker) {
         let _ = std::fs::write(path, text);
@@ -240,7 +284,6 @@ pub fn prepare(
             .unwrap_or_else(|| "archive".to_string());
         let stem = stems.allocate(&stem);
         let dest = extracted_root.join(&stem);
-        let marker = marker_path(&extracted_root, &stem);
 
         let inspection = match archive::probe(path) {
             Probe::Usable(i) => i,
@@ -260,15 +303,16 @@ pub fn prepare(
         // so it is rebuilt (the same delete-and-extract as `--overwrite`)
         // rather than reused or refused as stale.
         if dest.exists() && opts.reuse_existing {
-            let stale = match read_marker(&marker) {
+            let stale = match read_marker(&extracted_root, &stem) {
                 Some(m) if marker_matches(&m, path) => match m.range {
                     Some(limited) if !limited.covers(&opts.extract.range) => {
                         ui.archive_re_extracting(path, &limited);
                         None
                     }
                     _ => {
-                        let report =
+                        let mut report =
                             ExtractReport::reused(path, &dest, m.files_written, m.bytes_written);
+                        report.entries_outside_range = m.entries_outside_range;
                         ui.archive_finished(&report);
                         extract_finished(path, ArchiveStatus::from(&report));
                         extractions.push(report);
@@ -287,8 +331,10 @@ pub fn prepare(
         let re_extracting = dest.exists();
         if re_extracting {
             let _ = std::fs::remove_dir_all(&dest);
-            let _ = std::fs::remove_file(&marker);
         }
+        // Both markers go whenever this run extracts, even with no destination
+        // left: a stale complete marker would outrank the new limited one.
+        remove_markers(&extracted_root, &stem);
 
         ui.archive_started(path, inspection.entries, inspection.declared_uncompressed);
         progress_json::emit(progress, || Event::ExtractStarted {
@@ -299,7 +345,7 @@ pub fn prepare(
         });
         report.re_extracted = re_extracting;
         if report.error.is_none() {
-            write_marker(&marker, path, &report, &opts.extract.range);
+            write_marker(&extracted_root, &stem, path, &report, &opts.extract.range);
         }
         ui.archive_finished(&report);
         extract_finished(path, ArchiveStatus::from(&report));
@@ -575,6 +621,56 @@ mod tests {
         prepare(&z, &out, &with_range(december()), &ui()).unwrap();
         let second = prepare(&z, &out, &with_range(december()), &ui()).unwrap();
         assert!(second.extractions[0].reused);
+    }
+
+    #[test]
+    fn a_limited_extraction_writes_only_the_limited_marker() {
+        let td = TempDir::new().unwrap();
+        let z = td.path().join("C.zip");
+        iis_collection_zip(&z);
+        let out = td.path().join("out");
+        prepare(&z, &out, &with_range(december()), &ui()).unwrap();
+        assert!(out.join("_extracted/C.source.limited.json").is_file());
+        assert!(!out.join("_extracted/C.source.json").exists());
+
+        // An unbounded run re-extracts and swaps it for the complete marker.
+        let second = prepare(&z, &out, &with_range(TimeRange::default()), &ui()).unwrap();
+        assert!(second.extractions[0].re_extracted);
+        assert!(out.join("_extracted/C.source.json").is_file());
+        assert!(!out.join("_extracted/C.source.limited.json").exists());
+    }
+
+    #[test]
+    fn a_reused_limited_extraction_reports_what_it_left_packed() {
+        let td = TempDir::new().unwrap();
+        let z = td.path().join("C.zip");
+        iis_collection_zip(&z);
+        let out = td.path().join("out");
+        let first = prepare(&z, &out, &with_range(december()), &ui()).unwrap();
+        assert_eq!(first.extractions[0].entries_outside_range, 1);
+        let second = prepare(&z, &out, &with_range(december()), &ui()).unwrap();
+        assert!(second.extractions[0].reused);
+        assert_eq!(second.extractions[0].entries_outside_range, 1);
+    }
+
+    #[test]
+    fn a_marker_from_a_newer_schema_is_not_reused() {
+        let td = TempDir::new().unwrap();
+        let z = td.path().join("C.zip");
+        iis_collection_zip(&z);
+        let out = td.path().join("out");
+        prepare(&z, &out, &PrepareOptions::default(), &ui()).unwrap();
+        let marker = out.join("_extracted/C.source.json");
+        let mut v: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&marker).unwrap()).unwrap();
+        v["schema_version"] = 3.into();
+        fs::write(&marker, serde_json::to_string(&v).unwrap()).unwrap();
+        let second = prepare(&z, &out, &PrepareOptions::default(), &ui()).unwrap_err();
+        assert!(
+            second.reason.contains("no usable capture"),
+            "got {}",
+            second.reason
+        );
     }
 
     #[test]
