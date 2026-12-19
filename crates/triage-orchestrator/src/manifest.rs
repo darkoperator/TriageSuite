@@ -92,6 +92,10 @@ pub struct ArchiveEntry {
     pub files_written: u64,
     pub bytes_written: u64,
     pub skipped_entries: u64,
+    /// IIS access-log entries left packed because their name rules them out of
+    /// the run's time range (zip input only; directory input reports them as
+    /// the IIS tool entry's `files_outside_range`).
+    pub entries_outside_range: u64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skipped_reasons: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -340,6 +344,7 @@ pub fn archive_entries(
         files_written: r.files_written,
         bytes_written: r.bytes_written,
         skipped_entries: r.skipped_entries,
+        entries_outside_range: r.entries_outside_range,
         skipped_reasons: r.skipped_reasons.clone(),
         error: r.error.clone(),
         sha256: sha256_of(&r.archive, skip_hashes),
@@ -368,6 +373,7 @@ pub fn archive_entries(
             files_written: 0,
             bytes_written: 0,
             skipped_entries: 0,
+            entries_outside_range: 0,
             skipped_reasons: Vec::new(),
             error: Some(s.reason.clone()),
             sha256: sha256_of(&s.archive, skip_hashes),
@@ -527,6 +533,7 @@ mod tests {
             files_written: 0,
             bytes_written: 0,
             skipped_entries: 0,
+            entries_outside_range: 0,
             range_limited: false,
             skipped_reasons: Vec::new(),
             error: None,

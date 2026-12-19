@@ -372,6 +372,12 @@ pub fn archive_line(report: &ExtractReport, colored: bool) -> String {
     if report.skipped_entries > 0 {
         line.push_str(&format!("; {} entries skipped", report.skipped_entries));
     }
+    if report.entries_outside_range > 0 {
+        line.push_str(&format!(
+            "; {} left packed (outside time range)",
+            report.entries_outside_range
+        ));
+    }
     line
 }
 

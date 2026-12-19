@@ -111,6 +111,10 @@ pub struct ExtractReport {
     pub files_written: u64,
     pub bytes_written: u64,
     pub skipped_entries: u64,
+    /// IIS access-log entries left packed because their name rules them out of
+    /// the run's time range. Counted apart from `skipped_entries`, which stays
+    /// for entries that could not be extracted (unsafe, oversized, I/O).
+    pub entries_outside_range: u64,
     /// True when an entry was left packed because of the time range, so the
     /// extraction is only valid for runs inside that range.
     pub range_limited: bool,
@@ -133,6 +137,7 @@ impl ExtractReport {
             files_written,
             bytes_written,
             skipped_entries: 0,
+            entries_outside_range: 0,
             range_limited: false,
             skipped_reasons: Vec::new(),
             error: None,
@@ -276,6 +281,7 @@ pub fn extract(
         files_written: 0,
         bytes_written: 0,
         skipped_entries: 0,
+        entries_outside_range: 0,
         range_limited: false,
         skipped_reasons: Vec::new(),
         error: None,
@@ -350,7 +356,7 @@ pub fn extract(
                 .is_some_and(|n| iis_triage::names::name_outside_range(n, &opts.range));
             if outside {
                 report.range_limited = true;
-                note(&mut report, format!("{} outside time range", rel.display()));
+                report.entries_outside_range += 1;
                 continue;
             }
         }
@@ -512,13 +518,11 @@ mod tests {
         assert!(logs.join("u_ex261202.log").is_file());
         assert!(dest.join("HTTPERR/httperr1.log").is_file());
         assert!(dest.join("Windows/System32/config/SYSTEM").is_file());
-        assert_eq!(r.skipped_entries, 1);
+        assert_eq!(r.entries_outside_range, 1);
+        // A range skip is not an extraction failure: no skip count, no reason.
+        assert_eq!(r.skipped_entries, 0);
+        assert!(r.skipped_reasons.is_empty(), "got {:?}", r.skipped_reasons);
         assert!(r.range_limited);
-        assert!(
-            r.skipped_reasons[0].ends_with("outside time range"),
-            "got {:?}",
-            r.skipped_reasons
-        );
     }
 
     #[test]
@@ -530,7 +534,8 @@ mod tests {
         let logs = dest.join("inetpub/logs/LogFiles/W3SVC1");
         assert!(!logs.join("u_ex261202.log").exists());
         assert!(logs.join("u_ex250101.log").is_file());
-        assert_eq!(r.skipped_entries, 1);
+        assert_eq!(r.entries_outside_range, 1);
+        assert_eq!(r.skipped_entries, 0);
     }
 
     #[test]
@@ -540,6 +545,7 @@ mod tests {
         assert!(logs.join("u_ex250101.log").is_file());
         assert!(logs.join("u_ex261202.log").is_file());
         assert_eq!(r.skipped_entries, 0);
+        assert_eq!(r.entries_outside_range, 0);
         assert!(!r.range_limited);
     }
 
