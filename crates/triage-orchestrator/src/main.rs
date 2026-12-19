@@ -668,6 +668,7 @@ fn emit_duckdb_views(
     tool_outputs: &[HostOutputs],
 ) {
     use triage_core::output::duckdb::build::{build, BuildRequest};
+    use triage_core::output::duckdb::combine;
     use triage_core::output::duckdb::inventory::{Inventory, Status};
 
     let generation = triage_orchestrator::duckdb::generation_id(run_id);
@@ -683,6 +684,20 @@ fn emit_duckdb_views(
             hosts: tool_outputs,
         })
     };
+    // A second run into the same --out combines with the first run's
+    // inventory instead of replacing it.
+    let (previous, notice) = match std::fs::read_to_string(out.join("duckdb/datasets.json")) {
+        Ok(text) => match combine::parse_previous(&text) {
+            Ok(previous) => (Some(previous), None),
+            Err(warning) => (None, Some(warning)),
+        },
+        Err(_) => (None, None),
+    };
+    let mut inventory = combine::combine(inventory, previous, &|p| p.exists());
+    if let Some(warning) = notice {
+        eprintln!("warning: {warning}");
+        inventory.warnings.push(warning);
+    }
     if let Err(error) = triage_orchestrator::duckdb::write_pair(out, &inventory) {
         eprintln!("warning: cannot write DuckDB views: {error}");
     }

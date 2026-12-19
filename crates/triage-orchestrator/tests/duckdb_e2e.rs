@@ -698,20 +698,17 @@ fn a_json_only_run_says_so() {
     assert!(sql.contains("no-csv-output"), "{sql}");
 }
 
-/// Criterion 21: a rejected run over a reused --out replaces the previous
-/// run's artifacts. Leaving them would make a refused input look like the
-/// successful run before it -- the reader has no way to tell.
+/// Criterion 21: a rejected run over a reused --out still writes a fresh
+/// pair, but the pair keeps the earlier run's views and says the new run was
+/// refused. Dropping them would hide evidence that is still on disk.
 ///
 /// The refusal is the pre-flight gate, driven exactly as
 /// `validate_e2e.rs::run_without_no_validate_skips_a_deficient_capture_and_records_why`
 /// drives it: a bare `synthetic::write_collection` -- no event logs, no
 /// hives -- run *without* `--no-validate`, which that test already proves
-/// exits 3 and records zero hosts. A path that is not a collection at all
-/// would be refused a step earlier, by `input::prepare`; the gate is the
-/// later of the two rejection paths and the one `run()` reaches with an
-/// empty host list, so it is the one worth pinning here.
+/// exits 3 and records zero hosts.
 #[test]
-fn a_rejected_run_replaces_an_earlier_runs_views() {
+fn a_rejected_run_keeps_an_earlier_runs_views() {
     let td = tempfile::tempdir().expect("tempdir");
     let capture = td.path().join("Collection-H1");
     write_parsable_collection(&capture, "H1");
@@ -731,7 +728,7 @@ fn a_rejected_run_replaces_an_earlier_runs_views() {
     assert_eq!(before["status"], "ok");
     assert!(
         !before["datasets"].as_array().expect("datasets").is_empty(),
-        "the first run must leave views to replace: {before}"
+        "the first run must leave views to keep: {before}"
     );
     let old_generation = before["generation"]
         .as_str()
@@ -756,13 +753,90 @@ fn a_rejected_run_replaces_an_earlier_runs_views() {
     );
 
     let after = inventory_at(&out);
-    assert_eq!(after["status"], "run-rejected", "{after}");
+    assert_eq!(after["status"], "ok", "{after}");
     assert_ne!(after["generation"], old_generation.as_str());
-    let sql = std::fs::read_to_string(out.join("duckdb/views.sql")).expect("sql");
+    assert_eq!(after["datasets"], before["datasets"]);
+    let rejected = after["run_id"].as_str().expect("run_id");
     assert!(
-        !sql.contains("CREATE OR REPLACE VIEW"),
-        "the earlier run's views must be gone:\n{sql}"
+        after["warnings"]
+            .as_array()
+            .expect("warnings")
+            .iter()
+            .any(|w| w.as_str()
+                == Some(&format!(
+                    "run {rejected} was rejected; views describe earlier runs only"
+                ))),
+        "{after}"
     );
+    let sql = std::fs::read_to_string(out.join("duckdb/views.sql")).expect("sql");
+    assert!(sql.contains("CREATE OR REPLACE VIEW"), "{sql}");
+}
+
+/// A second run into the same --out covering one host keeps the first run's
+/// file for the other host, stamped with the first run's id.
+#[test]
+fn second_run_into_same_out_keeps_first_runs_other_host() {
+    let td = tempfile::tempdir().expect("tempdir");
+    let ws01 = td.path().join("Collection-WS01");
+    let ws02 = td.path().join("Collection-WS02");
+    write_parsable_collection(&ws01, "WS01");
+    write_parsable_collection(&ws02, "WS02");
+    let both = td.path().join("both");
+    std::fs::create_dir_all(&both).expect("mkdir");
+    copy_tree(&ws01, &both.join("Collection-WS01"));
+    copy_tree(&ws02, &both.join("Collection-WS02"));
+    let out = td.path().join("out");
+
+    let run = |input: &Path, stamp: &str| {
+        Command::cargo_bin("TriageSuite")
+            .expect("binary")
+            .env("TRIAGE_RUN_STAMP", stamp)
+            .args([
+                "run",
+                "--no-validate",
+                input.to_str().expect("utf8"),
+                "--out",
+                out.to_str().expect("utf8"),
+                "--csv",
+                "--overwrite",
+            ])
+            .output()
+            .expect("run")
+    };
+    let first = run(&both, "20260101000001");
+    assert!(first.status.success(), "first run failed: {first:?}");
+    let first_id = inventory_at(&out)["run_id"]
+        .as_str()
+        .expect("run_id")
+        .to_string();
+    let second = run(&ws01, "20260101000002");
+    assert!(second.status.success(), "second run failed: {second:?}");
+
+    let inv = inventory_at(&out);
+    let second_id = inv["run_id"].as_str().expect("run_id").to_string();
+    assert_ne!(first_id, second_id);
+    let mut seen = std::collections::BTreeMap::new();
+    for dataset in inv["datasets"].as_array().expect("datasets") {
+        for file in dataset["files"].as_array().expect("files") {
+            seen.insert(
+                file["host"].as_str().expect("host").to_string(),
+                file["run_id"].as_str().expect("run_id").to_string(),
+            );
+        }
+    }
+    assert_eq!(seen.get("WS01"), Some(&second_id), "{inv}");
+    assert_eq!(seen.get("WS02"), Some(&first_id), "{inv}");
+
+    if let Some(duckdb) = triage_testkit::duckdb_binary() {
+        let sql = std::fs::read_to_string(out.join("duckdb/views.sql")).expect("sql");
+        let view = inv["datasets"][0]["view"].as_str().expect("view");
+        let runs = duckdb_query(
+            &duckdb,
+            &sql,
+            &format!("SELECT count(DISTINCT _triage_run_id) FROM \"{view}\";"),
+        );
+        assert!(runs.trim().ends_with('2'), "{runs}");
+    }
 }
 
 /// Criterion 23: a collection that moved gets working SQL back from its own

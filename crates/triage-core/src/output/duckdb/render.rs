@@ -189,7 +189,7 @@ fn render_scan(out: &mut String, inv: &Inventory, dataset: &Dataset, file: &Data
     let _ = writeln!(
         out,
         "  SELECT {} AS {},",
-        quote_literal(&inv.run_id),
+        quote_literal(file.run_id.as_deref().unwrap_or(&inv.run_id)),
         quote_ident(&meta.run_id)
     );
     let _ = writeln!(

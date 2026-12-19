@@ -44,6 +44,16 @@ jq '.status' /path/to/out/duckdb/datasets.json
 `generation` string, so if you ever see them disagree (they shouldn't), don't trust
 either.
 
+**Several runs into one `--out` combine.** A run that finds an earlier `datasets.json`
+in the same output folder merges into it instead of replacing it: for each dataset, the
+newest run wins per host, and files of hosts that run did not touch stay in the views.
+Each file records the run that wrote it (`run_id` in its `files` entry; schema-1
+inventories take the inventory's own), and `_triage_run_id` shows that run per row, so a
+combined view can hold several distinct values. A listed file that is no longer on disk
+is left out with a warning. A rejected run keeps the earlier runs' views and adds a
+warning saying it was rejected. An earlier inventory that is unreadable, not `ok`, or
+from a newer schema is ignored with a warning.
+
 ## The raw/typed view pair, and when to use which
 
 Every dataset gets two views. Take `AmcacheTriage`'s `device_containers` dataset:

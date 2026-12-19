@@ -153,6 +153,7 @@ fn a_fully_populated_inventory_round_trips_through_json() {
             derived_into: None,
             header: Some(vec!["LastWriteTime".to_string(), "RecordId".to_string()]),
             warnings: Vec::new(),
+            run_id: None,
         },
         // FileRole::Slice, identity = System, derived_into = Some(..), and a
         // non-empty warnings vector.
@@ -165,6 +166,7 @@ fn a_fully_populated_inventory_round_trips_through_json() {
             derived_into: Some(PathBuf::from("HOST-A/VeloTriage/proclog.csv")),
             header: Some(vec!["Pid".to_string()]),
             warnings: vec!["slice folded into merged file".to_string()],
+            run_id: None,
         },
         // FileRole::Merged, identity = None -- load-bearing: a merged file
         // spans every user whose slice fed it.
@@ -177,6 +179,7 @@ fn a_fully_populated_inventory_round_trips_through_json() {
             derived_into: None,
             header: Some(vec!["Pid".to_string(), "TriageUser".to_string()]),
             warnings: Vec::new(),
+            run_id: None,
         },
         // identity = Unknown, header = None (unreadable).
         DatasetFile {
@@ -188,6 +191,7 @@ fn a_fully_populated_inventory_round_trips_through_json() {
             derived_into: None,
             header: None,
             warnings: vec!["header could not be read".to_string()],
+            run_id: None,
         },
     ];
 
@@ -291,6 +295,7 @@ fn one_dataset_inventory() -> Inventory {
             derived_into: None,
             header: Some(vec!["KeyName".into(), "KeyLastWriteTimestamp".into()]),
             warnings: Vec::new(),
+            run_id: None,
         }],
     });
     inv
