@@ -653,3 +653,38 @@ fn remove_then_reinstate_older_run_keeps_its_files() {
     assert_eq!(n(&case, ws01_rows), ws01_before);
     assert_eq!(n(&case, "SELECT count(*) FROM evtxtriage_events"), 11);
 }
+
+/// A filesystem that refuses mode changes (exFAT, some CIFS mounts) does
+/// not fail the load: sealing is best effort there, as at open, because
+/// the SQL tab's probe refuses unsealed files anyway.
+#[test]
+fn a_load_succeeds_where_the_filesystem_refuses_mode_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(dir.path());
+    oxl_engine::load::refuse_mode_changes_on_this_thread(true);
+    let loaded = load_run(
+        &mut case,
+        &oxl_fixtures::two_hosts(&dir.path().join("run")),
+        &analyst(),
+    );
+    oxl_engine::load::refuse_mode_changes_on_this_thread(false);
+    loaded.unwrap();
+    assert_eq!(
+        strings(&case, "SELECT count(*) FROM evtxtriage_events"),
+        vec!["11".to_string()]
+    );
+    // Nothing was sealed, which the SQL tab refuses until the case is
+    // opened read-write where mode changes work.
+    let folder = case.data_dir().join("src_1");
+    let file = std::fs::read_dir(&folder)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert!(!std::fs::metadata(&file).unwrap().permissions().readonly());
+    let path = case.path().to_path_buf();
+    drop(case);
+    let e = oxl_engine::query_sql(&path, "SELECT 1", 10, 0).unwrap_err();
+    assert_eq!(e.code(), "refused", "{e}");
+}

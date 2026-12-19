@@ -274,10 +274,39 @@ pub(super) fn delete_source_files(data_dir: &Path, source_id: i64) -> std::io::R
 /// Delete the source folder `folder` (a `src_<id>` of a data folder),
 /// sealed or not; one that is not there is already deleted.
 pub(crate) fn delete_source_folder(folder: &Path) -> std::io::Result<()> {
-    match unseal_source_folder(folder).and_then(|()| std::fs::remove_dir_all(folder)) {
+    // Best effort: where mode changes are refused nothing was sealed, and a
+    // folder that stayed sealed makes the removal itself fail.
+    let _ = unseal_source_folder(folder);
+    match std::fs::remove_dir_all(folder) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         done => done,
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static REFUSE_MODE_CHANGES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Make `seal_source_folder` and `unseal_source_folder` fail on this
+/// thread while `refuse` holds, as on a filesystem that refuses mode
+/// changes (exFAT, some CIFS mounts). Tests only.
+#[cfg(any(test, feature = "test-support"))]
+pub fn refuse_mode_changes_on_this_thread(refuse: bool) {
+    REFUSE_MODE_CHANGES.with(|r| r.set(refuse));
+}
+
+/// Fails while a test has the filesystem refuse mode changes; always
+/// passes in any other build.
+fn mode_changes_allowed() -> std::io::Result<()> {
+    #[cfg(any(test, feature = "test-support"))]
+    if REFUSE_MODE_CHANGES.with(std::cell::Cell::get) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "mode changes refused (test)",
+        ));
+    }
+    Ok(())
 }
 
 /// Seal the source folder `folder`: every file in it read-only, and on
@@ -288,6 +317,7 @@ pub(crate) fn delete_source_folder(folder: &Path) -> std::io::Result<()> {
 /// (`query::sql`, layer 3): DuckDB's access setting cannot let a file be
 /// read but not written.
 pub(crate) fn seal_source_folder(folder: &Path) -> std::io::Result<()> {
+    mode_changes_allowed()?;
     for entry in std::fs::read_dir(folder)? {
         let path = entry?.path();
         let mut permissions = std::fs::metadata(&path)?.permissions();
@@ -311,6 +341,7 @@ pub(crate) fn seal_source_folder(folder: &Path) -> std::io::Result<()> {
 /// Windows each file loses its read-only attribute, which would otherwise
 /// refuse its deletion.
 pub(crate) fn unseal_source_folder(folder: &Path) -> std::io::Result<()> {
+    mode_changes_allowed()?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

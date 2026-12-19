@@ -247,8 +247,10 @@ pub(crate) fn materialize_parquet(
     let schema = source_schema(source_id);
     let folder = std::path::absolute(data_dir)?.join(&schema);
     std::fs::create_dir_all(&folder)?;
-    // An earlier relation of the same load may have sealed it.
-    super::parquet::unseal_source_folder(&folder)?;
+    // An earlier relation of the same load may have sealed it. Best effort,
+    // as the seal is: where mode changes are refused nothing was sealed,
+    // and a folder that stayed sealed fails the write below anyway.
+    let _ = super::parquet::unseal_source_folder(&folder);
     let mut next: i64 = conn.query_row(
         "SELECT count(*) FROM ox.source_file WHERE source_id = ?",
         params![source_id],
@@ -301,7 +303,7 @@ pub(crate) fn materialize_parquet(
             params![source_id, relation, file],
         )?;
         super::parquet::create_source_view(conn, data_dir, source_id, relation)?;
-        super::parquet::seal_source_folder(&folder)?;
+        seal_best_effort(&folder);
         return Ok((0, 0, 0));
     }
 
@@ -325,8 +327,17 @@ pub(crate) fn materialize_parquet(
         first_row += rows;
     }
     super::parquet::create_source_view(conn, data_dir, source_id, relation)?;
-    super::parquet::seal_source_folder(&folder)?;
+    seal_best_effort(&folder);
     Ok((u64::try_from(total).unwrap_or_default(), low, high))
+}
+
+/// Seal `folder` (`parquet::seal_source_folder`) if the filesystem lets
+/// it: one that refuses mode changes (exFAT, some CIFS mounts) must not fail
+/// every load. The seal is what lets the SQL tab read the files, and its
+/// probe refuses files that are not sealed, so a failed seal costs that
+/// tab, not safety; a later read-write open tries again.
+fn seal_best_effort(folder: &std::path::Path) {
+    let _ = super::parquet::seal_source_folder(folder);
 }
 
 /// Write `select`'s rows, in the order it gives them, to the Parquet file

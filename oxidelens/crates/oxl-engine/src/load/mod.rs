@@ -16,6 +16,8 @@ mod xlsx;
 pub use conversion::{conversion_counts, ConversionCount};
 pub(crate) use conversion::{count_every_source, count_tables, keeps_counts};
 pub use file::{load_file, relation_name_for_file, FileOptions, MAX_RELATION_NAME};
+#[cfg(any(test, feature = "test-support"))]
+pub use parquet::refuse_mode_changes_on_this_thread;
 pub(crate) use run::canonical_path;
 #[cfg(any(test, feature = "test-support"))]
 pub use run::load_run_as_tables;
