@@ -438,7 +438,7 @@ function summary(): CaseSummary {
   const c = theCase();
   const template = fx.caseSummary();
   return {
-    // The recorded summary's format: the engine's own (format 6), which the recorded review data needs (format 5 or later).
+    // The recorded summary's format: the engine's own (format 7), which the recorded review data needs (format 5 or later).
     path: c.path, name: c.name, case_id: MOCK_CASE_ID, format: template.format, display_zone: c.displayZone,
     hosts: ["SRV01", "WS01"], relations: relations().map((r) => r.info),
     sources: template.sources.map((src) => ({ ...src, removed: c.removedSources.has(src.id) })),
