@@ -134,7 +134,9 @@ fn load_run_stored(
         } else {
             Storage::Table
         },
-        data_dir: case.data_dir(),
+        // Spelled as the case's views already name it, so that every view
+        // names its files alike.
+        data_dir: super::parquet::views_folder(case.conn(), &case.data_dir())?,
     };
     let conn = case.conn_mut();
     let mut source_id = None;
@@ -398,7 +400,8 @@ struct Load<'a> {
     counts: bool,
     /// Where the rows go.
     storage: Storage,
-    /// The case data folder, which Parquet files are written under.
+    /// The case data folder, which Parquet files are written under, as
+    /// `parquet::views_folder` spells it.
     data_dir: PathBuf,
 }
 

@@ -216,7 +216,8 @@ struct CaseData {
 }
 
 /// The Parquet files the case's source views read; none for a case older
-/// than format 7, which has no Parquet source. A case moved without being
+/// than format 7, which has no Parquet source. A case reached by another
+/// spelling of its path is not moved (`parquet::views_stale`). A case moved without being
 /// opened read-write since has views naming its old folder, which the
 /// locked instance may not read, so it is refused as a read-only open
 /// refuses it.
@@ -230,7 +231,9 @@ fn parquet_files(conn: &Connection, case_path: &Path, format: u32) -> Result<Vec
             "this case was moved; open it once read-write to re-point its data folder".to_string(),
         ));
     }
-    parquet::source_file_paths(conn, &data_dir)
+    // Named as the views name them, whatever spelling of the case's path
+    // reached it: DuckDB matches a file against `allowed_paths` by its text.
+    parquet::source_file_paths(conn, &parquet::views_folder(conn, &data_dir)?)
 }
 
 /// Prove the lockdown holds on `conn`: each attempt to undo it, to reach

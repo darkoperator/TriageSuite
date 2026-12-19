@@ -1049,7 +1049,11 @@ relative to the data folder; `ox.source_table.storage` says `parquet` or
   open it once read-write to re-point its data folder". A read-write open
   that finds no data folder beside the case refuses it: "this case's data
   folder is not at <path>; a case is moved or copied together with its data
-  folder, which holds its runs' rows".
+  folder, which holds its runs' rows". Moved means another directory, not
+  another spelling of the same one: a case reached through `..`, a symbolic
+  link, another drive-letter case, an 8.3 name or a mapped drive for its UNC
+  path is where its views were made, and its views keep the spelling they
+  were made with.
 - **The run's files are read-only on disk.** Once written, a source's
   Parquet files are never written again, and the engine marks them
   read-only (on Unix also their `src_<id>/` folder, since there a file is

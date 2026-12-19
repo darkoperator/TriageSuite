@@ -387,6 +387,152 @@ fn a_moved_case_without_its_data_folder_names_the_folder() {
     );
 }
 
+/// Other spellings of the path of the file at `path` that name the same
+/// file: through a `..` segment and, on Windows (where making a path
+/// absolute removes `..`), with its drive letter in the other case.
+fn other_spellings(path: &Path) -> Vec<PathBuf> {
+    let sub = path.parent().unwrap().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    // Only Windows adds a second spelling; elsewhere nothing is pushed.
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut out = vec![sub.join("..").join(path.file_name().unwrap())];
+    #[cfg(windows)]
+    {
+        let text = std::path::absolute(path)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        let mut chars = text.chars();
+        if let (Some(drive), Some(':')) = (chars.next(), chars.next()) {
+            let flipped = if drive.is_ascii_uppercase() {
+                drive.to_ascii_lowercase()
+            } else {
+                drive.to_ascii_uppercase()
+            };
+            out.push(PathBuf::from(format!("{flipped}{}", &text[1..])));
+        }
+    }
+    out
+}
+
+/// `sql`'s single value through the locked `query` instance on the case
+/// at `path`.
+fn locked_value(path: &Path, sql: &str) -> String {
+    let result = oxl_engine::query_sql(path, sql, 10, 0)
+        .unwrap_or_else(|e| panic!("query on {}: {e}", path.display()));
+    result.rows[0][0].clone().unwrap()
+}
+
+/// A case reached by another spelling of its path (`..`, another
+/// drive-letter case) is where its views were made: a read-only open and
+/// the locked `query` read it, and a read-write open leaves its views as
+/// they are rather than re-point them at the new spelling, which would
+/// flip the refusal to the first.
+#[test]
+fn another_spelling_of_the_case_path_is_not_a_move() {
+    let d = tempfile::tempdir().unwrap();
+    let case = two_host_case(d.path());
+    let path = case.path().to_path_buf();
+    let views = view_sql(&case, 1, "evtxtriage_events");
+    drop(case);
+    for other in other_spellings(&path) {
+        let shown = other.display().to_string();
+        let case = Case::open_read_only(&other).unwrap_or_else(|e| panic!("{shown}: {e}"));
+        assert_eq!(n(&case, "SELECT count(*) FROM evtxtriage_events"), 11);
+        drop(case);
+        assert_eq!(
+            locked_value(&other, "SELECT count(*) FROM evtxtriage_events"),
+            "11"
+        );
+        let case = Case::open(&other).unwrap_or_else(|e| panic!("{shown}: {e}"));
+        assert_eq!(view_sql(&case, 1, "evtxtriage_events"), views, "{shown}");
+        drop(case);
+        Case::open_read_only(&path).unwrap_or_else(|e| panic!("after {shown}: {e}"));
+        assert_eq!(
+            locked_value(&path, "SELECT count(*) FROM evtxtriage_events"),
+            "11"
+        );
+    }
+}
+
+/// A run loaded through another spelling of the case path names its files
+/// as the case's other views do, so the locked `query` instance, which
+/// allows the files by their text, reads all of them by either spelling.
+#[test]
+fn a_load_through_another_spelling_names_files_as_the_case_does() {
+    let d = tempfile::tempdir().unwrap();
+    let case = two_host_case(d.path());
+    let path = case.path().to_path_buf();
+    drop(case);
+    let other = other_spellings(&path).pop().unwrap();
+    let mut case = Case::open(&other).unwrap();
+    load_run(
+        &mut case,
+        &oxl_fixtures::rerun_ws01_events(&d.path().join("rerun")),
+        &analyst(),
+    )
+    .unwrap();
+    let first = view_sql(&case, 1, "evtxtriage_events");
+    let second = view_sql(&case, 2, "evtxtriage_events");
+    drop(case);
+    let folder = |sql: &str| {
+        let at = sql.find("read_parquet('").unwrap() + "read_parquet('".len();
+        let end = sql[at..].find("/src_").unwrap();
+        sql[at..at + end].to_string()
+    };
+    assert_eq!(folder(&first), folder(&second));
+    for p in [&path, &other] {
+        Case::open_read_only(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        assert_eq!(
+            locked_value(p, "SELECT count(*) FROM src_2.evtxtriage_events"),
+            "8"
+        );
+        locked_value(p, "SELECT count(*) FROM src_1.evtxtriage_events");
+    }
+}
+
+/// A copy of a case, its data folder beside it, while the original and its
+/// folder are still where they were: both folders exist and resolve, to
+/// two directories, so the copy is moved, and a read-only open and the
+/// locked `query` refuse it until a read-write open re-points its views.
+#[test]
+fn a_copy_beside_its_original_is_still_moved() {
+    let d = tempfile::tempdir().unwrap();
+    let case = two_host_case(d.path());
+    let path = case.path().to_path_buf();
+    let views = view_sql(&case, 1, "evtxtriage_events");
+    drop(case);
+    let copy = d.path().join("copy");
+    std::fs::create_dir(&copy).unwrap();
+    std::fs::copy(&path, copy.join("t.case.duckdb")).unwrap();
+    let copy_data = copy.join("t.case.data").join("src_1");
+    std::fs::create_dir_all(&copy_data).unwrap();
+    for entry in std::fs::read_dir(d.path().join("t.case.data").join("src_1")).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), copy_data.join(entry.file_name())).unwrap();
+    }
+    let copy = copy.join("t.case.duckdb");
+    let moved = "invalid: this case was moved; open it once read-write to re-point its data folder";
+    let Err(e) = Case::open_read_only(&copy) else {
+        panic!("a copy opened read-only before its views were re-pointed");
+    };
+    assert_eq!(e.to_string(), moved);
+    let e = oxl_engine::query_sql(&copy, "SELECT 1", 10, 0).unwrap_err();
+    assert_eq!(e.to_string(), moved);
+    let case = Case::open(&copy).unwrap();
+    assert_ne!(view_sql(&case, 1, "evtxtriage_events"), views);
+    drop(case);
+    assert_eq!(
+        locked_value(&copy, "SELECT count(*) FROM evtxtriage_events"),
+        "11"
+    );
+    assert_eq!(
+        locked_value(&path, "SELECT count(*) FROM evtxtriage_events"),
+        "11"
+    );
+}
+
 /// What `duckdb_views()` holds as the SQL of view `src_<id>."<relation>"`:
 /// DuckDB's own rendering of it, which quotes only what needs quoting and
 /// brackets every `CASE` arm.

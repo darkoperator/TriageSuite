@@ -18,7 +18,7 @@ use crate::catalog::{companion_fills, physical_columns};
 use crate::error::{EngineError, Result};
 use duckdb::{params, Connection};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use triage_core::output::duckdb::inventory::{EffectiveType, MetadataColumns};
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
 
@@ -108,16 +108,58 @@ pub(crate) fn record_data_dir(conn: &Connection, data_dir: &Path) -> Result<()> 
 /// from `data_dir`: it has a Parquet source, and the views were made for
 /// another folder (or, recorded by no one, for none known). A case without
 /// one needs nothing, so opening it writes nothing.
+///
+/// "Another folder" is another directory, not another spelling of the same
+/// one: a case reached through `..`, a symbolic link, another drive-letter
+/// case, an 8.3 name or a mapped drive for its UNC path is where its views
+/// were made (`same_folder`).
 pub(crate) fn views_stale(conn: &Connection, data_dir: &Path) -> Result<bool> {
     if parquet_sources(conn)?.is_empty() {
         return Ok(false);
     }
-    let recorded: Option<String> = conn
+    Ok(match recorded_text(conn)? {
+        Some(recorded) => !same_folder(&recorded, data_dir)?,
+        None => true,
+    })
+}
+
+/// The folder a view made now over the case data folder `data_dir` names:
+/// the recorded one (`ox.meta.data_dir`) when it is the same directory, so
+/// that every view of the case names its files in one spelling (the one
+/// the locked `query` instance allows), else `data_dir` made absolute.
+pub(crate) fn views_folder(conn: &Connection, data_dir: &Path) -> Result<PathBuf> {
+    if let Some(recorded) = recorded_text(conn)? {
+        if same_folder(&recorded, data_dir)? {
+            return Ok(PathBuf::from(recorded));
+        }
+    }
+    Ok(std::path::absolute(data_dir)?)
+}
+
+/// `ox.meta.data_dir`, if recorded.
+fn recorded_text(conn: &Connection) -> Result<Option<String>> {
+    Ok(conn
         .prepare("SELECT value FROM ox.meta WHERE key = ?")?
         .query_map(params![DATA_DIR_KEY], |r| r.get(0))?
         .next()
-        .transpose()?;
-    Ok(recorded.as_deref() != Some(recorded_form(data_dir)?.as_str()))
+        .transpose()?)
+}
+
+/// Whether `recorded`, a data folder as `ox.meta.data_dir` holds it, is the
+/// directory `data_dir`: the same text once made absolute, or, when both
+/// exist, the same directory once each is resolved (`canonicalize`
+/// follows links and `..` and, on Windows, settles drive-letter case, 8.3
+/// names and mapped drives). A folder either cannot be resolved for is
+/// compared by its text alone.
+fn same_folder(recorded: &str, data_dir: &Path) -> Result<bool> {
+    if recorded == recorded_form(data_dir)? {
+        return Ok(true);
+    }
+    let resolved = std::fs::canonicalize(recorded);
+    Ok(match (resolved, std::fs::canonicalize(data_dir)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    })
 }
 
 /// The `(source id, relation)` of every Parquet source table of a source
