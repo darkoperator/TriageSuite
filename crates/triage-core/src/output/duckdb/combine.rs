@@ -78,6 +78,8 @@ pub fn combine(
                 let kept = keep_present(old.files, &new.out_root, exists, &mut warnings);
                 if !kept.is_empty() {
                     old.files = kept;
+                    old.columns = union_columns(&old.files, Vec::new());
+                    reconcile_types(&mut old);
                     carried.push(old);
                 }
             }
@@ -158,21 +160,43 @@ fn merge_into(
         return;
     }
 
-    let mut seen: BTreeSet<String> = target.columns.iter().cloned().collect();
-    for file in &kept {
-        if !file.included_in_view {
-            continue;
-        }
-        for name in file.header.iter().flatten() {
-            if seen.insert(name.clone()) {
-                target.columns.push(name.clone());
-            }
-        }
-    }
+    target.columns = union_columns(&kept, std::mem::take(&mut target.columns));
     for (key, value) in old.effective_types {
         target.effective_types.entry(key).or_insert(value);
     }
     target.files.extend(kept);
+    reconcile_types(target);
+}
+
+/// `columns` extended, in first-seen order, with the headers of the included
+/// files.
+fn union_columns(files: &[DatasetFile], mut columns: Vec<String>) -> Vec<String> {
+    let mut seen: BTreeSet<String> = columns.iter().cloned().collect();
+    for file in files.iter().filter(|f| f.included_in_view) {
+        for name in file.header.iter().flatten() {
+            if seen.insert(name.clone()) {
+                columns.push(name.clone());
+            }
+        }
+    }
+    columns
+}
+
+/// Make the typed view loadable over the combined files: a type naming a
+/// column no included file has would fail `SELECT * REPLACE`, and a text
+/// companion named like a real column would duplicate it.
+fn reconcile_types(dataset: &mut Dataset) {
+    let present: BTreeSet<String> = dataset.columns.iter().cloned().collect();
+    dataset
+        .effective_types
+        .retain(|column, _| present.contains(column));
+    let mut taken = present;
+    for effective in dataset.effective_types.values_mut() {
+        while taken.contains(&effective.text_column) {
+            effective.text_column.push('_');
+        }
+        taken.insert(effective.text_column.clone());
+    }
 }
 
 #[cfg(test)]
@@ -437,6 +461,111 @@ mod tests {
         let got = combine(new, Some(newer), &present);
         assert_eq!(got.datasets[0].files.len(), 1);
         assert!(!got.warnings.is_empty());
+    }
+
+    fn typed(text: &str) -> crate::output::duckdb::inventory::EffectiveType {
+        crate::output::duckdb::inventory::EffectiveType {
+            sql_type: "BIGINT".into(),
+            text_column: text.into(),
+            precision: None,
+            time_semantics: None,
+        }
+    }
+
+    fn assert_types_backed_by_columns(d: &Dataset) {
+        for (column, effective) in &d.effective_types {
+            assert!(
+                d.columns.contains(column),
+                "type for absent column {column}"
+            );
+            assert!(
+                !d.columns.contains(&effective.text_column),
+                "text column {} collides",
+                effective.text_column
+            );
+        }
+        for file in d.files.iter().filter(|f| f.included_in_view) {
+            for name in file.header.iter().flatten() {
+                assert!(d.columns.contains(name));
+            }
+        }
+    }
+
+    #[test]
+    fn type_for_a_column_no_kept_file_has_is_dropped_when_a_host_is_replaced() {
+        let mut old_ds = dataset(
+            "evtxtriage",
+            "events",
+            vec![
+                file("WS01", Some("R1"), &["A", "X"]),
+                file("WS02", Some("R1"), &["A"]),
+            ],
+        );
+        old_ds.effective_types.insert("X".into(), typed("X__text"));
+        let old = inventory("R1", 2, vec![old_ds]);
+        let new = inventory(
+            "R2",
+            2,
+            vec![dataset(
+                "evtxtriage",
+                "events",
+                vec![file("WS01", None, &["A"])],
+            )],
+        );
+        let got = combine(new, Some(old), &present);
+        assert!(got.datasets[0].effective_types.is_empty());
+        assert_types_backed_by_columns(&got.datasets[0]);
+    }
+
+    #[test]
+    fn carried_dataset_loses_columns_and_types_of_dropped_files() {
+        let mut old_ds = dataset(
+            "lnktriage",
+            "links",
+            vec![
+                file("WS01", Some("R1"), &["A", "X"]),
+                file("WS02", Some("R1"), &["A"]),
+            ],
+        );
+        old_ds.effective_types.insert("X".into(), typed("X__text"));
+        let old = inventory("R1", 2, vec![old_ds]);
+        let new = inventory(
+            "R2",
+            2,
+            vec![dataset(
+                "evtxtriage",
+                "events",
+                vec![file("WS09", None, &["A"])],
+            )],
+        );
+        let gone = |p: &Path| !p.starts_with("out/WS01");
+        let got = combine(new, Some(old), &gone);
+        let links = got
+            .datasets
+            .iter()
+            .find(|d| d.dataset_id == "links")
+            .expect("links");
+        assert_eq!(links.columns, vec!["A".to_string()]);
+        assert_types_backed_by_columns(links);
+    }
+
+    #[test]
+    fn text_companion_colliding_with_a_kept_column_is_renamed() {
+        let old_ds = dataset(
+            "evtxtriage",
+            "events",
+            vec![file("WS02", Some("R1"), &["A", "X__text"])],
+        );
+        let old = inventory("R1", 2, vec![old_ds]);
+        let mut new_ds = dataset(
+            "evtxtriage",
+            "events",
+            vec![file("WS01", None, &["A", "X"])],
+        );
+        new_ds.effective_types.insert("X".into(), typed("X__text"));
+        let new = inventory("R2", 2, vec![new_ds]);
+        let got = combine(new, Some(old), &present);
+        assert_types_backed_by_columns(&got.datasets[0]);
     }
 
     #[test]
