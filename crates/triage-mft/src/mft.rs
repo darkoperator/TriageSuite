@@ -127,6 +127,18 @@ pub struct FileListingRecord {
     pub source_file: PathBuf,
 }
 
+impl PathIndexEntry {
+    fn new(sequence_number: u16, file_name: &FileNameInformation) -> Self {
+        Self {
+            sequence_number,
+            parent_entry_number: file_name.parent_entry_number,
+            parent_sequence_number: file_name.parent_sequence_number,
+            file_name: file_name.file_name.clone(),
+            name_type: file_name.name_type,
+        }
+    }
+}
+
 impl From<&MftRecord> for FileListingRecord {
     fn from(record: &MftRecord) -> Self {
         Self {
@@ -165,6 +177,16 @@ impl ParsedMft {
 #[derive(Debug, Clone, Default)]
 pub struct MftPathIndex {
     entries: HashMap<u64, PathIndexEntry>,
+    /// `$FILE_NAME` and `$DATA` attributes held in extension records, by the base
+    /// entry they belong to. NTFS moves attributes out of a full base record into
+    /// extension records and lists them in the base's `$ATTRIBUTE_LIST`; a
+    /// directory's Win32 name or a file's hard-link names can live there. An
+    /// extension names its base by entry and sequence number, so after
+    /// [`Self::finish_extensions`] only extensions of the base's current use remain.
+    extensions: HashMap<u64, Vec<ExtensionAttributes>>,
+    /// Sequence numbers of base records that carry an `$ATTRIBUTE_LIST`, needed to
+    /// match their extensions when the base has no name of its own to index.
+    attribute_list_bases: HashMap<u64, u16>,
 }
 
 #[derive(Debug, Clone)]
@@ -173,6 +195,14 @@ struct PathIndexEntry {
     parent_entry_number: u64,
     parent_sequence_number: Option<u16>,
     file_name: String,
+    name_type: NameType,
+}
+
+#[derive(Debug, Clone)]
+struct ExtensionAttributes {
+    base_sequence_number: u16,
+    file_names: Vec<FileNameInformation>,
+    data_attributes: Vec<DataAttribute>,
 }
 
 enum PathResolution {
@@ -464,7 +494,8 @@ pub enum MftVisitError<E> {
 }
 
 /// Two-pass bounded-memory MFT visitor: the first pass builds only the path
-/// index; the second parses and emits each logical row immediately.
+/// index (plus the `$FILE_NAME` and `$DATA` attributes of extension records,
+/// which are few); the second parses and emits each logical row immediately.
 pub fn visit_mft<E>(
     path: impl AsRef<Path>,
     options: MftParseOptions,
@@ -491,6 +522,7 @@ pub fn visit_mft<E>(
         }
         entry_number += 1;
     }
+    index.finish_extensions();
 
     let mut reader = std::io::BufReader::new(
         std::fs::File::open(path).map_err(|e| MftVisitError::Parse(e.into()))?,
@@ -561,40 +593,90 @@ impl MftPathIndex {
     fn insert_record(&mut self, header: &FileRecordHeader, record: &[u8]) {
         let record = &record[..header.used_size.min(record.len())];
         let file_names = parse_file_names(record, header.first_attribute_offset);
-        let Some(file_name) = preferred_index_name(&file_names) else {
+
+        if header.base_record_reference != 0 {
+            let (base_entry_number, base_sequence_number) =
+                split_file_reference(header.base_record_reference);
+            let data_attributes = parse_data_attributes(record, header.first_attribute_offset);
+            if !file_names.is_empty() || !data_attributes.is_empty() {
+                self.extensions
+                    .entry(base_entry_number)
+                    .or_default()
+                    .push(ExtensionAttributes {
+                        base_sequence_number,
+                        file_names,
+                        data_attributes,
+                    });
+            }
             return;
-        };
-        self.entries.insert(
-            header.entry_number,
-            PathIndexEntry {
-                sequence_number: header.sequence_number,
-                parent_entry_number: file_name.parent_entry_number,
-                parent_sequence_number: file_name.parent_sequence_number,
-                file_name: file_name.file_name.clone(),
-            },
-        );
+        }
+
+        if walk_attributes(record, header.first_attribute_offset)
+            .iter()
+            .any(|attribute| attribute.attribute_type == 0x20)
+        {
+            self.attribute_list_bases
+                .insert(header.entry_number, header.sequence_number);
+        }
+        if let Some(file_name) = preferred_index_name(&file_names) {
+            self.entries.insert(
+                header.entry_number,
+                PathIndexEntry::new(header.sequence_number, file_name),
+            );
+        }
+    }
+
+    /// Drops extensions that belong to an earlier use of their base entry, and
+    /// lets an extension's name stand for a base whose own names rank lower
+    /// (typically a base holding only the 8.3 name). Called once every record
+    /// has been inserted, since an extension can precede its base in the file.
+    fn finish_extensions(&mut self) {
+        let attribute_list_bases = std::mem::take(&mut self.attribute_list_bases);
+        let entries = &mut self.entries;
+        self.extensions.retain(|base_entry_number, extensions| {
+            let Some(base_sequence_number) = attribute_list_bases.get(base_entry_number).copied()
+            else {
+                return false;
+            };
+            extensions.retain(|extension| extension.base_sequence_number == base_sequence_number);
+
+            let best = extensions
+                .iter()
+                .filter_map(|extension| preferred_index_name(&extension.file_names))
+                .min_by_key(|file_name| index_name_rank(file_name.name_type));
+            if let Some(best) = best {
+                let replace = entries.get(base_entry_number).is_none_or(|entry| {
+                    index_name_rank(best.name_type) < index_name_rank(entry.name_type)
+                });
+                if replace {
+                    entries.insert(
+                        *base_entry_number,
+                        PathIndexEntry::new(base_sequence_number, best),
+                    );
+                }
+            }
+            !extensions.is_empty()
+        });
+    }
+
+    fn extensions_of<'a>(
+        &'a self,
+        header: &FileRecordHeader,
+    ) -> impl Iterator<Item = &'a ExtensionAttributes> + use<'a> {
+        let sequence_number = header.sequence_number;
+        self.extensions
+            .get(&header.entry_number)
+            .into_iter()
+            .flatten()
+            .filter(move |extension| extension.base_sequence_number == sequence_number)
     }
 
     fn from_records(records: &[(FileRecordHeader, Vec<u8>)]) -> Self {
         let mut index = Self::default();
         for (header, record) in records {
-            let record = &record[..header.used_size];
-            let file_names = parse_file_names(record, header.first_attribute_offset);
-            let Some(file_name) = preferred_index_name(&file_names) else {
-                continue;
-            };
-
-            index.entries.insert(
-                header.entry_number,
-                PathIndexEntry {
-                    sequence_number: header.sequence_number,
-                    parent_entry_number: file_name.parent_entry_number,
-                    parent_sequence_number: file_name.parent_sequence_number,
-                    file_name: file_name.file_name.clone(),
-                },
-            );
+            index.insert_record(header, record);
         }
-
+        index.finish_extensions();
         index
     }
 
@@ -674,12 +756,17 @@ fn parse_record_rows(
     };
 
     let mut file_names = parse_file_names(record, header.first_attribute_offset);
+    let mut data_attributes = parse_data_attributes(record, header.first_attribute_offset);
+    for extension in path_index.extensions_of(&header) {
+        file_names.extend(extension.file_names.iter().cloned());
+        data_attributes.extend(extension.data_attributes.iter().cloned());
+    }
+    let data_attributes = merge_data_extents(data_attributes);
     file_names.sort_by(|left, right| {
         name_type_preference(left.name_type)
             .cmp(&name_type_preference(right.name_type))
             .then_with(|| right.real_size.cmp(&left.real_size))
     });
-    let data_attributes = parse_data_attributes(record, header.first_attribute_offset);
     let unnamed_data = data_attributes
         .iter()
         .filter(|attribute| attribute.name.is_none())
@@ -919,17 +1006,44 @@ fn attribute_name(record: &[u8], attribute: AttributeHeader) -> Option<String> {
 fn preferred_index_name(file_names: &[FileNameInformation]) -> Option<&FileNameInformation> {
     file_names
         .iter()
-        .find(|file_name| file_name.name_type == NameType::DosWindows)
-        .or_else(|| {
-            file_names
-                .iter()
-                .find(|file_name| file_name.name_type == NameType::Windows)
-        })
-        .or_else(|| {
-            file_names
-                .iter()
-                .find(|file_name| file_name.name_type == NameType::Posix)
-        })
+        .filter(|file_name| index_name_rank(file_name.name_type) < INDEX_NAME_UNUSABLE)
+        .min_by_key(|file_name| index_name_rank(file_name.name_type))
+}
+
+const INDEX_NAME_UNUSABLE: u8 = 3;
+
+/// The order a path prefers names in: Win32-and-DOS, Win32, POSIX. An 8.3-only
+/// name never builds a path.
+fn index_name_rank(name_type: NameType) -> u8 {
+    match name_type {
+        NameType::DosWindows => 0,
+        NameType::Windows => 1,
+        NameType::Posix => 2,
+        NameType::Dos | NameType::Unknown(_) => INDEX_NAME_UNUSABLE,
+    }
+}
+
+/// One `$DATA` attribute per stream. A non-resident stream split over several
+/// extents repeats its header in each, and only the first extent carries the
+/// stream's size, so the largest size stands for the stream. Order of first
+/// appearance is kept.
+fn merge_data_extents(data_attributes: Vec<DataAttribute>) -> Vec<DataAttribute> {
+    let mut merged: Vec<DataAttribute> = Vec::with_capacity(data_attributes.len());
+    for attribute in data_attributes {
+        match merged
+            .iter_mut()
+            .find(|existing| existing.name == attribute.name)
+        {
+            Some(existing) => {
+                if attribute.size > existing.size {
+                    existing.size = attribute.size;
+                    existing.non_resident = attribute.non_resident;
+                }
+            }
+            None => merged.push(attribute),
+        }
+    }
+    merged
 }
 
 fn split_file_reference(reference: u64) -> (u64, u16) {
@@ -1335,6 +1449,7 @@ mod tests {
                 parent_entry_number: 11,
                 parent_sequence_number: Some(1),
                 file_name: "a".to_string(),
+                name_type: NameType::Windows,
             },
         );
         index.entries.insert(
@@ -1344,6 +1459,7 @@ mod tests {
                 parent_entry_number: 10,
                 parent_sequence_number: Some(1),
                 file_name: "b".to_string(),
+                name_type: NameType::Windows,
             },
         );
 
@@ -1441,6 +1557,158 @@ mod tests {
         );
 
         assert_eq!(rows[0].entry_number, high_entry);
+    }
+
+    fn index_from(records: &[(u64, Vec<u8>)]) -> MftPathIndex {
+        let parsed = records
+            .iter()
+            .map(|(entry, record)| {
+                (
+                    parse_file_record_header(record, *entry).unwrap(),
+                    record.clone(),
+                )
+            })
+            .collect::<Vec<_>>();
+        MftPathIndex::from_records(&parsed)
+    }
+
+    fn rows_for(record: &[u8], entry: u64, index: &MftPathIndex) -> Vec<MftRecord> {
+        parse_record_rows(
+            record,
+            entry,
+            PathBuf::from("synthetic_mft").as_path(),
+            MftParseOptions::default(),
+            index,
+        )
+    }
+
+    #[test]
+    fn extension_record_win32_name_names_a_directory_whose_base_holds_only_the_dos_name() {
+        // Seen on a real volume: the base record holds $ATTRIBUTE_LIST and the 8.3
+        // name, and the Win32 $FILE_NAME was moved to an extension record.
+        let mut base = build_record_with_file_names(&[(NameType::Dos, "LONGDI~1.NAM")], true);
+        append_resident_attribute(&mut base, 0x20, None, &[]);
+        let extension =
+            build_extension_record((1_u64 << 48) | 100, &[(NameType::Windows, "Long Dir Name")]);
+        let mut child = build_record_with_file_names(&[(NameType::Windows, "child.txt")], true);
+        set_first_file_name_parent(&mut child, (1_u64 << 48) | 100);
+
+        let index = index_from(&[
+            (100, base.clone()),
+            (200, extension.clone()),
+            (300, child.clone()),
+        ]);
+
+        assert_eq!(index.full_path(100, 1).as_deref(), Some(".\\Long Dir Name"));
+        assert_eq!(
+            rows_for(&child, 300, &index)[0].parent_path,
+            ".\\Long Dir Name"
+        );
+        let base_rows = rows_for(&base, 100, &index);
+        assert_eq!(base_rows.len(), 1);
+        assert_eq!(base_rows[0].file_name, "Long Dir Name");
+        assert_eq!(base_rows[0].entry_number, 100);
+        assert!(rows_for(&extension, 200, &index).is_empty());
+        // The extension's name belongs to entry 100, never to the extension's own number.
+        assert_eq!(index.full_path(200, 1), None);
+    }
+
+    #[test]
+    fn extension_record_order_does_not_matter() {
+        let mut base = build_record_with_file_names(&[(NameType::Dos, "LONGDI~1")], true);
+        append_resident_attribute(&mut base, 0x20, None, &[]);
+        let extension =
+            build_extension_record((1_u64 << 48) | 900, &[(NameType::Windows, "Long Dir")]);
+
+        let index = index_from(&[(50, extension), (900, base)]);
+
+        assert_eq!(index.full_path(900, 1).as_deref(), Some(".\\Long Dir"));
+    }
+
+    #[test]
+    fn extension_record_from_an_earlier_use_of_the_base_entry_is_ignored() {
+        let mut base = build_record_with_file_names(&[(NameType::Windows, "current.txt")], true);
+        append_resident_attribute(&mut base, 0x20, None, &[]);
+        let stale = build_extension_record((7_u64 << 48) | 100, &[(NameType::Windows, "old.txt")]);
+
+        let index = index_from(&[(100, base.clone()), (200, stale)]);
+
+        assert_eq!(index.full_path(100, 1).as_deref(), Some(".\\current.txt"));
+        let names = rows_for(&base, 100, &index)
+            .into_iter()
+            .map(|row| row.file_name)
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["current.txt"]);
+    }
+
+    #[test]
+    fn hard_link_name_and_stream_in_extension_records_become_rows_of_the_base() {
+        let mut base = build_record_with_file_names(&[(NameType::Windows, "first.dll")], true);
+        append_resident_attribute(&mut base, 0x20, None, &[]);
+        let link =
+            build_extension_record((1_u64 << 48) | 100, &[(NameType::Windows, "second.dll")]);
+        let mut stream = build_extension_record((1_u64 << 48) | 100, &[]);
+        append_resident_attribute(&mut stream, 0x80, Some("Zone.Identifier"), b"ZoneId=3");
+
+        let index = index_from(&[(100, base.clone()), (200, link), (201, stream)]);
+        let rows = rows_for(&base, 100, &index);
+
+        let names = rows
+            .iter()
+            .map(|row| row.file_name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            [
+                "first.dll",
+                "first.dll:Zone.Identifier",
+                "second.dll",
+                "second.dll:Zone.Identifier"
+            ]
+        );
+        assert!(rows.iter().all(|row| row.entry_number == 100));
+        assert!(rows[0].has_ads);
+    }
+
+    #[test]
+    fn named_stream_split_over_extents_gives_one_row() {
+        let mut base = build_record_with_file_names(&[(NameType::Windows, "big.bin")], true);
+        append_resident_attribute(&mut base, 0x80, Some("s"), b"0123456789");
+        append_resident_attribute(&mut base, 0x20, None, &[]);
+        let mut extent = build_extension_record((1_u64 << 48) | 100, &[]);
+        append_resident_attribute(&mut extent, 0x80, Some("s"), b"");
+
+        let index = index_from(&[(100, base.clone()), (200, extent)]);
+        let rows = rows_for(&base, 100, &index);
+
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].file_name, "big.bin:s");
+        assert_eq!(rows[1].file_size, 10);
+    }
+
+    fn build_extension_record(base_reference: u64, names: &[(NameType, &str)]) -> Vec<u8> {
+        let mut record = build_record_with_file_names(&[], true);
+        // An extension record carries no $STANDARD_INFORMATION: drop the one the
+        // builder writes by starting the attributes again.
+        let mut offset = 0x38;
+        for (name_type, name) in names {
+            let fn_content = build_file_name_content(*name_type, name, true);
+            write_resident_attribute(&mut record, &mut offset, 0x30, &fn_content);
+        }
+        record[offset..offset + 4].copy_from_slice(&0xffff_ffff_u32.to_le_bytes());
+        record[0x18..0x1c].copy_from_slice(&(offset as u32 + 4).to_le_bytes());
+        record[0x20..0x28].copy_from_slice(&base_reference.to_le_bytes());
+        record
+    }
+
+    fn set_first_file_name_parent(record: &mut [u8], parent_reference: u64) {
+        let header = parse_file_record_header(record, 0).unwrap();
+        let attribute = walk_attributes(&record[..header.used_size], header.first_attribute_offset)
+            .into_iter()
+            .find(|attribute| attribute.attribute_type == 0x30)
+            .unwrap();
+        let start = attribute.record_offset + attribute.content_offset;
+        record[start..start + 8].copy_from_slice(&parent_reference.to_le_bytes());
     }
 
     fn build_record_with_file_names(names: &[(NameType, &str)], equal_timestamps: bool) -> Vec<u8> {

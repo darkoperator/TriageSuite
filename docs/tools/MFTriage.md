@@ -28,7 +28,8 @@ own `$MFT`/`$J`/`$Boot`), see [Multi-drive captures](#multi-drive-captures) belo
 ## Compatibility
 
 Output follows Eric Zimmerman's MFTECmd — same column names, order, and content for the
-`$MFT`, file-listing, `$J`, and `$Boot` datasets, with **one deliberate divergence**:
+`$MFT`, file-listing, `$J`, and `$Boot` datasets, with **one deliberate divergence**
+(plus the `FileSize` note under [$MFT records](#mft-records-34-columns)):
 
 - **`$J` carries an `Extension` column that MFTECmd does not**, in position 2, derived
   from `Name` exactly as the `$MFT` dataset derives it from `FileName`. MFTECmd emits
@@ -143,6 +144,19 @@ Notes:
   Win32 name and, with `--sn`, a separate DOS 8.3 name); one additional row is emitted
   per named `$DATA` attribute (alternate data stream), with `IsAds` set and `FileName`
   formatted as `name:stream`.
+- **Extension records are merged into their base record.** When a record's attributes
+  do not fit, NTFS moves some into extension records and lists them in the base's
+  `$ATTRIBUTE_LIST`. A directory's Win32 name, a file's further hard-link names, an
+  alternate data stream, or the first extent of a large `$DATA` can live there.
+  MFTriage folds every extension's `$FILE_NAME` and `$DATA` into the base it names, as
+  MFTECmd does. It matches them by the base's entry and sequence number, so an
+  extension left from an earlier use of the entry is ignored. The rows carry the base's
+  `EntryNumber`. Extension records produce no rows of their own. Without this, a
+  directory whose base record holds only its 8.3 name was absent, and every file under
+  it had a `ParentPath` of `.`.
+- **`FileSize` can differ from MFTECmd** for a file whose unnamed `$DATA` is in an
+  extension record. MFTriage reports the stream's size from that extension; MFTECmd
+  reports 0. A 76 MB `SRUDB.dat` is an example.
 - `SI<FN` is true when the `$FILE_NAME` created timestamp predates
   `$STANDARD_INFORMATION` created (a timestomping indicator).
 - The `…0x30` timestamp columns are left empty unless they differ from their `…0x10`
