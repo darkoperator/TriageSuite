@@ -26,8 +26,8 @@ use std::sync::Arc;
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
 
 /// The case file format this build writes. It reads this one and every
-/// earlier one (formats 1, 2, 3, 4 and 5).
-pub const CASE_FORMAT: u32 = 6;
+/// earlier one (formats 1, 2, 3, 4, 5 and 6).
+pub const CASE_FORMAT: u32 = 7;
 
 /// The oldest case file format this build reads.
 const OLDEST_FORMAT: u32 = 1;
@@ -58,7 +58,12 @@ pub(crate) const FORMAT_5: u32 = 5;
 /// read-only stores no `malicious` mark, so its view reads the same.
 pub(crate) const FORMAT_6: u32 = 6;
 
-/// The DDL for a new case, format 6.
+/// The format that added the case data folder's Parquet files
+/// (`ox.source_file`) and the `storage` of `ox.source_table`. Every source
+/// of an older case is stored as a table.
+pub(crate) const FORMAT_7: u32 = 7;
+
+/// The DDL for a new case, format 7.
 const SCHEMA: &str = include_str!("schema.sql");
 
 /// The DDL that brings a format-1 case to format 2.
@@ -75,6 +80,9 @@ const UPGRADE_4_5: &str = include_str!("upgrade_4_5.sql");
 
 /// The DDL that brings a format-5 case to format 6.
 const UPGRADE_5_6: &str = include_str!("upgrade_5_6.sql");
+
+/// The DDL that brings a format-6 case to format 7.
+const UPGRADE_6_7: &str = include_str!("upgrade_6_7.sql");
 
 /// The suffix a case file must carry, so that a case is recognisable as a
 /// DuckDB database and `create` cannot be pointed at an unrelated file.
@@ -292,6 +300,35 @@ impl Case {
         )
     }
 
+    /// A new case at `path` as step 6 made one, format 6, left open at
+    /// format 6: `create_at_format_5`'s case, then `upgrade_5_6.sql`. Only
+    /// the upgrade tests make one. Built only with feature `test-support`.
+    #[cfg(feature = "test-support")]
+    pub fn create_at_format_6(path: &Path, name: &str, actor: &Actor) -> Result<Case> {
+        const SCHEMA_V1: &str = include_str!("../../tests/fixtures/schema_v1.sql");
+        check_new_path(path)?;
+        Case::create_with(
+            path,
+            |conn| {
+                let tx = conn.transaction()?;
+                tx.execute_batch(SCHEMA_V1)?;
+                tx.execute_batch(UPGRADE_1_2)?;
+                tx.execute_batch(UPGRADE_2_3)?;
+                tx.execute_batch(UPGRADE_3_4)?;
+                tx.execute_batch(UPGRADE_4_5)?;
+                tx.execute_batch(UPGRADE_5_6)?;
+                write_meta(&tx, name, FORMAT_6, actor)?;
+                tx.execute(
+                    "INSERT INTO ox.meta (key, value) VALUES ('case_id', ?)",
+                    params![new_case_id()?],
+                )?;
+                tx.commit()?;
+                Ok(())
+            },
+            FORMAT_6,
+        )
+    }
+
     fn create_with(
         path: &Path,
         make: impl FnOnce(&mut Connection) -> Result<()>,
@@ -375,11 +412,15 @@ impl Case {
                 path.display()
             )));
         }
+        let writable = mode == AccessMode::ReadWrite;
         let mut conn = connect(path, mode)?;
         let mut format = check_format(&conn, path)?;
         if let Some(by) = upgrade_by.filter(|_| format < CASE_FORMAT) {
             upgrade_to_current(&mut conn, format, by)?;
             format = CASE_FORMAT;
+        }
+        if writable {
+            remove_orphan_source_folders(&conn, &data_dir_of(path))?;
         }
         Ok(Case {
             path: path.to_path_buf(),
@@ -409,6 +450,14 @@ impl Case {
     /// connection does nothing.
     pub fn interrupt_handle(&self) -> Arc<duckdb::InterruptHandle> {
         self.conn.interrupt_handle()
+    }
+
+    /// The case data folder: the case file's name without `.duckdb`, plus
+    /// `.data`, in the case file's folder (`X.duckdb` has `X.data`; a path
+    /// without the suffix gets `.data` appended to its whole file name). It
+    /// is made when something first writes into it, so it may not exist.
+    pub fn data_dir(&self) -> PathBuf {
+        data_dir_of(&self.path)
     }
 
     /// The case file's format: `CASE_FORMAT`, except for an older case
@@ -739,7 +788,7 @@ pub fn is_case_id(id: &str) -> bool {
 
 /// Bring the case on `conn`, at format `from`, to `CASE_FORMAT` in one
 /// transaction, a step at a time: `upgrade_from_1`, `upgrade_from_2`,
-/// `upgrade_from_3`, `upgrade_from_4`, then `upgrade_from_5`. Any failure
+/// `upgrade_from_3`, `upgrade_from_4`, `upgrade_from_5`, then `upgrade_from_6`. Any failure
 /// rolls all of it back, so the file is left at `from`.
 ///
 /// The history rows name `actor`, the analyst who opened the case.
@@ -766,6 +815,10 @@ fn upgrade_to_current(conn: &mut Connection, from: u32, actor: &Actor) -> Result
     if format == FORMAT_5 {
         upgrade_from_5(&tx, &by)?;
         format = FORMAT_6;
+    }
+    if format == FORMAT_6 {
+        upgrade_from_6(&tx, &by)?;
+        format = FORMAT_7;
     }
     if format != CASE_FORMAT {
         return Err(EngineError::Internal(format!(
@@ -831,6 +884,65 @@ fn upgrade_from_5(conn: &Connection, by: &str) -> Result<()> {
     finish_step(conn, FORMAT_5, FORMAT_6, by)
 }
 
+/// The `6 → 7` step, in the caller's transaction: the `storage` of
+/// `ox.source_table` and `ox.source_file` (`upgrade_6_7.sql`), the format,
+/// and a `case_upgrade` history row. Every source already in the case keeps
+/// its tables: its `storage` is `table`, and it has no file.
+fn upgrade_from_6(conn: &Connection, by: &str) -> Result<()> {
+    conn.execute_batch(UPGRADE_6_7)?;
+    finish_step(conn, FORMAT_6, FORMAT_7, by)
+}
+
+/// The case data folder of the case file at `path`: see `Case::data_dir`.
+fn data_dir_of(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    let stem_len = name
+        .to_str()
+        .and_then(|n| n.strip_suffix(SUFFIX))
+        .map(str::len);
+    if let Some(len) = stem_len {
+        let mut stem = name.to_string_lossy().into_owned();
+        stem.truncate(len);
+        name = stem.into();
+    }
+    name.push(".data");
+    path.with_file_name(name)
+}
+
+/// Remove each `src_<n>` folder of the data folder whose `n` is no source of
+/// the case: what a load that crashed left behind, since a load's source row
+/// is committed only with all its files written. Best effort: a folder that
+/// cannot be removed stays for the next open. Only a read-write open calls
+/// this, so a read-only open writes nothing.
+fn remove_orphan_source_folders(conn: &Connection, data_dir: &Path) -> Result<()> {
+    let Ok(entries) = std::fs::read_dir(data_dir) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(id) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix("src_"))
+            .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|n| n.parse::<i64>().ok())
+        else {
+            continue;
+        };
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let known: i64 = conn.query_row(
+            "SELECT count(*) FROM ox.source WHERE id = ?",
+            params![id],
+            |r| r.get(0),
+        )?;
+        if known == 0 {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+    Ok(())
+}
+
 /// End an upgrade step: the format moves from `from` to `to`, and a
 /// `case_upgrade` history row by `by`, on the case's id, says so.
 fn finish_step(conn: &Connection, from: u32, to: u32, by: &str) -> Result<()> {
@@ -875,7 +987,7 @@ pub const CASE_MEMORY_LIMIT: u64 = 8 << 30;
 
 /// The most a case's instance may write to its temporary directory, in
 /// bytes. The directory is DuckDB's own beside the case file
-/// (`<case>.tmp`), never the evidence. Loads spill there when a run's
+/// (`<case>.data/tmp`), never the evidence. Loads spill there when a run's
 /// tables do not fit in memory, so spilling stays allowed. DuckDB's default
 /// is 90% of the disk free when it first spills, which a runaway query
 /// could fill; 100 GiB is several times the largest run loaded so far. The
@@ -909,6 +1021,7 @@ const RESOURCE_BOUNDS: [(&str, u64); 2] = [
 /// DuckDB shares a file between processes that open it read-only and gives
 /// it whole to one that opens it read-write.
 fn connect(path: &Path, mode: AccessMode) -> Result<Connection> {
+    let writable = mode == AccessMode::ReadWrite;
     let mut config = Config::default().access_mode(mode)?;
     for (key, value) in INSTANCE_SETTINGS {
         config = config.with(key, value)?;
@@ -921,6 +1034,9 @@ fn connect(path: &Path, mode: AccessMode) -> Result<Connection> {
         }
     })?;
     bound_resources(&conn)?;
+    if writable {
+        set_temp_directory(&conn, path)?;
+    }
     Ok(conn)
 }
 
@@ -937,6 +1053,19 @@ fn bound_resources(conn: &Connection) -> Result<()> {
         let bytes = bounded(&default, cap);
         conn.execute_batch(&format!("SET {name} = '{bytes} bytes'"))?;
     }
+    Ok(())
+}
+
+/// Point DuckDB's temporary directory at `<data folder>/tmp`, so spills stay
+/// beside the case. DuckDB makes the directory when it first spills, so it
+/// need not exist; a read-only open leaves DuckDB's default, which it never
+/// writes through.
+fn set_temp_directory(conn: &Connection, path: &Path) -> Result<()> {
+    let tmp = data_dir_of(path).join("tmp");
+    conn.execute_batch(&format!(
+        "SET temp_directory = {}",
+        quote_literal(&tmp.to_string_lossy())
+    ))?;
     Ok(())
 }
 
@@ -1135,6 +1264,24 @@ pub(crate) fn wal_path(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `X.duckdb` has `X.data`; a path without the suffix gets `.data`
+    /// appended to its whole file name.
+    #[test]
+    fn data_dir_replaces_the_suffix_or_appends() {
+        assert_eq!(
+            data_dir_of(Path::new("a/b/IR-1.case.duckdb")),
+            Path::new("a/b/IR-1.case.data")
+        );
+        assert_eq!(
+            data_dir_of(Path::new("a/b/IR-1.case")),
+            Path::new("a/b/IR-1.case.data")
+        );
+        assert_eq!(
+            data_dir_of(Path::new("case.duckdb.bak")),
+            Path::new("case.duckdb.bak.data")
+        );
+    }
 
     /// The bound in force is the smaller of the cap and DuckDB's default,
     /// read as no more than DuckDB's rounded text could mean: a machine

@@ -208,8 +208,8 @@ fn a_format_4_case_upgrades_to_5() {
         || o.contains("batch_id")));
 
     let case = Case::open(&path).unwrap();
-    assert_eq!(case.format(), 6);
-    assert_eq!(case.info().unwrap().format, 6);
+    assert_eq!(case.format(), 7);
+    assert_eq!(case.info().unwrap().format, 7);
     assert_eq!(n(&case, "SELECT count(*) FROM ox.proposal"), 0);
     assert_eq!(n(&case, "SELECT count(*) FROM ox.agent_batch"), 0);
     assert_eq!(n(&case, "SELECT count(*) FROM ox.row_mark"), 3);
@@ -254,6 +254,12 @@ fn a_format_4_case_upgrades_to_5() {
             (
                 "case_upgrade",
                 id.as_str(),
+                Some(serde_json::json!({ "format": 6 })),
+                Some(serde_json::json!({ "format": 7 }))
+            ),
+            (
+                "case_upgrade",
+                id.as_str(),
                 Some(serde_json::json!({ "format": 5 })),
                 Some(serde_json::json!({ "format": 6 }))
             ),
@@ -271,16 +277,16 @@ fn a_format_4_case_upgrades_to_5() {
             .unwrap()
             .parse::<i64>()
             .unwrap(),
-        history_before.unwrap().parse::<i64>().unwrap() + 2
+        history_before.unwrap().parse::<i64>().unwrap() + 3
     );
-    // Opened again: already format 6, nothing more is done.
+    // Opened again: already format 7, nothing more is done.
     let case = Case::open(&path).unwrap();
     assert_eq!(
         history(&case, Some("case"), None, 50, 0)
             .unwrap()
             .items
             .len(),
-        2
+        3
     );
 }
 
@@ -360,7 +366,7 @@ fn format_1_upgrades_through_to_6_in_one_transaction() {
             .unwrap();
     }
     let case = Case::open(&path).unwrap();
-    assert_eq!(case.format(), 6);
+    assert_eq!(case.format(), 7);
     let steps: Vec<_> = history(&case, Some("case"), None, 50, 0)
         .unwrap()
         .items
@@ -371,6 +377,7 @@ fn format_1_upgrades_through_to_6_in_one_transaction() {
     assert_eq!(
         steps,
         [
+            (format(6), format(7)),
             (format(5), format(6)),
             (format(4), format(5)),
             (format(3), format(4)),
@@ -397,7 +404,7 @@ fn every_new_object_has_a_comment() {
     let from_4 = d.path().join("v4.case.duckdb");
     drop(Case::create_at_format_4(&from_4, "IR-1", &analyst()).unwrap());
     let upgraded = Case::open(&from_4).unwrap();
-    assert_eq!(upgraded.format(), 6);
+    assert_eq!(upgraded.format(), 7);
     for case in [&fresh, &upgraded] {
         for (table, columns) in NEW_TABLES {
             let comment = case
@@ -484,8 +491,8 @@ fn an_agent_cannot_upgrade_the_case() {
     );
     assert_eq!(Case::open_read_only(&path).unwrap().format(), 4);
 
-    assert_eq!(Case::open_by(&path, &analyst()).unwrap().format(), 6);
-    assert_eq!(Case::open_by(&path, &agent()).unwrap().format(), 6);
+    assert_eq!(Case::open_by(&path, &analyst()).unwrap().format(), 7);
+    assert_eq!(Case::open_by(&path, &agent()).unwrap().format(), 7);
 }
 
 /// An upgrade's history rows name the analyst who opened the case, not the
@@ -497,7 +504,7 @@ fn an_upgrade_is_recorded_under_the_opening_analyst() {
     let path = step4_case(d.path());
     let examiner = oxl_engine::Actor::Analyst("examiner".into());
     let case = Case::open_by(&path, &examiner).unwrap();
-    assert_eq!(case.format(), 6);
+    assert_eq!(case.format(), 7);
     let upgrades: Vec<(String, String)> = history(&case, Some("case"), None, 50, 0)
         .unwrap()
         .items
@@ -508,6 +515,7 @@ fn an_upgrade_is_recorded_under_the_opening_analyst() {
     assert_eq!(
         upgrades,
         [
+            ("case_upgrade".to_string(), "analyst:examiner".to_string()),
             ("case_upgrade".to_string(), "analyst:examiner".to_string()),
             ("case_upgrade".to_string(), "analyst:examiner".to_string())
         ]
@@ -559,8 +567,8 @@ fn a_format_5_case_upgrades_to_6_with_marks_unchanged() {
     drop(read);
 
     let case = Case::open(&path).unwrap();
-    assert_eq!(case.format(), 6);
-    assert_eq!(case.info().unwrap().format, 6);
+    assert_eq!(case.format(), 7);
+    assert_eq!(case.info().unwrap().format, 7);
     assert_eq!(listed(&case), before);
     let id = case.case_id().unwrap();
     let upgrades = history(&case, Some("case"), None, 50, 0).unwrap().items;
@@ -574,11 +582,19 @@ fn a_format_5_case_upgrades_to_6_with_marks_unchanged() {
                 u.after.clone()
             ))
             .collect::<Vec<_>>(),
-        [(
-            "case_upgrade",
-            id.as_str(),
-            Some(serde_json::json!({ "format": 5 })),
-            Some(serde_json::json!({ "format": 6 }))
-        )]
+        [
+            (
+                "case_upgrade",
+                id.as_str(),
+                Some(serde_json::json!({ "format": 6 })),
+                Some(serde_json::json!({ "format": 7 }))
+            ),
+            (
+                "case_upgrade",
+                id.as_str(),
+                Some(serde_json::json!({ "format": 5 })),
+                Some(serde_json::json!({ "format": 6 }))
+            )
+        ]
     );
 }

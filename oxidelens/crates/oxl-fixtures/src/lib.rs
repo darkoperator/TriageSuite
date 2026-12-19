@@ -2538,6 +2538,7 @@ fn write_dataset(root: &Path, spec: DatasetSpec<'_>) -> Dataset {
             derived_into: None,
             header: Some(header),
             warnings: Vec::new(),
+            run_id: None,
         });
     }
     let effective_types: BTreeMap<String, EffectiveType> = spec

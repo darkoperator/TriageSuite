@@ -168,7 +168,7 @@ fn create_then_open_round_trips_info() {
     let info = Case::open(&p).unwrap().info().unwrap();
     assert_eq!(
         (info.name.as_str(), info.format, info.created_by.as_str()),
-        ("IR-1", 6, "analyst:tester")
+        ("IR-1", 7, "analyst:tester")
     );
     assert_eq!(info.path, p);
     assert!(
@@ -296,7 +296,7 @@ fn a_newer_format_needs_upgrade() {
     drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
     {
         let conn = duckdb::Connection::open(&p).unwrap();
-        conn.execute("UPDATE ox.meta SET value = '7' WHERE key = 'format'", [])
+        conn.execute("UPDATE ox.meta SET value = '8' WHERE key = 'format'", [])
             .unwrap();
     }
     match Case::open(&p) {
@@ -305,12 +305,12 @@ fn a_newer_format_needs_upgrade() {
             assert!(matches!(
                 e,
                 oxl_engine::EngineError::NeedsUpgrade {
-                    found: 7,
-                    expected: 6
+                    found: 8,
+                    expected: 7
                 }
             ));
         }
-        Ok(_) => panic!("a format-7 case opened under format 6"),
+        Ok(_) => panic!("a format-8 case opened under format 7"),
     }
 }
 
@@ -392,7 +392,7 @@ fn every_ox_table_and_column_has_a_comment() {
     let tables = case
         .scalar_i64("SELECT count(*) FROM duckdb_tables() WHERE schema_name = 'ox'")
         .unwrap();
-    assert_eq!(tables, 29, "schema ox should hold the 29 format-5 tables");
+    assert_eq!(tables, 30, "schema ox should hold the 30 format-7 tables");
     let views = case
         .scalar_i64("SELECT count(*) FROM duckdb_views() WHERE schema_name = 'ox'")
         .unwrap();
