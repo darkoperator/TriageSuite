@@ -101,7 +101,7 @@ fn build(key: &str, opts: ToolOptions) -> Option<Box<dyn Tool>> {
         "amc" => Box::new(amc_triage::AmcacheTool::default()),
         "acc" => Box::new(acc_triage::AppCompatTool::default()),
         "browser" => Box::new(browser_triage::BrowserTool::new(opts.no_timeline)),
-        "iis" => Box::new(iis_triage::IisTool),
+        "iis" => Box::new(iis_triage::IisTool::default()),
         _ => return None,
     })
 }
