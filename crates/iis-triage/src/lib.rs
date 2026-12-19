@@ -29,6 +29,8 @@
 //! DuckDB's CSV reader treats as a line break, splitting the very rows an
 //! analyst is looking for.
 
+pub mod names;
+
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
