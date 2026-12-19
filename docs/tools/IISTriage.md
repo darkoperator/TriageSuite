@@ -176,8 +176,9 @@ Under the orchestrator's default `--layout velo`, output lands in
 `<stamp>_IISTriage_results_HttpErr.csv`. VeloProcessor has no IIS stage, so `WebServer` is
 this suite's own category name.
 
-The orchestrator key is `iis` (`--only iis`). `--start`/`--end` do not yet filter IIS rows when
-run through the orchestrator; filter on `Timestamp` in the DuckDB view instead.
+The orchestrator key is `iis` (`--only iis`). The orchestrator's `--start`/`--end` reach IISTriage as
+`--sd`/`--ed` (same file-name and row filtering as below, both datasets); the manifest records
+`time_filter: "applied"` and the number of log files ruled out as `files_outside_range`.
 
 ## Time range
 

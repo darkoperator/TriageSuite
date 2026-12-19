@@ -49,8 +49,9 @@ Execution:
                          VeloResults/ are unaffected -- none of them is hashing work
   --no-validate          Skip the pre-flight capture-validation gate (needed for a
                          deliberately minimal synthetic capture built for testing)
-  --start <ISO8601>      Run-wide time-range floor, UTC. Reaches only EvtxTriage and
-                         Hayabusa/Takajo -- see "Time-range filtering" below
+  --start <ISO8601>      Run-wide time-range floor, UTC. Reaches EvtxTriage, IISTriage,
+                         the MFTriage USN journal and Hayabusa/Takajo -- see
+                         "Time-range filtering" below
   --end <ISO8601>        Run-wide time-range ceiling, UTC; paired with --start
   --progress-json <PATH> Write run, host and tool progress events to PATH, one JSON
                          object per line; PATH must not exist yet -- see
@@ -1174,15 +1175,19 @@ hand-edit the `SessionFiles` object -- it is a flat JSON map of absolute path to
 
 ### Time-range filtering (`--start`/`--end`)
 
-`--start`/`--end` reach **only** `EvtxTriage` and `Hayabusa` (`Takajo` inherits transitively,
-since it consumes Hayabusa's already-filtered JSONL timeline) -- every other tool has no shared
-notion of "the" record timestamp to filter on (an `$MFT` record has eight, a Prefetch record up
-to eight) and emits its full output regardless. This is stated in three places so an analyst
+`--start`/`--end` reach `EvtxTriage`, `IISTriage` (access and HTTPERR logs, by file name and by
+row), the **USN journal** dataset of `MFTriage` (`$J`, by `UpdateTimestamp`) and `Hayabusa`
+(`Takajo` inherits transitively, since it consumes Hayabusa's already-filtered JSONL timeline).
+`$MFT` and `$Boot` output is never filtered -- an `$MFT` record has eight timestamps, a Prefetch
+record up to eight, so there is no shared notion of "the" record timestamp -- and every other
+tool emits its full output regardless. This is stated in three places so an analyst
 scanning any one of them sees it: the run prints a one-line notice to stdout when a range is
-given, the manifest's per-tool `time_filter` field says `"applied"` or `"not_applicable"`
-(`tool_applies_time_filter` in `crates/triage-orchestrator/src/registry.rs`), and
+given, the manifest's per-tool `time_filter` field says `"applied"` (every dataset the tool
+writes was filtered), `"partial"` (only some were: `MFTriage`) or `"not_applicable"`, and
+`time_filtered_datasets` names the filtered dataset ids
+(`time_filtered_datasets` in `crates/triage-orchestrator/src/registry.rs`), and
 `CaseInfo/<stamp>_SysInfo.txt` carries the same notice text. Treating a `--start`/`--end` run as
-uniformly scoped, when only the event-log tools actually filtered, is exactly the wrong
+uniformly scoped, when only the event-log, IIS and USN datasets actually filtered, is exactly the wrong
 conclusion this three-way redundancy exists to prevent.
 
 ### `--layout native`
@@ -1282,7 +1287,7 @@ every elision.
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "run_id": "20260913200120375",
   "orchestrator_version": "0.3.0",
   "started_utc": "2026-09-13T20:01:20.3758620Z",
@@ -1328,6 +1333,7 @@ every elision.
           "tool": "PETriage",
           "key": "pe",
           "time_filter": null,
+          "time_filtered_datasets": [],
           "files_matched": 312,
           "discovered_candidates": 312,
           "supported": 312,
@@ -1348,6 +1354,7 @@ every elision.
           "tool": "EvtxTriage",
           "key": "evtx",
           "time_filter": null,
+          "time_filtered_datasets": [],
           "files_matched": 159,
           "discovered_candidates": 159,
           "supported": 159,
@@ -1430,7 +1437,8 @@ relative to the output root -- do not assume a common prefix when reading them b
 programmatically.
 
 `time_filter` is `null` when the run had no `--start`/`--end` at all, `"applied"` for a tool
-that actually honors the range (only `EvtxTriage` today), and `"not_applicable"` for every
+that honors the range in every dataset it writes (`EvtxTriage`, `IISTriage`), `"partial"` for
+a tool that honors it in some (`MFTriage`: `usn` only), and `"not_applicable"` for every
 other tool on a filtered run -- deliberately distinct from `null` so a reader can tell "no
 range this run" apart from "this tool has no filter" (see "Time-range filtering" above). The
 run above passed no range, so every entry shows `null`.
@@ -1455,7 +1463,9 @@ Each tool entry reports:
   merged file that replaced it. And the reclaimed system-scope slice is listed under the
   category-root path it was published to, not under the `PerUser/` name the merge then renamed
   it to (see "PerUser reclaim" above): that filename is on disk but in no manifest.
-- `time_filter`: `null` (no range given), `"applied"`, or `"not_applicable"`.
+- `time_filter`: `null` (no range given), `"applied"`, `"partial"` or `"not_applicable"`.
+- `time_filtered_datasets`: the dataset ids the range was applied to (`[]` when no range was
+  given or the tool filters nothing; schema 4).
 - `error`: Omitted unless the tool execution aborted; contains the error message.
 - `sha256` / `sha256_skipped` (archive entries only): the source archive's hash, and whether
   `null` there means "hashing was skipped" (`--skip-hashes`) rather than "hashing failed".
@@ -1512,7 +1522,7 @@ at:
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "run_id": "20260913232350096",
   "orchestrator_version": "0.3.0",
   "started_utc": "2026-09-13T23:23:50.0967150Z",

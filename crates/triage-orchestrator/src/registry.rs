@@ -1,3 +1,4 @@
+use triage_core::timestamp::TimeRange;
 use triage_core::tool::Tool;
 
 pub struct ToolEntry {
@@ -16,18 +17,19 @@ const ALL_KEYS: &[&str] = &[
 /// its discovery is broad enough to be noisy on a full capture.
 const OPT_IN_KEYS: &[&str] = &["sqle"];
 
-/// Tool keys whose own parser understands a time range. Everything else in
-/// `ALL_KEYS` has no shared notion of "the" record timestamp to filter on
-/// (an `$MFT` record has eight; a prefetch record up to eight), so a
-/// `--start`/`--end` run leaves them unfiltered on purpose and the manifest
-/// records that explicitly as `not_applicable` rather than staying silent.
-const TIME_FILTERED_KEYS: &[&str] = &["evtx"];
-
-/// Whether `key`'s parser accepts `--start`/`--end` at all. Used to fill in
-/// the manifest's `time_filter` field (`applied` vs `not_applicable`) once a
-/// range was given for the run.
-pub fn tool_applies_time_filter(key: &str) -> bool {
-    TIME_FILTERED_KEYS.contains(&key)
+/// The dataset ids of `key` that a `--start`/`--end` run filters. Everything
+/// else a tool writes is full output regardless of the range (an `$MFT`
+/// record has eight timestamps, a prefetch record up to eight, so there is no
+/// shared notion of "the" record time), and the manifest says which is which:
+/// all of a tool's datasets -> `applied`, some -> `partial`, none ->
+/// `not_applicable`.
+pub fn time_filtered_datasets(key: &str) -> &'static [&'static str] {
+    match key {
+        "evtx" => &["events"],
+        "iis" => &["access", "httperr"],
+        "mft" => &["usn"],
+        _ => &[],
+    }
 }
 
 /// Convert a run's `--start`/`--end` (`chrono`, shared with the CLI and the
@@ -60,13 +62,23 @@ pub struct ToolOptions {
     /// `--no-individual`: EvtxTriage skips its per-source-log (channel)
     /// individual CSV exports, which are written by default.
     pub no_individual: bool,
-    /// `--start`: run-wide time-range floor. Passthrough only -- it reaches
-    /// EvtxTriage here and Hayabusa via its config overlay in `main.rs`; no
-    /// other tool filters, and the manifest says so per tool
-    /// (`tool_applies_time_filter`).
+    /// `--start`: run-wide time-range floor. It reaches EvtxTriage, IISTriage
+    /// and MFTriage's USN dataset here and Hayabusa via its config overlay in
+    /// `main.rs`; no other tool filters, and the manifest says so per dataset
+    /// (`time_filtered_datasets`).
     pub start: Option<chrono::DateTime<chrono::Utc>>,
     /// `--end`: paired with `start` above.
     pub end: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+impl ToolOptions {
+    /// The run's `--start`/`--end` as the shared range type.
+    pub fn range(&self) -> TimeRange {
+        TimeRange {
+            start: self.start,
+            end: self.end,
+        }
+    }
 }
 
 /// The one key -> tool mapping. Shared by `select_with` (which builds the
@@ -97,11 +109,14 @@ fn build(key: &str, opts: ToolOptions) -> Option<Box<dyn Tool>> {
             }
             Box::new(tool)
         }
-        "mft" => Box::new(mft_triage::MftTool::default()),
+        "mft" => Box::new(mft_triage::MftTool {
+            range: opts.range(),
+            ..Default::default()
+        }),
         "amc" => Box::new(amc_triage::AmcacheTool::default()),
         "acc" => Box::new(acc_triage::AppCompatTool::default()),
         "browser" => Box::new(browser_triage::BrowserTool::new(opts.no_timeline)),
-        "iis" => Box::new(iis_triage::IisTool::default()),
+        "iis" => Box::new(iis_triage::IisTool::with_range(opts.range())),
         _ => return None,
     })
 }
@@ -285,5 +300,37 @@ mod tests {
             select(&[], &[]).unwrap().len(),
             ALL_KEYS.len() - OPT_IN_KEYS.len()
         );
+    }
+
+    #[test]
+    fn time_filtered_datasets_name_what_each_tool_filters() {
+        assert_eq!(time_filtered_datasets("mft"), ["usn"]);
+        assert_eq!(time_filtered_datasets("iis"), ["access", "httperr"]);
+        assert!(time_filtered_datasets("pe").is_empty());
+        // Every dataset id named must be one the tool really writes.
+        for key in ALL_KEYS {
+            let tool = tool_for_key(key).unwrap();
+            let ids: Vec<&str> = tool.datasets().iter().map(|d| d.id).collect();
+            for d in time_filtered_datasets(key) {
+                assert!(ids.contains(d), "{key} has no dataset {d}: {ids:?}");
+            }
+        }
+        // EvtxTriage filters everything it writes.
+        let evtx = tool_for_key("evtx").unwrap();
+        assert_eq!(time_filtered_datasets("evtx").len(), evtx.datasets().len());
+    }
+
+    #[test]
+    fn the_range_reaches_iis_and_mft_through_build() {
+        let start = chrono::DateTime::parse_from_rfc3339("2026-12-02T00:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let opts = ToolOptions {
+            start: Some(start),
+            ..Default::default()
+        };
+        assert_eq!(opts.range().start, Some(start));
+        assert_eq!(opts.range().end, None);
+        assert!(ToolOptions::default().range().is_unbounded());
     }
 }

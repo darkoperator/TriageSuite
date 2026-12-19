@@ -1044,6 +1044,8 @@ fn run_host(
                     let mut report: manifest::ToolEntryReport = r.into();
                     report.time_filter =
                         manifest::time_filter_for(&report.key, &ctx.out_opts.tools);
+                    report.time_filtered_datasets =
+                        manifest::time_filtered_datasets(&report.key, &ctx.out_opts.tools);
                     report
                 })
                 .collect(),

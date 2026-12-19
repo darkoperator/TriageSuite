@@ -31,11 +31,11 @@ pub fn file_name_lossy(path: &std::path::Path) -> String {
 }
 
 /// The plain-language statement a `--start`/`--end` run must carry
-/// everywhere an analyst might read partial context. Exactly one in-process
-/// parser (EvtxTriage) and two external tools (Hayabusa directly, Takajo by
-/// inheriting Hayabusa's already-filtered JSONL) see this range; every other
-/// tool in the run emits its full, unfiltered output regardless. `None` when
-/// no range was given, matching how the flag simply did not apply to
+/// everywhere an analyst might read partial context. EvtxTriage, IISTriage
+/// and MFTriage's `$J` dataset filter in-process; Hayabusa filters directly
+/// and Takajo inherits Hayabusa's already-filtered JSONL. Every other tool and
+/// dataset in the run emits its full, unfiltered output regardless. `None`
+/// when no range was given, matching how the flag simply did not apply to
 /// anything this run.
 pub fn time_range_notice(
     start: Option<chrono::DateTime<chrono::Utc>>,
@@ -53,8 +53,9 @@ pub fn time_range_notice(
         (None, None) => unreachable!("checked above"),
     };
     Some(format!(
-        "Time range {range} applies to event logs only (EvtxTriage, \
-         Hayabusa, Takajo). All other tools emit their full output."
+        "Time range {range} applies to event logs (EvtxTriage, \
+         Hayabusa, Takajo), IIS logs (IISTriage) and the USN journal \
+         (MFTriage $J). All other tools and datasets emit their full output."
     ))
 }
 
@@ -99,8 +100,10 @@ mod time_range_notice_tests {
         // carrying, so it is asserted on every arm that produces one.
         for notice in [&both, &open_end, &open_start] {
             assert!(
-                notice.contains("event logs only (EvtxTriage, Hayabusa, Takajo)")
-                    && notice.contains("All other tools emit their full output."),
+                notice.contains("event logs (EvtxTriage, Hayabusa, Takajo)")
+                    && notice.contains("IIS logs (IISTriage)")
+                    && notice.contains("the USN journal (MFTriage $J)")
+                    && notice.contains("All other tools and datasets emit their full output."),
                 "got {notice}"
             );
         }
