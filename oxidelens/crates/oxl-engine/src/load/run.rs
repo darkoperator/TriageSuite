@@ -9,16 +9,16 @@
 
 use super::conversion::{count_tables, keeps_counts};
 use super::sessions::{read_sessions, store_sessions, RunSessions};
-use super::stage::{materialize, rebuild_relations, source_schema, HashColumn};
+use super::stage::{hash_columns, materialize, rebuild_relations, source_schema};
 use super::supersede::supersede;
 use super::{fold_name, LoadReport, LoadThreads, LoadedRelation, RunOptions, SkippedDataset};
 use crate::actor::Actor;
 use crate::case::{Case, FORMAT_2};
-use crate::catalog::{catalog_dataset, check_sql_type, check_typing, column_names};
+use crate::catalog::{catalog_dataset, check_sql_type, check_typing};
 use crate::error::{EngineError, Result};
 use crate::time::now_iso;
 use duckdb::{params, Connection};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use triage_core::output::duckdb::inventory::{
     Dataset, DatasetFile, FileIdentity, Inventory, MetadataColumns, Status,
@@ -619,54 +619,13 @@ fn load_dataset(
     check_relation_names(conn, &dataset.view)?;
 
     let meta = &dataset.metadata_columns;
-    // Host and identity, then every column by name, each read as its text.
-    // The run id and the output file are left out: they differ between two
-    // runs that read the same event.
-    //
-    // A column the relation already catalogues under another case of the
-    // same name (`EventId`, this run's `eventid`) is one column, as DuckDB
-    // and `check_typing` take it, so it is hashed, and sorted, under the
-    // catalog's spelling: the same row then has the same hash in both runs,
-    // and supersession matches it. Only an unambiguous respelling is mapped:
-    // a name the catalog has exactly keeps its own spelling (a dataset whose
-    // files spell a column two ways has both names catalogued, and each must
-    // keep hashing as it did), and so does a name two or more catalogued
-    // names match without regard to case. A column the catalog lacks, and
-    // every column of a first load, is hashed under its own name as before.
-    let catalogued = column_names(conn, &dataset.view)?;
-    let mut by_fold: BTreeMap<String, Vec<&String>> = BTreeMap::new();
-    for name in &catalogued {
-        by_fold.entry(name.to_lowercase()).or_default().push(name);
-    }
-    let hashed_as = |name: &String| -> String {
-        if catalogued.contains(name) {
-            return name.clone();
-        }
-        match by_fold.get(&name.to_lowercase()).map(Vec::as_slice) {
-            Some([only]) => (*only).clone(),
-            _ => name.clone(),
-        }
-    };
-    let mut columns: Vec<(String, &String)> = dataset
-        .columns
-        .iter()
-        .map(|name| (hashed_as(name), name))
-        .collect();
-    columns.sort();
-    let hash_columns: Vec<HashColumn> = [&meta.host, &meta.identity]
-        .into_iter()
-        .map(|name| (hashed_as(name), name))
-        .chain(columns)
-        .map(|(hashed, name)| HashColumn {
-            name: hashed,
-            text_expr: quote_ident(
-                dataset
-                    .effective_types
-                    .get(name)
-                    .map_or(name, |t| &t.text_column),
-            ),
-        })
-        .collect();
+    let hash_columns = hash_columns(
+        conn,
+        &dataset.view,
+        meta,
+        &dataset.columns,
+        &dataset.effective_types,
+    )?;
     let staged = format!("{}.{}", quote_ident(STAGE), quote_ident(&dataset.view));
     let (rows, first, last) = materialize(conn, source_id, &dataset.view, &staged, &hash_columns)?;
     let (first, last) = if rows == 0 {

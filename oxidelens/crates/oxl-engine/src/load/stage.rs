@@ -17,10 +17,11 @@
 //! `rebuild_relations` then derives every view in `main` from the case
 //! tables alone, so it can be rerun after any change to what is active.
 
-use crate::catalog::Names;
+use crate::catalog::{column_names, Names};
 use crate::error::{EngineError, Result};
 use duckdb::{params, params_from_iter, Connection};
 use std::collections::{BTreeMap, BTreeSet};
+use triage_core::output::duckdb::inventory::{EffectiveType, MetadataColumns};
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
 
 /// The prefix of the columns the engine adds; a loaded relation may not
@@ -34,6 +35,62 @@ pub(crate) struct HashColumn {
     /// A SQL expression over the staged relation yielding the column's text,
     /// already quoted (typically `quote_ident` of the text column).
     pub text_expr: String,
+}
+
+/// The columns a row of `relation` is hashed over, for a dataset whose
+/// metadata columns are `meta`, whose own columns are `columns` and whose
+/// typed columns keep their text where `effective_types` says: host and
+/// identity, then every column by name, each read as its text. The run id
+/// and the output file are left out: they differ between two runs that read
+/// the same event.
+///
+/// A column the relation already catalogues under another case of the
+/// same name (`EventId`, this run's `eventid`) is one column, as DuckDB
+/// and `check_typing` take it, so it is hashed, and sorted, under the
+/// catalog's spelling: the same row then has the same hash in both runs,
+/// and supersession matches it. Only an unambiguous respelling is mapped:
+/// a name the catalog has exactly keeps its own spelling (a dataset whose
+/// files spell a column two ways has both names catalogued, and each must
+/// keep hashing as it did), and so does a name two or more catalogued
+/// names match without regard to case. A column the catalog lacks, and
+/// every column of a first load, is hashed under its own name as before.
+///
+/// The catalog never gains a second spelling of a name it has, so the list
+/// is the same whether it is built at load or again later from the
+/// source's recorded inventory (`parquet::create_source_view`).
+pub(crate) fn hash_columns(
+    conn: &Connection,
+    relation: &str,
+    meta: &MetadataColumns,
+    columns: &[String],
+    effective_types: &BTreeMap<String, EffectiveType>,
+) -> Result<Vec<HashColumn>> {
+    let catalogued = column_names(conn, relation)?;
+    let mut by_fold: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    for name in &catalogued {
+        by_fold.entry(name.to_lowercase()).or_default().push(name);
+    }
+    let hashed_as = |name: &String| -> String {
+        if catalogued.contains(name) {
+            return name.clone();
+        }
+        match by_fold.get(&name.to_lowercase()).map(Vec::as_slice) {
+            Some([only]) => (*only).clone(),
+            _ => name.clone(),
+        }
+    };
+    let mut data: Vec<(String, &String)> =
+        columns.iter().map(|name| (hashed_as(name), name)).collect();
+    data.sort();
+    Ok([&meta.host, &meta.identity]
+        .into_iter()
+        .map(|name| (hashed_as(name), name))
+        .chain(data)
+        .map(|(hashed, name)| HashColumn {
+            name: hashed,
+            text_expr: quote_ident(effective_types.get(name).map_or(name, |t| &t.text_column)),
+        })
+        .collect())
 }
 
 /// The schema holding source `source_id`'s tables.
@@ -174,7 +231,7 @@ fn number_rows(conn: &Connection, target: &str) -> Result<()> {
 /// means moving a value from one column to the next changes the hash. The
 /// names are literals because a CREATE TABLE AS cannot bind parameters;
 /// quote_literal escapes them.
-fn row_hash_sql(columns: &[HashColumn]) -> String {
+pub(crate) fn row_hash_sql(columns: &[HashColumn]) -> String {
     let pairs: Vec<String> = columns
         .iter()
         .map(|c| {

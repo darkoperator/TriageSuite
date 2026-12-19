@@ -422,6 +422,9 @@ impl Case {
         if writable {
             remove_orphan_source_folders(&conn, &data_dir_of(path))?;
         }
+        if format >= FORMAT_7 {
+            repoint_source_views(&mut conn, &data_dir_of(path), writable)?;
+        }
         Ok(Case {
             path: path.to_path_buf(),
             conn,
@@ -907,6 +910,26 @@ fn data_dir_of(path: &Path) -> PathBuf {
     }
     name.push(".data");
     path.with_file_name(name)
+}
+
+/// Make the Parquet sources' views read from `data_dir` when they were made
+/// for another folder: the case moved, with its data folder beside it. Done
+/// in one transaction, which a read-only open cannot run, so one that would
+/// need it is refused with what to do. A case without a Parquet source, or
+/// opened where its views were made, is left as it is.
+fn repoint_source_views(conn: &mut Connection, data_dir: &Path, writable: bool) -> Result<()> {
+    if !crate::load::parquet::views_stale(conn, data_dir)? {
+        return Ok(());
+    }
+    if !writable {
+        return Err(EngineError::Invalid(
+            "this case was moved; open it once read-write to re-point its data folder".to_string(),
+        ));
+    }
+    let tx = conn.transaction()?;
+    crate::load::parquet::rebuild_source_views(&tx, data_dir)?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// Remove each `src_<n>` folder of the data folder whose `n` is no source of

@@ -5,6 +5,7 @@
 
 mod conversion;
 mod file;
+pub(crate) mod parquet;
 mod run;
 mod sessions;
 pub(crate) mod stage;
