@@ -1385,6 +1385,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "iis-triage"
+version = "0.3.0"
+dependencies = [
+ "assert_cmd",
+ "chrono",
+ "clap",
+ "csv",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "triage-cli",
+ "triage-core",
+]
+
+[[package]]
 name = "include_dir"
 version = "0.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3364,6 +3379,7 @@ dependencies = [
  "evtx-triage",
  "flate2",
  "globset",
+ "iis-triage",
  "jle-triage",
  "le-triage",
  "lol-triage",

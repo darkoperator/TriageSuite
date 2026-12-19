@@ -377,6 +377,7 @@ mft   MftTool      (Master File Table parser)
 amc   AmcacheTriage   (Amcache execution/inventory parser)
 acc   AppCompatTriage (AppCompatCache/ShimCache parser)
 browser BrowserTriage  (Chromium/Firefox browser artifact parser)
+iis   IISTriage    (IIS W3C access and HTTP.sys HTTPERR log parser)
 ```
 
 SQLETriage is intentionally excluded from the default orchestrator selection. Use
@@ -416,6 +417,12 @@ Each parser declares filename globs, and discovery walks the capture recursively
   any other nesting.
 - Filenames must survive collection intact. A collector that renames or flattens artifacts (e.g.
   writing `SYSTEM` as `SYSTEM_hostname.bin`) makes them invisible to discovery.
+- Files whose names start with `._` are skipped for every tool. They are macOS AppleDouble
+  sidecars (`._Security.evtx`, `._CMD.EXE-0BD30981.pf`) that copying a collection through a Mac
+  leaves beside every file. They match the artifact's glob but hold only Finder metadata, and a
+  tool that audits failed content checks as corruption would otherwise fail a clean run on them.
+  The same files are left out of the `VeloResults/` copy and are never taken for collector
+  `.zip` archives. A file named explicitly with a standalone tool's `-f` is still processed.
 
 ### Minimum artifact set
 
@@ -829,6 +836,9 @@ pins it for reproducible test fixtures; see `CLAUDE.md`).
         Downloads/
           <stamp>_BrowserTriage_results_Downloads_<user>.csv
         ...                                         # one directory per other dataset
+    WebServer/                     # iis -- only created if IISTriage found an IIS log
+      <stamp>_IISTriage_results.csv                 # W3C access logs
+      <stamp>_IISTriage_results_HttpErr.csv         # HTTP.sys HTTPERR logs
     SQLiteArtifacts/                # sqle -- opt-in, --only sqle
     process_logs/
       PETriage.log                  # one per tool that actually processed something this run

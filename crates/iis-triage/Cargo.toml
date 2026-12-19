@@ -1,0 +1,27 @@
+[package]
+name = "iis-triage"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "IIS W3C access log and HTTP.sys HTTPERR log parser"
+
+[[bin]]
+name = "IISTriage"
+path = "src/main.rs"
+
+[dependencies]
+triage-core = { path = "../triage-core" }
+triage-cli = { path = "../triage-cli" }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+tempfile.workspace = true
+csv.workspace = true
+
+[lints]
+workspace = true

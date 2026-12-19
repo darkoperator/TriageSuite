@@ -26,6 +26,7 @@ sqle-triage = { path = "../sqle-triage" }
 srume-triage = { path = "../srume-triage" }
 sum-triage = { path = "../sum-triage" }
 wxt-triage = { path = "../wxt-triage" }
+iis-triage = { path = "../iis-triage" }
 evtx-triage = { path = "../evtx-triage" }
 triage-evtx = { path = "../triage-evtx" }
 mft-triage = { path = "../mft-triage" }

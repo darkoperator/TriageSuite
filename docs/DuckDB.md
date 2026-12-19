@@ -76,7 +76,7 @@ LIMIT 5;
 
 Only datasets that got at least one declared column type gain any actual casting in
 their typed view — v1 declares types for `AmcacheTriage`, `PETriage`, `LETriage`,
-`JLETriage`, `RBTriage`, `SrumETriage` and `WxTTriage`; every other tool's typed view is
+`JLETriage`, `RBTriage`, `SrumETriage`, `WxTTriage` and `IISTriage`; every other tool's typed view is
 all-`VARCHAR` too, which is still a real DuckDB view with the four metadata columns
 below, just with no `TRY_CAST` in it.
 

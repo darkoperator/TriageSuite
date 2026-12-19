@@ -49,6 +49,11 @@ fn copy_tree(source: &Path, destination: &Path) -> Result<(), TriageError> {
             path: source.to_path_buf(),
             message: e.to_string(),
         })?;
+        // macOS AppleDouble sidecars (`._Windows.Network.ArpCache.csv`) are
+        // Finder metadata a copy through a Mac leaves, not results.
+        if triage_core::discovery::is_appledouble(&entry.file_name()) {
+            continue;
+        }
         let from = entry.path();
         let to = destination.join(entry.file_name());
 
@@ -102,6 +107,23 @@ mod tests {
             .unwrap();
         assert!(dest.join("a.json").is_file());
         assert!(dest.join("sub/b.json").is_file());
+    }
+
+    #[test]
+    fn appledouble_sidecars_are_not_copied() {
+        let tmp = tempfile::tempdir().unwrap();
+        let extraction = tmp.path().join("extracted");
+        std::fs::create_dir_all(extraction.join("results")).unwrap();
+        std::fs::write(extraction.join("results/a.json"), "{}").unwrap();
+        std::fs::write(extraction.join("results/._a.json"), b"\x00\x05\x16\x07").unwrap();
+        let collection = tmp.path().join("Processed-WS01-X");
+        std::fs::create_dir_all(&collection).unwrap();
+
+        let dest = copy_velo_results(&extraction, &collection)
+            .unwrap()
+            .unwrap();
+        assert!(dest.join("a.json").is_file());
+        assert!(!dest.join("._a.json").exists());
     }
 
     #[test]

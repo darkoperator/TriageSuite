@@ -146,6 +146,10 @@ pub fn find_archives(dir: &Path, exclude: &[PathBuf]) -> Vec<PathBuf> {
     };
     for entry in rd.flatten() {
         let p = entry.path();
+        // `._Collection.zip` is a macOS AppleDouble sidecar, not an archive.
+        if triage_core::discovery::is_appledouble(&entry.file_name()) {
+            continue;
+        }
         if p.is_file() && is_zip_path(&p) && !exclude.iter().any(|x| p.starts_with(x)) {
             out.push(p);
         }
@@ -547,6 +551,7 @@ mod tests {
         std::fs::write(td.path().join("b.zip"), b"x").unwrap();
         std::fs::write(td.path().join("a.zip"), b"x").unwrap();
         std::fs::write(td.path().join("notes.txt"), b"x").unwrap();
+        std::fs::write(td.path().join("._a.zip"), b"\x00\x05\x16\x07").unwrap();
         std::fs::create_dir_all(td.path().join("nested")).unwrap();
         std::fs::write(td.path().join("nested/c.zip"), b"x").unwrap();
         let found = find_archives(td.path(), &[]);

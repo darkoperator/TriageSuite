@@ -6,6 +6,8 @@ EvtxTriage parses Windows Event Log (`.evtx`) files, streaming each record out o
 
 The modern `.evtx` binary XML format was introduced in Windows Vista / Windows Server 2008, superseding the legacy `.evt` format used by Windows 2000, XP, and Server 2003. EvtxTriage targets `.evtx` files as produced by Windows Vista through Windows 11 and Server 2008 through the current Server release. It does not read legacy `.evt` files (`validate_legacy` checks for the `.evtx` `"ElfFile\0"` signature).
 
+In directory mode, files named `._*` are skipped, as they are for every tool (see "Discovery is filename-based" in [TriageSuite.md](TriageSuite.md)). These are macOS AppleDouble sidecars, such as `._Security.evtx`. Because a `.evtx` name that fails the signature check is audited as corrupt, each sidecar used to be reported as a failed artifact and turned a clean run into a failed one. A sidecar named with `-f`/`--file` is still processed, because it was named explicitly.
+
 ## Compatibility
 
 Output is compatible with Eric Zimmerman's EvtxECmd: the `EventRecord` struct's field order and `#[serde(rename)]` header names are chosen to match EvtxECmd's 27-column CSV exactly, and this is enforced by a unit test (`csv_header_matches_evtxecmd_order`) plus an integration test (`compat_evtxecmd.rs`) that diffs EvtxTriage's CSV against real EvtxECmd CSV fixtures. Value-level details are matched too — e.g. hex integers are uppercased and GUIDs lowercased in `PayloadData*`/`Payload` fields (`normalize_binxml_value`) to mirror EvtxECmd's casing convention, since the underlying `evtx` crate emits the opposite casing for both.

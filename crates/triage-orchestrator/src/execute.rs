@@ -14,7 +14,8 @@ use triage_core::output::router::{OutputRouter, RouterOptions};
 use triage_core::tool::{ResourceClass, Validation};
 
 /// Single recursive walk over `root` matching the union of all selected
-/// tools' filename globs. One walk feeds every tool.
+/// tools' filename globs, less AppleDouble sidecars
+/// (`triage_core::discovery::is_appledouble`). One walk feeds every tool.
 pub struct DiscoveryIndex {
     pub candidates: HashMap<String, Vec<PathBuf>>,
     pub inaccessible: u64,
@@ -32,6 +33,9 @@ pub fn build_index(root: &Path, tools: &[ToolEntry], exclude: &[PathBuf]) -> Dis
     let inaccessible =
         triage_core::discovery::walk_files(root, exclude, &mut |_| {}, &mut |path| {
             let Some(name) = path.file_name() else { return };
+            if triage_core::discovery::is_appledouble(name) {
+                return;
+            }
             let lower = name.to_string_lossy().to_lowercase();
             for (key, set) in &plans {
                 if set.is_match(&lower) {
@@ -956,6 +960,35 @@ mod tests {
         ];
         let idx = build_index(td.path(), &tools, &[]);
         assert_eq!(idx.candidates.values().map(Vec::len).sum::<usize>(), 2);
+    }
+
+    /// macOS AppleDouble sidecars (`._Security.evtx`, `._X.pf`) match their
+    /// tool's glob but are not artifacts; they must never reach validation,
+    /// where they would be counted as corrupt artifacts and fail the run.
+    #[test]
+    fn build_index_skips_appledouble_sidecars_for_every_tool() {
+        let td = TempDir::new().unwrap();
+        let logs = td.path().join("Windows/System32/winevt/Logs");
+        fs::create_dir_all(&logs).unwrap();
+        fs::write(logs.join("Security.evtx"), b"ElfFile\0").unwrap();
+        fs::write(logs.join("._Security.evtx"), b"\x00\x05\x16\x07").unwrap();
+        let pf = td.path().join("Windows/Prefetch");
+        fs::create_dir_all(&pf).unwrap();
+        fs::write(pf.join("CMD.EXE-0BD30981.pf"), b"MAM\x04").unwrap();
+        fs::write(pf.join("._CMD.EXE-0BD30981.pf"), b"\x00\x05\x16\x07").unwrap();
+        let tools = vec![
+            ToolEntry {
+                key: "evtx",
+                tool: Box::new(evtx_triage::EvtxTool::new(false)),
+            },
+            ToolEntry {
+                key: "pe",
+                tool: Box::new(pe_triage::PeTool::default()),
+            },
+        ];
+        let idx = build_index(td.path(), &tools, &[]);
+        assert_eq!(idx.candidates["evtx"], vec![logs.join("Security.evtx")]);
+        assert_eq!(idx.candidates["pe"], vec![pf.join("CMD.EXE-0BD30981.pf")]);
     }
 
     #[test]

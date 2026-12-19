@@ -22,8 +22,22 @@ fn build_globs(patterns: &[&str]) -> GlobSet {
     b.build().expect("tool-defined patterns are valid globs")
 }
 
+/// Whether `name` is a macOS AppleDouble sidecar (`._Security.evtx`).
+///
+/// A copy of a collection through a Mac, or onto a non-HFS volume from one,
+/// leaves a `._<name>` resource-fork file beside every file. It matches any
+/// suffix glob the real artifact does (`*.evtx`, `*.pf`, `*.lnk`) and holds
+/// only Finder metadata, so a tool that audits
+/// failed content checks as corruption would fail a clean run on it. No
+/// Windows artifact name starts with `._`, so discovery drops them for every
+/// tool. An explicitly named `-f` file is never filtered.
+pub fn is_appledouble(name: &std::ffi::OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(b"._")
+}
+
 /// Recursively walk `root` for files whose names match `patterns`
-/// (case-insensitive), never following symlinks, skipping any `exclude`
+/// (case-insensitive) and are not AppleDouble sidecars (`is_appledouble`),
+/// never following symlinks, skipping any `exclude`
 /// directories (output dirs nested beneath the input), counting
 /// inaccessible entries, and calling `tick` per visited entry so the
 /// caller can drive a discovery spinner. Spec section 3.6.
@@ -41,7 +55,7 @@ pub fn discover(
     let inaccessible = walk_files(root, exclude, tick, &mut |path| {
         if path
             .file_name()
-            .is_some_and(|name| globs.is_match(Path::new(name)))
+            .is_some_and(|name| !is_appledouble(name) && globs.is_match(Path::new(name)))
         {
             files.push(path.to_path_buf());
         }
@@ -125,6 +139,19 @@ mod tests {
             .collect();
         // byte-wise path sort: uppercase 'B' precedes lowercase 'a'
         assert_eq!(names, vec!["B.STUB", "a.stub"]);
+    }
+
+    #[test]
+    fn appledouble_sidecars_are_never_discovered() {
+        let tmp = tempfile::tempdir().unwrap();
+        touch(&tmp.path().join("Logs/System.evtx"));
+        touch(&tmp.path().join("Logs/._System.evtx"));
+        touch(&tmp.path().join("Logs/._SYSTEM.EVTX"));
+        touch(&tmp.path().join("Recent/._a.lnk"));
+        // A pattern that itself starts with `._`-compatible wildcards must
+        // not let a sidecar back in.
+        let report = discover(tmp.path(), &["*.evtx", "*"], &[], &mut |_| {});
+        assert_eq!(report.files, vec![tmp.path().join("Logs/System.evtx")]);
     }
 
     #[test]
