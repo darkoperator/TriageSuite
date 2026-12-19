@@ -41,7 +41,7 @@ use triage_core::output::dataset::{DatasetSpec, JsonFraming};
 use triage_core::output::duckdb::types::{ColumnType, DatasetColumnTypes, SqlType, TimeSemantics};
 use triage_core::output::router::OutputRouter;
 use triage_core::timestamp::{TimeRange, WinTimestamp};
-use triage_core::tool::{Scope, Tool, Validation};
+use triage_core::tool::{Scope, Tool};
 
 pub const DATASETS: &[DatasetSpec] = &[
     DatasetSpec {
@@ -522,30 +522,15 @@ impl Tool for IisTool {
         text.starts_with('#') && text.lines().any(|l| l.starts_with("#Fields:"))
     }
 
-    /// Name rule first (only for a bounded range), then the default
-    /// open-and-content check.
-    fn validate(&self, path: &Path) -> Validation {
-        if !self.range.is_unbounded() {
-            if let Some(name) = path.file_name().map(|n| n.to_string_lossy()) {
-                if names::name_outside_range(&name, &self.range) {
-                    return Validation::OutsideTimeRange {
-                        reason: format!("file name {name} cannot hold rows in the time range"),
-                    };
-                }
-            }
+    /// The file-name rule, only for a bounded range; content is checked by
+    /// the default `validate` afterwards.
+    fn outside_time_range(&self, path: &Path) -> Option<String> {
+        if self.range.is_unbounded() {
+            return None;
         }
-        if let Err(error) = std::fs::File::open(path) {
-            return Validation::Unreadable {
-                error: error.to_string(),
-            };
-        }
-        if self.validate_legacy(path) {
-            Validation::Supported
-        } else {
-            Validation::Unsupported {
-                reason: "content or structure is not supported by this parser".into(),
-            }
-        }
+        let name = path.file_name()?.to_string_lossy();
+        names::name_outside_range(&name, &self.range)
+            .then(|| format!("file name {name} cannot hold rows in the time range"))
     }
 
     fn datasets(&self) -> &'static [DatasetSpec] {
@@ -904,6 +889,18 @@ mod tests {
             let (count, rows) = run("u_ex261202.log", &body, r);
             assert_eq!(count, 1);
             assert!(rows[0].1.contains("unparseable date/time"), "{rows:?}");
+        }
+
+        #[test]
+        fn in_range_name_with_bad_content_is_still_unsupported() {
+            let tmp = tempfile::tempdir().unwrap();
+            let p = tmp.path().join("u_ex261202.log");
+            std::fs::write(&p, "not a W3C log\n").unwrap();
+            let r = range(Some("2026-12-01T00:00:00Z"), None);
+            assert!(matches!(
+                IisTool::with_range(r).validate(&p),
+                Validation::Unsupported { .. }
+            ));
         }
 
         #[test]
