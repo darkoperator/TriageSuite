@@ -12,6 +12,7 @@ use crate::capture::{self, CaptureType, HostCapture};
 use crate::manifest::ArchiveStatus;
 use crate::progress_json::{self, Event, ProgressJson};
 use crate::progress_ui::ProgressUi;
+use triage_core::timestamp::TimeRange;
 
 /// Directory under `--out` holding extracted archives. Kept after the run so a
 /// re-run doesn't pay extraction again.
@@ -101,6 +102,11 @@ struct SourceMarker {
     archive_mtime_secs: i64,
     files_written: u64,
     bytes_written: u64,
+    /// The time range this extraction was limited to, when it left entries
+    /// packed because of it. `None` means a complete extraction (and is what
+    /// a schema-1 marker, which never limited anything, reads as).
+    #[serde(default)]
+    range: Option<TimeRange>,
 }
 
 fn archive_identity(path: &Path) -> Option<(String, u64, i64)> {
@@ -120,17 +126,18 @@ fn read_marker(path: &Path) -> Option<SourceMarker> {
     serde_json::from_str(&text).ok()
 }
 
-fn write_marker(path: &Path, archive: &Path, report: &ExtractReport) {
+fn write_marker(path: &Path, archive: &Path, report: &ExtractReport, range: &TimeRange) {
     let Some((archive_name, archive_size, archive_mtime_secs)) = archive_identity(archive) else {
         return;
     };
     let marker = SourceMarker {
-        schema_version: 1,
+        schema_version: 2,
         archive_name,
         archive_size,
         archive_mtime_secs,
         files_written: report.files_written,
         bytes_written: report.bytes_written,
+        range: report.range_limited.then_some(*range),
     };
     if let Ok(text) = serde_json::to_string_pretty(&marker) {
         let _ = std::fs::write(path, text);
@@ -247,21 +254,34 @@ pub fn prepare(
         // marker still matches the archive on disk, so swapping an archive for
         // a different one of the same name can never be parsed as stale
         // evidence.
+        //
+        // The exception is an extraction that left entries packed for a
+        // narrower time range than this run's: it lacks files this run needs,
+        // so it is rebuilt (the same delete-and-extract as `--overwrite`)
+        // rather than reused or refused as stale.
         if dest.exists() && opts.reuse_existing {
             let stale = match read_marker(&marker) {
-                Some(m) if marker_matches(&m, path) => {
-                    let report =
-                        ExtractReport::reused(path, &dest, m.files_written, m.bytes_written);
-                    ui.archive_finished(&report);
-                    extract_finished(path, ArchiveStatus::from(&report));
-                    extractions.push(report);
-                    continue;
-                }
-                Some(_) => "existing extraction is from a different archive",
-                None => "existing extraction is incomplete",
+                Some(m) if marker_matches(&m, path) => match m.range {
+                    Some(limited) if !limited.covers(&opts.extract.range) => {
+                        ui.archive_re_extracting(path, &limited);
+                        None
+                    }
+                    _ => {
+                        let report =
+                            ExtractReport::reused(path, &dest, m.files_written, m.bytes_written);
+                        ui.archive_finished(&report);
+                        extract_finished(path, ArchiveStatus::from(&report));
+                        extractions.push(report);
+                        continue;
+                    }
+                },
+                Some(_) => Some("existing extraction is from a different archive"),
+                None => Some("existing extraction is incomplete"),
             };
-            skip(path, ArchiveSkip::Stale(stale.to_string()));
-            continue;
+            if let Some(stale) = stale {
+                skip(path, ArchiveSkip::Stale(stale.to_string()));
+                continue;
+            }
         }
 
         let re_extracting = dest.exists();
@@ -279,7 +299,7 @@ pub fn prepare(
         });
         report.re_extracted = re_extracting;
         if report.error.is_none() {
-            write_marker(&marker, path, &report);
+            write_marker(&marker, path, &report, &opts.extract.range);
         }
         ui.archive_finished(&report);
         extract_finished(path, ArchiveStatus::from(&report));
@@ -478,6 +498,102 @@ mod tests {
         let second = prepare(&z, &out, &PrepareOptions::default(), &ui()).unwrap();
         assert!(second.extractions[0].reused, "should have reused");
         assert_eq!(second.hosts.len(), 1);
+    }
+
+    fn iis_collection_zip(path: &Path) {
+        let f = fs::File::create(path).unwrap();
+        let mut w = zip::ZipWriter::new(f);
+        let o = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        use std::io::Write;
+        for (name, body) in [
+            ("uploads.json", "{}"),
+            ("client_info.json", r#"{"Hostname":"H1"}"#),
+            ("inetpub/logs/LogFiles/W3SVC1/u_ex250101.log", "a"),
+            ("inetpub/logs/LogFiles/W3SVC1/u_ex261202.log", "b"),
+        ] {
+            w.start_file(name, o).unwrap();
+            w.write_all(body.as_bytes()).unwrap();
+        }
+        w.finish().unwrap();
+    }
+
+    fn december() -> TimeRange {
+        use chrono::TimeZone;
+        TimeRange {
+            start: Some(chrono::Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap()),
+            end: Some(chrono::Utc.with_ymd_and_hms(2026, 12, 31, 0, 0, 0).unwrap()),
+        }
+    }
+
+    fn with_range(range: TimeRange) -> PrepareOptions {
+        PrepareOptions {
+            extract: ExtractOptions {
+                range,
+                ..ExtractOptions::default()
+            },
+            ..PrepareOptions::default()
+        }
+    }
+
+    const OLD_LOG: &str = "_extracted/C/inetpub/logs/LogFiles/W3SVC1/u_ex250101.log";
+
+    #[test]
+    fn narrow_marker_forces_re_extract_for_wider_run() {
+        let td = TempDir::new().unwrap();
+        let z = td.path().join("C.zip");
+        iis_collection_zip(&z);
+        let out = td.path().join("out");
+        let first = prepare(&z, &out, &with_range(december()), &ui()).unwrap();
+        assert!(!first.extractions[0].reused);
+        assert!(!out.join(OLD_LOG).exists());
+
+        let second = prepare(&z, &out, &with_range(TimeRange::default()), &ui()).unwrap();
+        assert!(second.skipped.is_empty(), "got {:?}", second.skipped);
+        assert!(second.extractions[0].re_extracted);
+        assert!(!second.extractions[0].reused);
+        assert!(out.join(OLD_LOG).is_file());
+    }
+
+    #[test]
+    fn covering_marker_is_reused() {
+        let td = TempDir::new().unwrap();
+        let z = td.path().join("C.zip");
+        iis_collection_zip(&z);
+        let out = td.path().join("out");
+        prepare(&z, &out, &PrepareOptions::default(), &ui()).unwrap();
+        let second = prepare(&z, &out, &with_range(december()), &ui()).unwrap();
+        assert!(second.extractions[0].reused);
+    }
+
+    #[test]
+    fn a_limited_extraction_is_reused_for_a_range_inside_it() {
+        let td = TempDir::new().unwrap();
+        let z = td.path().join("C.zip");
+        iis_collection_zip(&z);
+        let out = td.path().join("out");
+        prepare(&z, &out, &with_range(december()), &ui()).unwrap();
+        let second = prepare(&z, &out, &with_range(december()), &ui()).unwrap();
+        assert!(second.extractions[0].reused);
+    }
+
+    #[test]
+    fn old_marker_without_range_counts_as_complete() {
+        let td = TempDir::new().unwrap();
+        let z = td.path().join("C.zip");
+        iis_collection_zip(&z);
+        let out = td.path().join("out");
+        prepare(&z, &out, &PrepareOptions::default(), &ui()).unwrap();
+        // Rewrite the marker the way schema 1 wrote it: no `range` key.
+        let marker = out.join("_extracted/C.source.json");
+        let mut v: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&marker).unwrap()).unwrap();
+        let obj = v.as_object_mut().unwrap();
+        obj.remove("range");
+        obj.insert("schema_version".into(), 1.into());
+        fs::write(&marker, serde_json::to_string(&v).unwrap()).unwrap();
+        let second = prepare(&z, &out, &with_range(december()), &ui()).unwrap();
+        assert!(second.extractions[0].reused);
     }
 
     #[test]

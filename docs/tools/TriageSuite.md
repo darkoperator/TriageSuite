@@ -501,6 +501,12 @@ a re-run costs no extraction. Three consequences worth planning for:
   run reuses the extraction (`○ … reusing existing extraction`). If the archive changed, the
   stale copy is **refused** rather than silently parsed — rerun with `--overwrite` to re-extract.
   An interrupted extraction leaves no marker and is likewise refused, never treated as complete.
+- **A time range limits extraction.** With `--start`/`--end`, IIS access logs whose file name
+  puts them wholly outside the range (widened by a day, or a week for monthly names) are left
+  packed and counted as skipped entries (`<path> outside time range`). The marker records that
+  range; a later run whose range it does not cover (including an unbounded one) re-extracts
+  instead of reusing it, announcing `re-extracting: existing extraction was limited to ...`.
+  A marker without a range (older runs, or nothing was left out) is complete and always reused.
 - **`--overwrite` also forces re-extraction.** Previously it governed only tool output files.
 
 Both internal layouts are accepted: the collection at the archive root (what the collector

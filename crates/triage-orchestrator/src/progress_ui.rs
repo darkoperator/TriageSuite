@@ -12,6 +12,7 @@ use crate::external::ExternalToolReport;
 use crate::file_name_lossy;
 use std::io::IsTerminal;
 use std::path::Path;
+use triage_core::timestamp::TimeRange;
 
 /// Status glyphs. Every line this module prints starts with one of these.
 const OK: &str = "\u{2714}"; // ✔
@@ -295,10 +296,32 @@ impl ProgressUi {
         eprintln!("{}", archive_line(report, self.color));
     }
 
+    /// An existing extraction is being rebuilt because it was limited to a
+    /// narrower time range than this run's. Always printed: it explains why a
+    /// reusable-looking extraction is paid for again.
+    pub fn archive_re_extracting(&self, archive: &Path, limited: &TimeRange) {
+        eprintln!(
+            "{SKIPPED} {} re-extracting: existing extraction was limited to {}",
+            file_name_lossy(archive),
+            range_text(limited)
+        );
+    }
+
     /// An archive was skipped. Always printed, same rationale.
     pub fn archive_skipped(&self, archive: &Path, reason: &str) {
         eprintln!("{}", archive_skip_line(archive, reason, self.color));
     }
+}
+
+fn range_text(range: &TimeRange) -> String {
+    let bound = |b: Option<chrono::DateTime<chrono::Utc>>, open: &str| {
+        b.map_or_else(|| open.to_string(), |t| t.to_rfc3339())
+    };
+    format!(
+        "{} .. {}",
+        bound(range.start, "(open)"),
+        bound(range.end, "(open)")
+    )
 }
 
 /// Human-readable byte count: "3.4 GiB".

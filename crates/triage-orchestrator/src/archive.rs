@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 use zip::result::ZipError;
 use zip::ZipArchive;
 
+use triage_core::timestamp::TimeRange;
+
 use crate::capture::COLLECTION_MARKERS;
 use crate::MAX_REASON_SAMPLES;
 
@@ -84,6 +86,9 @@ pub enum Probe {
 pub struct ExtractOptions {
     pub max_entry_bytes: u64,
     pub max_total_bytes: u64,
+    /// The run's time range. Entries a tool can rule out by file name alone
+    /// (IIS access logs named for a day or month outside it) stay packed.
+    pub range: TimeRange,
 }
 
 impl Default for ExtractOptions {
@@ -91,6 +96,7 @@ impl Default for ExtractOptions {
         Self {
             max_entry_bytes: 64 * 1024 * 1024 * 1024,       // 64 GiB
             max_total_bytes: 2 * 1024 * 1024 * 1024 * 1024, // 2 TiB
+            range: TimeRange::default(),
         }
     }
 }
@@ -105,6 +111,9 @@ pub struct ExtractReport {
     pub files_written: u64,
     pub bytes_written: u64,
     pub skipped_entries: u64,
+    /// True when an entry was left packed because of the time range, so the
+    /// extraction is only valid for runs inside that range.
+    pub range_limited: bool,
     /// Capped at `MAX_REASON_SAMPLES`, matching `ToolRunResult::reason_samples`.
     pub skipped_reasons: Vec<String>,
     pub error: Option<String>,
@@ -124,6 +133,7 @@ impl ExtractReport {
             files_written,
             bytes_written,
             skipped_entries: 0,
+            range_limited: false,
             skipped_reasons: Vec::new(),
             error: None,
             duration: std::time::Duration::default(),
@@ -266,6 +276,7 @@ pub fn extract(
         files_written: 0,
         bytes_written: 0,
         skipped_entries: 0,
+        range_limited: false,
         skipped_reasons: Vec::new(),
         error: None,
         duration: std::time::Duration::default(),
@@ -331,6 +342,17 @@ pub fn extract(
                 note(&mut report, format!("{}: {e}", rel.display()));
             }
             continue;
+        }
+        if !opts.range.is_unbounded() {
+            let outside = rel
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| iis_triage::names::name_outside_range(n, &opts.range));
+            if outside {
+                report.range_limited = true;
+                note(&mut report, format!("{} outside time range", rel.display()));
+                continue;
+            }
         }
         if entry.size() > opts.max_entry_bytes {
             note(
@@ -442,6 +464,83 @@ mod tests {
             probe(&z),
             Probe::Skip(ArchiveSkip::NotACollection)
         ));
+    }
+
+    fn iis_zip(path: &Path) {
+        make_zip(
+            path,
+            &[
+                ("uploads.json", b"{}"),
+                ("client_info.json", br#"{"Hostname":"H1"}"#),
+                ("inetpub/logs/LogFiles/W3SVC1/u_ex250101.log", b"a"),
+                ("inetpub/logs/LogFiles/W3SVC1/u_ex261202.log", b"b"),
+                ("HTTPERR/httperr1.log", b"c"),
+                ("Windows/System32/config/SYSTEM", b"d"),
+            ],
+        );
+    }
+
+    fn day(y: i32, m: u32, d: u32) -> chrono::DateTime<chrono::Utc> {
+        use chrono::TimeZone;
+        chrono::Utc.with_ymd_and_hms(y, m, d, 0, 0, 0).unwrap()
+    }
+
+    fn extract_iis(range: TimeRange) -> (tempfile::TempDir, PathBuf, ExtractReport) {
+        let td = tempfile::tempdir().unwrap();
+        let z = td.path().join("c.zip");
+        iis_zip(&z);
+        let Probe::Usable(insp) = probe(&z) else {
+            panic!("expected usable")
+        };
+        let dest = td.path().join("out");
+        let opts = ExtractOptions {
+            range,
+            ..ExtractOptions::default()
+        };
+        let r = extract(&insp, &dest, &opts, |_, _| {});
+        (td, dest, r)
+    }
+
+    #[test]
+    fn out_of_range_iis_entries_are_skipped() {
+        let (_td, dest, r) = extract_iis(TimeRange {
+            start: Some(day(2026, 12, 1)),
+            end: None,
+        });
+        let logs = dest.join("inetpub/logs/LogFiles/W3SVC1");
+        assert!(!logs.join("u_ex250101.log").exists());
+        assert!(logs.join("u_ex261202.log").is_file());
+        assert!(dest.join("HTTPERR/httperr1.log").is_file());
+        assert!(dest.join("Windows/System32/config/SYSTEM").is_file());
+        assert_eq!(r.skipped_entries, 1);
+        assert!(r.range_limited);
+        assert!(
+            r.skipped_reasons[0].ends_with("outside time range"),
+            "got {:?}",
+            r.skipped_reasons
+        );
+    }
+
+    #[test]
+    fn end_only_range_skips_entries() {
+        let (_td, dest, r) = extract_iis(TimeRange {
+            start: None,
+            end: Some(day(2026, 11, 1)),
+        });
+        let logs = dest.join("inetpub/logs/LogFiles/W3SVC1");
+        assert!(!logs.join("u_ex261202.log").exists());
+        assert!(logs.join("u_ex250101.log").is_file());
+        assert_eq!(r.skipped_entries, 1);
+    }
+
+    #[test]
+    fn no_range_extracts_everything() {
+        let (_td, dest, r) = extract_iis(TimeRange::default());
+        let logs = dest.join("inetpub/logs/LogFiles/W3SVC1");
+        assert!(logs.join("u_ex250101.log").is_file());
+        assert!(logs.join("u_ex261202.log").is_file());
+        assert_eq!(r.skipped_entries, 0);
+        assert!(!r.range_limited);
     }
 
     #[test]

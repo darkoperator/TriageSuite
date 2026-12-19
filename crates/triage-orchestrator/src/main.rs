@@ -2,6 +2,7 @@ use clap::{Args, Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use triage_core::error::RunExit;
 use triage_core::output::duckdb::build::{ExternalOutputs, HostOutputs, ToolOutputs};
+use triage_orchestrator::archive::ExtractOptions;
 use triage_orchestrator::cancel::{self, CancelToken};
 use triage_orchestrator::capture::{CaptureType, HostCapture};
 use triage_orchestrator::config_check;
@@ -509,9 +510,12 @@ fn run(args: RunArgs) -> RunExit {
 
     let prep_opts = PrepareOptions {
         reuse_existing: !args.overwrite,
+        extract: ExtractOptions {
+            range: tool_options.range(),
+            ..Default::default()
+        },
         progress: ctx.progress.clone(),
         cancel: ctx.cancel.clone(),
-        ..Default::default()
     };
     let prepared = match input::prepare(&args.capture, &args.out, &prep_opts, &ctx.ui) {
         Ok(prepared) => prepared,

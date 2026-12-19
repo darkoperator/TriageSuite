@@ -527,6 +527,7 @@ mod tests {
             files_written: 0,
             bytes_written: 0,
             skipped_entries: 0,
+            range_limited: false,
             skipped_reasons: Vec::new(),
             error: None,
             duration: std::time::Duration::default(),
