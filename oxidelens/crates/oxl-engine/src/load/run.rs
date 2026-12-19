@@ -144,9 +144,16 @@ fn load_run_stored(
     match load_in(&tx, &load, manifest, &mut source_id) {
         Ok(report) => {
             // Before the commit: a failure here rolls the load back.
-            threads.restore(&tx)?;
-            tx.commit()?;
-            Ok(report)
+            let committed = threads
+                .restore(&tx)
+                .and_then(|()| tx.commit().map_err(Into::into));
+            if committed.is_err() {
+                // Rolled back: no source has the files it wrote.
+                if let Some(id) = source_id {
+                    remove_source_folder(&load.data_dir, id);
+                }
+            }
+            committed.map(|()| report)
         }
         Err(e) => {
             drop(tx);
@@ -182,7 +189,7 @@ pub(super) fn discard(conn: &Connection, source_id: Option<i64>) {
 /// folder left behind is removed at the next read-write open, since no
 /// source of the case has its id.
 fn remove_source_folder(data_dir: &Path, source_id: i64) {
-    let _ = std::fs::remove_dir_all(data_dir.join(source_schema(source_id)));
+    let _ = super::parquet::delete_source_files(data_dir, source_id);
 }
 
 /// Refuse a load by an agent: only an analyst loads a source (spec rule:

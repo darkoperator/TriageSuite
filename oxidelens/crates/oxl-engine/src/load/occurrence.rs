@@ -10,7 +10,7 @@
 //! rows as can hold every repeat. Rows with the same hash have the same
 //! text in every column, so the same host and the same primary time; the
 //! rows to hash are those whose host and primary-time text equal a wanted
-//! row's (the host's rows when the relation has no primary time, or the
+//! row's (the host's rows when the relation has no primary time, or either
 //! source does not have its column), and those are found by plain column
 //! filters, which a Parquet read prunes by.
 
@@ -27,14 +27,36 @@ use triage_core::output::duckdb::sql::quote_ident;
 const KEYS_PER_STATEMENT: usize = 256;
 
 /// A row's content hash and occurrence, and what narrows a search for rows
-/// that may share them: its host and its primary time's text (`None` when
-/// NULL, or when its source has no such column).
+/// that may share them: its host and its primary time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Occurrence {
     pub hash: String,
     pub occ: i64,
     pub host: Option<String>,
-    pub time: Option<String>,
+    pub time: TimeKey,
+}
+
+/// A row's primary time as it narrows a search: its text, NULL, or nothing
+/// known because the row's source has no such column. Only the first two
+/// narrow; a NULL time narrows to the rows whose time is NULL.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum TimeKey {
+    Text(String),
+    Null,
+    NoColumn,
+}
+
+impl TimeKey {
+    /// The time read for a row of `shape`'s source: `text`, or `NoColumn`
+    /// when the source has no primary-time column (and `text` is the NULL
+    /// read in its place).
+    fn read(shape: &Shape, text: Option<String>) -> TimeKey {
+        match (&shape.time, text) {
+            (None, _) => TimeKey::NoColumn,
+            (Some(_), Some(text)) => TimeKey::Text(text),
+            (Some(_), None) => TimeKey::Null,
+        }
+    }
 }
 
 /// For each of `rows` (ids of source `source_id`'s `relation`), its
@@ -86,7 +108,7 @@ pub(crate) fn occurrences(
                         hash,
                         occ,
                         host,
-                        time,
+                        time: TimeKey::read(&shape, time),
                     },
                 );
             }
@@ -96,7 +118,7 @@ pub(crate) fn occurrences(
 
     let keys: BTreeSet<Key> = located
         .iter()
-        .map(|(_, host, time, _)| (host.clone(), time.clone()))
+        .map(|(_, host, time, _)| (host.clone(), TimeKey::read(&shape, time.clone())))
         .collect();
     let numbered = numbered(conn, &shape, &keys)?;
     let by_row: HashMap<i64, (&String, i64)> = numbered
@@ -111,7 +133,7 @@ pub(crate) fn occurrences(
                     hash: (*hash).clone(),
                     occ: *occ,
                     host,
-                    time,
+                    time: TimeKey::read(&shape, time),
                 },
             );
         }
@@ -158,8 +180,8 @@ pub(crate) fn find_matches(
     Ok(out)
 }
 
-/// A (host, primary-time text) pair that narrows a search.
-type Key = (Option<String>, Option<String>);
+/// A (host, primary time) pair that narrows a search.
+type Key = (Option<String>, TimeKey);
 
 /// How one source's relation is read here.
 struct Shape {
@@ -233,7 +255,8 @@ fn numbered(
 /// `(_ox_row, _ox_hash, stored _ox_occ)` of each row of `shape`'s source
 /// whose host and time equal one of `keys`; the occurrence is read only
 /// when `with_occ` (a table source), otherwise it is `None`. A key's part
-/// the source has no column for does not narrow.
+/// the source has no column for does not narrow, nor does a time the
+/// wanted row's source had no column for (`TimeKey::NoColumn`).
 fn candidates(
     conn: &Connection,
     shape: &Shape,
@@ -248,8 +271,13 @@ fn candidates(
         let mut any = Vec::new();
         for (host, time) in chunk {
             let mut all = Vec::new();
-            for (column, value) in [(&shape.host, host), (&shape.time, time)] {
-                let Some(column) = column else {
+            let time = match time {
+                TimeKey::Text(t) => Some(Some(t)),
+                TimeKey::Null => Some(None),
+                TimeKey::NoColumn => None,
+            };
+            for (column, value) in [(&shape.host, Some(host.as_ref())), (&shape.time, time)] {
+                let (Some(column), Some(value)) = (column, value) else {
                     continue;
                 };
                 match value {
@@ -393,5 +421,37 @@ mod tests {
         let wanted = occurrences(case.conn(), 1, REL, &[second]).unwrap()[&second].clone();
         let matched = find_matches(case.conn(), 1, REL, std::slice::from_ref(&wanted)).unwrap();
         assert_eq!(matched[&(wanted.hash, 2)], second);
+    }
+
+    /// A wanted row whose source has no primary-time column says nothing
+    /// of its time: it does not narrow another source's search to that
+    /// source's rows whose time is NULL. A NULL time does.
+    #[test]
+    fn a_wanted_row_without_a_time_column_does_not_narrow_to_null_times() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE t (_ox_row BIGINT, _ox_hash VARCHAR, h VARCHAR, ts VARCHAR);
+             INSERT INTO t VALUES (1, 'a', 'WS01', '2026-01-01'), (2, 'b', 'WS01', NULL),
+                                  (3, 'c', 'SRV01', '2026-01-01');",
+        )
+        .unwrap();
+        let shape = Shape {
+            table: "t".into(),
+            host: Some(quote_ident("h")),
+            time: Some(quote_ident("ts")),
+        };
+        let rows = |time: TimeKey| {
+            let keys = BTreeSet::from([(Some("WS01".to_string()), time)]);
+            let mut ids: Vec<i64> = candidates(&conn, &shape, &keys, false)
+                .unwrap()
+                .into_iter()
+                .map(|(id, _, _)| id)
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(rows(TimeKey::NoColumn), [1, 2]);
+        assert_eq!(rows(TimeKey::Null), [2]);
+        assert_eq!(rows(TimeKey::Text("2026-01-01".into())), [1]);
     }
 }

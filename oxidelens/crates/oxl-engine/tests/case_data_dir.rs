@@ -135,3 +135,37 @@ fn orphan_source_folder_is_removed_on_open() {
     assert!(kept.exists());
     assert!(other.exists());
 }
+
+/// The folder of a removed source is what a removal whose delete failed
+/// (or that stopped between its commit and the delete) left: the next
+/// read-write open removes it, as it does a crashed load's.
+#[test]
+fn removed_source_folder_is_removed_on_open() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(
+        &mut case,
+        &oxl_fixtures::two_hosts(&d.path().join("run")),
+        &analyst(),
+    )
+    .unwrap();
+    let later = load_run(
+        &mut case,
+        &oxl_fixtures::rerun_ws01_events(&d.path().join("rerun")),
+        &analyst(),
+    )
+    .unwrap()
+    .source_id;
+    oxl_engine::remove_source(&mut case, later, false, &analyst()).unwrap();
+    let data = case.data_dir();
+    let path = case.path().to_path_buf();
+    drop(case);
+    let left = data.join(format!("src_{later}"));
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("0.parquet"), b"x").unwrap();
+    drop(Case::open_read_only(&path).unwrap());
+    assert!(left.exists());
+    drop(Case::open(&path).unwrap());
+    assert!(!left.exists());
+    assert!(data.join("src_1").exists());
+}

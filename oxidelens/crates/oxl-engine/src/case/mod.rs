@@ -993,9 +993,11 @@ fn copy_source_folders(from: &Path, to: &Path, ids: &[i64]) -> Result<()> {
     Ok(())
 }
 
-/// Remove each `src_<n>` folder of the data folder whose `n` is no source of
-/// the case: what a load that crashed left behind, since a load's source row
-/// is committed only with all its files written. Best effort: a folder that
+/// Remove each `src_<n>` folder of the data folder whose `n` is no live
+/// source of the case: what a load that crashed left behind, since a load's
+/// source row is committed only with all its files written, and what a
+/// removal left when it could not delete its source's files (or stopped
+/// between its commit and the delete). Best effort: a folder that
 /// cannot be removed stays for the next open. Only a read-write open calls
 /// this, so a read-only open writes nothing.
 fn remove_orphan_source_folders(conn: &Connection, data_dir: &Path) -> Result<()> {
@@ -1016,7 +1018,7 @@ fn remove_orphan_source_folders(conn: &Connection, data_dir: &Path) -> Result<()
             continue;
         }
         let known: i64 = conn.query_row(
-            "SELECT count(*) FROM ox.source WHERE id = ?",
+            "SELECT count(*) FROM ox.source WHERE id = ? AND NOT removed",
             params![id],
             |r| r.get(0),
         )?;

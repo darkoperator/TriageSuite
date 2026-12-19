@@ -252,18 +252,26 @@ pub(crate) fn sync_companions(
     replaced: Option<&str>,
 ) -> Result<bool> {
     let shown = physical_columns(conn, &source_schema(source_id), relation)?;
-    let missing = companion_fills(conn, relation)?
-        .iter()
-        .any(|c| !shown.contains(&c.typed.to_lowercase()));
+    // A companion whose text column the files lack is none the view can
+    // show (`companion_columns`), so it is not missing.
+    let missing = companion_fills(conn, relation)?.iter().any(|c| {
+        !shown.contains(&c.typed.to_lowercase()) && shown.contains(&c.text.to_lowercase())
+    });
     let retyped = replaced.is_some_and(|r| shown.contains(&r.to_lowercase()));
     if !(missing || retyped) {
         return Ok(false);
     }
     create_source_view(conn, &recorded_data_dir(conn)?, source_id, relation)?;
-    // A companion whose text column the files lack stays missing; the view
-    // was made again all the same, and shows nothing new.
-    let now = physical_columns(conn, &source_schema(source_id), relation)?;
-    Ok(retyped || now != shown)
+    Ok(true)
+}
+
+/// Delete source `source_id`'s folder of `data_dir`, its Parquet files; a
+/// folder that is not there is already deleted.
+pub(super) fn delete_source_files(data_dir: &Path, source_id: i64) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(data_dir.join(source_schema(source_id))) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        done => done,
+    }
 }
 
 /// The data folder `ox.meta` records as the one the views read.
@@ -538,5 +546,39 @@ mod tests {
                 std::fs::copy(entry.path(), target).unwrap();
             }
         }
+    }
+
+    /// A companion whose text column a source's files lack is no change
+    /// that source's view can show: syncing it again does nothing, and
+    /// does not make the view again.
+    #[test]
+    fn sync_without_a_change_leaves_the_view_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let mut case = Case::create(&d.path().join("t.case.duckdb"), "T", &analyst()).unwrap();
+        crate::load::load_run(
+            &mut case,
+            &oxl_fixtures::two_hosts(&d.path().join("run")),
+            &analyst(),
+        )
+        .unwrap();
+        let conn = case.conn();
+        // A companion of a column the source's files do not have.
+        conn.execute(
+            "INSERT INTO ox.column_catalog (relation, name, ordinal, text_column, \
+             typed_column, sql_type, time_semantics, origin, role) \
+             VALUES (?, 'Ghost', 999, 'Ghost', 'Ghost__typed', 'BIGINT', NULL, 'analyst', 'data')",
+            params![REL],
+        )
+        .unwrap();
+        // Making the view again would now fail: the recorded folder is gone.
+        conn.execute(
+            "UPDATE ox.meta SET value = ? WHERE key = ?",
+            params![
+                d.path().join("nowhere").to_string_lossy().into_owned(),
+                DATA_DIR_KEY
+            ],
+        )
+        .unwrap();
+        assert!(!sync_companions(conn, 1, REL, None).unwrap());
     }
 }

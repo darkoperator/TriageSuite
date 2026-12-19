@@ -6,9 +6,10 @@
 mod common;
 
 use common::{analyst, n};
+use oxl_engine::catalog::{declare_type, SqlType};
 use oxl_engine::{
-    add_note, add_tag, conversion_counts, load_run, mark_suspicious, row_detail, Case, EngineError,
-    MarkState,
+    add_note, add_tag, conversion_counts, load_run, mark_suspicious, remove_source, row_detail,
+    Case, EngineError, MarkState,
 };
 use std::path::{Path, PathBuf};
 
@@ -384,4 +385,271 @@ fn a_moved_case_without_its_data_folder_names_the_folder() {
         e.to_string().contains(&expected.display().to_string()),
         "{e}"
     );
+}
+
+/// What `duckdb_views()` holds as the SQL of view `src_<id>."<relation>"`:
+/// DuckDB's own rendering of it, which quotes only what needs quoting and
+/// brackets every `CASE` arm.
+fn view_sql(case: &Case, source_id: i64, relation: &str) -> String {
+    case.scalar_text(&format!(
+        "SELECT sql FROM duckdb_views() \
+         WHERE schema_name = 'src_{source_id}' AND view_name = '{relation}'"
+    ))
+    .unwrap()
+    .unwrap_or_else(|| panic!("no view src_{source_id}.{relation}"))
+}
+
+/// `(column_name, column_type)` of every column of `table` whose name
+/// starts with `prefix`, by name.
+fn typed_like(case: &Case, table: &str, prefix: &str) -> Vec<String> {
+    strings(
+        case,
+        &format!(
+            "SELECT column_name || ' ' || column_type FROM (DESCRIBE SELECT * FROM {table}) \
+             WHERE column_name LIKE '{prefix}%' ORDER BY column_name"
+        ),
+    )
+}
+
+/// A column declared on a relation whose rows are Parquet gets its
+/// companion as an expression of the source's view: the source still has
+/// no table, and the companion reads the text converted.
+#[test]
+fn declare_type_on_parquet_relation_adds_companion_in_view() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = two_host_case(d.path());
+    let rel = "ext_hayabusa_csv_timeline";
+    declare_type(&mut case, rel, "EventID", SqlType::BigInt, None, &analyst()).unwrap();
+    assert_eq!(
+        n(
+            &case,
+            "SELECT count(*) FROM duckdb_tables() WHERE schema_name = 'src_1'"
+        ),
+        0
+    );
+    assert!(
+        view_sql(&case, 1, rel).contains("TRY_CAST(EventID AS BIGINT) AS EventID__typed"),
+        "{}",
+        view_sql(&case, 1, rel)
+    );
+    assert_eq!(
+        typed_like(&case, &format!("src_1.{rel}"), "EventID"),
+        ["EventID VARCHAR", "EventID__typed BIGINT"]
+    );
+    assert_eq!(
+        n(
+            &case,
+            &format!("SELECT count(*) FROM {rel} WHERE \"EventID__typed\" IS NOT NULL")
+        ),
+        5
+    );
+    assert_eq!(
+        n(
+            &case,
+            &format!(
+                "SELECT count(*) FROM {rel} \
+                 WHERE CAST(\"EventID__typed\" AS VARCHAR) = \"EventID\""
+            )
+        ),
+        5
+    );
+}
+
+/// Declaring the column again makes the view again: one companion, of the
+/// new type, and nothing of the old type left in the view.
+#[test]
+fn redeclare_replaces_companion() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = two_host_case(d.path());
+    let rel = "ext_hayabusa_csv_timeline";
+    for sql_type in [SqlType::BigInt, SqlType::UBigInt] {
+        declare_type(&mut case, rel, "EventID", sql_type, None, &analyst()).unwrap();
+    }
+    let sql = view_sql(&case, 1, rel);
+    assert!(
+        sql.contains(r#"TRY_CAST(EventID AS "UBIGINT") AS EventID__typed"#),
+        "{sql}"
+    );
+    assert!(!sql.contains("TRY_CAST(EventID AS BIGINT)"), "{sql}");
+    assert_eq!(sql.matches("AS EventID__typed").count(), 1, "{sql}");
+    assert_eq!(
+        typed_like(&case, &format!("src_1.{rel}"), "EventID"),
+        ["EventID VARCHAR", "EventID__typed UBIGINT"]
+    );
+    assert_eq!(
+        typed_like(&case, rel, "EventID"),
+        ["EventID VARCHAR", "EventID__typed UBIGINT"]
+    );
+}
+
+/// The app's `UtcWhenTextEndsInZ` rule is the view's expression too: of
+/// Hayabusa's five timestamps, the one without `Z` stays NULL.
+#[test]
+fn utc_when_text_ends_in_z_rule_applies_in_view() {
+    let d = tempfile::tempdir().unwrap();
+    let case = two_host_case(d.path());
+    let rel = "ext_hayabusa_csv_timeline";
+    let sql = view_sql(&case, 1, rel);
+    assert!(
+        sql.contains(
+            r#"CASE  WHEN (ends_with("Timestamp", 'Z')) THEN (TRY_CAST("Timestamp" AS TIMESTAMP)) ELSE NULL END AS Timestamp__typed"#
+        ),
+        "{sql}"
+    );
+    assert_eq!(
+        n(
+            &case,
+            &format!("SELECT count(*) FROM src_1.{rel} WHERE \"Timestamp__typed\" IS NOT NULL")
+        ),
+        4
+    );
+    assert_eq!(n(&case, &format!("SELECT count(*) FROM src_1.{rel}")), 5);
+}
+
+/// A case built before the app typed a column has an older Parquet source
+/// whose view lacks the companion. The next load types it, and the older
+/// source's view gets the companion as well, filled from its own files.
+#[test]
+fn later_load_gives_older_parquet_source_the_companion() {
+    let d = tempfile::tempdir().unwrap();
+    let rel = "ext_hayabusa_csv_timeline";
+    let run = oxl_fixtures::two_hosts(&d.path().join("run"));
+    let case = two_host_case(d.path());
+    let path = case.path().to_path_buf();
+    // What a build without the app's entry for Hayabusa's Timestamp left:
+    // the column as text, its views without the companion.
+    case.scalar_i64(&format!(
+        "UPDATE ox.column_catalog SET typed_column = NULL, sql_type = NULL, \
+         time_semantics = NULL, origin = 'text' \
+         WHERE relation = '{rel}' AND name = 'Timestamp' RETURNING 1"
+    ))
+    .unwrap();
+    case.scalar_i64("UPDATE ox.meta SET value = 'elsewhere' WHERE key = 'data_dir' RETURNING 1")
+        .unwrap();
+    drop(case);
+    // Opened read-write, its views are made again from the catalog.
+    let mut case = Case::open(&path).unwrap();
+    assert_eq!(
+        typed_like(&case, &format!("src_1.{rel}"), "Timestamp"),
+        ["Timestamp VARCHAR"]
+    );
+
+    let later = d.path().join("later");
+    common::copy_tree(&run, &later);
+    let inventory = later.join("duckdb").join("datasets.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&inventory).unwrap()).unwrap();
+    json["run_id"] = "20260104000000-dddd".into();
+    json["generation"] = "20260104000000-dddd-g1".into();
+    std::fs::write(&inventory, serde_json::to_string_pretty(&json).unwrap()).unwrap();
+    let report = load_run(&mut case, &later, &analyst()).unwrap();
+    assert_eq!(report.source_id, 2);
+
+    for source in [1, 2] {
+        let table = format!("src_{source}.{rel}");
+        assert_eq!(
+            typed_like(&case, &table, "Timestamp"),
+            ["Timestamp VARCHAR", "Timestamp__typed TIMESTAMP"],
+            "{table}"
+        );
+        assert_eq!(
+            n(
+                &case,
+                &format!("SELECT count(*) FROM {table} WHERE \"Timestamp__typed\" IS NOT NULL")
+            ),
+            4,
+            "{table}"
+        );
+    }
+    assert_eq!(
+        n(
+            &case,
+            "SELECT count(*) FROM duckdb_tables() WHERE schema_name LIKE 'src_%'"
+        ),
+        0
+    );
+}
+
+/// Removing a source drops its views and schema and, once the removal is
+/// committed, deletes its folder of the case data folder; another source's
+/// folder stays. A removal refused for its annotations deletes nothing.
+#[test]
+fn remove_source_deletes_its_folder_after_commit() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = two_host_case(d.path());
+    let later = load_run(
+        &mut case,
+        &oxl_fixtures::rerun_ws01_events(&d.path().join("rerun")),
+        &analyst(),
+    )
+    .unwrap()
+    .source_id;
+    let data = case.data_dir();
+    assert_eq!(source_folders(&data), ["src_1", "src_2"]);
+    let row = n(
+        &case,
+        &format!("SELECT min(_ox_row) FROM src_{later}.evtxtriage_events"),
+    );
+    assert!(mark_suspicious(&mut case, &[row], &analyst()).unwrap()[0].done);
+
+    let e = remove_source(&mut case, later, false, &analyst()).unwrap_err();
+    assert!(matches!(e, EngineError::Refused(_)), "{e}");
+    assert_eq!(source_folders(&data), ["src_1", "src_2"]);
+
+    let report = remove_source(&mut case, later, true, &analyst()).unwrap();
+    assert_eq!(report.warnings, Vec::<String>::new());
+    assert_eq!(source_folders(&data), ["src_1"]);
+    assert_eq!(
+        n(
+            &case,
+            &format!("SELECT count(*) FROM duckdb_schemas() WHERE schema_name = 'src_{later}'")
+        ),
+        0
+    );
+    assert_eq!(n(&case, "SELECT count(*) FROM evtxtriage_events"), 11);
+    let path = case.path().to_path_buf();
+    drop(case);
+    let case = Case::open_read_only(&path).unwrap();
+    assert_eq!(n(&case, "SELECT count(*) FROM evtxtriage_events"), 11);
+}
+
+/// Removing a later run reinstates the older run it superseded, whose
+/// files are untouched and read again.
+#[test]
+fn remove_then_reinstate_older_run_keeps_its_files() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = two_host_case(d.path());
+    let data = case.data_dir();
+    let mut older = walk(&data.join("src_1"));
+    older.sort();
+    let sizes = |files: &[PathBuf]| -> Vec<u64> {
+        files
+            .iter()
+            .map(|f| std::fs::metadata(f).unwrap().len())
+            .collect()
+    };
+    let older_sizes = sizes(&older);
+    let ws01_rows = "SELECT count(*) FROM evtxtriage_events WHERE _triage_host = 'WS01' \
+                     AND _ox_row IN (SELECT _ox_row FROM src_1.evtxtriage_events)";
+    let ws01_before = n(&case, ws01_rows);
+    assert_eq!(ws01_before, 8);
+
+    let later = load_run(
+        &mut case,
+        &oxl_fixtures::rerun_ws01_events(&d.path().join("rerun")),
+        &analyst(),
+    )
+    .unwrap()
+    .source_id;
+    assert_eq!(n(&case, ws01_rows), 0, "the later run supersedes WS01");
+
+    let report = remove_source(&mut case, later, false, &analyst()).unwrap();
+    assert_eq!(report.warnings, Vec::<String>::new());
+    assert_eq!(source_folders(&data), ["src_1"]);
+    let mut now = walk(&data.join("src_1"));
+    now.sort();
+    assert_eq!(now, older);
+    assert_eq!(sizes(&now), older_sizes);
+    assert_eq!(n(&case, ws01_rows), ws01_before);
+    assert_eq!(n(&case, "SELECT count(*) FROM evtxtriage_events"), 11);
 }

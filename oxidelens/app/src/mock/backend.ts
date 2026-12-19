@@ -150,6 +150,7 @@ function annotationsOf(id: number): RemoveReport {
     orphaned_tags: tags,
     orphaned_notes: c.records.notes.filter((n) => on(n.row_id)).length,
     orphaned_evidence: [...c.records.evidence.values()].flat().filter((e) => on(e.row_id)).length,
+    warnings: [],
   };
 }
 
