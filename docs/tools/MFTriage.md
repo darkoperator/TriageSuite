@@ -181,7 +181,8 @@ backslash); alternate-data-stream rows are excluded from this dataset.
 
 ### $J / UsnJrnl records (13 columns)
 
-The orchestrator's `--start`/`--end` (and `--sd`/`--ed`) filter this dataset only, on `UpdateTimestamp`;
+MFTriage's own `--sd`/`--ed` flags filter this dataset only (the orchestrator's `--start`/`--end`
+apply the same filter), on `UpdateTimestamp`; a record with a zero or undecodable timestamp is kept;
 `$MFT`, file-listing and `$Boot` output is never filtered.
 
 `Name, Extension, EntryNumber, SequenceNumber, ParentEntryNumber,

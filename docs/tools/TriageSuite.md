@@ -117,6 +117,7 @@ path `run` was pointed at; nothing else is edited):
   "files_written": 3,
   "bytes_written": 29,
   "skipped_entries": 0,
+  "entries_outside_range": 0,
   "error": "no event log (.evtx) files found; registry hive not found: SYSTEM; registry hive not found: SOFTWARE; registry hive not found: SAM; registry hive not found: SECURITY",
   "sha256": "6cde90cf2b85a0390ed3dba4a57b313051351e33f6014727339dd6b32cdc6338",
   "sha256_skipped": false
@@ -141,6 +142,7 @@ holding one deficient collection directory and one good one:
   "files_written": 0,
   "bytes_written": 0,
   "skipped_entries": 0,
+  "entries_outside_range": 0,
   "error": "no event log (.evtx) files found; registry hive not found: SYSTEM; registry hive not found: SOFTWARE; registry hive not found: SAM; registry hive not found: SECURITY",
   "sha256": null,
   "sha256_skipped": false
@@ -502,9 +504,14 @@ a re-run costs no extraction. Three consequences worth planning for:
   stale copy is **refused** rather than silently parsed — rerun with `--overwrite` to re-extract.
   An interrupted extraction leaves no marker and is likewise refused, never treated as complete.
 - **A time range limits extraction.** With `--start`/`--end`, IIS access logs whose file name
-  puts them wholly outside the range (widened by a day, or a week for monthly names) are left
-  packed and counted as skipped entries (`<path> outside time range`). The marker records that
-  range; a later run whose range it does not cover (including an unbounded one) re-extracts
+  puts them wholly outside the range (widened by a day, or by a week for six-digit names) are
+  left packed and counted as the archive entry's `entries_outside_range` (not as skipped
+  entries). A collection that is a directory has no such step: IISTriage reads the logs in
+  place and counts the ones it rules out as its own entry's `files_outside_range`. The skip
+  looks only at IIS access-log names and ignores `--only`/`--skip`, so a ranged `--only evtx`
+  run can leave IIS logs packed and a later full run re-extracts. The marker records that
+  range (as `<name>.source.limited.json`, so an older binary does not mistake it for a
+  complete extraction); a later run whose range it does not cover (including an unbounded one) re-extracts
   instead of reusing it, announcing `re-extracting: existing extraction was limited to ...`.
   A marker without a range (older runs, or nothing was left out) is complete and always reused.
 - **`--overwrite` also forces re-extraction.** Previously it governed only tool output files.
@@ -1310,6 +1317,7 @@ every elision.
       "files_written": 1046,
       "bytes_written": 616088545,
       "skipped_entries": 0,
+      "entries_outside_range": 0,
       "sha256": "a4c7cdd3d8ead47a5dcc555da30f9c62a23ccb368fffe1953af77c955ce495bc",
       "sha256_skipped": false
     },
@@ -1321,6 +1329,7 @@ every elision.
       "files_written": 0,
       "bytes_written": 0,
       "skipped_entries": 0,
+      "entries_outside_range": 0,
       "error": "no Velociraptor collection inside (uploads.json + client_info.json not found)",
       "sha256": "b41fffea300eef70b42e30939eed8f66a30f631d0964cb80e056a7fb1d3a17d9",
       "sha256_skipped": false
@@ -1346,6 +1355,7 @@ every elision.
           "unsupported": 0,
           "corrupt": 0,
           "unreadable": 0,
+          "files_outside_range": 0,
           "parsed": 312,
           "failed": 0,
           "deduplicated": 0,
@@ -1367,6 +1377,7 @@ every elision.
           "unsupported": 0,
           "corrupt": 0,
           "unreadable": 0,
+          "files_outside_range": 0,
           "parsed": 116,
           "failed": 0,
           "deduplicated": 43,
@@ -1451,6 +1462,8 @@ run above passed no range, so every entry shows `null`.
 
 Each tool entry reports:
 - `files_matched`: Number of files selected by the tool's patterns and validation.
+- `files_outside_range`: Number of files the run's `--start`/`--end` ruled out by file name
+  before parsing (IISTriage access logs; `0` for every other tool and for a run with no range).
 - `parsed`: Number of files successfully parsed.
 - `failed`: Number of files that failed parsing.
 - `records`: Total number of records output (rows in CSV or lines in NDJSON).
@@ -1477,6 +1490,9 @@ Each tool entry reports:
   `null` there means "hashing was skipped" (`--skip-hashes`) rather than "hashing failed".
   `sha256` is also `null` whenever the recorded path is not a regular file — a directory, or
   the FIFO or device node a rejected run refused — which is never hashed at all.
+- `entries_outside_range` (archive entries only): zip entries left packed because the run's
+  range rules them out (IIS access logs named for dates outside it). Counted apart from
+  `skipped_entries`, which stays for entries that could not be extracted.
 - `size_bytes` (archive entries only): `null`, not a false `0`, when the archive couldn't be
   stat'ed.
 
@@ -1544,6 +1560,7 @@ at:
       "files_written": 0,
       "bytes_written": 0,
       "skipped_entries": 0,
+      "entries_outside_range": 0,
       "error": "not a valid zip archive (invalid Zip archive: Could not find EOCD)",
       "sha256": "ca3704aa0b06f5954c79ee837faa152d84d6b2d42838f0637a15eda8337dbdce",
       "sha256_skipped": false
@@ -1556,6 +1573,7 @@ at:
       "files_written": 0,
       "bytes_written": 0,
       "skipped_entries": 0,
+      "entries_outside_range": 0,
       "error": "not a valid zip archive (invalid Zip archive: Could not find EOCD)",
       "sha256": "555dc6d96de93dc75049c0bb1bf93ea0b61d7266433dbd926942d1acac1aa470",
       "sha256_skipped": false
@@ -1568,6 +1586,7 @@ at:
       "files_written": 0,
       "bytes_written": 0,
       "skipped_entries": 0,
+      "entries_outside_range": 0,
       "error": "no usable capture found in <input-folder> (2 archive(s) skipped)",
       "sha256": null,
       "sha256_skipped": false

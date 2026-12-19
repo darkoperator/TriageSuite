@@ -178,7 +178,10 @@ this suite's own category name.
 
 The orchestrator key is `iis` (`--only iis`). The orchestrator's `--start`/`--end` reach IISTriage as
 `--sd`/`--ed` (same file-name and row filtering as below, both datasets); the manifest records
-`time_filter: "applied"` and the number of log files ruled out as `files_outside_range`.
+`time_filter: "applied"` and the number of log files ruled out as `files_outside_range`. That
+count covers directory input. For zip input the ruled-out logs are never unpacked: they stay
+packed and the archive entry counts them as `entries_outside_range`, so the IIS tool entry's
+`files_outside_range` is `0`.
 
 ## Time range
 
@@ -188,7 +191,8 @@ With `--sd` and/or `--ed` the run is limited in two steps, both inclusive and in
   (reported as outside the time range, not as unsupported or failed). Eight digits after
   `u_ex`/`ex` name one day, four digits a whole month; each is widened by one day on each side.
   Six digits are either a daily file or a weekly rollover (`u_exYYMMww`) and cannot be told
-  apart, so they are widened by seven days each side. Any other name is of unknown coverage and
+  apart, so the name is read as covering its whole month (YYMM decides; the day part is
+  ignored) and widened by seven days each side. Any other name is of unknown coverage and
   is never skipped, and `httperr*.log` is never skipped by name.
 - **By row.** Rows whose `Timestamp` falls outside the range are not written. `LineNumber` still
   counts every line of the file, so it stays the real line.
