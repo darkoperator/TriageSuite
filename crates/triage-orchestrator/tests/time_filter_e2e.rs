@@ -196,7 +196,7 @@ const IIS_HEAD: &str = "#Software: Microsoft Internet Information Services 10.0\
 /// parsed (and is counted), rows of a log that overlaps are filtered, and the
 /// manifest says the filter was applied to both IIS datasets.
 #[test]
-fn the_range_reaches_iis_and_usn() {
+fn the_range_reaches_iis() {
     let td = TempDir::new().unwrap();
     let coll = td.path().join("Collection-WS01-2026");
     write_collection(&coll, "WS01");

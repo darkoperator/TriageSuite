@@ -30,6 +30,23 @@ pub fn file_name_lossy(path: &std::path::Path) -> String {
         .unwrap_or_default()
 }
 
+/// The range as `start .. end` in RFC 3339 seconds, an open bound written as
+/// `(open start)` / `(open end)`. Shared by the run notice and the progress
+/// lines so a range reads the same everywhere.
+pub(crate) fn range_bounds_text(
+    start: Option<chrono::DateTime<chrono::Utc>>,
+    end: Option<chrono::DateTime<chrono::Utc>>,
+) -> String {
+    let fmt =
+        |dt: chrono::DateTime<chrono::Utc>| dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    match (start, end) {
+        (Some(s), Some(e)) => format!("{} .. {}", fmt(s), fmt(e)),
+        (Some(s), None) => format!("{} .. (open end)", fmt(s)),
+        (None, Some(e)) => format!("(open start) .. {}", fmt(e)),
+        (None, None) => "(open start) .. (open end)".to_string(),
+    }
+}
+
 /// The plain-language statement a `--start`/`--end` run must carry
 /// everywhere an analyst might read partial context. EvtxTriage, IISTriage
 /// and MFTriage's `$J` dataset filter in-process; Hayabusa filters directly
@@ -44,14 +61,7 @@ pub fn time_range_notice(
     if start.is_none() && end.is_none() {
         return None;
     }
-    let fmt =
-        |dt: chrono::DateTime<chrono::Utc>| dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let range = match (start, end) {
-        (Some(s), Some(e)) => format!("{} .. {}", fmt(s), fmt(e)),
-        (Some(s), None) => format!("{} .. (open end)", fmt(s)),
-        (None, Some(e)) => format!("(open start) .. {}", fmt(e)),
-        (None, None) => unreachable!("checked above"),
-    };
+    let range = range_bounds_text(start, end);
     Some(format!(
         "Time range {range} applies to event logs (EvtxTriage, \
          Hayabusa, Takajo), IIS logs (IISTriage) and the USN journal \

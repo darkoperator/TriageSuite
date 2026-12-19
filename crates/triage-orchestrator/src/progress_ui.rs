@@ -301,9 +301,9 @@ impl ProgressUi {
     /// reusable-looking extraction is paid for again.
     pub fn archive_re_extracting(&self, archive: &Path, limited: &TimeRange) {
         eprintln!(
-            "{SKIPPED} {} re-extracting: existing extraction was limited to {}",
+            "{STARTED} {} re-extracting: existing extraction was limited to {}",
             file_name_lossy(archive),
-            range_text(limited)
+            crate::range_bounds_text(limited.start, limited.end)
         );
     }
 
@@ -311,17 +311,6 @@ impl ProgressUi {
     pub fn archive_skipped(&self, archive: &Path, reason: &str) {
         eprintln!("{}", archive_skip_line(archive, reason, self.color));
     }
-}
-
-fn range_text(range: &TimeRange) -> String {
-    let bound = |b: Option<chrono::DateTime<chrono::Utc>>, open: &str| {
-        b.map_or_else(|| open.to_string(), |t| t.to_rfc3339())
-    };
-    format!(
-        "{} .. {}",
-        bound(range.start, "(open)"),
-        bound(range.end, "(open)")
-    )
 }
 
 /// Human-readable byte count: "3.4 GiB".
