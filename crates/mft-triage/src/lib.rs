@@ -320,10 +320,7 @@ pub struct MftTool {
 /// Whether a `$J` record's `UpdateTimestamp` text is inside `range`. An empty
 /// or unparseable timestamp is kept: dropping it would hide evidence.
 fn usn_in_range(range: &triage_core::timestamp::TimeRange, update_timestamp: &str) -> bool {
-    let ts = chrono::DateTime::parse_from_rfc3339(update_timestamp)
-        .ok()
-        .map(|d| d.with_timezone(&chrono::Utc));
-    range.keeps(ts)
+    range.keeps(triage_core::timestamp::parse_rfc3339_utc(update_timestamp))
 }
 
 impl MftTool {
@@ -440,15 +437,15 @@ impl Tool for MftTool {
             ArtifactType::UsnJournal => {
                 let index = self.resolve_mft_index(path);
                 match triage_mft::usn::visit_usn_journal(path, |mut rec| {
+                    if !usn_in_range(&self.range, &rec.update_timestamp) {
+                        return Ok(());
+                    }
                     if let Some(index) = &index {
                         if let Some(parent) =
                             index.full_path(rec.parent_entry_number, rec.parent_sequence_number)
                         {
                             rec.parent_path = parent;
                         }
-                    }
-                    if !usn_in_range(&self.range, &rec.update_timestamp) {
-                        return Ok(());
                     }
                     out.write("usn", &rec)?;
                     count += 1;
@@ -468,13 +465,10 @@ impl Tool for MftTool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
 
     fn range(day: u32) -> triage_core::timestamp::TimeRange {
-        triage_core::timestamp::TimeRange {
-            start: Some(Utc.with_ymd_and_hms(2026, 4, day, 0, 0, 0).unwrap()),
-            end: None,
-        }
+        let sd = format!("2026-04-{day:02}T00:00:00Z");
+        triage_core::timestamp::TimeRange::from_flags(Some(&sd), None).unwrap()
     }
 
     #[test]

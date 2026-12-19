@@ -297,7 +297,33 @@ pub struct TimeRange {
     pub end: Option<DateTime<Utc>>,
 }
 
+/// Parse an RFC 3339 timestamp to UTC. Empty or unparseable text is `None`.
+pub fn parse_rfc3339_utc(s: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|d| d.with_timezone(&Utc))
+}
+
 impl TimeRange {
+    /// Build a range from the `--sd`/`--ed` flag values (RFC 3339). The error
+    /// text names the offending flag, or both when `--ed` precedes `--sd`.
+    pub fn from_flags(sd: Option<&str>, ed: Option<&str>) -> Result<TimeRange, String> {
+        let bound = |flag: &str, v: Option<&str>| {
+            v.map(|v| parse_rfc3339_utc(v).ok_or_else(|| format!("invalid {flag} date: {v}")))
+                .transpose()
+        };
+        let range = TimeRange {
+            start: bound("--sd", sd)?,
+            end: bound("--ed", ed)?,
+        };
+        if let (Some(s), Some(e)) = (range.start, range.end) {
+            if e < s {
+                return Err("--ed is before --sd".into());
+            }
+        }
+        Ok(range)
+    }
+
     pub fn is_unbounded(&self) -> bool {
         self.start.is_none() && self.end.is_none()
     }
@@ -336,6 +362,21 @@ impl TimeRange {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn from_flags_cases() {
+        assert!(TimeRange::from_flags(None, None).unwrap().is_unbounded());
+        let r = TimeRange::from_flags(Some("2026-04-23T00:00:00Z"), Some("2026-04-24T00:00:00Z"))
+            .unwrap();
+        assert!(r.start.is_some() && r.end.is_some());
+        let e = TimeRange::from_flags(Some("yesterday"), None).unwrap_err();
+        assert!(e.contains("--sd") && e.contains("yesterday"), "{e}");
+        let e = TimeRange::from_flags(None, Some("")).unwrap_err();
+        assert!(e.contains("--ed"), "{e}");
+        let e = TimeRange::from_flags(Some("2026-04-24T00:00:00Z"), Some("2026-04-23T00:00:00Z"))
+            .unwrap_err();
+        assert!(e.contains("--sd") && e.contains("--ed"), "{e}");
+    }
+
     use super::*;
 
     fn at(h: u32, m: u32, s: u32) -> DateTime<Utc> {

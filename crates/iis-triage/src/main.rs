@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use clap::Parser;
 use iis_triage::IisTool;
 use triage_cli::args::CommonArgs;
@@ -32,33 +31,9 @@ struct Cli {
     ed: Option<String>,
 }
 
-fn parse_bound(flag: &str, value: &Option<String>) -> Result<Option<DateTime<Utc>>, String> {
-    value
-        .as_deref()
-        .map(|v| {
-            DateTime::parse_from_rfc3339(v)
-                .map(|d| d.with_timezone(&Utc))
-                .map_err(|_| format!("invalid {flag} date: {v}"))
-        })
-        .transpose()
-}
-
-fn build_range(cli: &Cli) -> Result<TimeRange, String> {
-    let range = TimeRange {
-        start: parse_bound("--sd", &cli.sd)?,
-        end: parse_bound("--ed", &cli.ed)?,
-    };
-    if let (Some(s), Some(e)) = (range.start, range.end) {
-        if e < s {
-            return Err("--ed is before --sd".into());
-        }
-    }
-    Ok(range)
-}
-
 fn main() {
     let cli = Cli::parse();
-    let range = match build_range(&cli) {
+    let range = match TimeRange::from_flags(cli.sd.as_deref(), cli.ed.as_deref()) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("IISTriage: {e}");
