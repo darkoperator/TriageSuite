@@ -52,7 +52,9 @@ inventories take the inventory's own), and `_triage_run_id` shows that run per r
 combined view can hold several distinct values. A listed file that is no longer on disk
 is left out with a warning. A rejected run keeps the earlier runs' views and adds a
 warning saying it was rejected. An earlier inventory that is unreadable, not `ok`, or
-from a newer schema is ignored with a warning.
+from a newer schema is ignored with a warning. OxideLens reads the same
+combined `datasets.json`, so loading such an output folder loads every host it lists,
+each from the run that wrote its files, as one source.
 
 ## The raw/typed view pair, and when to use which
 
