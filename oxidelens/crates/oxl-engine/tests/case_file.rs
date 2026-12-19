@@ -194,6 +194,33 @@ fn create_refuses_an_existing_file_and_a_wrong_suffix() {
     assert!(!wrong.exists());
 }
 
+/// A data folder left behind by another case (its case file moved, deleted
+/// or not yet restored) is not a new case's: creating one beside it is
+/// refused, so no load writes over its files and no open removes them as
+/// orphans.
+#[test]
+fn create_refuses_an_existing_data_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let actor = Actor::Analyst("tester".into());
+    let old = d.path().join("IR-1.data").join("src_2");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("0.parquet"), b"another case's rows").unwrap();
+
+    let path = d.path().join("IR-1.duckdb");
+    let Err(e) = Case::create(&path, "IR-1", &actor) else {
+        panic!("a case was created over an existing data folder");
+    };
+    assert_eq!(e.code(), "invalid", "{e}");
+    let folder = d.path().join("IR-1.data").display().to_string();
+    assert!(e.to_string().contains(&folder), "{e}");
+    assert!(e.to_string().contains("already exists"), "{e}");
+    assert!(!path.exists());
+    assert_eq!(
+        std::fs::read(old.join("0.parquet")).unwrap(),
+        b"another case's rows"
+    );
+}
+
 #[test]
 fn open_missing_is_not_found() {
     let d = tempfile::tempdir().unwrap();

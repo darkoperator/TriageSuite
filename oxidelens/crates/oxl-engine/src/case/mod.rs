@@ -129,7 +129,9 @@ pub struct CompactReport {
 }
 
 /// Refuse `path` for a new case file: it must end in `.duckdb` and must not
-/// exist yet.
+/// exist yet, and neither may its data folder (`data_dir_of`), which would
+/// be another case's: a new case's first load would write over its files,
+/// and its next read-write open remove the rest as orphans.
 fn check_new_path(path: &Path) -> Result<()> {
     let has_suffix = path
         .file_name()
@@ -147,12 +149,19 @@ fn check_new_path(path: &Path) -> Result<()> {
             path.display()
         )));
     }
+    let data = data_dir_of(path);
+    if data.try_exists()? {
+        return Err(EngineError::Invalid(format!(
+            "{} already exists; a new case's data folder never overwrites one",
+            data.display()
+        )));
+    }
     Ok(())
 }
 
 impl Case {
     /// Create a new case file at `path`, which must end in `.duckdb` and
-    /// must not exist yet.
+    /// must not exist yet, nor its data folder (`data_dir`).
     pub fn create(path: &Path, name: &str, actor: &Actor) -> Result<Case> {
         check_new_path(path)?;
         Case::create_with(path, |conn| initialise(conn, name, actor), CASE_FORMAT)
@@ -568,14 +577,9 @@ impl Case {
     /// directory, or a log beside `out`, during those seconds is not
     /// defended against.
     pub fn compact_to(&self, out: &Path) -> Result<CompactReport> {
+        // Refuses an existing data folder of `out` too.
         check_new_path(out)?;
         let out_data = data_dir_of(out);
-        if out_data.try_exists()? {
-            return Err(EngineError::Invalid(format!(
-                "{} already exists; a new case's data folder never overwrites one",
-                out_data.display()
-            )));
-        }
         let parquet = parquet_source_ids(self.conn())?;
         // DuckDB is handed the path as text, so it must be the exact path.
         if out.to_str().is_none() {

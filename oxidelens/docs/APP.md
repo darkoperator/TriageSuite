@@ -1036,6 +1036,11 @@ format 6, until they are removed. The case file records each file's path
 relative to the data folder; `ox.source_table.storage` says `parquet` or
 `table` per source and relation, and `ox.source_file` lists the files.
 
+- **A new case never takes over a data folder.** Creating a case (and
+  compacting one to a new file) is refused when the new file's data folder
+  already exists: "<folder> already exists; a new case's data folder never
+  overwrites one". Such a folder belongs to another case whose file was
+  moved or deleted without it; its files are left as they are.
 - **Moving or copying a case.** Move or copy the case file and its data
   folder together, keeping them side by side under the same name. The views
   name absolute paths, so the first read-write open after a move re-points
