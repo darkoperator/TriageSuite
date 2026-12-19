@@ -115,6 +115,17 @@ fn deep_page_of_three_million_rows_fits_in_one_gib() {
     // A SET returns no rows, so the one-row reader reports that; the
     // setting is checked right after.
     let _ = case.scalar_text("SET memory_limit = '1GB'");
+    // No spilling: a sort that does not fit in the cap fails instead of
+    // quietly going to disk, so the test pins "stays lean", not "works".
+    let _ = case.scalar_text("SET max_temp_directory_size = '0B'");
+    let spill = case
+        .scalar_text("SELECT current_setting('max_temp_directory_size')")
+        .unwrap()
+        .unwrap();
+    assert!(
+        spill.starts_with("0 bytes") || spill.starts_with("0B"),
+        "no spill, got {spill}"
+    );
     let limit = case
         .scalar_text("SELECT current_setting('memory_limit')")
         .unwrap()
