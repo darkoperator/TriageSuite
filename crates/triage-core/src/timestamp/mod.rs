@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 #[cfg(feature = "zones")]
@@ -289,9 +290,118 @@ pub fn filetime_to_iso8601(filetime_ticks: i128) -> Option<String> {
     ))
 }
 
+/// An inclusive UTC time window for a run. A missing bound is unbounded.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeRange {
+    pub start: Option<DateTime<Utc>>,
+    pub end: Option<DateTime<Utc>>,
+}
+
+impl TimeRange {
+    pub fn is_unbounded(&self) -> bool {
+        self.start.is_none() && self.end.is_none()
+    }
+
+    /// `start <= ts <= end`, a missing bound always satisfied.
+    pub fn contains(&self, ts: DateTime<Utc>) -> bool {
+        self.start.is_none_or(|s| ts >= s) && self.end.is_none_or(|e| ts <= e)
+    }
+
+    /// Like `contains`, but an undated record (`None`) is kept.
+    pub fn keeps(&self, ts: Option<DateTime<Utc>>) -> bool {
+        ts.is_none_or(|t| self.contains(t))
+    }
+
+    /// Whether the closed interval `[from, to]` intersects this range.
+    pub fn overlaps(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> bool {
+        self.start.is_none_or(|s| to >= s) && self.end.is_none_or(|e| from <= e)
+    }
+
+    /// Whether every instant of `other` lies in `self` (a missing bound is
+    /// infinite).
+    pub fn covers(&self, other: &TimeRange) -> bool {
+        let start_ok = match (self.start, other.start) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(a), Some(b)) => a <= b,
+        };
+        let end_ok = match (self.end, other.end) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(a), Some(b)) => a >= b,
+        };
+        start_ok && end_ok
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(h: u32, m: u32, s: u32) -> DateTime<Utc> {
+        use chrono::TimeZone;
+        Utc.with_ymd_and_hms(2026, 1, 1, h, m, s).unwrap()
+    }
+
+    fn range(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) -> TimeRange {
+        TimeRange { start, end }
+    }
+
+    #[test]
+    fn range_is_inclusive_at_both_ends() {
+        let r = range(Some(at(10, 0, 0)), Some(at(12, 0, 0)));
+        assert!(r.contains(at(10, 0, 0)));
+        assert!(r.contains(at(12, 0, 0)));
+        assert!(!r.contains(at(9, 59, 59)));
+        assert!(!r.contains(at(12, 0, 1)));
+    }
+
+    #[test]
+    fn missing_bounds_are_unbounded() {
+        use chrono::TimeZone;
+        let far = Utc.with_ymd_and_hms(2099, 1, 1, 0, 0, 0).unwrap();
+        assert!(range(Some(at(10, 0, 0)), None).contains(far));
+        let d = TimeRange::default();
+        assert!(d.is_unbounded());
+        assert!(d.contains(far) && d.contains(at(0, 0, 0)));
+    }
+
+    #[test]
+    fn undated_is_kept() {
+        let r = range(Some(at(10, 0, 0)), Some(at(12, 0, 0)));
+        assert!(r.keeps(None));
+        assert!(r.keeps(Some(at(11, 0, 0))));
+        assert!(!r.keeps(Some(at(13, 0, 0))));
+    }
+
+    #[test]
+    fn overlap_is_closed() {
+        let r = range(Some(at(10, 0, 0)), Some(at(12, 0, 0)));
+        assert!(r.overlaps(at(12, 0, 0), at(13, 0, 0)));
+        assert!(!r.overlaps(at(12, 0, 1), at(13, 0, 0)));
+        assert!(r.overlaps(at(8, 0, 0), at(10, 0, 0)));
+        assert!(!r.overlaps(at(8, 0, 0), at(9, 59, 59)));
+    }
+
+    #[test]
+    fn covers_treats_missing_bound_as_infinite() {
+        let any = TimeRange::default();
+        let bounded = range(Some(at(11, 0, 0)), Some(at(12, 0, 0)));
+        assert!(any.covers(&bounded));
+        assert!(any.covers(&any));
+        let from10 = range(Some(at(10, 0, 0)), None);
+        assert!(from10.covers(&bounded));
+        assert!(!from10.covers(&any));
+        let closed = range(Some(at(10, 0, 0)), Some(at(12, 0, 0)));
+        assert!(!closed.covers(&range(None, Some(at(11, 0, 0)))));
+    }
+
+    #[test]
+    fn range_round_trips_through_serde() {
+        let r = range(Some(at(10, 0, 0)), None);
+        let json = serde_json::to_string(&r).unwrap();
+        assert_eq!(serde_json::from_str::<TimeRange>(&json).unwrap(), r);
+    }
 
     /// A `SystemTime` `secs` seconds from the epoch, or `None` where the
     /// platform's `SystemTime` cannot represent it.

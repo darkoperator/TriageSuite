@@ -22,6 +22,9 @@ pub enum Validation {
     Unsupported { reason: String },
     Corrupt { reason: String },
     Unreadable { error: String },
+    /// The artifact is valid but lies wholly outside the run's time range;
+    /// it is skipped deliberately, neither unsupported nor failed.
+    OutsideTimeRange { reason: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -246,6 +246,10 @@ fn run_inner(
                 summary.failed += 1;
                 tracing::warn!("unreadable {}: {error}", path.display());
             }
+            Validation::OutsideTimeRange { reason } => {
+                summary.skipped += 1;
+                tracing::info!("outside time range {}: {reason}", path.display());
+            }
         }
     }
     summary.validated = valid.len() as u64;
