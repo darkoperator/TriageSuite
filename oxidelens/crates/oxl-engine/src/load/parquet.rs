@@ -268,10 +268,86 @@ pub(crate) fn sync_companions(
 /// Delete source `source_id`'s folder of `data_dir`, its Parquet files; a
 /// folder that is not there is already deleted.
 pub(super) fn delete_source_files(data_dir: &Path, source_id: i64) -> std::io::Result<()> {
-    match std::fs::remove_dir_all(data_dir.join(source_schema(source_id))) {
+    delete_source_folder(&data_dir.join(source_schema(source_id)))
+}
+
+/// Delete the source folder `folder` (a `src_<id>` of a data folder),
+/// sealed or not; one that is not there is already deleted.
+pub(crate) fn delete_source_folder(folder: &Path) -> std::io::Result<()> {
+    match unseal_source_folder(folder).and_then(|()| std::fs::remove_dir_all(folder)) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         done => done,
     }
+}
+
+/// Seal the source folder `folder`: every file in it read-only, and on
+/// Unix the folder itself too, since there a file is deleted or replaced
+/// by writing its folder, whatever the file's own mode. A source's files
+/// are never written again once its load wrote them, and the SQL tab's
+/// locked instance may read them only because nothing can write them
+/// (`query::sql`, layer 3): DuckDB's access setting cannot let a file be
+/// read but not written.
+pub(crate) fn seal_source_folder(folder: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        let mut permissions = std::fs::metadata(&path)?.permissions();
+        if !permissions.readonly() {
+            permissions.set_readonly(true);
+            std::fs::set_permissions(&path, permissions)?;
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(folder)?.permissions();
+        permissions.set_mode(permissions.mode() & !0o222);
+        std::fs::set_permissions(folder, permissions)?;
+    }
+    Ok(())
+}
+
+/// Undo `seal_source_folder`, so that the engine can write into `folder`
+/// or delete it: on Unix the folder is the owner's to write again; on
+/// Windows each file loses its read-only attribute, which would otherwise
+/// refuse its deletion.
+pub(crate) fn unseal_source_folder(folder: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(folder)?.permissions();
+        permissions.set_mode(permissions.mode() | 0o700);
+        std::fs::set_permissions(folder, permissions)?;
+    }
+    #[cfg(windows)]
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        let mut permissions = std::fs::metadata(&path)?.permissions();
+        if permissions.readonly() {
+            // On Windows this clears the read-only attribute and nothing
+            // else; the lint's concern (world-writable) is Unix's.
+            #[allow(clippy::permissions_set_readonly_false)]
+            permissions.set_readonly(false);
+            std::fs::set_permissions(&path, permissions)?;
+        }
+    }
+    Ok(())
+}
+
+/// The files every live Parquet source's views read, as the views name
+/// them: under `data_dir` made absolute, with forward slashes.
+pub(crate) fn source_file_paths(conn: &Connection, data_dir: &Path) -> Result<Vec<String>> {
+    let data_dir = std::path::absolute(data_dir)?;
+    let files: Vec<String> = conn
+        .prepare(
+            "SELECT f.file FROM ox.source_file f JOIN ox.source s ON s.id = f.source_id \
+             WHERE NOT s.removed ORDER BY f.source_id, f.file",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    Ok(files
+        .iter()
+        .map(|file| view_path(&data_dir.join(file)))
+        .collect())
 }
 
 /// The data folder `ox.meta` records as the one the views read.

@@ -123,7 +123,9 @@ fn orphan_source_folder_is_removed_on_open() {
     let kept = data.join(format!("src_{live}"));
     let orphan = data.join("src_9999");
     let other = data.join("notes");
-    for dir in [&kept, &orphan, &other] {
+    // The live source's folder holds its sealed files already.
+    assert!(kept.join("0.parquet").exists());
+    for dir in [&orphan, &other] {
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("0.parquet"), b"x").unwrap();
     }

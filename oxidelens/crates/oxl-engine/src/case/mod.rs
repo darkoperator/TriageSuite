@@ -425,6 +425,9 @@ impl Case {
         if format >= FORMAT_7 {
             repoint_source_views(&mut conn, &data_dir_of(path), writable)?;
         }
+        if writable && format >= FORMAT_7 {
+            seal_source_folders(&conn, &data_dir_of(path))?;
+        }
         Ok(Case {
             path: path.to_path_buf(),
             conn,
@@ -622,7 +625,7 @@ impl Case {
                 .and_then(|()| Case::open(out).map(drop))
         };
         if let Err(e) = opened {
-            let _ = std::fs::remove_dir_all(&out_data);
+            let _ = remove_data_folder(&out_data);
             return Err(match std::fs::remove_file(out) {
                 Ok(()) => e,
                 Err(left) => EngineError::Io(std::io::Error::other(format!(
@@ -920,7 +923,7 @@ fn upgrade_from_6(conn: &Connection, by: &str) -> Result<()> {
 }
 
 /// The case data folder of the case file at `path`: see `Case::data_dir`.
-fn data_dir_of(path: &Path) -> PathBuf {
+pub(crate) fn data_dir_of(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     let stem_len = name
         .to_str()
@@ -978,6 +981,30 @@ fn parquet_source_ids(conn: &Connection) -> Result<Vec<i64>> {
         .collect::<std::result::Result<_, _>>()?)
 }
 
+/// Seal the folder of each source still in the case that keeps a relation
+/// as Parquet (`parquet::seal_source_folder`): a folder copied or restored
+/// without its files' read-only marks gets them back at the next
+/// read-write open. Best effort, as the SQL tab refuses to read a file
+/// that is not sealed; a folder that is not there has nothing to seal.
+fn seal_source_folders(conn: &Connection, data_dir: &Path) -> Result<()> {
+    for id in parquet_source_ids(conn)? {
+        let _ = crate::load::parquet::seal_source_folder(&data_dir.join(format!("src_{id}")));
+    }
+    Ok(())
+}
+
+/// Delete the data folder `data_dir` and every source folder in it,
+/// sealed or not.
+fn remove_data_folder(data_dir: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(data_dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            crate::load::parquet::unseal_source_folder(&entry.path())?;
+        }
+    }
+    std::fs::remove_dir_all(data_dir)
+}
+
 /// Copy the folder `src_<id>` of each of `ids` from data folder `from` into
 /// data folder `to`, creating it.
 fn copy_source_folders(from: &Path, to: &Path, ids: &[i64]) -> Result<()> {
@@ -1023,7 +1050,7 @@ fn remove_orphan_source_folders(conn: &Connection, data_dir: &Path) -> Result<()
             |r| r.get(0),
         )?;
         if known == 0 {
-            let _ = std::fs::remove_dir_all(entry.path());
+            let _ = crate::load::parquet::delete_source_folder(&entry.path());
         }
     }
     Ok(())

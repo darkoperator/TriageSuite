@@ -94,6 +94,21 @@
 //!    environment access) and `lock_configuration = true` (no `SET` can
 //!    undo it). The lockdown is probed before anything runs; if a probe
 //!    succeeds or a setting did not take, nothing does (`internal`).
+//!
+//!    A Parquet source's views read its files in the case data folder, so
+//!    exactly those files, each by its full path, are allowed
+//!    (`allowed_paths`) before access goes off; the rest of the data folder
+//!    (its `tmp` included) stays refused. DuckDB allows a path for writing
+//!    as much as for reading (measured on 1.5.5: `COPY … TO` an allowed
+//!    file with `USE_TMP_FILE false` overwrote it, and with
+//!    `PER_THREAD_OUTPUT, OVERWRITE` deleted it; allowing the folder let a
+//!    COPY create files in it), so the files are sealed when a load writes
+//!    them: read-only, and on Unix in a folder that takes no new file and
+//!    lets none be deleted. The probe copies into the data folder and each
+//!    allowed file's folder, and checks that every allowed file refuses to
+//!    open for writing (and on Unix that its folder refuses a new file);
+//!    any of them that gets through fails the lockdown. A read-write open
+//!    seals the folders again, should a copy have lost the marks.
 //! 4. **Never a writer.** On the locked path the case is only ever attached
 //!    read-only, and a probe that tries to create a table in it must fail.
 //!    On the app's path the statement runs inside `BEGIN … ROLLBACK` on a

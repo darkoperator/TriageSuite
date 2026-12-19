@@ -644,3 +644,74 @@ fn ordered_results_stay_ordered_across_pages() {
     }
     assert!(page(100).0.is_empty());
 }
+
+/// The case data folder of the case file at `path` (`X.case.duckdb` has
+/// `X.case.data`), which a load of a run writes its Parquet files into.
+fn data_dir_of(path: &std::path::Path) -> PathBuf {
+    Case::open_read_only(path).unwrap().data_dir()
+}
+
+#[test]
+fn sql_tab_queries_a_parquet_relation() {
+    let (_d, path) = closed();
+    let stored = query_sql(
+        &path,
+        "select storage, count(*) from ox.source_table group by all",
+        10,
+        0,
+    )
+    .unwrap();
+    assert_eq!(
+        stored.rows,
+        vec![vec![s("parquet"), stored.rows[0][1].clone()]]
+    );
+    // Through the relation's view in `main` and the source's own in `src_1`.
+    for sql in [
+        "select count(*) from evtxtriage_events",
+        "select count(*) from src_1.evtxtriage_events",
+    ] {
+        let r = query_sql(&path, sql, 10, 0).unwrap();
+        assert_eq!(r.rows, vec![vec![s("11")]], "{sql}");
+    }
+}
+
+#[test]
+fn sql_tab_still_refuses_read_csv_outside_the_case() {
+    let (d, path) = closed();
+    let outside = d.path().join("x.csv");
+    std::fs::write(&outside, "a\n1\n").unwrap();
+    let sql = format!(
+        "SELECT * FROM read_csv('{}')",
+        outside.to_str().unwrap().replace('\'', "''")
+    );
+    let e = query_sql(&path, &sql, 10, 0).unwrap_err();
+    assert_eq!(e.code(), "invalid", "{e}");
+}
+
+#[test]
+fn sql_tab_refuses_writing_into_data_folder() {
+    let (_d, path) = closed();
+    let data = data_dir_of(&path);
+    assert!(data.join("src_1").is_dir());
+    let target = data.join("x.parquet");
+    let sql = format!(
+        "COPY (SELECT 1 AS x) TO '{}' (FORMAT parquet)",
+        target.to_str().unwrap().replace('\'', "''")
+    );
+    let e = query_sql(&path, &sql, 10, 0).unwrap_err();
+    assert_eq!(e.code(), "invalid", "{e}");
+    assert!(!target.exists());
+    // The locked instance itself refuses it too, whatever the parse gate
+    // admits: its lockdown probes a write into the data folder (the unit
+    // tests of `locked` pin that probe), and the source's files are
+    // read-only to anyone, this process included.
+    for file in std::fs::read_dir(data.join("src_1")).unwrap() {
+        let file = file.unwrap().path();
+        assert!(
+            std::fs::metadata(&file).unwrap().permissions().readonly(),
+            "{} is writable",
+            file.display()
+        );
+        assert!(std::fs::OpenOptions::new().write(true).open(&file).is_err());
+    }
+}

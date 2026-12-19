@@ -233,6 +233,8 @@ const FILE_ROW_NUMBER: &str = "file_row_number";
 ///
 /// The ids are one block from `ox.row_seq`, taken after the files are
 /// written, and given to the files in turn: nothing is stored per row.
+/// The source's folder is sealed when its files are written
+/// (`parquet::seal_source_folder`).
 pub(crate) fn materialize_parquet(
     conn: &Connection,
     data_dir: &std::path::Path,
@@ -245,6 +247,8 @@ pub(crate) fn materialize_parquet(
     let schema = source_schema(source_id);
     let folder = std::path::absolute(data_dir)?.join(&schema);
     std::fs::create_dir_all(&folder)?;
+    // An earlier relation of the same load may have sealed it.
+    super::parquet::unseal_source_folder(&folder)?;
     let mut next: i64 = conn.query_row(
         "SELECT count(*) FROM ox.source_file WHERE source_id = ?",
         params![source_id],
@@ -297,6 +301,7 @@ pub(crate) fn materialize_parquet(
             params![source_id, relation, file],
         )?;
         super::parquet::create_source_view(conn, data_dir, source_id, relation)?;
+        super::parquet::seal_source_folder(&folder)?;
         return Ok((0, 0, 0));
     }
 
@@ -320,6 +325,7 @@ pub(crate) fn materialize_parquet(
         first_row += rows;
     }
     super::parquet::create_source_view(conn, data_dir, source_id, relation)?;
+    super::parquet::seal_source_folder(&folder)?;
     Ok((u64::try_from(total).unwrap_or_default(), low, high))
 }
 
