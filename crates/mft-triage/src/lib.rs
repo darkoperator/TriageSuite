@@ -318,9 +318,15 @@ pub struct MftTool {
 }
 
 /// Whether a `$J` record's `UpdateTimestamp` text is inside `range`. An empty
-/// or unparseable timestamp is kept: dropping it would hide evidence.
+/// or unparseable timestamp is kept: dropping it would hide evidence. So is a
+/// FILETIME of zero, which the decoder renders as the 1601 epoch instant: that
+/// is "no timestamp recorded", not a real date.
 fn usn_in_range(range: &triage_core::timestamp::TimeRange, update_timestamp: &str) -> bool {
-    range.keeps(triage_core::timestamp::parse_rfc3339_utc(update_timestamp))
+    /// Unix seconds of 1601-01-01T00:00:00Z, the FILETIME epoch.
+    const FILETIME_EPOCH_UNIX: i64 = -11_644_473_600;
+    let parsed = triage_core::timestamp::parse_rfc3339_utc(update_timestamp)
+        .filter(|t| t.timestamp() != FILETIME_EPOCH_UNIX || t.timestamp_subsec_nanos() != 0);
+    range.keeps(parsed)
 }
 
 impl MftTool {
@@ -476,6 +482,7 @@ mod tests {
         let r = range(30);
         assert!(usn_in_range(&r, ""));
         assert!(usn_in_range(&r, "not a timestamp"));
+        assert!(usn_in_range(&r, "1601-01-01T00:00:00.0000000Z"));
         assert!(!usn_in_range(&r, "2026-04-23T17:15:59.1095084Z"));
         assert!(usn_in_range(&r, "2026-05-01T00:00:00.0000000Z"));
     }

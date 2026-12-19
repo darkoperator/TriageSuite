@@ -166,8 +166,8 @@ fn usn_record(name: &str, usn: u64, ft: i64) -> Vec<u8> {
     r
 }
 
-/// Four records: T-10s, T (twice, distinct names), T+10s, where
-/// T = 2026-04-23T17:15:59.1095084Z.
+/// Five records: T-10s, T (twice, distinct names), T+10s, and one with a zero
+/// FILETIME (undated), where T = 2026-04-23T17:15:59.1095084Z.
 fn synthetic_j(dir: &Path) -> PathBuf {
     let t = filetime(BASE_UNIX, 1_095_084);
     let mut data = Vec::new();
@@ -183,6 +183,7 @@ fn synthetic_j(dir: &Path) -> PathBuf {
         4,
         filetime(BASE_UNIX + 10, 1_095_084),
     ));
+    data.extend(usn_record("undated.txt", 5, 0));
     let p = dir.join("$J");
     std::fs::write(&p, data).unwrap();
     p
@@ -210,9 +211,12 @@ fn usn_rows(input: &Path, extra: &[&str]) -> usize {
 fn usn_records_outside_range_are_dropped() {
     let dir = tempfile::tempdir().unwrap();
     let j = synthetic_j(dir.path());
-    assert_eq!(usn_rows(&j, &[]), 4);
-    // Ends one second before the earliest record.
-    assert_eq!(usn_rows(&j, &["--ed", "2026-04-23T17:15:48.1095084Z"]), 0);
+    assert_eq!(usn_rows(&j, &[]), 5);
+    // Ends one second before the earliest dated record; only the undated one
+    // (zero FILETIME) survives.
+    assert_eq!(usn_rows(&j, &["--ed", "2026-04-23T17:15:48.1095084Z"]), 1);
+    // A start bound after every dated record still keeps the undated one.
+    assert_eq!(usn_rows(&j, &["--sd", "2026-05-01T00:00:00Z"]), 1);
     assert_eq!(
         usn_rows(
             &j,
@@ -223,7 +227,7 @@ fn usn_records_outside_range_are_dropped() {
                 "2026-04-23T18:00:00Z"
             ]
         ),
-        4
+        5
     );
 }
 
@@ -232,7 +236,7 @@ fn usn_range_is_inclusive() {
     let dir = tempfile::tempdir().unwrap();
     let j = synthetic_j(dir.path());
     let t = "2026-04-23T17:15:59.1095084Z";
-    assert_eq!(usn_rows(&j, &["--sd", t, "--ed", t]), 2);
+    assert_eq!(usn_rows(&j, &["--sd", t, "--ed", t]), 3);
 }
 
 fn synthetic_boot(dir: &Path) -> PathBuf {
