@@ -656,7 +656,7 @@ fn remove_then_reinstate_older_run_keeps_its_files() {
 
 /// A filesystem that refuses mode changes (exFAT, some CIFS mounts) does
 /// not fail the load: sealing is best effort there, as at open, because
-/// the SQL tab's probe refuses unsealed files anyway.
+/// the locked `query` instance's probe refuses unsealed files anyway.
 #[test]
 fn a_load_succeeds_where_the_filesystem_refuses_mode_changes() {
     let dir = tempfile::tempdir().unwrap();
@@ -673,7 +673,7 @@ fn a_load_succeeds_where_the_filesystem_refuses_mode_changes() {
         strings(&case, "SELECT count(*) FROM evtxtriage_events"),
         vec!["11".to_string()]
     );
-    // Nothing was sealed, which the SQL tab refuses until the case is
+    // Nothing was sealed, which the locked `query` refuses until the case is
     // opened read-write where mode changes work.
     let folder = case.data_dir().join("src_1");
     let file = std::fs::read_dir(&folder)

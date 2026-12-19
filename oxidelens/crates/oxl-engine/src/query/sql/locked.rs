@@ -336,8 +336,8 @@ fn probe_data_folder(conn: &Connection, data: &CaseData) -> Result<()> {
     // still refused, by a message that says why and what to do.
     let unsealed = |what: String| {
         EngineError::Refused(format!(
-            "the case's Parquet files are not read-only ({what}), so the SQL tab cannot \
-             keep them from being written; open the case once read-write to re-seal them \
+            "the case's Parquet files are not read-only ({what}), so the locked `query` \
+             instance cannot keep them from being written; open the case once read-write to re-seal them \
              (a process running as root writes past the seal and cannot be protected)"
         ))
     };

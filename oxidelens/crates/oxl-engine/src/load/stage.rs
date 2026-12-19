@@ -333,9 +333,9 @@ pub(crate) fn materialize_parquet(
 
 /// Seal `folder` (`parquet::seal_source_folder`) if the filesystem lets
 /// it: one that refuses mode changes (exFAT, some CIFS mounts) must not fail
-/// every load. The seal is what lets the SQL tab read the files, and its
-/// probe refuses files that are not sealed, so a failed seal costs that
-/// tab, not safety; a later read-write open tries again.
+/// every load. The seal is what lets the locked `query` instance read the
+/// files, and its probe refuses files that are not sealed, so a failed
+/// seal costs `query` on this case, not safety; a later read-write open tries again.
 fn seal_best_effort(folder: &std::path::Path) {
     let _ = super::parquet::seal_source_folder(folder);
 }

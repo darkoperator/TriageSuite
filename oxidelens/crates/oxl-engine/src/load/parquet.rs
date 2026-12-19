@@ -312,8 +312,8 @@ fn mode_changes_allowed() -> std::io::Result<()> {
 /// Seal the source folder `folder`: every file in it read-only, and on
 /// Unix the folder itself too, since there a file is deleted or replaced
 /// by writing its folder, whatever the file's own mode. A source's files
-/// are never written again once its load wrote them, and the SQL tab's
-/// locked instance may read them only because nothing can write them
+/// are never written again once its load wrote them, and the locked `query`
+/// instance may read them only because nothing can write them
 /// (`query::sql`, layer 3): DuckDB's access setting cannot let a file be
 /// read but not written.
 pub(crate) fn seal_source_folder(folder: &Path) -> std::io::Result<()> {

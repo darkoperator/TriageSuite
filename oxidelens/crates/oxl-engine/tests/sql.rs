@@ -717,9 +717,9 @@ fn sql_tab_refuses_writing_into_data_folder() {
 }
 
 /// A case whose Parquet files lost their read-only mark (restored or
-/// copied by a tool that drops it) is refused by the SQL tab with a
+/// copied by a tool that drops it) is refused by the locked `query` path with a
 /// message naming the cause and the remedy, not as an engine fault; a
-/// read-write open re-seals the files and the SQL tab reads again.
+/// read-write open re-seals the files and `query` reads again.
 #[test]
 fn sql_tab_refuses_unsealed_files_and_says_how_to_reseal() {
     let (_d, path) = closed();
