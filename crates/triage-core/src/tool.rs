@@ -19,9 +19,20 @@ pub enum Scope {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Validation {
     Supported,
-    Unsupported { reason: String },
-    Corrupt { reason: String },
-    Unreadable { error: String },
+    Unsupported {
+        reason: String,
+    },
+    Corrupt {
+        reason: String,
+    },
+    Unreadable {
+        error: String,
+    },
+    /// The artifact is valid but lies wholly outside the run's time range;
+    /// it is skipped deliberately, neither unsupported nor failed.
+    OutsideTimeRange {
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +55,16 @@ pub trait Tool {
     /// Content validation (magic/structure), never extension-only (spec 3.2).
     fn validate_legacy(&self, path: &Path) -> bool;
 
+    /// A tool whose run range lets it rule a file out before opening it
+    /// returns the reason; `validate` then reports `OutsideTimeRange`.
+    fn outside_time_range(&self, _path: &Path) -> Option<String> {
+        None
+    }
+
     fn validate(&self, path: &Path) -> Validation {
+        if let Some(reason) = self.outside_time_range(path) {
+            return Validation::OutsideTimeRange { reason };
+        }
         if let Err(error) = std::fs::File::open(path) {
             return Validation::Unreadable {
                 error: error.to_string(),
@@ -118,4 +138,50 @@ pub trait Tool {
     /// Parse one validated artifact, writing records through the router.
     /// Returns the number of records emitted for this artifact.
     fn parse(&self, path: &Path, out: &mut OutputRouter) -> Result<u64, TriageError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Ruled(Option<&'static str>);
+
+    impl Tool for Ruled {
+        fn binary_name(&self) -> &'static str {
+            "RuledTriage"
+        }
+        fn patterns(&self) -> &[&'static str] {
+            &["*"]
+        }
+        fn validate_legacy(&self, _path: &Path) -> bool {
+            true
+        }
+        fn outside_time_range(&self, _path: &Path) -> Option<String> {
+            self.0.map(str::to_string)
+        }
+        fn datasets(&self) -> &'static [DatasetSpec] {
+            &[]
+        }
+        fn scope(&self) -> Scope {
+            Scope::SystemWide
+        }
+        fn parse(&self, _path: &Path, _out: &mut OutputRouter) -> Result<u64, TriageError> {
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn default_validate_reports_outside_time_range_before_opening() {
+        let missing = Path::new("does-not-exist.bin");
+        assert_eq!(
+            Ruled(Some("too old")).validate(missing),
+            Validation::OutsideTimeRange {
+                reason: "too old".into()
+            }
+        );
+        assert!(matches!(
+            Ruled(None).validate(missing),
+            Validation::Unreadable { .. }
+        ));
+    }
 }

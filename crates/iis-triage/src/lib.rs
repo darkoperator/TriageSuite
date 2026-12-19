@@ -29,16 +29,18 @@
 //! DuckDB's CSV reader treats as a line break, splitting the very rows an
 //! analyst is looking for.
 
+pub mod names;
+
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
-use chrono::{NaiveDate, NaiveTime};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::Serialize;
 use triage_core::error::TriageError;
 use triage_core::output::dataset::{DatasetSpec, JsonFraming};
 use triage_core::output::duckdb::types::{ColumnType, DatasetColumnTypes, SqlType, TimeSemantics};
 use triage_core::output::router::OutputRouter;
-use triage_core::timestamp::WinTimestamp;
+use triage_core::timestamp::{TimeRange, WinTimestamp};
 use triage_core::tool::{Scope, Tool};
 
 pub const DATASETS: &[DatasetSpec] = &[
@@ -182,6 +184,9 @@ pub struct AccessRecord {
     pub source_file: String,
     #[serde(rename = "LineNumber")]
     pub line_number: u64,
+    /// `Timestamp` as an instant, for the run's time range; not an output column.
+    #[serde(skip)]
+    when: Option<DateTime<Utc>>,
 }
 
 /// One entry from an HTTP.sys `httperr*.log`.
@@ -242,6 +247,9 @@ pub struct HttpErrRecord {
     pub source_file: String,
     #[serde(rename = "LineNumber")]
     pub line_number: u64,
+    /// `Timestamp` as an instant, for the run's time range; not an output column.
+    #[serde(skip)]
+    when: Option<DateTime<Utc>>,
 }
 
 /// Which dataset a file's lines belong to. Decided by filename: HTTP.sys
@@ -298,11 +306,16 @@ fn number(raw: &str) -> Result<Option<u64>, ()> {
 /// W3C `date` (`yyyy-MM-dd`) and `time` (`HH:mm:ss`, fractional seconds
 /// tolerated), both UTC. `None` for anything that does not parse.
 pub fn parse_timestamp(date: &str, time: &str) -> Option<WinTimestamp> {
+    parse_datetime(date, time).map(|(ts, _)| ts)
+}
+
+/// `parse_timestamp`, also returning the instant for range checks.
+fn parse_datetime(date: &str, time: &str) -> Option<(WinTimestamp, DateTime<Utc>)> {
     let d = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
     let t = NaiveTime::parse_from_str(time, "%H:%M:%S%.f").ok()?;
     let dt = d.and_time(t).and_utc();
     let ts = WinTimestamp::from_unix_nanos(dt.timestamp(), dt.timestamp_subsec_nanos());
-    (!ts.is_none()).then_some(ts)
+    (!ts.is_none()).then_some((ts, dt))
 }
 
 /// Per-line state shared by both record kinds: fields with no column, and
@@ -362,20 +375,26 @@ fn pair<'a>(
         .collect()
 }
 
-fn timestamp_of(pairs: &[(&str, &str)], notes: &mut LineNotes) -> WinTimestamp {
+fn timestamp_of(
+    pairs: &[(&str, &str)],
+    notes: &mut LineNotes,
+) -> (WinTimestamp, Option<DateTime<Utc>>) {
     let get = |want: &str| pairs.iter().find(|(n, _)| *n == want).map(|(_, v)| *v);
     match (get("date"), get("time")) {
-        (Some(d), Some(t)) => parse_timestamp(d, t).unwrap_or_else(|| {
-            notes.anomalies.push(format!(
-                "unparseable date/time: {} {}",
-                clean_value(d),
-                clean_value(t)
-            ));
-            WinTimestamp::none()
-        }),
+        (Some(d), Some(t)) => match parse_datetime(d, t) {
+            Some((ts, dt)) => (ts, Some(dt)),
+            None => {
+                notes.anomalies.push(format!(
+                    "unparseable date/time: {} {}",
+                    clean_value(d),
+                    clean_value(t)
+                ));
+                (WinTimestamp::none(), None)
+            }
+        },
         _ => {
             notes.anomalies.push("no date/time field".to_string());
-            WinTimestamp::none()
+            (WinTimestamp::none(), None)
         }
     }
 }
@@ -383,8 +402,10 @@ fn timestamp_of(pairs: &[(&str, &str)], notes: &mut LineNotes) -> WinTimestamp {
 fn access_record(fields: &[String], values: &[&str]) -> AccessRecord {
     let mut notes = LineNotes::default();
     let pairs = pair(fields, values, &mut notes);
+    let (timestamp, when) = timestamp_of(&pairs, &mut notes);
     let mut r = AccessRecord {
-        timestamp: timestamp_of(&pairs, &mut notes),
+        timestamp,
+        when,
         ..AccessRecord::default()
     };
     for &(name, value) in &pairs {
@@ -420,8 +441,10 @@ fn access_record(fields: &[String], values: &[&str]) -> AccessRecord {
 fn httperr_record(fields: &[String], values: &[&str]) -> HttpErrRecord {
     let mut notes = LineNotes::default();
     let pairs = pair(fields, values, &mut notes);
+    let (timestamp, when) = timestamp_of(&pairs, &mut notes);
     let mut r = HttpErrRecord {
-        timestamp: timestamp_of(&pairs, &mut notes),
+        timestamp,
+        when,
         ..HttpErrRecord::default()
     };
     for &(name, value) in &pairs {
@@ -458,7 +481,19 @@ fn field_names(directive: &str) -> Vec<String> {
         .collect()
 }
 
-pub struct IisTool;
+/// The IIS parser. `range` limits a run to a time window: access-log files
+/// whose names cannot fall in it are skipped, and rows outside it are not
+/// written. The default range is unbounded.
+#[derive(Debug, Default)]
+pub struct IisTool {
+    pub range: TimeRange,
+}
+
+impl IisTool {
+    pub fn with_range(range: TimeRange) -> Self {
+        Self { range }
+    }
+}
 
 impl Tool for IisTool {
     fn binary_name(&self) -> &'static str {
@@ -485,6 +520,17 @@ impl Tool for IisTool {
         let text = String::from_utf8_lossy(&head);
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         text.starts_with('#') && text.lines().any(|l| l.starts_with("#Fields:"))
+    }
+
+    /// The file-name rule, only for a bounded range; content is checked by
+    /// the default `validate` afterwards.
+    fn outside_time_range(&self, path: &Path) -> Option<String> {
+        if self.range.is_unbounded() {
+            return None;
+        }
+        let name = path.file_name()?.to_string_lossy();
+        names::name_outside_range(&name, &self.range)
+            .then(|| format!("file name {name} cannot hold rows in the time range"))
     }
 
     fn datasets(&self) -> &'static [DatasetSpec] {
@@ -554,6 +600,9 @@ impl Tool for IisTool {
                     r.log_directory = log_directory.clone();
                     r.source_file = source_file.clone();
                     r.line_number = line_number;
+                    if !self.range.keeps(r.when) {
+                        continue;
+                    }
                     out.write("access", &r)?;
                 }
                 LogKind::HttpErr => {
@@ -566,6 +615,9 @@ impl Tool for IisTool {
                     }
                     r.source_file = source_file.clone();
                     r.line_number = line_number;
+                    if !self.range.keeps(r.when) {
+                        continue;
+                    }
                     out.write("httperr", &r)?;
                 }
             }
@@ -701,5 +753,164 @@ mod tests {
                 .as_deref(),
             Some("2026-12-09T11:02:34.5000000Z")
         );
+    }
+
+    mod range {
+        use super::super::*;
+        use chrono::{DateTime, Utc};
+        use triage_core::output::layout::OutputLayoutMode;
+        use triage_core::output::router::RouterOptions;
+        use triage_core::timestamp::TimeRange;
+        use triage_core::tool::Validation;
+
+        const ACCESS_HEAD: &str = "#Software: Microsoft Internet Information Services 10.0\n#Version: 1.0\n#Fields: date time c-ip cs-method cs-uri-stem sc-status\n";
+        const HTTPERR_HEAD: &str = "#Software: Microsoft HTTP API 2.0\n#Version: 1.0\n#Fields: date time c-ip c-port s-ip s-port cs-version cs-method cs-uri streamid streamid_ex sc-status s-siteid s-reason s-queuename transport\n";
+
+        fn at(s: &str) -> DateTime<Utc> {
+            DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+        }
+
+        fn range(start: Option<&str>, end: Option<&str>) -> TimeRange {
+            TimeRange {
+                start: start.map(at),
+                end: end.map(at),
+            }
+        }
+
+        /// Parse `body` as `name` under `range`; returns the written count
+        /// and the `LineNumber` and `Anomaly` columns of each written row.
+        fn run(name: &str, body: &str, range: TimeRange) -> (u64, Vec<(String, String)>) {
+            let tmp = tempfile::tempdir().unwrap();
+            let input = tmp.path().join(name);
+            std::fs::write(&input, body).unwrap();
+            let out = tmp.path().join("out");
+            let tool = IisTool::with_range(range);
+            let mut router = OutputRouter::new(
+                tool.binary_name(),
+                tool.datasets(),
+                RouterOptions {
+                    csv_root: Some(out.clone()),
+                    json_root: None,
+                    csvf: None,
+                    jsonf: None,
+                    pretty: false,
+                    overwrite: false,
+                    run_stamp: None,
+                    layout_mode: OutputLayoutMode::Flat,
+                },
+            )
+            .unwrap();
+            router.set_identity(triage_core::attribution::Identity::System);
+            let count = tool.parse(&input, &mut router).unwrap();
+            router.finish().into_outcome().unwrap();
+            let mut rows = Vec::new();
+            for e in std::fs::read_dir(&out).into_iter().flatten().flatten() {
+                let mut rdr = csv::Reader::from_path(e.path()).unwrap();
+                let h = rdr.headers().unwrap().clone();
+                let col = |r: &csv::StringRecord, n: &str| {
+                    r.get(h.iter().position(|x| x == n).unwrap())
+                        .unwrap()
+                        .to_string()
+                };
+                for r in rdr.records().map(Result::unwrap) {
+                    rows.push((col(&r, "LineNumber"), col(&r, "Anomaly")));
+                }
+            }
+            (count, rows)
+        }
+
+        fn validate(name: &str, range: TimeRange) -> Validation {
+            let tmp = tempfile::tempdir().unwrap();
+            let p = tmp.path().join(name);
+            let head = if name.starts_with("httperr") {
+                HTTPERR_HEAD
+            } else {
+                ACCESS_HEAD
+            };
+            std::fs::write(&p, head).unwrap();
+            IisTool::with_range(range).validate(&p)
+        }
+
+        const THREE_ROWS: &str = "2026-12-02 09:00:00 10.0.0.1 GET /a 200\n2026-12-02 10:00:00 10.0.0.1 GET /b 200\n2026-12-02 11:00:00 10.0.0.1 GET /c 200\n";
+
+        #[test]
+        fn out_of_range_access_file_is_outside_time_range() {
+            let r = range(Some("2026-12-01T00:00:00Z"), None);
+            assert!(matches!(
+                validate("u_ex250101.log", r),
+                Validation::OutsideTimeRange { .. }
+            ));
+            assert_eq!(validate("httperr1.log", r), Validation::Supported);
+            assert_eq!(
+                validate("u_ex250101.log", TimeRange::default()),
+                Validation::Supported
+            );
+        }
+
+        #[test]
+        fn rows_outside_range_are_not_written() {
+            let r = range(Some("2026-12-02T10:00:00Z"), Some("2026-12-02T10:00:00Z"));
+            let body = format!("{ACCESS_HEAD}{THREE_ROWS}");
+            let (count, rows) = run("u_ex261202.log", &body, r);
+            assert_eq!(count, 1);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].0, "5");
+        }
+
+        #[test]
+        fn httperr_rows_are_filtered() {
+            let r = range(Some("2026-12-02T10:00:00Z"), Some("2026-12-02T10:00:00Z"));
+            let row = |t: &str| {
+                format!("2026-12-02 {t} 203.0.113.7 51234 10.0.0.5 443 HTTP/1.1 GET /bad - - 400 - BadRequest - -\n")
+            };
+            let body = format!(
+                "{HTTPERR_HEAD}{}{}{}",
+                row("09:00:00"),
+                row("10:00:00"),
+                row("11:00:00")
+            );
+            let (count, rows) = run("httperr1.log", &body, r);
+            assert_eq!(count, 1);
+            assert_eq!(rows[0].0, "5");
+        }
+
+        #[test]
+        fn month_boundary_file_is_not_skipped() {
+            let r = range(Some("2026-12-01T00:00:00Z"), None);
+            assert_eq!(validate("u_ex261130.log", r), Validation::Supported);
+            let body = format!("{ACCESS_HEAD}2026-12-01 00:10:00 10.0.0.1 GET /a 200\n");
+            assert_eq!(run("u_ex261130.log", &body, r).0, 1);
+        }
+
+        #[test]
+        fn undated_row_is_kept() {
+            let r = range(Some("2026-12-02T10:00:00Z"), None);
+            let body = format!("{ACCESS_HEAD}garbage 10:00:00 10.0.0.1 GET /a 200\n");
+            let (count, rows) = run("u_ex261202.log", &body, r);
+            assert_eq!(count, 1);
+            assert!(rows[0].1.contains("unparseable date/time"), "{rows:?}");
+        }
+
+        #[test]
+        fn in_range_name_with_bad_content_is_still_unsupported() {
+            let tmp = tempfile::tempdir().unwrap();
+            let p = tmp.path().join("u_ex261202.log");
+            std::fs::write(&p, "not a W3C log\n").unwrap();
+            let r = range(Some("2026-12-01T00:00:00Z"), None);
+            assert!(matches!(
+                IisTool::with_range(r).validate(&p),
+                Validation::Unsupported { .. }
+            ));
+        }
+
+        #[test]
+        fn end_only_range_skips_later_files() {
+            let r = range(None, Some("2026-11-01T00:00:00Z"));
+            assert!(matches!(
+                validate("u_ex261202.log", r),
+                Validation::OutsideTimeRange { .. }
+            ));
+            assert_eq!(validate("u_ex261031.log", r), Validation::Supported);
+        }
     }
 }

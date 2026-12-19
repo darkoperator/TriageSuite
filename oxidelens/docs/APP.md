@@ -885,7 +885,7 @@ through:
 The selected item shows its capture, its run's folder, its state, its notes
 and warnings, and its run options: the time range (typed on the case's
 display-zone clock, converted to UTC for `--start`/`--end`; it filters
-EvtxTriage and Hayabusa only and overrides the TOML's timeline bounds), the
+event logs, IIS logs and the USN journal only and overrides the TOML's timeline bounds), the
 profile, *Only tools* and *Skip tools* (tool keys), jobs, heavy jobs and
 *Skip hashes*. The options are fixed while the item is in preflight, running
 or importing. A run uses the saved options only: while the form holds typed

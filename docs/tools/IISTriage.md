@@ -142,6 +142,13 @@ Output (at least one required):
 --nested-output               Preserve the legacy nested output layout under <root>/<ToolName>/<identity>/
 ```
 
+Time range (both optional, RFC 3339 UTC, inclusive; `--ed` before `--sd` exits 2):
+
+```
+--sd <DATETIME>               Skip files and rows before this
+--ed <DATETIME>               Skip files and rows after this
+```
+
 Diagnostics:
 
 ```
@@ -169,8 +176,28 @@ Under the orchestrator's default `--layout velo`, output lands in
 `<stamp>_IISTriage_results_HttpErr.csv`. VeloProcessor has no IIS stage, so `WebServer` is
 this suite's own category name.
 
-The orchestrator key is `iis` (`--only iis`). `--start`/`--end` do not filter IIS rows; filter
-on `Timestamp` in the DuckDB view instead.
+The orchestrator key is `iis` (`--only iis`). The orchestrator's `--start`/`--end` reach IISTriage as
+`--sd`/`--ed` (same file-name and row filtering as below, both datasets); the manifest records
+`time_filter: "applied"` and the number of log files ruled out as `files_outside_range`. That
+count covers directory input. For zip input the ruled-out logs are never unpacked: they stay
+packed and the archive entry counts them as `entries_outside_range`, so the IIS tool entry's
+`files_outside_range` is `0`.
+
+## Time range
+
+With `--sd` and/or `--ed` the run is limited in two steps, both inclusive and in UTC.
+
+- **By file name.** An access log whose name proves it cannot hold a row in range is skipped
+  (reported as outside the time range, not as unsupported or failed). Eight digits after
+  `u_ex`/`ex` name one day, four digits a whole month; each is widened by one day on each side.
+  Six digits are either a daily file or a weekly rollover (`u_exYYMMww`) and cannot be told
+  apart, so the name is read as covering its whole month (YYMM decides; the day part is
+  ignored) and widened by seven days each side. Any other name is of unknown coverage and
+  is never skipped, and `httperr*.log` is never skipped by name.
+- **By row.** Rows whose `Timestamp` falls outside the range are not written. `LineNumber` still
+  counts every line of the file, so it stays the real line.
+
+Undated rows (`date`/`time` missing or unparseable) are kept, with their anomaly note.
 
 ## Examples
 

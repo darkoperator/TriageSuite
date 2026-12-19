@@ -342,8 +342,9 @@ A per-user tool's category-root CSV merges every identity and carries a trailing
 (a dataset with a discriminator gets a directory level of its own under `PerUser/`). `--layout
 native` instead writes the legacy `<out>/<HOST>/<Tool>/<identity>/` tree. Additional flags:
 `--skip-hashes` (skip the SHA256 hashing above), `--no-individual` (skip EvtxTriage's
-per-channel exports), `--start`/`--end` (ISO 8601 UTC time-range bounds, reaching only
-EvtxTriage and Hayabusa/Takajo — every other tool emits its full output regardless), and
+per-channel exports), `--start`/`--end` (ISO 8601 UTC time-range bounds, reaching event
+logs (EvtxTriage, Hayabusa/Takajo), IIS logs and the MFTriage USN journal — every other tool
+and dataset emits its full output regardless), and
 `--no-validate` (skip the pre-flight capture-validation gate). Full detail, including the
 exact `TriageUser` rule and every category's contents, is in
 [docs/tools/TriageSuite.md](docs/tools/TriageSuite.md#output-layout).

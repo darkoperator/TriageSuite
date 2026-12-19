@@ -27,7 +27,7 @@ import Progress from "./Progress";
 import "./processing.css";
 
 /** The time range's hint, word for word (the Global Constraints' copy). */
-export const RANGE_HINT = "filters EvtxTriage and Hayabusa only; overrides the TOML's timeline bounds";
+export const RANGE_HINT = "filters event logs, IIS logs and the USN journal only; overrides the TOML's timeline bounds";
 
 type Kind = ItemState["kind"];
 

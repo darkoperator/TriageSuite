@@ -98,3 +98,52 @@ fn parses_access_and_httperr_logs_from_a_capture_tree() {
     assert!(text.contains("BadRequest"), "{text}");
     assert!(text.contains("2026-12-09T12:00:01.0000000Z"), "{text}");
 }
+
+#[test]
+fn time_range_flags_filter_rows_and_reject_a_reversed_range() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("logs");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut body = String::from("#Fields: date time c-ip cs-method cs-uri-stem sc-status\n");
+    for t in ["09:00:00", "10:00:00", "11:00:00"] {
+        body.push_str(&format!("2026-12-02 {t} 10.0.0.1 GET /a 200\n"));
+    }
+    std::fs::write(dir.join("u_ex261202.log"), body).unwrap();
+
+    let out = tmp.path().join("out");
+    Command::cargo_bin("IISTriage")
+        .unwrap()
+        .arg("-f")
+        .arg(dir.join("u_ex261202.log"))
+        .args([
+            "--sd",
+            "2026-12-02T10:00:00Z",
+            "--ed",
+            "2026-12-02T10:00:00Z",
+        ])
+        .arg("--csv")
+        .arg(&out)
+        .arg("-q")
+        .assert()
+        .code(0);
+    let access = find_output(&out, "IISTriage_Output.csv").expect("access output");
+    let rows = csv::Reader::from_path(access).unwrap().records().count();
+    assert_eq!(rows, 1);
+
+    let assert = Command::cargo_bin("IISTriage")
+        .unwrap()
+        .arg("-d")
+        .arg(&dir)
+        .args([
+            "--sd",
+            "2026-12-03T00:00:00Z",
+            "--ed",
+            "2026-12-02T00:00:00Z",
+        ])
+        .arg("--csv")
+        .arg(tmp.path().join("out2"))
+        .assert()
+        .code(2);
+    let err = String::from_utf8_lossy(&assert.get_output().stderr).into_owned();
+    assert!(err.contains("--sd") && err.contains("--ed"), "{err}");
+}

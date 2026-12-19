@@ -30,12 +30,29 @@ pub fn file_name_lossy(path: &std::path::Path) -> String {
         .unwrap_or_default()
 }
 
+/// The range as `start .. end` in RFC 3339 seconds, an open bound written as
+/// `(open start)` / `(open end)`. Shared by the run notice and the progress
+/// lines so a range reads the same everywhere.
+pub(crate) fn range_bounds_text(
+    start: Option<chrono::DateTime<chrono::Utc>>,
+    end: Option<chrono::DateTime<chrono::Utc>>,
+) -> String {
+    let fmt =
+        |dt: chrono::DateTime<chrono::Utc>| dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    match (start, end) {
+        (Some(s), Some(e)) => format!("{} .. {}", fmt(s), fmt(e)),
+        (Some(s), None) => format!("{} .. (open end)", fmt(s)),
+        (None, Some(e)) => format!("(open start) .. {}", fmt(e)),
+        (None, None) => "(open start) .. (open end)".to_string(),
+    }
+}
+
 /// The plain-language statement a `--start`/`--end` run must carry
-/// everywhere an analyst might read partial context. Exactly one in-process
-/// parser (EvtxTriage) and two external tools (Hayabusa directly, Takajo by
-/// inheriting Hayabusa's already-filtered JSONL) see this range; every other
-/// tool in the run emits its full, unfiltered output regardless. `None` when
-/// no range was given, matching how the flag simply did not apply to
+/// everywhere an analyst might read partial context. EvtxTriage, IISTriage
+/// and MFTriage's `$J` dataset filter in-process; Hayabusa filters directly
+/// and Takajo inherits Hayabusa's already-filtered JSONL. Every other tool and
+/// dataset in the run emits its full, unfiltered output regardless. `None`
+/// when no range was given, matching how the flag simply did not apply to
 /// anything this run.
 pub fn time_range_notice(
     start: Option<chrono::DateTime<chrono::Utc>>,
@@ -44,17 +61,11 @@ pub fn time_range_notice(
     if start.is_none() && end.is_none() {
         return None;
     }
-    let fmt =
-        |dt: chrono::DateTime<chrono::Utc>| dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let range = match (start, end) {
-        (Some(s), Some(e)) => format!("{} .. {}", fmt(s), fmt(e)),
-        (Some(s), None) => format!("{} .. (open end)", fmt(s)),
-        (None, Some(e)) => format!("(open start) .. {}", fmt(e)),
-        (None, None) => unreachable!("checked above"),
-    };
+    let range = range_bounds_text(start, end);
     Some(format!(
-        "Time range {range} applies to event logs only (EvtxTriage, \
-         Hayabusa, Takajo). All other tools emit their full output."
+        "Time range {range} applies to event logs (EvtxTriage, \
+         Hayabusa, Takajo), IIS logs (IISTriage) and the USN journal \
+         (MFTriage $J). All other tools and datasets emit their full output."
     ))
 }
 
@@ -99,8 +110,10 @@ mod time_range_notice_tests {
         // carrying, so it is asserted on every arm that produces one.
         for notice in [&both, &open_end, &open_start] {
             assert!(
-                notice.contains("event logs only (EvtxTriage, Hayabusa, Takajo)")
-                    && notice.contains("All other tools emit their full output."),
+                notice.contains("event logs (EvtxTriage, Hayabusa, Takajo)")
+                    && notice.contains("IIS logs (IISTriage)")
+                    && notice.contains("the USN journal (MFTriage $J)")
+                    && notice.contains("All other tools and datasets emit their full output."),
                 "got {notice}"
             );
         }

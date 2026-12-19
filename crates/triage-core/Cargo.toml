@@ -10,7 +10,7 @@ description = "Shared infrastructure for the TriageSuite forensic parsers"
 serde.workspace = true
 serde_json.workspace = true
 csv.workspace = true
-chrono.workspace = true
+chrono = { workspace = true, features = ["serde"] }
 time = { version = "0.3", features = ["formatting", "macros"] }
 walkdir.workspace = true
 globset.workspace = true

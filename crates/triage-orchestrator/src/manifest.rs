@@ -20,8 +20,12 @@ use std::path::{Path, PathBuf};
 /// capture to name (empty `hosts[]`, `final_exit_status: 3`), and
 /// `hosts[].output_errors`, naming which collection's output is incomplete
 /// (omitted when empty). All of it lands together in this one unreleased
-/// branch, so the version goes 2 -> 3 once.
-pub const SCHEMA_VERSION: u32 = 3;
+/// branch, so the version goes 2 -> 3 once. 4 added `time_filter: "partial"`
+/// and `hosts[].tools[].time_filtered_datasets` (the dataset ids a run's range
+/// was applied to; empty when no range was given), because IISTriage and
+/// MFTriage now filter some of their output by time and a tool-level
+/// `applied` would overstate what the MFTriage `$MFT` datasets got.
+pub const SCHEMA_VERSION: u32 = 4;
 
 pub const ORCHESTRATOR_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -88,6 +92,10 @@ pub struct ArchiveEntry {
     pub files_written: u64,
     pub bytes_written: u64,
     pub skipped_entries: u64,
+    /// IIS access-log entries left packed because their name rules them out of
+    /// the run's time range (zip input only; directory input reports them as
+    /// the IIS tool entry's `files_outside_range`).
+    pub entries_outside_range: u64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skipped_reasons: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -133,30 +141,51 @@ pub struct HostEntry {
 
 /// Whether the run's --start/--end reached this tool.
 ///
-/// `None` when no range was given. `Applied` when the tool accepted it.
-/// `NotApplicable` when the tool has no time filter — recorded explicitly,
-/// because a scoped-looking run whose other tools emitted everything is how
-/// a wrong conclusion reaches a report.
+/// `None` when no range was given. `Applied` when every dataset the tool
+/// writes was filtered, `Partial` when only some were (MFTriage filters `$J`
+/// but not `$MFT`; `time_filtered_datasets` says which), `NotApplicable` when
+/// the tool has no time filter -- recorded explicitly, because a
+/// scoped-looking run whose other tools emitted everything is how a wrong
+/// conclusion reaches a report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TimeFilter {
     Applied,
+    Partial,
     NotApplicable,
 }
 
+/// The dataset ids of `key` the run's range was applied to; empty when the
+/// run had no range.
+pub fn time_filtered_datasets(key: &str, opts: &crate::registry::ToolOptions) -> Vec<String> {
+    if opts.start.is_none() && opts.end.is_none() {
+        return Vec::new();
+    }
+    crate::registry::time_filtered_datasets(key)
+        .iter()
+        .map(|d| (*d).to_string())
+        .collect()
+}
+
 /// Fill in one tool's `time_filter`: `None` when the run had no range at
-/// all, otherwise `Applied`/`NotApplicable` per
-/// `registry::tool_applies_time_filter`. A free function rather than a
-/// method on `ToolRunResult`/`ToolEntryReport`, because neither carries the
-/// run's `ToolOptions` -- only the caller assembling `HostEntry` does.
+/// all, otherwise per `registry::time_filtered_datasets` against the tool's
+/// full dataset list. A free function rather than a method on
+/// `ToolRunResult`/`ToolEntryReport`, because neither carries the run's
+/// `ToolOptions` -- only the caller assembling `HostEntry` does.
 pub fn time_filter_for(key: &str, opts: &crate::registry::ToolOptions) -> Option<TimeFilter> {
+    let filtered = time_filtered_datasets(key, opts);
     if opts.start.is_none() && opts.end.is_none() {
         return None;
     }
-    Some(if crate::registry::tool_applies_time_filter(key) {
+    let total = crate::registry::tool_for_key(key)
+        .map(|t| t.datasets().len())
+        .unwrap_or(0);
+    Some(if filtered.is_empty() {
+        TimeFilter::NotApplicable
+    } else if filtered.len() >= total {
         TimeFilter::Applied
     } else {
-        TimeFilter::NotApplicable
+        TimeFilter::Partial
     })
 }
 
@@ -170,12 +199,16 @@ pub struct ToolEntryReport {
     /// filter" -- collapsing them would let a filtered run look uniformly
     /// scoped when only one tool actually filtered.
     pub time_filter: Option<TimeFilter>,
+    /// The dataset ids the run's range was applied to; empty when no range
+    /// was given or the tool filters nothing.
+    pub time_filtered_datasets: Vec<String>,
     pub files_matched: u64,
     pub discovered_candidates: u64,
     pub supported: u64,
     pub unsupported: u64,
     pub corrupt: u64,
     pub unreadable: u64,
+    pub files_outside_range: u64,
     pub parsed: u64,
     pub failed: u64,
     pub deduplicated: u64,
@@ -212,6 +245,7 @@ impl From<crate::execute::ToolRunResult> for ToolEntryReport {
             // Filled in afterward by `time_filter_for`, once the caller has
             // both this report's key and the run's `ToolOptions` in hand.
             time_filter: None,
+            time_filtered_datasets: Vec::new(),
             files_matched: r.files_matched,
             // Kept equal to `files_matched` for manifest-schema compatibility.
             discovered_candidates: r.files_matched,
@@ -219,6 +253,7 @@ impl From<crate::execute::ToolRunResult> for ToolEntryReport {
             unsupported: r.unsupported,
             corrupt: r.corrupt,
             unreadable: r.unreadable,
+            files_outside_range: r.outside_range,
             parsed: r.parsed,
             failed: r.failed,
             deduplicated: r.deduplicated,
@@ -309,6 +344,7 @@ pub fn archive_entries(
         files_written: r.files_written,
         bytes_written: r.bytes_written,
         skipped_entries: r.skipped_entries,
+        entries_outside_range: r.entries_outside_range,
         skipped_reasons: r.skipped_reasons.clone(),
         error: r.error.clone(),
         sha256: sha256_of(&r.archive, skip_hashes),
@@ -337,6 +373,7 @@ pub fn archive_entries(
             files_written: 0,
             bytes_written: 0,
             skipped_entries: 0,
+            entries_outside_range: 0,
             skipped_reasons: Vec::new(),
             error: Some(s.reason.clone()),
             sha256: sha256_of(&s.archive, skip_hashes),
@@ -414,12 +451,14 @@ mod tests {
                 tool: "PETriage".into(),
                 key: "pe".into(),
                 time_filter: None,
+                time_filtered_datasets: Vec::new(),
                 files_matched: 3,
                 discovered_candidates: 3,
                 supported: 3,
                 unsupported: 0,
                 corrupt: 0,
                 unreadable: 0,
+                files_outside_range: 0,
                 parsed: 3,
                 failed: 0,
                 deduplicated: 0,
@@ -457,9 +496,32 @@ mod tests {
         assert!(written.is_file());
         let text = std::fs::read_to_string(td.path().join("run_manifest.json")).unwrap();
         assert!(text.contains("\"capture_type\": \"velociraptor\""));
-        assert!(text.contains("\"schema_version\": 3"));
+        assert!(text.contains("\"schema_version\": 4"));
         assert!(text.contains("\"records\": 99"));
         assert!(text.contains("\"tool\": \"hayabusa-csv\""));
+    }
+
+    #[test]
+    fn time_filter_is_applied_partial_or_not_applicable_per_tool() {
+        let ranged = crate::registry::ToolOptions {
+            start: Some(chrono::Utc::now()),
+            ..Default::default()
+        };
+        let none = crate::registry::ToolOptions::default();
+        assert_eq!(time_filter_for("evtx", &ranged), Some(TimeFilter::Applied));
+        assert_eq!(time_filter_for("iis", &ranged), Some(TimeFilter::Applied));
+        assert_eq!(time_filter_for("mft", &ranged), Some(TimeFilter::Partial));
+        assert_eq!(
+            time_filter_for("pe", &ranged),
+            Some(TimeFilter::NotApplicable)
+        );
+        assert_eq!(time_filter_for("mft", &none), None);
+        assert!(time_filtered_datasets("mft", &none).is_empty());
+        assert_eq!(time_filtered_datasets("mft", &ranged), ["usn"]);
+        assert_eq!(
+            serde_json::to_string(&TimeFilter::Partial).unwrap(),
+            "\"partial\""
+        );
     }
 
     fn extract_report(archive: &Path) -> crate::archive::ExtractReport {
@@ -471,6 +533,8 @@ mod tests {
             files_written: 0,
             bytes_written: 0,
             skipped_entries: 0,
+            entries_outside_range: 0,
+            range_limited: false,
             skipped_reasons: Vec::new(),
             error: None,
             duration: std::time::Duration::default(),

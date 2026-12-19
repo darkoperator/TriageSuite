@@ -346,12 +346,14 @@ pub fn write_run_manifest(root: &Path, run_id: &str, files: &[ManifestFile<'_>])
                         "tool": tool,
                         "key": tool.to_lowercase(),
                         "time_filter": null,
+                        "time_filtered_datasets": [],
                         "files_matched": 1,
                         "discovered_candidates": 1,
                         "supported": 1,
                         "unsupported": 0,
                         "corrupt": 0,
                         "unreadable": 0,
+                        "files_outside_range": 0,
                         "parsed": 1,
                         "failed": 0,
                         "deduplicated": 0,
@@ -388,10 +390,10 @@ pub fn write_run_manifest(root: &Path, run_id: &str, files: &[ManifestFile<'_>])
 }
 
 /// Write `root/run_manifest.json`: the orchestrator's envelope (schema
-/// version 3) around `hosts`, its host entries as they are.
+/// version 4) around `hosts`, its host entries as they are.
 fn write_manifest_hosts(root: &Path, run_id: &str, hosts: Vec<serde_json::Value>) -> PathBuf {
     let manifest = serde_json::json!({
-        "schema_version": 3,
+        "schema_version": 4,
         "run_id": run_id,
         "orchestrator_version": "0.1.0",
         "started_utc": format!("{}-{}-{}T00:00:00.0000000Z", &run_id[..4], &run_id[4..6], &run_id[6..8]),
@@ -2000,12 +2002,14 @@ pub fn attention_run(dir: &Path) -> PathBuf {
             "tool": name,
             "key": name.to_lowercase(),
             "time_filter": null,
+            "time_filtered_datasets": [],
             "files_matched": u64::from(records > 0),
             "discovered_candidates": u64::from(records > 0),
             "supported": u64::from(records > 0),
             "unsupported": 0,
             "corrupt": 0,
             "unreadable": 0,
+            "files_outside_range": 0,
             "parsed": u64::from(records > 0),
             "failed": 0,
             "deduplicated": 0,
@@ -2133,8 +2137,10 @@ pub fn attention_rerun(dir: &Path, host: &str) -> PathBuf {
     let tool = |name: &str, error: Option<&str>, failed: u64, records: u64| {
         let mut entry = serde_json::json!({
             "tool": name, "key": name.to_lowercase(), "time_filter": null,
+            "time_filtered_datasets": [],
             "files_matched": 1, "discovered_candidates": 1, "supported": 1,
-            "unsupported": 0, "corrupt": 0, "unreadable": 0, "parsed": 0,
+            "unsupported": 0, "corrupt": 0, "unreadable": 0,
+            "files_outside_range": 0, "parsed": 0,
             "failed": failed, "deduplicated": 0, "records": records,
             "output_paths": [], "reason_samples": [],
         });

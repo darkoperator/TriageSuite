@@ -1,6 +1,6 @@
-//! Proves `--start`/`--end` is passthrough only: it reaches EvtxTriage (and,
-//! via the manifest, is recorded as `not_applicable` for every tool that has
-//! no time filter), and the honesty statement about that scope actually
+//! Proves what `--start`/`--end` reaches: EvtxTriage, IISTriage and the USN
+//! journal (recorded `applied` / `applied` / `partial`; every tool with no
+//! time filter is `not_applicable`), and the honesty statement about that scope actually
 //! appears in the run's own output -- not just that the manifest field
 //! exists.
 //!
@@ -37,7 +37,7 @@ fn run_with(td: &TempDir, extra: &[&str]) -> (assert_cmd::assert::Assert, std::p
 }
 
 #[test]
-fn the_range_reaches_evtx_and_is_marked_not_applicable_elsewhere() {
+fn the_range_is_applied_to_evtx_partial_for_mft_and_not_applicable_elsewhere() {
     let td = TempDir::new().unwrap();
     let (assert, out) = run_with(
         &td,
@@ -55,8 +55,13 @@ fn the_range_reaches_evtx_and_is_marked_not_applicable_elsewhere() {
     let tools = manifest["hosts"][0]["tools"].as_array().unwrap();
     let evtx = tools.iter().find(|t| t["key"] == "evtx").unwrap();
     let mft = tools.iter().find(|t| t["key"] == "mft").unwrap();
+    let pe = tools.iter().find(|t| t["key"] == "pe").unwrap();
+    assert_eq!(manifest["schema_version"], 4);
     assert_eq!(evtx["time_filter"], "applied");
-    assert_eq!(mft["time_filter"], "not_applicable");
+    assert_eq!(mft["time_filter"], "partial");
+    assert_eq!(mft["time_filtered_datasets"], serde_json::json!(["usn"]));
+    assert_eq!(pe["time_filter"], "not_applicable");
+    assert_eq!(pe["time_filtered_datasets"], serde_json::json!([]));
 }
 
 #[test]
@@ -131,7 +136,9 @@ fn the_honesty_statement_appears_in_stdout_and_the_process_log() {
     let stdout = String::from_utf8_lossy(&output);
     assert!(
         stdout.contains("Time range 2026-03-01T00:00:00Z .. 2026-03-10T00:00:00Z")
-            && stdout.contains("event logs only")
+            && stdout.contains("event logs (EvtxTriage, Hayabusa, Takajo)")
+            && stdout.contains("IIS logs (IISTriage)")
+            && stdout.contains("the USN journal (MFTriage $J)")
             && stdout.contains("EvtxTriage")
             && stdout.contains("Hayabusa")
             && stdout.contains("Takajo"),
@@ -179,4 +186,82 @@ fn walkdir(root: &std::path::Path) -> Vec<std::path::PathBuf> {
         }
     }
     out
+}
+
+const IIS_HEAD: &str = "#Software: Microsoft Internet Information Services 10.0\n\
+#Version: 1.0\n\
+#Fields: date time c-ip cs-method cs-uri-stem sc-status\n";
+
+/// IISTriage gets the run's range: a log whose name rules it out is not
+/// parsed (and is counted), rows of a log that overlaps are filtered, and the
+/// manifest says the filter was applied to both IIS datasets.
+#[test]
+fn the_range_reaches_iis() {
+    let td = TempDir::new().unwrap();
+    let coll = td.path().join("Collection-WS01-2026");
+    write_collection(&coll, "WS01");
+    let logs = coll.join("uploads/auto/C%3A/inetpub/logs/LogFiles/W3SVC1");
+    fs::create_dir_all(&logs).unwrap();
+    fs::write(
+        logs.join("u_ex250101.log"),
+        format!("{IIS_HEAD}2025-01-01 10:00:00 192.0.2.10 GET /old-marker 200\n"),
+    )
+    .unwrap();
+    fs::write(
+        logs.join("u_ex261202.log"),
+        format!(
+            "{IIS_HEAD}\
+             2026-12-02 09:00:00 192.0.2.11 GET /before-marker 200\n\
+             2026-12-02 10:15:00 192.0.2.12 GET /inside-marker 200\n\
+             2026-12-02 12:00:00 192.0.2.13 GET /after-marker 200\n"
+        ),
+    )
+    .unwrap();
+    let out = td.path().join("out");
+    let assert = Command::cargo_bin("TriageSuite")
+        .unwrap()
+        .args([
+            "run",
+            "--no-validate",
+            coll.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--only",
+            "iis",
+            "--csv",
+            "--overwrite",
+            "--start",
+            "2026-12-02T10:00:00Z",
+            "--end",
+            "2026-12-02T11:00:00Z",
+        ])
+        .assert();
+    assert.success();
+
+    let manifest: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(out.join("run_manifest.json")).unwrap()).unwrap();
+    let iis = manifest["hosts"][0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["key"] == "iis")
+        .unwrap();
+    assert_eq!(iis["time_filter"], "applied");
+    assert_eq!(
+        iis["time_filtered_datasets"],
+        serde_json::json!(["access", "httperr"])
+    );
+    assert_eq!(iis["files_outside_range"], 1);
+
+    let mut csv = String::new();
+    for path in walkdir(&out) {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.contains("IISTriage") && name.ends_with(".csv") {
+            csv.push_str(&fs::read_to_string(&path).unwrap());
+        }
+    }
+    assert!(csv.contains("/inside-marker"), "in-range row kept: {csv}");
+    for gone in ["/old-marker", "/before-marker", "/after-marker"] {
+        assert!(!csv.contains(gone), "{gone} must be filtered: {csv}");
+    }
 }

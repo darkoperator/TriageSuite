@@ -312,6 +312,21 @@ pub struct MftTool {
     pub at: bool,
     pub fl: bool,
     pub mft: Option<PathBuf>,
+    /// Keeps only `$J` records whose `UpdateTimestamp` falls inside the range.
+    /// `$MFT` and `$Boot` are never filtered.
+    pub range: triage_core::timestamp::TimeRange,
+}
+
+/// Whether a `$J` record's `UpdateTimestamp` text is inside `range`. An empty
+/// or unparseable timestamp is kept: dropping it would hide evidence. So is a
+/// FILETIME of zero, which the decoder renders as the 1601 epoch instant: that
+/// is "no timestamp recorded", not a real date.
+fn usn_in_range(range: &triage_core::timestamp::TimeRange, update_timestamp: &str) -> bool {
+    /// Unix seconds of 1601-01-01T00:00:00Z, the FILETIME epoch.
+    const FILETIME_EPOCH_UNIX: i64 = -11_644_473_600;
+    let parsed = triage_core::timestamp::parse_rfc3339_utc(update_timestamp)
+        .filter(|t| t.timestamp() != FILETIME_EPOCH_UNIX || t.timestamp_subsec_nanos() != 0);
+    range.keeps(parsed)
 }
 
 impl MftTool {
@@ -428,6 +443,9 @@ impl Tool for MftTool {
             ArtifactType::UsnJournal => {
                 let index = self.resolve_mft_index(path);
                 match triage_mft::usn::visit_usn_journal(path, |mut rec| {
+                    if !usn_in_range(&self.range, &rec.update_timestamp) {
+                        return Ok(());
+                    }
                     if let Some(index) = &index {
                         if let Some(parent) =
                             index.full_path(rec.parent_entry_number, rec.parent_sequence_number)
@@ -447,5 +465,25 @@ impl Tool for MftTool {
             _ => {} // Sds / LogFile / Unknown: not handled by this milestone
         }
         Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn range(day: u32) -> triage_core::timestamp::TimeRange {
+        let sd = format!("2026-04-{day:02}T00:00:00Z");
+        triage_core::timestamp::TimeRange::from_flags(Some(&sd), None).unwrap()
+    }
+
+    #[test]
+    fn undated_usn_record_is_kept() {
+        let r = range(30);
+        assert!(usn_in_range(&r, ""));
+        assert!(usn_in_range(&r, "not a timestamp"));
+        assert!(usn_in_range(&r, "1601-01-01T00:00:00.0000000Z"));
+        assert!(!usn_in_range(&r, "2026-04-23T17:15:59.1095084Z"));
+        assert!(usn_in_range(&r, "2026-05-01T00:00:00.0000000Z"));
     }
 }

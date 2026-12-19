@@ -103,6 +103,8 @@ pub struct ToolRunResult {
     pub unsupported: u64,
     pub corrupt: u64,
     pub unreadable: u64,
+    /// Files skipped because they lie wholly outside the run's time range.
+    pub outside_range: u64,
     pub deduplicated: u64,
     pub reason_samples: Vec<String>,
     pub parsed: u64,
@@ -157,6 +159,7 @@ impl ToolRunResult {
             unsupported: 0,
             corrupt: 0,
             unreadable: 0,
+            outside_range: 0,
             deduplicated: 0,
             reason_samples: Vec::new(),
             parsed: 0,
@@ -387,6 +390,10 @@ pub fn run_tool_on_host(
                 let error = error.to_string();
                 log_line(format!("unreadable: {} — {error}", path.display()));
                 result.note(&path, error);
+            }
+            Validation::OutsideTimeRange { reason } => {
+                result.outside_range += 1;
+                log_line(format!("outside time range: {} — {reason}", path.display()));
             }
         }
     }

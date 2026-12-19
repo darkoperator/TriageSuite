@@ -287,7 +287,8 @@ mod tests {
         .unwrap();
 
         let notice = "Time range 2026-03-01T00:00:00Z .. 2026-03-10T00:00:00Z applies to \
-                       event logs only (EvtxTriage, Hayabusa, Takajo). All other tools emit \
+                       event logs (EvtxTriage, Hayabusa, Takajo), IIS logs (IISTriage) and \
+                       the USN journal (MFTriage $J). All other tools and datasets emit \
                        their full output.";
         let written = write_sysinfo(collection, "2026-03-13T192553Z", Some(notice))
             .unwrap()

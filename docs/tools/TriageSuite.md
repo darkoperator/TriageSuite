@@ -49,8 +49,9 @@ Execution:
                          VeloResults/ are unaffected -- none of them is hashing work
   --no-validate          Skip the pre-flight capture-validation gate (needed for a
                          deliberately minimal synthetic capture built for testing)
-  --start <ISO8601>      Run-wide time-range floor, UTC. Reaches only EvtxTriage and
-                         Hayabusa/Takajo -- see "Time-range filtering" below
+  --start <ISO8601>      Run-wide time-range floor, UTC. Reaches EvtxTriage, IISTriage,
+                         the MFTriage USN journal and Hayabusa/Takajo -- see
+                         "Time-range filtering" below
   --end <ISO8601>        Run-wide time-range ceiling, UTC; paired with --start
   --progress-json <PATH> Write run, host and tool progress events to PATH, one JSON
                          object per line; PATH must not exist yet -- see
@@ -116,6 +117,7 @@ path `run` was pointed at; nothing else is edited):
   "files_written": 3,
   "bytes_written": 29,
   "skipped_entries": 0,
+  "entries_outside_range": 0,
   "error": "no event log (.evtx) files found; registry hive not found: SYSTEM; registry hive not found: SOFTWARE; registry hive not found: SAM; registry hive not found: SECURITY",
   "sha256": "6cde90cf2b85a0390ed3dba4a57b313051351e33f6014727339dd6b32cdc6338",
   "sha256_skipped": false
@@ -140,6 +142,7 @@ holding one deficient collection directory and one good one:
   "files_written": 0,
   "bytes_written": 0,
   "skipped_entries": 0,
+  "entries_outside_range": 0,
   "error": "no event log (.evtx) files found; registry hive not found: SYSTEM; registry hive not found: SOFTWARE; registry hive not found: SAM; registry hive not found: SECURITY",
   "sha256": null,
   "sha256_skipped": false
@@ -500,6 +503,17 @@ a re-run costs no extraction. Three consequences worth planning for:
   run reuses the extraction (`○ … reusing existing extraction`). If the archive changed, the
   stale copy is **refused** rather than silently parsed — rerun with `--overwrite` to re-extract.
   An interrupted extraction leaves no marker and is likewise refused, never treated as complete.
+- **A time range limits extraction.** With `--start`/`--end`, IIS access logs whose file name
+  puts them wholly outside the range (widened by a day, or by a week for six-digit names) are
+  left packed and counted as the archive entry's `entries_outside_range` (not as skipped
+  entries). A collection that is a directory has no such step: IISTriage reads the logs in
+  place and counts the ones it rules out as its own entry's `files_outside_range`. The skip
+  looks only at IIS access-log names and ignores `--only`/`--skip`, so a ranged `--only evtx`
+  run can leave IIS logs packed and a later full run re-extracts. The marker records that
+  range (as `<name>.source.limited.json`, so an older binary does not mistake it for a
+  complete extraction); a later run whose range it does not cover (including an unbounded one) re-extracts
+  instead of reusing it, announcing `re-extracting: existing extraction was limited to ...`.
+  A marker without a range (older runs, or nothing was left out) is complete and always reused.
 - **`--overwrite` also forces re-extraction.** Previously it governed only tool output files.
 
 Both internal layouts are accepted: the collection at the archive root (what the collector
@@ -1174,15 +1188,19 @@ hand-edit the `SessionFiles` object -- it is a flat JSON map of absolute path to
 
 ### Time-range filtering (`--start`/`--end`)
 
-`--start`/`--end` reach **only** `EvtxTriage` and `Hayabusa` (`Takajo` inherits transitively,
-since it consumes Hayabusa's already-filtered JSONL timeline) -- every other tool has no shared
-notion of "the" record timestamp to filter on (an `$MFT` record has eight, a Prefetch record up
-to eight) and emits its full output regardless. This is stated in three places so an analyst
+`--start`/`--end` reach `EvtxTriage`, `IISTriage` (access and HTTPERR logs, by file name and by
+row), the **USN journal** dataset of `MFTriage` (`$J`, by `UpdateTimestamp`) and `Hayabusa`
+(`Takajo` inherits transitively, since it consumes Hayabusa's already-filtered JSONL timeline).
+`$MFT` and `$Boot` output is never filtered -- an `$MFT` record has eight timestamps, a Prefetch
+record up to eight, so there is no shared notion of "the" record timestamp -- and every other
+tool emits its full output regardless. This is stated in three places so an analyst
 scanning any one of them sees it: the run prints a one-line notice to stdout when a range is
-given, the manifest's per-tool `time_filter` field says `"applied"` or `"not_applicable"`
-(`tool_applies_time_filter` in `crates/triage-orchestrator/src/registry.rs`), and
+given, the manifest's per-tool `time_filter` field says `"applied"` (every dataset the tool
+writes was filtered), `"partial"` (only some were: `MFTriage`) or `"not_applicable"`, and
+`time_filtered_datasets` names the filtered dataset ids
+(`time_filtered_datasets` in `crates/triage-orchestrator/src/registry.rs`), and
 `CaseInfo/<stamp>_SysInfo.txt` carries the same notice text. Treating a `--start`/`--end` run as
-uniformly scoped, when only the event-log tools actually filtered, is exactly the wrong
+uniformly scoped, when only the event-log, IIS and USN datasets actually filtered, is exactly the wrong
 conclusion this three-way redundancy exists to prevent.
 
 ### `--layout native`
@@ -1282,7 +1300,7 @@ every elision.
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "run_id": "20260913200120375",
   "orchestrator_version": "0.3.0",
   "started_utc": "2026-09-13T20:01:20.3758620Z",
@@ -1299,6 +1317,7 @@ every elision.
       "files_written": 1046,
       "bytes_written": 616088545,
       "skipped_entries": 0,
+      "entries_outside_range": 0,
       "sha256": "a4c7cdd3d8ead47a5dcc555da30f9c62a23ccb368fffe1953af77c955ce495bc",
       "sha256_skipped": false
     },
@@ -1310,6 +1329,7 @@ every elision.
       "files_written": 0,
       "bytes_written": 0,
       "skipped_entries": 0,
+      "entries_outside_range": 0,
       "error": "no Velociraptor collection inside (uploads.json + client_info.json not found)",
       "sha256": "b41fffea300eef70b42e30939eed8f66a30f631d0964cb80e056a7fb1d3a17d9",
       "sha256_skipped": false
@@ -1328,12 +1348,14 @@ every elision.
           "tool": "PETriage",
           "key": "pe",
           "time_filter": null,
+          "time_filtered_datasets": [],
           "files_matched": 312,
           "discovered_candidates": 312,
           "supported": 312,
           "unsupported": 0,
           "corrupt": 0,
           "unreadable": 0,
+          "files_outside_range": 0,
           "parsed": 312,
           "failed": 0,
           "deduplicated": 0,
@@ -1348,12 +1370,14 @@ every elision.
           "tool": "EvtxTriage",
           "key": "evtx",
           "time_filter": null,
+          "time_filtered_datasets": [],
           "files_matched": 159,
           "discovered_candidates": 159,
           "supported": 159,
           "unsupported": 0,
           "corrupt": 0,
           "unreadable": 0,
+          "files_outside_range": 0,
           "parsed": 116,
           "failed": 0,
           "deduplicated": 43,
@@ -1430,13 +1454,16 @@ relative to the output root -- do not assume a common prefix when reading them b
 programmatically.
 
 `time_filter` is `null` when the run had no `--start`/`--end` at all, `"applied"` for a tool
-that actually honors the range (only `EvtxTriage` today), and `"not_applicable"` for every
+that honors the range in every dataset it writes (`EvtxTriage`, `IISTriage`), `"partial"` for
+a tool that honors it in some (`MFTriage`: `usn` only), and `"not_applicable"` for every
 other tool on a filtered run -- deliberately distinct from `null` so a reader can tell "no
 range this run" apart from "this tool has no filter" (see "Time-range filtering" above). The
 run above passed no range, so every entry shows `null`.
 
 Each tool entry reports:
 - `files_matched`: Number of files selected by the tool's patterns and validation.
+- `files_outside_range`: Number of files the run's `--start`/`--end` ruled out by file name
+  before parsing (IISTriage access logs; `0` for every other tool and for a run with no range).
 - `parsed`: Number of files successfully parsed.
 - `failed`: Number of files that failed parsing.
 - `records`: Total number of records output (rows in CSV or lines in NDJSON).
@@ -1455,12 +1482,17 @@ Each tool entry reports:
   merged file that replaced it. And the reclaimed system-scope slice is listed under the
   category-root path it was published to, not under the `PerUser/` name the merge then renamed
   it to (see "PerUser reclaim" above): that filename is on disk but in no manifest.
-- `time_filter`: `null` (no range given), `"applied"`, or `"not_applicable"`.
+- `time_filter`: `null` (no range given), `"applied"`, `"partial"` or `"not_applicable"`.
+- `time_filtered_datasets`: the dataset ids the range was applied to (`[]` when no range was
+  given or the tool filters nothing; schema 4).
 - `error`: Omitted unless the tool execution aborted; contains the error message.
 - `sha256` / `sha256_skipped` (archive entries only): the source archive's hash, and whether
   `null` there means "hashing was skipped" (`--skip-hashes`) rather than "hashing failed".
   `sha256` is also `null` whenever the recorded path is not a regular file — a directory, or
   the FIFO or device node a rejected run refused — which is never hashed at all.
+- `entries_outside_range` (archive entries only): zip entries left packed because the run's
+  range rules them out (IIS access logs named for dates outside it). Counted apart from
+  `skipped_entries`, which stays for entries that could not be extracted.
 - `size_bytes` (archive entries only): `null`, not a false `0`, when the archive couldn't be
   stat'ed.
 
@@ -1512,7 +1544,7 @@ at:
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "run_id": "20260913232350096",
   "orchestrator_version": "0.3.0",
   "started_utc": "2026-09-13T23:23:50.0967150Z",
@@ -1528,6 +1560,7 @@ at:
       "files_written": 0,
       "bytes_written": 0,
       "skipped_entries": 0,
+      "entries_outside_range": 0,
       "error": "not a valid zip archive (invalid Zip archive: Could not find EOCD)",
       "sha256": "ca3704aa0b06f5954c79ee837faa152d84d6b2d42838f0637a15eda8337dbdce",
       "sha256_skipped": false
@@ -1540,6 +1573,7 @@ at:
       "files_written": 0,
       "bytes_written": 0,
       "skipped_entries": 0,
+      "entries_outside_range": 0,
       "error": "not a valid zip archive (invalid Zip archive: Could not find EOCD)",
       "sha256": "555dc6d96de93dc75049c0bb1bf93ea0b61d7266433dbd926942d1acac1aa470",
       "sha256_skipped": false
@@ -1552,6 +1586,7 @@ at:
       "files_written": 0,
       "bytes_written": 0,
       "skipped_entries": 0,
+      "entries_outside_range": 0,
       "error": "no usable capture found in <input-folder> (2 archive(s) skipped)",
       "sha256": null,
       "sha256_skipped": false

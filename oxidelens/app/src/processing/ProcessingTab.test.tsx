@@ -23,7 +23,7 @@ vi.mock("../dialogs", async (original) => ({
   pickOutputFolder: vi.fn(),
 }));
 
-const RANGE_COPY = "filters EvtxTriage and Hayabusa only; overrides the TOML's timeline bounds";
+const RANGE_COPY = "filters event logs, IIS logs and the USN journal only; overrides the TOML's timeline bounds";
 const NOTE_COPY = "already in this case; processing again creates a new generation";
 
 beforeEach(async () => {

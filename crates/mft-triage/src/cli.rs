@@ -18,4 +18,19 @@ pub struct MftArgs {
     /// $MFT used to resolve $J parent paths (default: the sibling $MFT next to $J)
     #[arg(long)]
     pub mft: Option<PathBuf>,
+
+    /// Start datetime UTC ISO 8601: skip $J records before this ($MFT and $Boot are not filtered)
+    #[arg(long)]
+    pub sd: Option<String>,
+
+    /// End datetime UTC ISO 8601: skip $J records after this ($MFT and $Boot are not filtered)
+    #[arg(long)]
+    pub ed: Option<String>,
+}
+
+impl MftArgs {
+    /// Build the `$J` time range from `--sd`/`--ed`.
+    pub fn time_range(&self) -> Result<triage_core::timestamp::TimeRange, String> {
+        triage_core::timestamp::TimeRange::from_flags(self.sd.as_deref(), self.ed.as_deref())
+    }
 }
