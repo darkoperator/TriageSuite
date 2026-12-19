@@ -30,11 +30,19 @@ struct Cli {
 
 fn main() {
     let cli = Cli::parse();
+    let range = match cli.mft.time_range() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("MFTriage: {e}");
+            std::process::exit(2);
+        }
+    };
     let tool = MftTool {
         sn: cli.mft.sn,
         at: cli.mft.at,
         fl: cli.mft.fl,
         mft: cli.mft.mft,
+        range,
     };
     let code = triage_cli::runner::run(&tool, &cli.common, env!("CARGO_PKG_VERSION"));
     std::process::exit(code);

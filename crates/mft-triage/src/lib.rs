@@ -312,6 +312,18 @@ pub struct MftTool {
     pub at: bool,
     pub fl: bool,
     pub mft: Option<PathBuf>,
+    /// Keeps only `$J` records whose `UpdateTimestamp` falls inside the range.
+    /// `$MFT` and `$Boot` are never filtered.
+    pub range: triage_core::timestamp::TimeRange,
+}
+
+/// Whether a `$J` record's `UpdateTimestamp` text is inside `range`. An empty
+/// or unparseable timestamp is kept: dropping it would hide evidence.
+fn usn_in_range(range: &triage_core::timestamp::TimeRange, update_timestamp: &str) -> bool {
+    let ts = chrono::DateTime::parse_from_rfc3339(update_timestamp)
+        .ok()
+        .map(|d| d.with_timezone(&chrono::Utc));
+    range.keeps(ts)
 }
 
 impl MftTool {
@@ -435,6 +447,9 @@ impl Tool for MftTool {
                             rec.parent_path = parent;
                         }
                     }
+                    if !usn_in_range(&self.range, &rec.update_timestamp) {
+                        return Ok(());
+                    }
                     out.write("usn", &rec)?;
                     count += 1;
                     Ok::<(), TriageError>(())
@@ -447,5 +462,27 @@ impl Tool for MftTool {
             _ => {} // Sds / LogFile / Unknown: not handled by this milestone
         }
         Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{TimeZone, Utc};
+
+    fn range(day: u32) -> triage_core::timestamp::TimeRange {
+        triage_core::timestamp::TimeRange {
+            start: Some(Utc.with_ymd_and_hms(2026, 4, day, 0, 0, 0).unwrap()),
+            end: None,
+        }
+    }
+
+    #[test]
+    fn undated_usn_record_is_kept() {
+        let r = range(30);
+        assert!(usn_in_range(&r, ""));
+        assert!(usn_in_range(&r, "not a timestamp"));
+        assert!(!usn_in_range(&r, "2026-04-23T17:15:59.1095084Z"));
+        assert!(usn_in_range(&r, "2026-05-01T00:00:00.0000000Z"));
     }
 }

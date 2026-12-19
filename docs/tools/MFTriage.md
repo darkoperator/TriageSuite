@@ -78,11 +78,19 @@ Diagnostics:
   --fl                          Also emit the $MFT file-listing dataset
   --mft <PATH>                  $MFT used to resolve $J parent paths (default: the
                                 sibling $MFT next to $J)
+  --sd <DATETIME>               Start, UTC ISO 8601 (RFC 3339): drop $J records before it
+  --ed <DATETIME>               End, UTC ISO 8601 (RFC 3339): drop $J records after it
 ```
 
 `--sn` and `--at` only affect `$MFT` parsing. `--fl` derives one file-listing row per
 non-ADS `$MFT` row into a second dataset. `--mft` only matters when parsing a `$J`
 artifact; it is ignored for `$MFT`/`$Boot` input.
+
+`--sd`/`--ed` filter **only `$J`**, by each record's `UpdateTimestamp`, inclusive at
+both ends; either bound may be omitted. A record whose timestamp is empty or does not
+parse is kept. `$MFT` and `$Boot` are never filtered: an `$MFT` row is a snapshot of
+file state, not an event in the window, and its path index is still needed to resolve
+`$J` parent paths. `--ed` earlier than `--sd` exits with status 2.
 
 ## Output layout
 

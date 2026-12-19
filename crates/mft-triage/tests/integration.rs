@@ -137,3 +137,161 @@ fn usn_csv_matches_header_and_resolves_parent_paths_when_evidence_present() {
         "expected $J ParentPath populated from the sibling $MFT"
     );
 }
+
+// ---- time range ----------------------------------------------------------
+
+/// 2026-04-23T17:15:59Z as Unix seconds.
+const BASE_UNIX: u64 = 1_776_964_559;
+
+fn filetime(unix_secs: u64, ticks: u64) -> i64 {
+    ((unix_secs + 11_644_473_600) * 10_000_000 + ticks) as i64
+}
+
+/// One USN_RECORD_V2 (8-byte aligned) for a synthetic file.
+fn usn_record(name: &str, usn: u64, ft: i64) -> Vec<u8> {
+    let utf16: Vec<u8> = name.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let len = (60 + utf16.len()).div_ceil(8) * 8;
+    let mut r = vec![0u8; len];
+    r[0..4].copy_from_slice(&(len as u32).to_le_bytes());
+    r[4..6].copy_from_slice(&2u16.to_le_bytes());
+    r[8..16].copy_from_slice(&(100u64 + usn).to_le_bytes());
+    r[16..24].copy_from_slice(&5u64.to_le_bytes());
+    r[24..32].copy_from_slice(&usn.to_le_bytes());
+    r[32..40].copy_from_slice(&ft.to_le_bytes());
+    r[40..44].copy_from_slice(&0x100u32.to_le_bytes());
+    r[52..56].copy_from_slice(&0x20u32.to_le_bytes());
+    r[56..58].copy_from_slice(&(utf16.len() as u16).to_le_bytes());
+    r[58..60].copy_from_slice(&60u16.to_le_bytes());
+    r[60..60 + utf16.len()].copy_from_slice(&utf16);
+    r
+}
+
+/// Four records: T-10s, T (twice, distinct names), T+10s, where
+/// T = 2026-04-23T17:15:59.1095084Z.
+fn synthetic_j(dir: &Path) -> PathBuf {
+    let t = filetime(BASE_UNIX, 1_095_084);
+    let mut data = Vec::new();
+    data.extend(usn_record(
+        "early.txt",
+        1,
+        filetime(BASE_UNIX - 10, 1_095_084),
+    ));
+    data.extend(usn_record("mid_a.txt", 2, t));
+    data.extend(usn_record("mid_b.txt", 3, t));
+    data.extend(usn_record(
+        "late.txt",
+        4,
+        filetime(BASE_UNIX + 10, 1_095_084),
+    ));
+    let p = dir.join("$J");
+    std::fs::write(&p, data).unwrap();
+    p
+}
+
+fn usn_rows(input: &Path, extra: &[&str]) -> usize {
+    let out = run(input, extra);
+    // A run that keeps no records writes no file at all.
+    let produced = walk(&out).into_iter().find(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with("MFTriage_$J_Output.csv"))
+    });
+    produced.map_or(0, |p| {
+        std::fs::read_to_string(p)
+            .unwrap()
+            .lines()
+            .skip(1)
+            .filter(|l| !l.is_empty())
+            .count()
+    })
+}
+
+#[test]
+fn usn_records_outside_range_are_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let j = synthetic_j(dir.path());
+    assert_eq!(usn_rows(&j, &[]), 4);
+    // Ends one second before the earliest record.
+    assert_eq!(usn_rows(&j, &["--ed", "2026-04-23T17:15:48.1095084Z"]), 0);
+    assert_eq!(
+        usn_rows(
+            &j,
+            &[
+                "--sd",
+                "2026-04-23T17:00:00Z",
+                "--ed",
+                "2026-04-23T18:00:00Z"
+            ]
+        ),
+        4
+    );
+}
+
+#[test]
+fn usn_range_is_inclusive() {
+    let dir = tempfile::tempdir().unwrap();
+    let j = synthetic_j(dir.path());
+    let t = "2026-04-23T17:15:59.1095084Z";
+    assert_eq!(usn_rows(&j, &["--sd", t, "--ed", t]), 2);
+}
+
+fn synthetic_boot(dir: &Path) -> PathBuf {
+    let mut b = vec![0u8; 512];
+    b[3..11].copy_from_slice(b"NTFS    ");
+    b[11..13].copy_from_slice(&512u16.to_le_bytes());
+    b[13] = 8;
+    b[64] = 0xF6;
+    b[68] = 1;
+    b[510] = 0x55;
+    b[511] = 0xAA;
+    let p = dir.join("$Boot");
+    std::fs::write(&p, b).unwrap();
+    p
+}
+
+#[test]
+fn mft_and_boot_are_never_filtered() {
+    let dir = tempfile::tempdir().unwrap();
+    let boot = synthetic_boot(dir.path());
+    let excl = ["--ed", "1990-01-01T00:00:00Z"];
+    let count = |input: &Path, extra: &[&str], name: &str| {
+        let out = run(input, extra);
+        read_produced(&out, name).lines().skip(1).count()
+    };
+    let b = count(&boot, &[], "MFTriage_$Boot_Output.csv");
+    assert_eq!(b, 1);
+    assert_eq!(count(&boot, &excl, "MFTriage_$Boot_Output.csv"), b);
+
+    // $MFT: gated on the captures like the header test above.
+    if let Some(mft) = find_capture_artifact("$MFT") {
+        let all = count(&mft, &[], "MFTriage_$MFT_Output.csv");
+        assert_eq!(count(&mft, &excl, "MFTriage_$MFT_Output.csv"), all);
+    }
+}
+
+#[test]
+fn ed_before_sd_exits_2() {
+    let dir = tempfile::tempdir().unwrap();
+    let j = synthetic_j(dir.path());
+    let out = tempfile::tempdir().unwrap();
+    let result = Command::cargo_bin("MFTriage")
+        .unwrap()
+        .arg("-f")
+        .arg(&j)
+        .arg("--csv")
+        .arg(out.path())
+        .args([
+            "--sd",
+            "2026-04-24T00:00:00Z",
+            "--ed",
+            "2026-04-23T00:00:00Z",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        err.contains("--ed") && err.contains("--sd"),
+        "stderr: {err}"
+    );
+}
