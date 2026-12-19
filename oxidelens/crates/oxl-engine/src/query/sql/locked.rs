@@ -298,7 +298,9 @@ fn probe_lockdown(conn: &Connection, existing: &str, data: &CaseData) -> Result<
 /// it could write the file anyway (as root can), and on Unix its folder
 /// must refuse a new file, since a writable folder lets DuckDB delete a
 /// read-only file (`COPY … (PER_THREAD_OUTPUT, OVERWRITE)` removes the
-/// file it is given).
+/// file it is given). A COPY that succeeds is `Internal`; a file or
+/// folder that is not sealed is `Refused`, naming the remedy, since the
+/// case's state and not the lockdown is at fault.
 fn probe_data_folder(conn: &Connection, data: &CaseData) -> Result<()> {
     let not_locked = |what: String| {
         EngineError::Internal(format!("the query connection is not locked down ({what})"))
@@ -328,9 +330,20 @@ fn probe_data_folder(conn: &Connection, data: &CaseData) -> Result<()> {
             return Err(not_locked(format!("{copy} succeeded")));
         }
     }
+    // An unsealed file is not the engine's fault but the case's state: a
+    // copy or restore that dropped the read-only mark, a filesystem that
+    // refused it at load, or a process (root) that writes past it. It is
+    // still refused, by a message that says why and what to do.
+    let unsealed = |what: String| {
+        EngineError::Refused(format!(
+            "the case's Parquet files are not read-only ({what}), so the SQL tab cannot \
+             keep them from being written; open the case once read-write to re-seal them \
+             (a process running as root writes past the seal and cannot be protected)"
+        ))
+    };
     for file in &data.files {
         if std::fs::OpenOptions::new().write(true).open(file).is_ok() {
-            return Err(not_locked(format!("{file} opens for writing")));
+            return Err(unsealed(format!("{file} opens for writing")));
         }
         #[cfg(unix)]
         if let Some(parent) = Path::new(file).parent() {
@@ -342,7 +355,7 @@ fn probe_data_folder(conn: &Connection, data: &CaseData) -> Result<()> {
                 .is_ok()
             {
                 let _ = std::fs::remove_file(&target);
-                return Err(not_locked(format!("{} takes new files", parent.display())));
+                return Err(unsealed(format!("{} takes new files", parent.display())));
             }
         }
     }
@@ -500,8 +513,14 @@ mod tests {
         ));
         let exe = std::env::current_exe().unwrap();
         let e = probe_lockdown(&conn, exe.to_str().unwrap(), &data).unwrap_err();
-        assert_eq!(e.code(), "internal", "{e}");
-        assert!(e.to_string().contains("0.parquet"), "{e}");
+        // The case's state, not an engine fault: refused, saying why and
+        // what re-seals it.
+        assert_eq!(e.code(), "refused", "{e}");
+        let text = e.to_string();
+        assert!(text.contains("0.parquet"), "{e}");
+        assert!(text.contains("not read-only"), "{e}");
+        assert!(text.contains("open the case once read-write"), "{e}");
+        assert!(text.contains("root"), "{e}");
     }
 
     /// Sealed and allowed one by one, the source's files read, and nothing

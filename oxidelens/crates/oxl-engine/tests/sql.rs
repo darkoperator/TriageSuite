@@ -715,3 +715,36 @@ fn sql_tab_refuses_writing_into_data_folder() {
         assert!(std::fs::OpenOptions::new().write(true).open(&file).is_err());
     }
 }
+
+/// A case whose Parquet files lost their read-only mark (restored or
+/// copied by a tool that drops it) is refused by the SQL tab with a
+/// message naming the cause and the remedy, not as an engine fault; a
+/// read-write open re-seals the files and the SQL tab reads again.
+#[test]
+fn sql_tab_refuses_unsealed_files_and_says_how_to_reseal() {
+    let (_d, path) = closed();
+    let folder = data_dir_of(&path).join("src_1");
+    for file in std::fs::read_dir(&folder).unwrap() {
+        let file = file.unwrap().path();
+        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+        // Clears the read-only mark, as a restore that drops it would; the
+        // lint's concern (world-writable on Unix) is moot in a temp folder.
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&file, permissions).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let e = query_sql(&path, "SELECT count(*) FROM evtxtriage_events", 10, 0).unwrap_err();
+    assert_eq!(e.code(), "refused", "{e}");
+    let text = e.to_string();
+    assert!(text.contains("not read-only"), "{e}");
+    assert!(text.contains("open the case once read-write"), "{e}");
+
+    drop(Case::open(&path).unwrap());
+    let r = query_sql(&path, "SELECT count(*) FROM evtxtriage_events", 10, 0).unwrap();
+    assert_eq!(r.rows, vec![vec![s("11")]]);
+}
