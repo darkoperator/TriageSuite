@@ -16,6 +16,17 @@ use triage_core::timestamp::TimeRange;
 /// not trusted, YYMM decides), 4 digits a whole month. Two-digit years are
 /// 20YY. Matching is case-insensitive and ignores directory components.
 pub fn access_log_coverage(file_name: &str) -> Option<(NaiveDate, NaiveDate)> {
+    coverage_and_margin(file_name).map(|(first, last, _)| (first, last))
+}
+
+/// Coverage plus the number of days the name is widened by on each side.
+///
+/// A 6-digit name is either a daily file (`u_exYYMMDD`) or a weekly rollover
+/// (`u_exYYMMww`, `ww` = week of the month); the two cannot be told apart.
+/// A weekly file can hold rows from days outside its month (week 5 reaches
+/// into the next month, week 1 back into the previous), so 6-digit names are
+/// widened by a week. Hourly and monthly names keep a one-day margin.
+fn coverage_and_margin(file_name: &str) -> Option<(NaiveDate, NaiveDate, i64)> {
     let base = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
     let lower = base.to_ascii_lowercase();
     let stem = lower.strip_suffix(".log")?;
@@ -27,13 +38,14 @@ pub fn access_log_coverage(file_name: &str) -> Option<(NaiveDate, NaiveDate)> {
     }
     let num = |range: std::ops::Range<usize>| -> Option<u32> { digits.get(range)?.parse().ok() };
     match digits.len() {
-        4 | 6 => month_span(num(0..2)?, num(2..4)?),
+        4 => month_span(num(0..2)?, num(2..4)?).map(|(a, b)| (a, b, 1)),
+        6 => month_span(num(0..2)?, num(2..4)?).map(|(a, b)| (a, b, 7)),
         8 => {
             if num(6..8)? > 23 {
                 return None;
             }
             let day = NaiveDate::from_ymd_opt(2000 + num(0..2)? as i32, num(2..4)?, num(4..6)?)?;
-            Some((day, day))
+            Some((day, day, 1))
         }
         _ => None,
     }
@@ -49,18 +61,22 @@ fn month_span(yy: u32, month: u32) -> Option<(NaiveDate, NaiveDate)> {
     Some((first, next.pred_opt()?))
 }
 
-/// True only when the name's coverage is known and, widened by one day each
-/// side, cannot overlap `range`.
+/// True only when the name's coverage is known and, widened by its margin
+/// (one day; a week for 6-digit names, see `coverage_and_margin`), cannot
+/// overlap `range`.
 pub fn name_outside_range(file_name: &str, range: &TimeRange) -> bool {
-    let Some((first, last)) = access_log_coverage(file_name) else {
+    let Some((first, last, margin)) = coverage_and_margin(file_name) else {
         return false;
     };
-    let (Some(from_day), Some(to_day)) = (first.pred_opt(), last.succ_opt()) else {
+    let (Some(from_day), Some(to_day)) = (
+        first.checked_sub_signed(Duration::days(margin)),
+        last.checked_add_signed(Duration::days(margin)),
+    ) else {
         return false;
     };
     let from: DateTime<Utc> = from_day.and_time(NaiveTime::MIN).and_utc();
-    let to: DateTime<Utc> = to_day.and_time(NaiveTime::MIN).and_utc() + Duration::days(1)
-        - Duration::milliseconds(1);
+    let to: DateTime<Utc> =
+        to_day.and_time(NaiveTime::MIN).and_utc() + Duration::days(1) - Duration::milliseconds(1);
     !range.overlaps(from, to)
 }
 
@@ -133,10 +149,30 @@ mod tests {
             start: Some(at(s)),
             end: None,
         };
-        assert!(!name_outside_range("u_ex261202.log", &from("2027-01-01T00:00:00Z")));
-        assert!(name_outside_range("u_ex261202.log", &from("2027-01-02T00:00:00Z")));
-        assert!(!name_outside_range("u_ex26120214.log", &from("2026-12-03T12:00:00Z")));
-        assert!(name_outside_range("u_ex26120214.log", &from("2026-12-04T00:00:01Z")));
+        assert!(!name_outside_range(
+            "u_ex261202.log",
+            &from("2027-01-07T23:59:59Z")
+        ));
+        assert!(name_outside_range(
+            "u_ex261202.log",
+            &from("2027-01-08T00:00:00Z")
+        ));
+        assert!(!name_outside_range(
+            "u_ex2612.log",
+            &from("2027-01-01T00:00:00Z")
+        ));
+        assert!(name_outside_range(
+            "u_ex2612.log",
+            &from("2027-01-02T00:00:00Z")
+        ));
+        assert!(!name_outside_range(
+            "u_ex26120214.log",
+            &from("2026-12-03T12:00:00Z")
+        ));
+        assert!(name_outside_range(
+            "u_ex26120214.log",
+            &from("2026-12-04T00:00:01Z")
+        ));
     }
 
     #[test]
@@ -145,8 +181,32 @@ mod tests {
             start: None,
             end: Some(at(s)),
         };
-        assert!(name_outside_range("u_ex261202.log", &to("2026-11-29T23:59:59Z")));
-        assert!(!name_outside_range("u_ex261202.log", &to("2026-11-30T00:00:00Z")));
+        assert!(name_outside_range(
+            "u_ex261202.log",
+            &to("2026-11-23T23:59:59Z")
+        ));
+        assert!(!name_outside_range(
+            "u_ex261202.log",
+            &to("2026-11-24T00:00:00Z")
+        ));
+    }
+
+    #[test]
+    fn weekly_week5_file_is_not_skipped_for_early_next_month() {
+        let r = TimeRange {
+            start: Some(at("2027-01-02T00:00:00Z")),
+            end: Some(at("2027-01-03T00:00:00Z")),
+        };
+        assert!(!name_outside_range("u_ex261205.log", &r));
+    }
+
+    #[test]
+    fn year_end_name_vs_january_range() {
+        let r = TimeRange {
+            start: Some(at("2027-01-05T00:00:00Z")),
+            end: None,
+        };
+        assert!(!name_outside_range("u_ex261231.log", &r));
     }
 
     #[test]
