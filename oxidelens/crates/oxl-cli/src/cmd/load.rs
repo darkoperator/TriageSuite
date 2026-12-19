@@ -94,5 +94,8 @@ pub fn remove(ctx: &Ctx, id: i64, confirm_orphans: bool) -> Result<Reply> {
         "orphaned_tags": report.orphaned_tags,
         "orphaned_notes": report.orphaned_notes,
         "orphaned_evidence": report.orphaned_evidence,
+        // What went wrong after the removal committed (its files left in
+        // the case data folder); empty when nothing did.
+        "warnings": report.warnings,
     })))
 }

@@ -330,6 +330,9 @@ fn an_agent_cannot_remove_a_source() {
     let (code, v) = ox(&["--case", p, "source", "remove", "1"]);
     assert_eq!(code, 0);
     assert!(v["data"]["orphaned_marks"].is_u64());
+    // What went wrong after the removal committed: nothing here, but the
+    // key is always there.
+    assert_eq!(v["data"]["warnings"], serde_json::json!([]));
 }
 
 #[test]
