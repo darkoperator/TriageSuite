@@ -197,6 +197,37 @@ fn hosts_of_a_common_relation_count_as_seen_only_where_seen() {
     assert!(r.hosts_not_seen.is_empty(), "{:?}", r.hosts_not_seen);
 }
 
+/// Spec: a common relation's hosts outside its capped rows "are not listed
+/// as not seen, since that relation was not fully looked at", even when
+/// another relation, searched in full, also has them and no hit there.
+#[test]
+fn a_host_of_a_common_relation_is_never_listed_as_not_seen() {
+    let (d, mut case) = loaded();
+    // WS02 also in a relation searched in full, with no `alpha`; in
+    // `common_many` it has no matching row, so none of the capped rows.
+    let root = oxl_fixtures::probe_cells_run(
+        d.path(),
+        "20260122000000-wwww",
+        "WS02",
+        "A,B",
+        &[],
+        &["beta,one"],
+    );
+    load_run(&mut case, &root, &analyst()).unwrap();
+    // Broken down, WS02 is looked at in full and has nothing.
+    let full = find(&case, &request(), ZONE, &mut |_| true).unwrap();
+    assert_eq!(full.hosts_not_seen, s(&["WS02"]));
+    let r = capped(&case, &request(), 10);
+    assert_eq!(
+        r.common
+            .iter()
+            .map(|c| c.relation.as_str())
+            .collect::<Vec<_>>(),
+        vec![MANY]
+    );
+    assert!(r.hosts_not_seen.is_empty(), "{:?}", r.hosts_not_seen);
+}
+
 #[test]
 fn progress_carries_the_note() {
     let (_d, case) = loaded();

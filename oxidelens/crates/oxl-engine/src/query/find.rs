@@ -158,8 +158,8 @@ pub struct FindResult {
     /// Hosts of the searched relations (narrowed to the request's hosts)
     /// that no hit came from, sorted. A host only a relation left out of
     /// the search has (by time span or host, or not reached before a
-    /// cancel) is not listed: it was never looked at. Neither is a host
-    /// only a common relation has that none of its rows read was on: that
+    /// cancel) is not listed: it was never looked at. Neither is any host
+    /// of a common relation, whatever other relations have it: that
     /// relation was not looked at in full.
     pub hosts_not_seen: Vec<String>,
     /// How many relations the find set out to search, known before the
@@ -336,7 +336,9 @@ fn find_pruned(
 /// it left out, by time span or host, never reached after a cancel, or
 /// only sampled to its note, adds none), narrowed to `wanted` when that is
 /// not empty, less the hosts in `seen` (a hit, or a common relation's row,
-/// came from them). Sorted.
+/// came from them) and less every host of a common relation: its rows past
+/// the cap were never read, so any of its hosts may hold the value there
+/// (spec: its other hosts are not listed as not seen). Sorted.
 fn hosts_not_seen(
     targets: &[Target],
     searched: &[String],
@@ -350,10 +352,15 @@ fn hosts_not_seen(
         .filter(|t| !common.contains(&t.scope.relation.name.as_str()))
         .flat_map(|t| t.scope.relation.hosts.iter().map(String::as_str))
         .collect();
+    let sampled: BTreeSet<&str> = targets
+        .iter()
+        .filter(|t| common.contains(&t.scope.relation.name.as_str()))
+        .flat_map(|t| t.scope.relation.hosts.iter().map(String::as_str))
+        .collect();
     looked_at
         .into_iter()
         .filter(|h| wanted.is_empty() || wanted.iter().any(|w| w == h))
-        .filter(|h| !seen.contains(h))
+        .filter(|h| !seen.contains(h) && !sampled.contains(h))
         .map(str::to_string)
         .collect()
 }

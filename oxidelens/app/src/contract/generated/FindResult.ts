@@ -24,8 +24,8 @@ no_hit: Array<string>,
  * Hosts of the searched relations (narrowed to the request's hosts)
  * that no hit came from, sorted. A host only a relation left out of
  * the search has (by time span or host, or not reached before a
- * cancel) is not listed: it was never looked at. Neither is a host
- * only a common relation has that none of its rows read was on: that
+ * cancel) is not listed: it was never looked at. Neither is any host
+ * of a common relation, whatever other relations have it: that
  * relation was not looked at in full.
  */
 hosts_not_seen: Array<string>, 
