@@ -185,7 +185,7 @@ fn recorded_form(data_dir: &Path) -> Result<String> {
 
 /// `path` as a view names it: forward slashes, which DuckDB reads on every
 /// platform.
-pub(super) fn view_path(path: &Path) -> String {
+pub(crate) fn view_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
@@ -424,7 +424,7 @@ pub(crate) fn source_file_paths(conn: &Connection, data_dir: &Path) -> Result<Ve
 }
 
 /// The data folder `ox.meta` records as the one the views read.
-fn recorded_data_dir(conn: &Connection) -> Result<std::path::PathBuf> {
+pub(crate) fn recorded_data_dir(conn: &Connection) -> Result<std::path::PathBuf> {
     let recorded: Option<String> = conn
         .prepare("SELECT value FROM ox.meta WHERE key = ?")?
         .query_map(params![DATA_DIR_KEY], |r| r.get(0))?

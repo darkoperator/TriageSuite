@@ -80,7 +80,10 @@ pub use query::{
     SQL_MEMORY_LIMIT, SQL_TEXT_MAX, SQL_TIME_LIMIT, SQL_TIME_LIMIT_MAX,
 };
 #[cfg(feature = "test-support")]
-pub use query::{describe_case_bounded, find_row_ids_tested, stack_open_chips_tested};
+pub use query::{
+    describe_case_bounded, find_accepted_chars, find_row_ids_tested, find_searched, find_unpruned,
+    stack_open_chips_tested,
+};
 pub use record::{
     account_record, accounts, accounts_matching, accounts_ordered, attach_rows, candidates,
     delete_entry, delete_record, detach_row, edit_entry, entries, entry, entry_candidates,

@@ -20,6 +20,7 @@ mod find;
 mod group;
 mod histogram;
 mod page;
+mod prune;
 mod sql;
 mod stack;
 
@@ -29,11 +30,11 @@ pub use around::{
     RowAnchor,
 };
 pub(crate) use fan::in_order;
-#[cfg(feature = "test-support")]
-pub use find::find_row_ids_tested;
 pub use find::{
     find, find_row_ids, FindHit, FindMode, FindRequest, FindResult, FindStep, MAX_VALUE,
 };
+#[cfg(feature = "test-support")]
+pub use find::{find_row_ids_tested, find_searched, find_unpruned};
 pub(crate) use group::{
     as_count, group_key_sql, group_spans, primary_time_semantics, typed_primary_time,
 };
@@ -45,6 +46,8 @@ pub(crate) use page::{
     mark_sql, read_mark, MARK_AGENT_MALICIOUS, MARK_MALICIOUS, MARK_MALICIOUS_FLAGGED,
     MARK_SUSPICIOUS,
 };
+#[cfg(feature = "test-support")]
+pub use prune::find_accepted_chars;
 #[cfg(feature = "test-support")]
 pub use sql::describe_case_bounded;
 pub use sql::{

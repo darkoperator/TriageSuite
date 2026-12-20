@@ -24,6 +24,7 @@
 
 use super::fan::in_order;
 use super::group::{as_count, first_last_sql, primary_time_semantics, typed_primary_time};
+use super::prune::Pruner;
 use super::sql::{interruptible, is_interrupt};
 use super::{resolve_hosts, scope_of, subjects, GridQuery, Scope, Subject, ROW_ALIAS};
 use crate::case::Case;
@@ -151,10 +152,57 @@ pub fn find(
     zone: &str,
     progress: &mut dyn FnMut(&FindStep<'_>) -> bool,
 ) -> Result<FindResult> {
+    find_pruned(case, req, zone, progress, Prune::Yes)
+}
+
+/// `find` with every data column searched, none left out as unable to
+/// match (`Pruner::searchable`): what pruning must agree with. Built only
+/// with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn find_unpruned(
+    case: &Case,
+    req: &FindRequest,
+    zone: &str,
+    progress: &mut dyn FnMut(&FindStep<'_>) -> bool,
+) -> Result<FindResult> {
+    find_pruned(case, req, zone, progress, Prune::No)
+}
+
+/// The relations `req` searches, each with the columns it searches in it,
+/// in order. Built only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn find_searched(case: &Case, req: &FindRequest) -> Result<Vec<(String, Vec<String>)>> {
+    let req = &resolved(case, req)?;
+    let subjects = subjects(case)?;
+    Ok(targets_pruned(case, req, &subjects, Prune::Yes)?
+        .into_iter()
+        .map(|t| {
+            let columns = t.searched.into_iter().map(|c| c.name).collect();
+            (t.scope.relation.name, columns)
+        })
+        .collect())
+}
+
+/// Whether a find leaves out the columns that cannot match.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Prune {
+    Yes,
+    // Only `find_unpruned` asks for every column.
+    #[cfg_attr(not(feature = "test-support"), allow(dead_code))]
+    No,
+}
+
+fn find_pruned(
+    case: &Case,
+    req: &FindRequest,
+    zone: &str,
+    progress: &mut dyn FnMut(&FindStep<'_>) -> bool,
+    prune: Prune,
+) -> Result<FindResult> {
     super::check_zone(zone)?;
     let req = &resolved(case, req)?;
     let subjects = subjects(case)?;
-    let targets = targets(case, req, &subjects)?;
+    let targets = targets_pruned(case, req, &subjects, prune)?;
     // At most one per relation of the case, far below u32::MAX.
     let total = u32::try_from(targets.len()).unwrap_or(u32::MAX);
     let mut out = FindResult {
@@ -231,9 +279,19 @@ pub(super) struct Target {
     pub searched: Vec<ColumnInfo>,
 }
 
-/// The relations `req` searches, from `subjects`, in order. Checks the
-/// request first, so an invalid one fails before any search runs.
+/// The relations `req` searches, from `subjects`, in order, each with the
+/// data columns that could hold the value (`Pruner::searchable`). Checks
+/// the request first, so an invalid one fails before any search runs.
 pub(super) fn targets(case: &Case, req: &FindRequest, subjects: &[Subject]) -> Result<Vec<Target>> {
+    targets_pruned(case, req, subjects, Prune::Yes)
+}
+
+fn targets_pruned(
+    case: &Case,
+    req: &FindRequest,
+    subjects: &[Subject],
+    prune: Prune,
+) -> Result<Vec<Target>> {
     if req.value.is_empty() {
         return Err(EngineError::Invalid("find needs a value".into()));
     }
@@ -242,13 +300,20 @@ pub(super) fn targets(case: &Case, req: &FindRequest, subjects: &[Subject]) -> R
             "a find value is at most {MAX_VALUE} characters"
         )));
     }
-    if req.mode == FindMode::Subnet24 {
-        subnet_prefix(&req.value)?;
-    }
+    // What every match holds literally: the value, or a /24's prefix and
+    // the dot after it.
+    let needle = match req.mode {
+        FindMode::Subnet24 => format!("{}.", subnet_prefix(&req.value)?),
+        FindMode::Exact | FindMode::Contains => req.value.clone(),
+    };
     let from = req.from.as_deref().map(utc_bound).transpose()?;
     let to = req.to.as_deref().map(utc_bound).transpose()?;
     let timed = from.is_some() || to.is_some();
 
+    let pruner = match prune {
+        Prune::Yes => Some(Pruner::read(case.conn())?),
+        Prune::No => None,
+    };
     let mut out = Vec::new();
     for subject in subjects {
         if !req.hosts.is_empty() && subject.relation.host_column.is_none() {
@@ -276,12 +341,16 @@ pub(super) fn targets(case: &Case, req: &FindRequest, subjects: &[Subject]) -> R
                 }
             }
         }
-        let searched = scope
+        let data: Vec<ColumnInfo> = scope
             .columns
             .iter()
             .filter(|c| c.role == ColumnRole::Data)
             .cloned()
             .collect();
+        let searched = match &pruner {
+            Some(p) => p.searchable(case.conn(), &scope.relation.name, data, &needle, req.mode)?,
+            None => data,
+        };
         out.push(Target { scope, searched });
     }
     Ok(out)

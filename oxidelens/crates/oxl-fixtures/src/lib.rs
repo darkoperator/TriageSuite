@@ -1758,6 +1758,40 @@ pub fn second_dataset_with_column(dir: &Path, column: &str) -> PathBuf {
     )
 }
 
+/// A run of one host whose one dataset, `probe_cells` (tool `ProbeTool`),
+/// has the columns of `header` (comma-separated), typed as `typed` says,
+/// and `rows` written as given (a blank field is a NULL cell). Built for
+/// tests that need a typed or all-NULL column with chosen text. The run id
+/// is `run_id` (`yyyyMMddHHmmss-xxxx`), its root `run-<run_id>`.
+pub fn probe_cells_run(
+    dir: &Path,
+    run_id: &str,
+    host: &str,
+    header: &str,
+    typed: &[(&str, SqlType, Option<TimeSemantics>)],
+    rows: &[&str],
+) -> PathBuf {
+    let path = format!("Processed-{host}-{}/Probe/cells.csv", &run_id[..14]);
+    write_run(
+        &dir.join(format!("run-{run_id}")),
+        run_id,
+        vec![DatasetSpec {
+            tool: "ProbeTool",
+            dataset_id: "cells",
+            view: "probe_cells",
+            source: "internal",
+            evidence_path_column: None,
+            typed,
+            files: vec![FileSpec {
+                host,
+                path: &path,
+                header,
+                rows,
+            }],
+        }],
+    )
+}
+
 /// The header of [`attention_run`]'s event files: the columns of
 /// [`EVTX_REAL_HEADER`] the Needs-attention checks and the notebook's
 /// starter queries read, in its order.
