@@ -15,10 +15,11 @@ const item = (id: number): MergedView => ({
   display_time: null,
 });
 /** The merged list holds `n` rows, ids 1..n. */
-const listing = (n: number, truncated = false) => overrideCommand("merged_page", () => ({ items: Array.from({ length: n }, (_, i) => item(i + 1)), truncated }));
+const listing = (n: number, truncated = false, leftOut: string[] = []) =>
+  overrideCommand("merged_page", () => ({ items: Array.from({ length: n }, (_, i) => item(i + 1)), truncated, left_out: leftOut }));
 
-async function mount(n: number, truncated = false) {
-  listing(n, truncated);
+async function mount(n: number, truncated = false, leftOut: string[] = []) {
+  listing(n, truncated, leftOut);
   await caseOpen("/cases/x.duckdb");
   const summary = await caseSummary("t");
   const settings = (await settingsGet()).settings;
@@ -161,6 +162,20 @@ describe("merged tab selection", () => {
     }
     expect(markCalls().at(-1)).toEqual({ rows: [1, 3], kind: "malicious" });
     expect(checkedIds()).toEqual([1, 3]);
+  });
+
+  it("the all hits tab lists left out relations", async () => {
+    await mount(1, false, ["evtxtriage_events", "mock_events"]);
+    const list = await screen.findByRole("list", { name: "Left out of all hits" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "`evtxtriage_events` not included: found in more than 1,000,000 rows. Break it down to include it.",
+      "`mock_events` not included: found in more than 1,000,000 rows. Break it down to include it.",
+    ]);
+  });
+
+  it("a merged tab that left nothing out lists nothing", async () => {
+    await mount(2);
+    expect(screen.queryByRole("list", { name: "Left out of all hits" })).toBeNull();
   });
 
   it("merged_has_no_context_menu", async () => {

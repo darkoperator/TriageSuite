@@ -40,6 +40,7 @@ pub fn find_run(
                     query_id: at.query_id.to_string(),
                     relation: step.relation.to_string(),
                     hits: step.hits.to_vec(),
+                    common: step.common.cloned(),
                     searched: step.searched,
                     total: step.total,
                 },

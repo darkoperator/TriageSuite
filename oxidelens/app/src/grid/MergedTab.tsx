@@ -13,6 +13,9 @@
 // The row keys (S, U, M, T, N, A: `useRowActions`) act on the checked rows that are still
 // listed, by their row ids, so a re-read after a write keeps what is checked. M shows its entry in the right pane.
 //
+// A find's list leaves out the datasets found in too many rows (`left_out`, the same on every page): each is named over
+// the table, in the engine's words.
+//
 // One read per page, on slot `tab:<id>:merged:<offset>`; a read belongs to a key (zone and case generation) and is drawn
 // only while that key is current. A new key reads again as many pages as the list held. Reads pause while the tab is hidden.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
@@ -28,6 +31,7 @@ import SelectionBar, { MIN_ROWS } from "./SelectionBar";
 import { addRange, allStateOf, indices, MAX_ACTION_ROWS, selectAll, selectAllBlock, type Selection } from "./selection";
 import type { Tab } from "../shell/tabs";
 import { displaySafe } from "../text";
+import LeftOut from "../find/LeftOut";
 import "./merged.css";
 
 const PAGE = 200;
@@ -36,6 +40,7 @@ interface Loaded {
   key: string;
   items: MergedView[];
   truncated: boolean;
+  leftOut: string[];
 }
 
 // A row box acts on `click` (it carries the Shift key); React wants an `onChange` on a controlled box.
@@ -63,7 +68,7 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
       inFlight.current.add(id);
       try {
         const page = await mergedPage(source, PAGE, offset, summary.display_zone, `tab:${tab.id}:merged:${offset}`, id);
-        return keyRef.current === forKey ? { key: forKey, items: page.items, truncated: page.truncated } : null;
+        return keyRef.current === forKey ? { key: forKey, items: page.items, truncated: page.truncated, leftOut: page.left_out } : null;
       } catch (e) {
         if (keyRef.current === forKey && !obsolete(e)) reportError(e);
         return null;
@@ -90,7 +95,7 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
       while (live && acc && acc.truncated && acc.items.length < want) {
         const next = await read(key, acc.items.length);
         if (!next) return;
-        acc = { key, items: [...acc.items, ...next.items], truncated: next.truncated };
+        acc = { key, items: [...acc.items, ...next.items], truncated: next.truncated, leftOut: next.leftOut };
       }
       if (live && acc) setLoaded(acc);
     })();
@@ -106,7 +111,7 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
     setMore(true);
     const next = await read(key, current.items.length);
     setMore(false);
-    if (next) setLoaded((l) => (l && l.key === key ? { key, items: [...l.items, ...next.items], truncated: next.truncated } : l));
+    if (next) setLoaded((l) => (l && l.key === key ? { key, items: [...l.items, ...next.items], truncated: next.truncated, leftOut: next.leftOut } : l));
   };
 
   // ---- checked rows and the row keys -------------------------------------------------------------------------------
@@ -210,6 +215,7 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
           <SelectionBar count={selectedCount} onRun={actions.run} onClearSelection={clearChecks} returnFocus={() => table.current?.focus()} />
         </div>
       )}
+      <LeftOut label="Left out of all hits" relations={current?.leftOut ?? []} />
       {/* Focusable (not in the tab order), so focus can come back here from the bar and the row keys still work. */}
       <table ref={table} className="merged-table" tabIndex={-1} onKeyDown={onKeyDown}>
         <thead ref={head}>

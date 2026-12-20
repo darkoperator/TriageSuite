@@ -40,6 +40,11 @@
 .find-glyph { width: 18px; }
 .find-footer { margin: 0; padding: 6px 12px; color: var(--muted); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .find-footer:empty { display: none; }
+/* A dataset found in too many rows: its note, then Open rows and Break down. */
+.find-common { margin: 0; padding: 6px 12px; list-style: none; border-top: 1px solid var(--line); color: var(--text-2); }
+.find-common li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 2px 0; overflow-wrap: anywhere; }
+/* What All hits or Mark all left out, each in the engine's words. */
+.find-left-out { margin: 0; padding: 4px 12px 4px 28px; color: var(--muted); overflow-wrap: anywhere; }
 .find-nohit { margin: 0; padding: 4px 12px 8px 28px; color: var(--muted); font: var(--cell-font); }
 
 .find-actions { display: flex; flex-wrap: wrap; gap: 8px; }

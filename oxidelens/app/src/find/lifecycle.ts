@@ -20,6 +20,12 @@
 //                     one it asked in (ruling R-13c), asks it again.
 //   refused           the engine refused or failed it, in its words. Final.
 //
+// A done run can have a dataset broken down: the value was found in more than 1,000,000 of its rows, so the engine
+// answered a note in its place (`common`), and *Break down* asks the same find (value, mode, hosts, converted bounds) of
+// that dataset alone, broken down whatever its count. Its hits take the note's place in the run, and the run's request
+// names the dataset broken down from then on, so Mark all, All hits and a find asked again include it. A break down
+// belongs to the done run it was asked of: a change of the case or a new find stops it, and its late answer is dropped.
+//
 // The rules the machine keeps, each in one place:
 //
 // - An engine event is taken only for the run in the phase that waits for it: a time bound while converting, progress
@@ -33,6 +39,7 @@
 // - What is drawn is the case's as it is now (`drawnIsCurrent`) only when no change came after it was found. The actions
 //   on a find (Mark all, Open all, Add as IOC, Highlight) act on the case as it is now, so they are off otherwise (final
 //   review I1): a held run, an out-of-date one and a stale stopped one are all lines of the case as it was.
+import type { FindCommon } from "../contract/generated/FindCommon";
 import type { FindHit } from "../contract/generated/FindHit";
 import type { FindMode } from "../contract/generated/FindMode";
 import type { FindProgress } from "../contract/generated/FindProgress";
@@ -46,6 +53,8 @@ export interface Inputs {
   hosts: string[];
   from: string;
   to: string;
+  /** The datasets broken down however many rows the value is in: those the analyst broke down on this find. */
+  breakDown?: string[];
 }
 
 /** One find. `id` is the query id of its `find_run`: its progress events and its answer carry it. */
@@ -57,7 +66,9 @@ export interface Run {
   /** What `find_run` was asked; null until the time bounds are converted. */
   request: FindRequest | null;
   hits: FindHit[];
-  /** The relations searched without a hit, in the order they were. */
+  /** The relations found in too many rows to break down: a note each, in place of their hits. */
+  common: FindCommon[];
+  /** The relations searched without a hit or a note, in the order they were. */
   noHit: string[];
   searched: number;
   /** How many relations the find set out to search; null until the engine says. */
@@ -66,6 +77,10 @@ export interface Run {
   result: FindResult | null;
   /** The engine's refusal or failure, in words. */
   error: string | null;
+  /** The relations being broken down (a done run's only). */
+  breaking: string[];
+  /** Why the last break down was refused, in the engine's words. */
+  breakError: string | null;
 }
 
 export type Life =
@@ -96,12 +111,20 @@ export type LifeEvent =
   /** The shell's summary arrived, with the case's display zone. `id` is a fresh query id, for a run it asks again. */
   | { type: "summary"; zone: string; id: string }
   /** The tab is going away. */
-  | { type: "leave" };
+  | { type: "leave" }
+  /** The analyst breaks down `relation`, a note of the done run; `id` is a fresh query id for it. */
+  | { type: "break-down"; id: string; relation: string }
+  /** The break down of `relation` asked of run `run` answered. */
+  | { type: "broken-down"; run: string; relation: string; result: FindResult }
+  /** It failed: `reason` is null when it was only stopped. */
+  | { type: "break-refused"; run: string; relation: string; reason: string | null };
 
 /** A backend call the runner makes. `run` is the run it belongs to: its ending comes back as an event with that id. */
 export type Command =
   | { do: "convert"; run: string; text: string; zone: string; end: boolean }
   | { do: "find"; run: string; request: FindRequest; zone: string }
+  /** The find of one relation of `run`, broken down, under query id `id`. */
+  | { do: "break-down"; run: string; id: string; relation: string; request: FindRequest; zone: string }
   /** Cancel every call of `run` still in flight. */
   | { do: "stop"; run: string };
 
@@ -139,12 +162,17 @@ export function drawnIsCurrent(life: Life): boolean {
 type InFlight = Extract<Life, { phase: "converting" | "running" }>;
 const inFlight = (life: Life): life is InFlight => life.phase === "converting" || life.phase === "running";
 const same = (life: Life): Step => ({ life, commands: [] });
-/** The cancel of what `life` has in flight (a stopping run's was sent when it was cancelled). */
-const stops = (life: Life): Command[] => (inFlight(life) ? [{ do: "stop", run: life.run.id }] : []);
+/** The cancel of what `life` has in flight (a stopping run's was sent when it was cancelled), break downs included. */
+const stops = (life: Life): Command[] =>
+  inFlight(life) || (life.phase === "done" && life.run.breaking.length > 0) ? [{ do: "stop", run: life.run.id }] : [];
+/** `run` with no break down in flight: what a run that stops being done keeps. */
+const unbroken = (run: Run): Run => (run.breaking.length === 0 ? run : { ...run, breaking: [] });
 
 /** A new run's first call: its first time bound to convert, or the find itself when it has none. */
 function begin(id: string, inputs: Inputs, zone: string, held: Run | null): Step {
-  const run: Run = { id, inputs, zone, request: null, hits: [], noHit: [], searched: 0, total: null, result: null, error: null };
+  const run: Run = {
+    id, inputs, zone, request: null, hits: [], common: [], noHit: [], searched: 0, total: null, result: null, error: null, breaking: [], breakError: null,
+  };
   if (inputs.from !== "") {
     return {
       life: { phase: "converting", run, held, bound: "from", from: null },
@@ -162,7 +190,9 @@ function begin(id: string, inputs: Inputs, zone: string, held: Run | null): Step
 
 /** The bounds are known: the find is sent. */
 function search(run: Run, held: Run | null, from: string | null, to: string | null): Step {
-  const request: FindRequest = { value: run.inputs.value, mode: run.inputs.mode, hosts: run.inputs.hosts, from, to, relations: [], break_down: [] };
+  const request: FindRequest = {
+    value: run.inputs.value, mode: run.inputs.mode, hosts: run.inputs.hosts, from, to, relations: [], break_down: run.inputs.breakDown ?? [],
+  };
   return { life: { phase: "running", run: { ...run, request }, held }, commands: [{ do: "find", run: run.id, request, zone: run.zone }] };
 }
 
@@ -172,14 +202,14 @@ function search(run: Run, held: Run | null, from: string | null, to: string | nu
  */
 function again(life: Extract<Life, { run: Run }>, id: string, zone: string): Step {
   const { run } = life;
-  const held = heldOf(life) ?? (run.hits.length > 0 || run.result !== null ? run : null);
+  const held = heldOf(life) ?? (run.hits.length > 0 || run.common.length > 0 || run.result !== null ? unbroken(run) : null);
   const fresh = begin(id, run.inputs, zone, held);
   return { life: fresh.life, commands: [...stops(life), ...fresh.commands] };
 }
 
 /** The run as the engine's whole answer leaves it. */
 const answered = (run: Run, result: FindResult): Run => ({
-  ...run, hits: result.hits, noHit: result.no_hit, searched: result.searched.length, total: result.total, result,
+  ...run, hits: result.hits, common: result.common, noHit: result.no_hit, searched: result.searched.length, total: result.total, result,
 });
 
 /**
@@ -190,6 +220,35 @@ const answered = (run: Run, result: FindResult): Run => ({
 const stopped = (run: Run, held: Run | null, stale = false): Life => ({
   phase: "stopped", run, held: run.result !== null && !run.result.cancelled ? null : held, stale,
 });
+
+/**
+ * `run` with its note on `relation` replaced by `got`, the answer of that relation broken down: its hits in the order
+ * the relations were searched, the hosts they came from seen, and the relation broken down in the run's request.
+ */
+function brokenDown(run: Run, relation: string, got: FindResult): Run {
+  const result = run.result!;
+  const rank = (r: string) => {
+    const i = result.searched.indexOf(r);
+    return i < 0 ? result.searched.length : i;
+  };
+  const mine = got.hits.filter((h) => h.relation === relation);
+  // Stable: each relation's hits keep the engine's order.
+  const hits = [...result.hits, ...mine].sort((a, b) => rank(a.relation) - rank(b.relation));
+  const seen = new Set(hits.flatMap((h) => (h.host === null ? [] : [h.host])));
+  const hostsNotSeen = [...new Set([...result.hosts_not_seen, ...got.hosts_not_seen])].filter((h) => !seen.has(h)).sort();
+  const common = result.common.filter((c) => c.relation !== relation);
+  const noHit = mine.length === 0 ? [...result.no_hit, relation] : result.no_hit;
+  const breakDown = [...(run.inputs.breakDown ?? []), relation];
+  return {
+    ...run,
+    inputs: { ...run.inputs, breakDown },
+    request: { ...run.request!, break_down: [...run.request!.break_down, relation] },
+    hits, common, noHit,
+    result: { ...result, hits, common, no_hit: noHit, hosts_not_seen: hostsNotSeen },
+    breaking: run.breaking.filter((r) => r !== relation),
+    breakError: null,
+  };
+}
 
 /** What `event` makes of `life`, and the backend calls that follow. An event `life` does not wait for returns it as it is. */
 export function step(life: Life, event: LifeEvent): Step {
@@ -221,7 +280,8 @@ export function step(life: Life, event: LifeEvent): Step {
         case "running":
           return { life: { phase: "awaiting-summary", run: life.run, held: life.held }, commands: stops(life) };
         case "done":
-          return same({ phase: "awaiting-summary", run: life.run, held: null });
+          // A break down in flight is of the case as it was: it is stopped.
+          return { life: { phase: "awaiting-summary", run: unbroken(life.run), held: null }, commands: stops(life) };
         case "stopping":
           // The account still awaited is of the case as it was: it is not taken. What is drawn stays, stopped.
           return same(stopped(life.run, life.held, true));
@@ -261,7 +321,9 @@ export function step(life: Life, event: LifeEvent): Step {
       return same({
         ...life,
         run: {
-          ...run, hits: [...run.hits, ...p.hits], noHit: p.hits.length === 0 ? [...run.noHit, p.relation] : run.noHit,
+          ...run, hits: [...run.hits, ...p.hits], common: p.common === null ? run.common : [...run.common, p.common],
+          // A relation with a note was found, in too many rows: it is not one with no hit.
+          noHit: p.hits.length === 0 && p.common === null ? [...run.noHit, p.relation] : run.noHit,
           searched: p.searched, total: p.total,
         },
       });
@@ -281,5 +343,25 @@ export function step(life: Life, event: LifeEvent): Step {
       // After Cancel, or stopped without words: a stopped find, never an error.
       if (life.phase === "stopping" || event.reason === null) return same(stopped(life.run, life.held));
       return same({ phase: "refused", run: { ...life.run, error: event.reason } });
+
+    case "break-down": {
+      if (life.phase !== "done") return same(life);
+      const { run } = life;
+      if (run.breaking.includes(event.relation) || !run.common.some((c) => c.relation === event.relation)) return same(life);
+      const request: FindRequest = { ...run.request!, relations: [event.relation], break_down: [event.relation] };
+      return {
+        life: { phase: "done", run: { ...run, breaking: [...run.breaking, event.relation], breakError: null } },
+        commands: [{ do: "break-down", run: run.id, id: event.id, relation: event.relation, request, zone: run.zone }],
+      };
+    }
+
+    case "broken-down":
+    case "break-refused": {
+      if (life.phase !== "done" || life.run.id !== event.run || !life.run.breaking.includes(event.relation)) return same(life);
+      const { run } = life;
+      if (event.type === "broken-down" && !event.result.cancelled) return same({ phase: "done", run: brokenDown(run, event.relation, event.result) });
+      const reason = event.type === "break-refused" ? event.reason : null;
+      return same({ phase: "done", run: { ...run, breaking: run.breaking.filter((r) => r !== event.relation), breakError: reason ?? run.breakError } });
+    }
   }
 }

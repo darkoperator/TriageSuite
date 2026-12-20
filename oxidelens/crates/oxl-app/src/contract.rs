@@ -7,7 +7,7 @@
 //! command names (`COMMANDS`, `Command`), each command's arguments and
 //! result (`CommandArgs`, `CommandResult`), and the events (`EVENTS`,
 //! `EventPayload`), and `limits.ts`: the engine's `MAX_LIMIT`,
-//! `MAX_ACTION_ROWS` and `MAX_HIGHLIGHTS`. The files are checked in under
+//! `MAX_ACTION_ROWS`, `MAX_HIGHLIGHTS` and `FIND_BREAKDOWN_CAP`. The files are checked in under
 //! `app/src/contract/generated/`; `tests/contract.rs` fails when they differ
 //! from what the Rust types generate, and checks through Tauri's own IPC
 //! that every command takes exactly the arguments `signatures` gives it.
@@ -719,10 +719,15 @@ fn limits_ts() -> String {
          \n\
          /** The most values one grid highlights (`GridState.highlight`); the engine refuses \
          more (`MAX_HIGHLIGHTS`). */\n\
-         export const MAX_HIGHLIGHTS = {};\n",
+         export const MAX_HIGHLIGHTS = {};\n\
+         \n\
+         /** The most rows a find counts in one relation before it answers a note in place of \
+         its hits (`FIND_BREAKDOWN_CAP`). */\n\
+         export const FIND_BREAKDOWN_CAP = {};\n",
         oxl_engine::MAX_LIMIT,
         oxl_engine::MAX_ACTION_ROWS,
-        oxl_engine::MAX_HIGHLIGHTS
+        oxl_engine::MAX_HIGHLIGHTS,
+        oxl_engine::FIND_BREAKDOWN_CAP
     )
 }
 

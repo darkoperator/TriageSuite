@@ -866,7 +866,8 @@ async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
       if (current !== onCase) fail("no_case", "the case the find ran on is closed");
       searched.push(relation);
       mockEmit("find-progress", {
-        queryId: a.queryId, relation, hits: whole.hits.filter((h) => h.relation === relation), searched: searched.length,
+        queryId: a.queryId, relation, hits: whole.hits.filter((h) => h.relation === relation),
+        common: whole.common.find((c) => c.relation === relation) ?? null, searched: searched.length,
         total: whole.total,
       });
       if (cancelled.has(a.queryId) || slotQuery.get(a.slot) !== a.queryId) {

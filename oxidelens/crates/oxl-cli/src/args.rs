@@ -239,6 +239,14 @@ pub struct FindArgs {
     /// Latest UTC time.
     #[arg(long)]
     pub to: Option<String>,
+    /// Search only this relation; repeat for several. Default: every relation.
+    #[arg(long = "relation")]
+    pub relations: Vec<String>,
+    /// Break this relation down by column and host however many rows the
+    /// value is found in (past 1,000,000 it is otherwise a note); repeat
+    /// for several.
+    #[arg(long = "break-down")]
+    pub break_down: Vec<String>,
     /// Return the matching rows, merged and in time order, not the summary.
     #[arg(long)]
     pub rows: bool,

@@ -1,6 +1,8 @@
 // What the Find tab's links open: the whole find as one merged, time-ordered tab (`MergedSource::Find`), and one result
-// line's rows as a dataset tab. Nothing here decides what matches: the merged tab is the engine's own list of the find,
-// and a line's rows are what its `open` chips select, applied exactly as the engine gave them (ruling R-13b).
+// line's rows (a hit's, or a common note's) as a dataset tab. Nothing here decides what matches: the merged tab is the
+// engine's own list of the find, and a line's rows are what its `open` chips select, applied exactly as the engine gave
+// them (ruling R-13b).
+import type { FindCommon } from "../contract/generated/FindCommon";
 import type { FindHit } from "../contract/generated/FindHit";
 import type { FindRequest } from "../contract/generated/FindRequest";
 import { hash } from "../grid/chips";
@@ -20,7 +22,7 @@ export function allHitsTab(request: FindRequest): Tab {
 }
 
 /** One result line's rows: its dataset with the hit's `open` chips, which select exactly the rows it counts. */
-export function hitRowsTab(hit: FindHit): Tab {
+export function hitRowsTab(hit: FindHit | FindCommon): Tab {
   return {
     id: `find-rows:${hash(stableKey([hit.relation, hit.open]))}`,
     kind: "dataset",

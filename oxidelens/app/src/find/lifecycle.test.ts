@@ -1,6 +1,7 @@
 // The Find lifecycle as data: `step` is pure, so the orders of events a screen test can only sample are swept here.
 // `Find.test.tsx` proves the screen sends these events and draws these states.
 import { describe, expect, it } from "vitest";
+import type { FindCommon } from "../contract/generated/FindCommon";
 import type { FindHit } from "../contract/generated/FindHit";
 import type { FindResult } from "../contract/generated/FindResult";
 import { drawnIsCurrent, drawnOf, IDLE, runOf, step, type Command, type Inputs, type Life, type LifeEvent } from "./lifecycle";
@@ -13,7 +14,7 @@ const hit = (relation: string): FindHit => ({
 const result = (cancelled: boolean): FindResult => ({
   hits: [hit("answered")], common: [], searched: ["answered"], no_hit: [], hosts_not_seen: [], total: 4, cancelled,
 });
-const progress = (id: string): LifeEvent => ({ type: "progress", progress: { queryId: id, relation: "streamed", hits: [hit("streamed")], searched: 1, total: 4 } });
+const progress = (id: string): LifeEvent => ({ type: "progress", progress: { queryId: id, relation: "streamed", hits: [hit("streamed")], common: null, searched: 1, total: 4 } });
 
 /** The state after `events`, and every command they gave. */
 function after(events: LifeEvent[], from: Life = IDLE): { life: Life; commands: Command[] } {
@@ -239,5 +240,70 @@ describe("find lifecycle", () => {
     const sameZone = step(b.life, { type: "summary", zone: "UTC", id: "B3" });
     expect(sameZone.life).toBe(b.life);
     expect(sameZone.commands).toEqual([]);
+  });
+  it("a common relation in progress is not listed as no hit", () => {
+    const note: FindCommon = { relation: "big", rows_at_least: 1_000_000, open: [] };
+    const { life } = after([
+      startA,
+      { type: "progress", progress: { queryId: "A", relation: "big", hits: [], common: note, searched: 1, total: 4 } },
+      { type: "progress", progress: { queryId: "A", relation: "empty", hits: [], common: null, searched: 2, total: 4 } },
+    ]);
+    expect(runOf(life)!.noHit).toEqual(["empty"]);
+    expect(runOf(life)!.common).toEqual([note]);
+  });
+
+  // Break down: one more find of the same request for the note's relation alone, broken down; its hits take the note's
+  // place in the run drawn, and the run's request names it broken down from then on (Mark all and All hits include it).
+  it("break_down_asks_the_same_find_for_one_relation_and_replaces_its_note", () => {
+    const note: FindCommon = { relation: "big", rows_at_least: 1_000_000, open: [] };
+    const withNote: FindResult = { hits: [hit("answered")], common: [note], searched: ["big", "answered"], no_hit: [], hosts_not_seen: ["SRV01"], total: 2, cancelled: false };
+    const done = after([startA, { type: "answer", id: "A", result: withNote }]).life;
+    // Only a done run takes a break down, and only for a relation it has a note on.
+    expect(step(after([startA]).life, { type: "break-down", id: "X", relation: "big" }).commands).toEqual([]);
+    expect(step(done, { type: "break-down", id: "X", relation: "answered" }).commands).toEqual([]);
+    const asked = step(done, { type: "break-down", id: "X", relation: "big" });
+    expect(asked.commands).toEqual([
+      {
+        do: "break-down", run: "A", id: "X", relation: "big", zone: "UTC",
+        request: { value: plain.value, mode: "exact", hosts: [], from: null, to: null, relations: ["big"], break_down: ["big"] },
+      },
+    ]);
+    expect(runOf(asked.life)!.breaking).toEqual(["big"]);
+    // Asked twice, it is asked once.
+    expect(step(asked.life, { type: "break-down", id: "Y", relation: "big" }).commands).toEqual([]);
+    const broken: FindResult = {
+      hits: [{ ...hit("big"), host: "SRV01" }], common: [], searched: ["big"], no_hit: [], hosts_not_seen: [], total: 1, cancelled: false,
+    };
+    const answered = step(asked.life, { type: "broken-down", run: "A", relation: "big", result: broken }).life;
+    expect(answered.phase).toBe("done");
+    const run = runOf(answered)!;
+    expect(run.breaking).toEqual([]);
+    expect(run.common).toEqual([]);
+    expect(run.result!.common).toEqual([]);
+    expect(run.hits.map((h) => h.relation)).toEqual(["big", "answered"]); // in the order the relations were searched
+    expect(run.result!.hits).toEqual(run.hits);
+    expect(run.result!.hosts_not_seen).toEqual([]); // SRV01 is seen now
+    expect(run.request!.break_down).toEqual(["big"]);
+    expect(run.request!.relations).toEqual([]);
+    // Asked again after a change, the find keeps the relation broken down.
+    const again = after([changed, { type: "summary", zone: "UTC", id: "A2" }], answered);
+    expect(again.commands).toEqual([{ do: "find", run: "A2", request: { ...run.request!, break_down: ["big"] }, zone: "UTC" }]);
+  });
+
+  it("a_break_down_is_dropped_when_the_case_changes_or_it_is_refused", () => {
+    const note: FindCommon = { relation: "big", rows_at_least: 1_000_000, open: [] };
+    const withNote: FindResult = { ...result(false), common: [note], searched: ["big", "answered"] };
+    const asked = after([startA, { type: "answer", id: "A", result: withNote }, { type: "break-down", id: "X", relation: "big" }]).life;
+    const broken: FindResult = { ...result(false), hits: [hit("big")], common: [], searched: ["big"] };
+    // A change stops it; its late answer is not taken.
+    const moved = step(asked, changed);
+    expect(moved.commands).toEqual([{ do: "stop", run: "A" }]);
+    expect(runOf(moved.life)!.breaking).toEqual([]);
+    expect(step(moved.life, { type: "broken-down", run: "A", relation: "big", result: broken }).life).toBe(moved.life);
+    // Refused in words: the note stays, with the reason.
+    const refused = step(asked, { type: "break-refused", run: "A", relation: "big", reason: "no" }).life;
+    expect(runOf(refused)!.breaking).toEqual([]);
+    expect(runOf(refused)!.common).toEqual([note]);
+    expect(runOf(refused)!.breakError).toBe("no");
   });
 });
