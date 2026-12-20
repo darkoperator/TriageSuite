@@ -1178,10 +1178,10 @@ describe("the step 4 commands", () => {
     expect(await rejection(mockCall("notebook_remove", { id: 1 }))).toMatchObject({ code: "not_found" });
   });
 
-  it("opens a case of the recorded summary's format, 6, which holds review data", async () => {
-    expect(FIXTURES.case_summary().format).toBe(6);
-    expect((await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" })).format).toBe(6);
-    expect((await mockCall<CaseSummary>("case_summary", q("summary"))).format).toBe(6);
+  it("opens a case of the recorded summary's format, 7, which holds review data", async () => {
+    expect(FIXTURES.case_summary().format).toBe(7);
+    expect((await mockCall<CaseSummary>("case_open", { path: "/cases/acme.case.duckdb" })).format).toBe(7);
+    expect((await mockCall<CaseSummary>("case_summary", q("summary"))).format).toBe(7);
   });
 });
 

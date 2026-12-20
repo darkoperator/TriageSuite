@@ -986,7 +986,8 @@ dialog says *Quitting…* meanwhile.
 
 | Where | What |
 |---|---|
-| **The case file** (travels with the case) | Sources, relations and rows; marks, tags and notes; timeline entries and their evidence (with each row's snapshot), host, account and IOC records and their links; agents' proposals, mark batches and reasons; the history; saved views and filter presets; the display zone (`ox.setting`, default `UTC`); the run sessions each load read |
+| **The case data folder** `<case>.data/` (travels with the case file) | The rows of each run loaded at format 7, as Parquet files: `src_<id>/<n>.parquet` per source; `tmp/` for DuckDB's spill files |
+| **The case file** (travels with the case) | Sources, relations and the rows of loose files and of runs loaded before format 7; marks, tags and notes; timeline entries and their evidence (with each row's snapshot), host, account and IOC records and their links; agents' proposals, mark batches and reasons; the history; saved views and filter presets; the display zone (`ox.setting`, default `UTC`); the run sessions each load read |
 | **The app's memory** (this window session only) | The bridge's activity log, the last 500 requests; the open case's processing queue, discarded when the case closes |
 | **The per-user data directory** (while a case is open) | The bridge's discovery file, `bridge.json` (README, *The agent bridge*) |
 | **The settings file** (per machine): `settings.json` in the app's config directory | Theme (dark or light), the grid's font size (10 to 16 px), the side panes (open or folded), the histogram strip on or off, column layouts per dataset, colour rules per dataset, recent cases (the newest 10), the analyst name, and for processing the TriageSuite binary, the config (TOML), the default profile and each case's output folder |
@@ -1023,11 +1024,79 @@ the app accepted is never one the next start refuses as too large. A file that c
 window hears `settings-damaged`, and every settings reply names the damaged
 file until a save succeeds.
 
-**Opening a case from step 1 to 4, or of format 5** (format 1 to 5) upgrades
-it in place to format 6, `1 → 2 → 3 → 4 → 5 → 6` in one transaction, with a `case_upgrade`
-history row per step; every source, relation, mark, tag, note, saved view and
-record is unchanged, a run whose sessions were lost by an earlier upgrade has
-them read again, and every source's conversion failures are counted. The app
+**The case data folder.** A case file `X.duckdb` has its data folder
+`X.data/` beside it (a file named without `.duckdb` gets `.data` appended to
+its whole name). From format 7 a run's rows are not copied into the case
+file: the load writes each relation of the run as Parquet files under
+`src_<id>/` (zstd, in the run's own row order, one file per host for a
+relation with a host column; host names never appear in file names), and
+`src_<id>.<relation>` is a view over them. Loose files (`load file`) are
+still tables in the case file, and so are the runs of a case upgraded from
+format 6, until they are removed. The case file records each file's path
+relative to the data folder; `ox.source_table.storage` says `parquet` or
+`table` per source and relation, and `ox.source_file` lists the files.
+
+- **A new case never takes over a data folder.** Creating a case (and
+  compacting one to a new file) is refused when the new file's data folder
+  already exists: "<folder> already exists; a new case's data folder never
+  overwrites one". Such a folder belongs to another case whose file was
+  moved or deleted without it; its files are left as they are.
+- **Moving or copying a case.** Move or copy the case file and its data
+  folder together, keeping them side by side under the same name. The views
+  name absolute paths, so the first read-write open after a move re-points
+  them at the folder's new place, in one transaction. Until then a read-only
+  open (every CLI read) and `query` refuse the case: "this case was moved;
+  open it once read-write to re-point its data folder". A read-write open
+  that finds no data folder beside the case refuses it: "this case's data
+  folder is not at <path>; a case is moved or copied together with its data
+  folder, which holds its runs' rows". Moved means another directory, not
+  another spelling of the same one: a case reached through `..`, a symbolic
+  link, another drive-letter case, an 8.3 name or a mapped drive for its UNC
+  path is where its views were made, and its views keep the spelling they
+  were made with.
+- **The run's files are read-only on disk.** Once written, a source's
+  Parquet files are never written again, and the engine marks them
+  read-only (on Unix also their `src_<id>/` folder, since there a file is
+  deleted through its folder). Each read-write open marks them again, so a
+  copy or restore that dropped the mark is sealed the next time the case
+  opens read-write. Removing a source and every engine path that deletes a
+  folder clear the mark first. Deleting a case by hand: Windows asks to
+  confirm the read-only files; on Unix run `chmod -R u+w <case>.data` before
+  `rm -rf`. A filesystem that refuses mode changes (exFAT, some CIFS mounts)
+  still loads: the mark is best effort, and `query` then refuses the case
+  (below).
+- **What a row carries.** A Parquet source's rows carry `_ox_row` (the row
+  id, numbered by the view from the file's first id and the row's place in
+  the file) and `_ox_hash`, and no duplicate number `_ox_occ`: supersede
+  numbers a row's occurrences of its hash only for the rows it matches.
+  The `raw_<relation>` views carry `_ox_row` and `_ox_hash`, not
+  `_ox_occ`. A relation fed by both a table
+  source and a Parquet source shows `_ox_occ` as NULL for the Parquet rows
+  in its main view.
+- **`query` and the data folder.** The locked instance `query` runs on
+  (README, *What `query` refuses*) may read exactly the files of the case's
+  live Parquet sources (`allowed_paths`), and nothing else in the data
+  folder: not `tmp/`, not a removed source's files, nothing outside. DuckDB
+  allows a listed path for writing as much as for reading, so the instance
+  first proves the files are sealed: each must refuse to open for writing
+  and, on Unix, its folder must refuse a new file. If not, `query` is
+  `refused`: "the case's Parquet files are not read-only (…); open the case
+  once read-write to re-seal them". A process running as root on Unix writes
+  past the seal, so it cannot use `query` on a case with Parquet sources. The
+  app's SQL tab runs on the case's own instance (Q1 above) and reaches the
+  files only through the case's views, since its gate refuses file readers.
+- **Removing a source** deletes its `src_<id>/` folder after the removal
+  commits. A folder that cannot be deleted (a file held open by another
+  program) is left, and `source remove` replies with it in `warnings`
+  (empty when nothing went wrong); the next read-write open deletes any
+  `src_<n>/` folder no live source owns.
+
+**Opening a case from step 1 to 4, or of format 5 or 6** (format 1 to 6)
+upgrades it in place to format 7, `1 → 2 → 3 → 4 → 5 → 6 → 7` in one
+transaction, with a `case_upgrade` history row per step; every source,
+relation, mark, tag, note, saved view and record is unchanged (a source
+already in the case keeps its tables), a run whose sessions were lost by an
+earlier upgrade has them read again, and every source's conversion failures are counted. The app
 opens as the analyst, so a case it holds is always current when the bridge
 serves it; an agent's own write to an older case is refused until an analyst
 opens it. A command that opens a case read-only (every CLI read) reads an

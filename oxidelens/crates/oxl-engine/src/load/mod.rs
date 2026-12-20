@@ -5,6 +5,8 @@
 
 mod conversion;
 mod file;
+pub(crate) mod occurrence;
+pub(crate) mod parquet;
 mod run;
 mod sessions;
 pub(crate) mod stage;
@@ -14,7 +16,11 @@ mod xlsx;
 pub use conversion::{conversion_counts, ConversionCount};
 pub(crate) use conversion::{count_every_source, count_tables, keeps_counts};
 pub use file::{load_file, relation_name_for_file, FileOptions, MAX_RELATION_NAME};
+#[cfg(any(test, feature = "test-support"))]
+pub use parquet::refuse_mode_changes_on_this_thread;
 pub(crate) use run::canonical_path;
+#[cfg(any(test, feature = "test-support"))]
+pub use run::load_run_as_tables;
 pub use run::{load_run, load_run_with, refuse_agent_load};
 pub(crate) use sessions::backfill_sessions;
 pub use sessions::{sessions, Session, SessionRelation};
@@ -166,6 +172,11 @@ pub struct RemoveReport {
     /// its evidence. Each keeps its snapshot, and its entry lists it as
     /// "source removed".
     pub orphaned_evidence: u64,
+    /// What went wrong after the removal was committed, which did not undo
+    /// it: the source's files that could not be deleted from the case data
+    /// folder (the next read-write open deletes them). Always empty in a
+    /// `RemovalPreview`.
+    pub warnings: Vec<String>,
 }
 
 /// What removing a live source would touch, read before asking the analyst
@@ -270,6 +281,10 @@ fn source_relations(conn: &Connection, source_id: i64) -> Result<Vec<String>> {
 /// with their counts. Refused for an agent
 /// and for a source already removed; `NotFound` for an unknown id. A
 /// removed run may be loaded again.
+///
+/// Its files in the case data folder (`src_<id>/`) are deleted once the
+/// removal is committed, so a removal that fails keeps them; one that
+/// cannot be deleted is a warning in the report, not an error.
 pub fn remove_source(
     case: &mut Case,
     source_id: i64,
@@ -282,13 +297,33 @@ pub fn remove_source(
         ));
     }
     let counts = keeps_counts(case);
+    let data_dir = case.data_dir();
     let tx = case.conn_mut().transaction()?;
-    let report = remove_in(&tx, source_id, confirm_orphans, actor)?;
+    let mut report = remove_in(&tx, source_id, confirm_orphans, actor)?;
     if counts {
         conversion::forget_source(&tx, source_id)?;
     }
     tx.commit()?;
+    report
+        .warnings
+        .extend(delete_removed_folder(&data_dir, source_id));
     Ok(report)
+}
+
+/// Delete removed source `source_id`'s folder of the case data folder;
+/// the warning to report when it cannot be. Nothing to delete (a table
+/// source, or a folder already gone) is no warning.
+fn delete_removed_folder(data_dir: &std::path::Path, source_id: i64) -> Option<String> {
+    let folder = data_dir.join(source_schema(source_id));
+    parquet::delete_source_files(data_dir, source_id)
+        .err()
+        .map(|e| {
+            format!(
+                "source {source_id}'s files in {} could not be deleted ({e}); they are \
+                 deleted the next time the case is opened read-write",
+                folder.display()
+            )
+        })
 }
 
 fn remove_in(
@@ -389,6 +424,7 @@ fn annotations_on(conn: &Connection, source_id: i64, relations: &[String]) -> Re
             orphaned_tags: 0,
             orphaned_notes: 0,
             orphaned_evidence: 0,
+            warnings: Vec::new(),
         });
     }
     let schema = source_schema(source_id);
@@ -420,6 +456,7 @@ fn annotations_on(conn: &Connection, source_id: i64, relations: &[String]) -> Re
         } else {
             0
         },
+        warnings: Vec::new(),
     })
 }
 
@@ -504,5 +541,32 @@ mod tests {
         conn.execute_batch("SET threads = 6;").unwrap();
         bound.restore(&conn).unwrap();
         assert_eq!(threads(&conn), 6);
+    }
+
+    /// A removed source's folder that cannot be deleted is a warning the
+    /// removal reports, not an error; one already gone is nothing.
+    #[test]
+    fn a_folder_that_cannot_be_deleted_is_a_warning() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(delete_removed_folder(d.path(), 4), None);
+        let folder = d.path().join("src_4");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("0.parquet"), b"x").unwrap();
+        assert_eq!(delete_removed_folder(d.path(), 4), None);
+        assert!(!folder.exists());
+        // A file where the folder should be: removing it as a folder fails.
+        std::fs::write(&folder, b"not a folder").unwrap();
+        let warning = delete_removed_folder(d.path(), 4).unwrap();
+        assert!(
+            warning.starts_with(&format!(
+                "source 4's files in {} could not be deleted (",
+                folder.display()
+            )),
+            "{warning}"
+        );
+        assert!(
+            warning.ends_with("; they are deleted the next time the case is opened read-write"),
+            "{warning}"
+        );
     }
 }

@@ -374,6 +374,7 @@ fn assemble(
             derived_into: item.derived_into.map(|p| relative(out_root, &p)),
             header,
             warnings,
+            run_id: None,
         });
     }
 

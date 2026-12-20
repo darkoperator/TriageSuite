@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Inventory schema version, independent of `run_manifest.json`'s.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Why this inventory looks the way it does.
 ///
@@ -107,6 +107,10 @@ pub struct DatasetFile {
     /// `None` when it could not be read.
     pub header: Option<Vec<String>>,
     pub warnings: Vec<String>,
+    /// The run that wrote this file. Absent in a schema-1 inventory, where
+    /// the inventory's own `run_id` applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
 }
 
 /// A column that survived into the typed view.

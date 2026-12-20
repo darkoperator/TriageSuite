@@ -44,7 +44,7 @@ describe("loaded sources", () => {
   it("lists_each_live_source_and_removes_one_with_no_annotations", async () => {
     const user = await openRecent();
     expect(within(sourcesTable()).getAllByRole("row")).toHaveLength(3);
-    expect((await preview(1)).annotations).toEqual({ orphaned_marks: 0, orphaned_tags: 0, orphaned_notes: 0, orphaned_evidence: 0 });
+    expect((await preview(1)).annotations).toEqual({ orphaned_marks: 0, orphaned_tags: 0, orphaned_notes: 0, orphaned_evidence: 0, warnings: [] });
 
     await user.click(removeButton(FIRST));
     const d = await dialog();
@@ -96,7 +96,7 @@ describe("loaded sources", () => {
       const real = await mockCall<RemovalPreview>("source_removal_preview", args);
       if (!first) return real;
       first = false;
-      return { ...real, annotations: { orphaned_marks: 0, orphaned_tags: 0, orphaned_notes: 0, orphaned_evidence: 0 } };
+      return { ...real, annotations: { orphaned_marks: 0, orphaned_tags: 0, orphaned_notes: 0, orphaned_evidence: 0, warnings: [] } };
     });
     const user = await openRecent();
     await user.click(removeButton(SECOND));
@@ -181,7 +181,7 @@ describe("loaded sources", () => {
 });
 
 describe("what the dialog and the note say", () => {
-  const none = { orphaned_marks: 0, orphaned_tags: 0, orphaned_notes: 0, orphaned_evidence: 0 };
+  const none = { orphaned_marks: 0, orphaned_tags: 0, orphaned_notes: 0, orphaned_evidence: 0, warnings: [] };
   const base: RemovalPreview = { source_id: 3, kind: "file", path: "/x/fw.csv", run_id: null, datasets: ["fw"], in_view: true, annotations: none };
 
   it("names a file or a run and what is on disk", () => {

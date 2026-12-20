@@ -45,7 +45,10 @@ triage-core = { path = "../crates/triage-core" }
 triage-testkit = { path = "../crates/triage-testkit" }
 # Pinned exactly: the case file is a DuckDB database, and a storage-format
 # change between DuckDB releases is a case file the analyst can no longer open.
-duckdb = { version = "=1.10505.0", features = ["bundled", "json"] }
+# `parquet` compiles the Parquet reader and writer in: a case keeps a run's
+# rows as Parquet files in its data folder, and extensions are never loaded
+# on demand (case/mod.rs INSTANCE_SETTINGS).
+duckdb = { version = "=1.10505.0", features = ["bundled", "json", "parquet"] }
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 # preserve_order keeps JSON property order = struct declaration order, the

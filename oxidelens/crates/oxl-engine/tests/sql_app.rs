@@ -952,12 +952,15 @@ fn the_memory_and_spill_limits_are_set_on_every_open() {
     };
     check(&case);
     check(&case.try_clone().unwrap());
-    // The temporary directory is DuckDB's own beside the case, not none.
+    // The temporary directory is the case data folder's `tmp`, not none.
     let temp = case
         .scalar_text("SELECT value FROM duckdb_settings() WHERE name = 'temp_directory'")
         .unwrap()
         .unwrap();
-    assert!(temp.ends_with(".tmp"), "{temp}");
+    assert!(
+        temp.ends_with(".data/tmp") || temp.ends_with(".data\\tmp"),
+        "{temp}"
+    );
     drop(case);
     check(&Case::open(&path).unwrap());
     check(&Case::open_read_only(&path).unwrap());

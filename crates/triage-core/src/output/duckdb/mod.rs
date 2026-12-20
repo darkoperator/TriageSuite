@@ -6,6 +6,7 @@
 //! filesystem and the SQL regenerable after a collection moves.
 
 pub mod build;
+pub mod combine;
 pub mod header;
 pub mod inventory;
 pub mod render;

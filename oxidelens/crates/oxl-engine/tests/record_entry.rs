@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{agent, analyst, loaded, n};
+use common::{agent, analyst, loaded, loaded_as_tables, n};
 use oxl_engine::Outcome;
 use oxl_engine::{
     attach_rows, delete_entry, detach_row, edit_entry, entries, evidence, history, load_file,
@@ -843,7 +843,7 @@ fn evidence_is_read_a_page_at_a_time() {
 
 #[test]
 fn recheck_detects_a_changed_row() {
-    let (_d, mut case) = loaded();
+    let (_d, mut case) = loaded_as_tables();
     let failed = n(&case, FAILED_LOGON_WS01);
     let rclone = n(&case, RCLONE_WS01);
     let id = promote(&mut case, failed, &analyst());
@@ -1046,7 +1046,7 @@ fn entries_filter_by_an_evidence_row() {
 /// and the description says so.
 #[test]
 fn an_undated_entry_quotes_the_written_time_whole() {
-    let (_d, mut case) = loaded();
+    let (_d, mut case) = loaded_as_tables();
     let source = n(&case, "select min(id) from ox.source");
     let rows = n(&case, "select count(*) from evtxtriage_events");
     let mut written = |text: &str| -> String {

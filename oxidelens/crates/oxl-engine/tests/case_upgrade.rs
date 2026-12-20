@@ -153,11 +153,11 @@ fn is_case_id(id: &str) -> bool {
 
 #[test]
 fn the_build_writes_format_6() {
-    assert_eq!(CASE_FORMAT, 6);
+    assert_eq!(CASE_FORMAT, 7);
     let d = tempfile::tempdir().unwrap();
     let case = oxl_fixtures::new_case(d.path());
-    assert_eq!(case.format(), 6);
-    assert_eq!(case.info().unwrap().format, 6);
+    assert_eq!(case.format(), 7);
+    assert_eq!(case.info().unwrap().format, 7);
     assert!(is_case_id(&case.case_id().unwrap()));
 }
 
@@ -174,8 +174,8 @@ fn a_step1_case_upgrades_in_place() {
     );
 
     let case = Case::open(&path).unwrap();
-    assert_eq!(case.format(), 6);
-    assert_eq!(case.info().unwrap().format, 6);
+    assert_eq!(case.format(), 7);
+    assert_eq!(case.info().unwrap().format, 7);
     let id = case.case_id().unwrap();
     assert!(is_case_id(&id), "{id:?}");
     // The run's sessions were read from where the run is, in each host's
@@ -216,6 +216,7 @@ fn a_step1_case_upgrades_in_place() {
     assert_eq!(
         steps,
         [
+            ("case_upgrade", id.as_str(), format(6), format(7)),
             ("case_upgrade", id.as_str(), format(5), format(6)),
             ("case_upgrade", id.as_str(), format(4), format(5)),
             ("case_upgrade", id.as_str(), format(3), format(4)),
@@ -232,9 +233,9 @@ fn a_step1_case_upgrades_in_place() {
     let history_after = raw_text(&path, "SELECT CAST(count(*) AS VARCHAR) FROM ox.history");
     assert_eq!(
         history_after.unwrap().parse::<i64>().unwrap(),
-        history_before.unwrap().parse::<i64>().unwrap() + 5
+        history_before.unwrap().parse::<i64>().unwrap() + 6
     );
-    // Opened again: already format 6, nothing more is done, and the id stays.
+    // Opened again: already format 7, nothing more is done, and the id stays.
     let case = Case::open(&path).unwrap();
     assert_eq!(case.case_id().unwrap(), id);
     assert_eq!(
@@ -242,7 +243,7 @@ fn a_step1_case_upgrades_in_place() {
             .unwrap()
             .items
             .len(),
-        5
+        6
     );
 }
 
@@ -438,7 +439,7 @@ fn format_6_new_and_upgraded_catalogs_match() {
     assert!(v5_catalog.iter().any(|l| l.starts_with("table proposal")));
     assert!(!v5_catalog.iter().any(|l| l.contains("malicious_flagged")));
     for path in [&from_1, &from_2, &from_3, &from_4, &from_5] {
-        assert_eq!(Case::open(path).unwrap().format(), 6);
+        assert_eq!(Case::open(path).unwrap().format(), 7);
     }
     let expected = catalog(&fresh);
     for object in [
@@ -588,7 +589,7 @@ fn upgrade_from_2_restores_lost_sessions() {
     assert!(of_source(&session_rows(&path), first).is_empty());
 
     let case = Case::open(&path).unwrap();
-    assert_eq!(case.format(), 6);
+    assert_eq!(case.format(), 7);
     let names: Vec<(i64, String)> = sessions(&case)
         .unwrap()
         .into_iter()
@@ -724,7 +725,7 @@ fn format_3_upgrades_to_4_with_counts() {
     let path = step3_attention_case(d.path());
     let history_before = raw_text(&path, "SELECT CAST(count(*) AS VARCHAR) FROM ox.history");
     let case = Case::open(&path).unwrap();
-    assert_eq!(case.format(), 6);
+    assert_eq!(case.format(), 7);
     assert_eq!(
         failures(&case),
         [("mftriage_mft".to_string(), "Created0x10".to_string(), 3)]
@@ -736,6 +737,11 @@ fn format_3_upgrades_to_4_with_counts() {
             .map(|u| (u.action.as_str(), u.before.clone(), u.after.clone()))
             .collect::<Vec<_>>(),
         [
+            (
+                "case_upgrade",
+                Some(serde_json::json!({ "format": 6 })),
+                Some(serde_json::json!({ "format": 7 }))
+            ),
             (
                 "case_upgrade",
                 Some(serde_json::json!({ "format": 5 })),
@@ -759,7 +765,7 @@ fn format_3_upgrades_to_4_with_counts() {
             .unwrap()
             .parse::<i64>()
             .unwrap(),
-        history_before.unwrap().parse::<i64>().unwrap() + 3
+        history_before.unwrap().parse::<i64>().unwrap() + 4
     );
 }
 
@@ -817,7 +823,7 @@ fn format_1_upgrades_through_to_4_in_one_transaction() {
     let d2 = tempfile::tempdir().unwrap();
     let v1 = step1_case(d2.path());
     let case = Case::open(&v1).unwrap();
-    assert_eq!(case.format(), 6);
+    assert_eq!(case.format(), 7);
     assert_eq!(
         failures(&case),
         [

@@ -260,7 +260,8 @@ fn everything_that_is_not_one_select_is_refused() {
     );
     // None of it wrote anything.
     let case = Case::open(&path).unwrap();
-    assert_eq!(common::n(&case, "SELECT count(*) FROM ox.meta"), 5);
+    // Five keys a new case has, and the data folder its run's views read.
+    assert_eq!(common::n(&case, "SELECT count(*) FROM ox.meta"), 6);
     assert_eq!(common::n(&case, "SELECT count(*) FROM ox.tag"), 0);
     assert!(!path.with_file_name("x.duckdb").exists());
 }
@@ -477,13 +478,13 @@ fn describe_lists_relations_and_case_tables_with_comments() {
     assert!(d.iter().all(|t| !t.schema.starts_with("src_")));
     assert_eq!(describe(&path, Some("petriage_timeline")).unwrap().len(), 1);
 
-    // Every format-5 case table is there, and the views are views.
+    // Every format-7 case table is there, and the views are views.
     let ox_kinds: Vec<(&str, &str)> = d
         .iter()
         .filter(|t| t.schema == "ox")
         .map(|t| (t.name.as_str(), t.kind.as_str()))
         .collect();
-    assert_eq!(ox_kinds.len(), 30, "{ox_kinds:?}");
+    assert_eq!(ox_kinds.len(), 31, "{ox_kinds:?}");
     assert!(ox_kinds
         .iter()
         .all(|&(name, kind)| kind == if name == "row_state" { "view" } else { "table" }));
@@ -508,7 +509,8 @@ fn describe_lists_relations_and_case_tables_with_comments() {
         .iter()
         .find(|t| t.schema == "ox" && t.name == "meta")
         .unwrap();
-    assert_eq!(meta.rows, Some(5));
+    // Five keys a new case has, and the data folder its run's views read.
+    assert_eq!(meta.rows, Some(6));
 
     assert_eq!(
         describe(&path, Some("no_such_relation"))
@@ -641,4 +643,108 @@ fn ordered_results_stay_ordered_across_pages() {
         assert_eq!(truncated, number != 99, "page {number}");
     }
     assert!(page(100).0.is_empty());
+}
+
+/// The case data folder of the case file at `path` (`X.case.duckdb` has
+/// `X.case.data`), which a load of a run writes its Parquet files into.
+fn data_dir_of(path: &std::path::Path) -> PathBuf {
+    Case::open_read_only(path).unwrap().data_dir()
+}
+
+#[test]
+fn sql_tab_queries_a_parquet_relation() {
+    let (_d, path) = closed();
+    let stored = query_sql(
+        &path,
+        "select storage, count(*) from ox.source_table group by all",
+        10,
+        0,
+    )
+    .unwrap();
+    assert_eq!(
+        stored.rows,
+        vec![vec![s("parquet"), stored.rows[0][1].clone()]]
+    );
+    // Through the relation's view in `main` and the source's own in `src_1`.
+    for sql in [
+        "select count(*) from evtxtriage_events",
+        "select count(*) from src_1.evtxtriage_events",
+    ] {
+        let r = query_sql(&path, sql, 10, 0).unwrap();
+        assert_eq!(r.rows, vec![vec![s("11")]], "{sql}");
+    }
+}
+
+#[test]
+fn sql_tab_still_refuses_read_csv_outside_the_case() {
+    let (d, path) = closed();
+    let outside = d.path().join("x.csv");
+    std::fs::write(&outside, "a\n1\n").unwrap();
+    let sql = format!(
+        "SELECT * FROM read_csv('{}')",
+        outside.to_str().unwrap().replace('\'', "''")
+    );
+    let e = query_sql(&path, &sql, 10, 0).unwrap_err();
+    assert_eq!(e.code(), "invalid", "{e}");
+}
+
+#[test]
+fn sql_tab_refuses_writing_into_data_folder() {
+    let (_d, path) = closed();
+    let data = data_dir_of(&path);
+    assert!(data.join("src_1").is_dir());
+    let target = data.join("x.parquet");
+    let sql = format!(
+        "COPY (SELECT 1 AS x) TO '{}' (FORMAT parquet)",
+        target.to_str().unwrap().replace('\'', "''")
+    );
+    let e = query_sql(&path, &sql, 10, 0).unwrap_err();
+    assert_eq!(e.code(), "invalid", "{e}");
+    assert!(!target.exists());
+    // The locked instance itself refuses it too, whatever the parse gate
+    // admits: its lockdown probes a write into the data folder (the unit
+    // tests of `locked` pin that probe), and the source's files are
+    // read-only to anyone, this process included.
+    for file in std::fs::read_dir(data.join("src_1")).unwrap() {
+        let file = file.unwrap().path();
+        assert!(
+            std::fs::metadata(&file).unwrap().permissions().readonly(),
+            "{} is writable",
+            file.display()
+        );
+        assert!(std::fs::OpenOptions::new().write(true).open(&file).is_err());
+    }
+}
+
+/// A case whose Parquet files lost their read-only mark (restored or
+/// copied by a tool that drops it) is refused by the locked `query` path with a
+/// message naming the cause and the remedy, not as an engine fault; a
+/// read-write open re-seals the files and `query` reads again.
+#[test]
+fn sql_tab_refuses_unsealed_files_and_says_how_to_reseal() {
+    let (_d, path) = closed();
+    let folder = data_dir_of(&path).join("src_1");
+    for file in std::fs::read_dir(&folder).unwrap() {
+        let file = file.unwrap().path();
+        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+        // Clears the read-only mark, as a restore that drops it would; the
+        // lint's concern (world-writable on Unix) is moot in a temp folder.
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&file, permissions).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let e = query_sql(&path, "SELECT count(*) FROM evtxtriage_events", 10, 0).unwrap_err();
+    assert_eq!(e.code(), "refused", "{e}");
+    let text = e.to_string();
+    assert!(text.contains("not read-only"), "{e}");
+    assert!(text.contains("open the case once read-write"), "{e}");
+
+    drop(Case::open(&path).unwrap());
+    let r = query_sql(&path, "SELECT count(*) FROM evtxtriage_events", 10, 0).unwrap();
+    assert_eq!(r.rows, vec![vec![s("11")]]);
 }

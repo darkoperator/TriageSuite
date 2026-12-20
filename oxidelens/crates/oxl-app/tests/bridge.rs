@@ -310,7 +310,7 @@ fn every_ownership_outcome_matches() {
         .to_string();
     // The same case twice: one the app holds, one run direct.
     let direct = d.path().join("direct.duckdb");
-    std::fs::copy(&held, &direct).unwrap();
+    oxl_fixtures::copy_case(&held, &direct);
 
     let (_events, state) = app();
     open(&state, &held);
@@ -954,7 +954,7 @@ fn a_second_instance_leaves_the_bridge_alone() {
     let d = tempfile::tempdir().unwrap();
     let first_case = fixture(&d.path().join("one"));
     let second_case = d.path().join("two.duckdb");
-    std::fs::copy(&first_case, &second_case).unwrap();
+    oxl_fixtures::copy_case(&first_case, &second_case);
     let (_e1, first) = app();
     open(&first, &first_case);
     let owner = read_discovery(bridge_dir()).unwrap().unwrap();

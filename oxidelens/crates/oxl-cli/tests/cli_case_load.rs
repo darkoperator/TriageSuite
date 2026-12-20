@@ -34,7 +34,7 @@ fn case_new_info_and_load_run() {
     let (code, v) = ox(&["--case", p, "case", "info"]);
     assert_eq!(
         (code, v["ok"].as_bool(), v["data"]["format"].as_u64()),
-        (0, Some(true), Some(6))
+        (0, Some(true), Some(7))
     );
     assert_eq!(inner(&v["data"]["untrusted"])["name"], "IR-1");
     let (code, v) = ox(&["--case", p, "load", "run", &run]);
@@ -263,7 +263,7 @@ fn a_newer_case_refuses_older_binaries_politely() {
     assert_eq!(ox(&["case", "new", &p, "--name", "IR-1"]).0, 0);
     {
         let conn = duckdb::Connection::open(&p).unwrap();
-        conn.execute("UPDATE ox.meta SET value = '7' WHERE key = 'format'", [])
+        conn.execute("UPDATE ox.meta SET value = '8' WHERE key = 'format'", [])
             .unwrap();
     }
     for args in [
@@ -330,6 +330,9 @@ fn an_agent_cannot_remove_a_source() {
     let (code, v) = ox(&["--case", p, "source", "remove", "1"]);
     assert_eq!(code, 0);
     assert!(v["data"]["orphaned_marks"].is_u64());
+    // What went wrong after the removal committed: nothing here, but the
+    // key is always there.
+    assert_eq!(v["data"]["warnings"], serde_json::json!([]));
 }
 
 #[test]
@@ -337,7 +340,7 @@ fn capabilities_needs_no_case_and_lists_limits() {
     let (code, v) = ox(&["capabilities"]);
     assert_eq!(code, 0);
     assert_eq!(v["data"]["limits"]["rows_max"], 1000);
-    assert_eq!(v["data"]["case_format"], 6);
+    assert_eq!(v["data"]["case_format"], 7);
     assert!(!v["data"]["commands"].as_array().unwrap().is_empty());
     assert!(v["data"]["untrusted_wrapper"]
         .as_str()
@@ -392,13 +395,14 @@ fn without_json_the_output_is_pretty_printed() {
 }
 
 /// Make the case at `p`, written by this build, what step 4 wrote: the
-/// format-5 tables, sequences and columns dropped and the format set to 4
+/// format-5 and format-7 tables, sequences and columns dropped and the format set to 4
 /// (the engine's catalog test proves the two DDLs make the same format-4
 /// part). The CLI builds no test-only engine constructor.
 fn as_format_4(p: &str) {
     let conn = duckdb::Connection::open(p).unwrap();
     conn.execute_batch(
-        "DROP TABLE ox.proposal; DROP TABLE ox.agent_batch; \
+        "DROP TABLE ox.source_file; ALTER TABLE ox.source_table DROP COLUMN storage; \
+         DROP TABLE ox.proposal; DROP TABLE ox.agent_batch; \
          DROP SEQUENCE ox.proposal_seq; DROP SEQUENCE ox.batch_seq; \
          ALTER TABLE ox.row_mark DROP COLUMN batch_id; \
          ALTER TABLE ox.entry DROP COLUMN agent_reason; \
@@ -513,7 +517,7 @@ fn an_agent_neither_loads_nor_upgrades_an_older_case() {
     let (code, _) = ox(&["--case", p, "mark", "set", "--rows", &row.to_string()]);
     assert_eq!(code, 0);
     let after = snapshot(p);
-    assert_eq!((after.0.as_str(), after.1), ("6", before.1 + 3));
+    assert_eq!((after.0.as_str(), after.1), ("7", before.1 + 4));
     let (code, v) = agent(&["mark", "clear", "--rows", &row.to_string()]);
     assert_eq!(code, 0, "{v}");
 }

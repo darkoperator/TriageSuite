@@ -166,8 +166,7 @@
         "EventId__text",
         "TimeCreated__text",
         "_ox_row",
-        "_ox_hash",
-        "_ox_occ"
+        "_ox_hash"
       ],
       "types": [
         "VARCHAR",
@@ -186,8 +185,7 @@
         "VARCHAR",
         "VARCHAR",
         "BIGINT",
-        "VARCHAR",
-        "BIGINT"
+        "VARCHAR"
       ],
       "time_semantics": [
         null,
@@ -195,7 +193,6 @@
         null,
         null,
         "unknown",
-        null,
         null,
         null,
         null,

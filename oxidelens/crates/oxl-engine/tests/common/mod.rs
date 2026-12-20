@@ -26,6 +26,17 @@ pub fn loaded() -> (tempfile::TempDir, Case) {
     (d, case)
 }
 
+/// `loaded`, the run's rows copied into tables as cases before format 7
+/// held them, for a test that writes a source's rows behind the engine's
+/// back (a Parquet source's view cannot be updated).
+pub fn loaded_as_tables() -> (tempfile::TempDir, Case) {
+    let d = tempfile::tempdir().unwrap();
+    let root = oxl_fixtures::two_hosts(d.path());
+    let mut case = oxl_fixtures::new_case(d.path());
+    oxl_engine::load::load_run_as_tables(&mut case, &root, &analyst()).unwrap();
+    (d, case)
+}
+
 /// Copy a run tree, so a test can alter the copy and never the run the
 /// fixture built.
 pub fn copy_tree(from: &Path, to: &Path) {

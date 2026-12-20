@@ -14,4 +14,11 @@ orphaned_notes: number,
  * its evidence. Each keeps its snapshot, and its entry lists it as
  * "source removed".
  */
-orphaned_evidence: number, };
+orphaned_evidence: number, 
+/**
+ * What went wrong after the removal was committed, which did not undo
+ * it: the source's files that could not be deleted from the case data
+ * folder (the next read-write open deletes them). Always empty in a
+ * `RemovalPreview`.
+ */
+warnings: Array<string>, };

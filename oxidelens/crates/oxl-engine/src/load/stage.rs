@@ -2,8 +2,11 @@
 //! an analyst queries.
 //!
 //! A load first exposes its input as a relation in a staging schema (for a
-//! run, the suite's own rendered views). `materialize` copies it into
-//! `src_<id>`, adding the three columns every loaded row carries:
+//! run, the suite's own rendered views). A run's relation is written as
+//! Parquet files (`materialize_parquet`), whose view in `src_<id>` computes
+//! `_ox_row` and `_ox_hash` and keeps no `_ox_occ` (`occurrence` numbers
+//! repeats when they are needed). A loose file's is copied into a table in
+//! `src_<id>` by `materialize`, adding the three columns such a row carries:
 //!
 //! - `_ox_row`: a case-wide unique id from `ox.row_seq`. Annotations hang off it.
 //! - `_ox_hash`: a digest of the row's content (host, identity and every
@@ -17,10 +20,11 @@
 //! `rebuild_relations` then derives every view in `main` from the case
 //! tables alone, so it can be rerun after any change to what is active.
 
-use crate::catalog::Names;
+use crate::catalog::{column_names, Names};
 use crate::error::{EngineError, Result};
 use duckdb::{params, params_from_iter, Connection};
 use std::collections::{BTreeMap, BTreeSet};
+use triage_core::output::duckdb::inventory::{EffectiveType, MetadataColumns};
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
 
 /// The prefix of the columns the engine adds; a loaded relation may not
@@ -34,6 +38,62 @@ pub(crate) struct HashColumn {
     /// A SQL expression over the staged relation yielding the column's text,
     /// already quoted (typically `quote_ident` of the text column).
     pub text_expr: String,
+}
+
+/// The columns a row of `relation` is hashed over, for a dataset whose
+/// metadata columns are `meta`, whose own columns are `columns` and whose
+/// typed columns keep their text where `effective_types` says: host and
+/// identity, then every column by name, each read as its text. The run id
+/// and the output file are left out: they differ between two runs that read
+/// the same event.
+///
+/// A column the relation already catalogues under another case of the
+/// same name (`EventId`, this run's `eventid`) is one column, as DuckDB
+/// and `check_typing` take it, so it is hashed, and sorted, under the
+/// catalog's spelling: the same row then has the same hash in both runs,
+/// and supersession matches it. Only an unambiguous respelling is mapped:
+/// a name the catalog has exactly keeps its own spelling (a dataset whose
+/// files spell a column two ways has both names catalogued, and each must
+/// keep hashing as it did), and so does a name two or more catalogued
+/// names match without regard to case. A column the catalog lacks, and
+/// every column of a first load, is hashed under its own name as before.
+///
+/// The catalog never gains a second spelling of a name it has, so the list
+/// is the same whether it is built at load or again later from the
+/// source's recorded inventory (`parquet::create_source_view`).
+pub(crate) fn hash_columns(
+    conn: &Connection,
+    relation: &str,
+    meta: &MetadataColumns,
+    columns: &[String],
+    effective_types: &BTreeMap<String, EffectiveType>,
+) -> Result<Vec<HashColumn>> {
+    let catalogued = column_names(conn, relation)?;
+    let mut by_fold: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    for name in &catalogued {
+        by_fold.entry(name.to_lowercase()).or_default().push(name);
+    }
+    let hashed_as = |name: &String| -> String {
+        if catalogued.contains(name) {
+            return name.clone();
+        }
+        match by_fold.get(&name.to_lowercase()).map(Vec::as_slice) {
+            Some([only]) => (*only).clone(),
+            _ => name.clone(),
+        }
+    };
+    let mut data: Vec<(String, &String)> =
+        columns.iter().map(|name| (hashed_as(name), name)).collect();
+    data.sort();
+    Ok([&meta.host, &meta.identity]
+        .into_iter()
+        .map(|name| (hashed_as(name), name))
+        .chain(data)
+        .map(|(hashed, name)| HashColumn {
+            name: hashed,
+            text_expr: quote_ident(effective_types.get(name).map_or(name, |t| &t.text_column)),
+        })
+        .collect())
 }
 
 /// The schema holding source `source_id`'s tables.
@@ -67,21 +127,7 @@ pub(crate) fn materialize(
     staged: &str,
     hash_columns: &[HashColumn],
 ) -> Result<(u64, i64, i64)> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT column_name FROM (DESCRIBE SELECT * FROM {staged})"
-    ))?;
-    let names = stmt.query_map([], |r| r.get::<_, String>(0))?;
-    for name in names {
-        let name = name?;
-        // DuckDB resolves identifiers case-insensitively, so `_OX_ROW` would
-        // collide with the engine's `_ox_row` just as surely.
-        if name.to_lowercase().starts_with(RESERVED_PREFIX) {
-            return Err(EngineError::Invalid(format!(
-                "{relation} has a column {name:?}; names starting {RESERVED_PREFIX} \
-                 are reserved for the engine"
-            )));
-        }
-    }
+    check_staged_columns(conn, relation, staged, &[])?;
     if hash_columns.is_empty() {
         return Err(EngineError::Invalid(format!(
             "{relation}: no columns to hash"
@@ -130,6 +176,184 @@ pub(crate) fn materialize(
     ))
 }
 
+/// Refuse `staged` (a relation about to be loaded as `relation`) when one of
+/// its columns takes a name the engine adds: one starting `RESERVED_PREFIX`,
+/// or one of `also` (compared without regard to case, as DuckDB resolves
+/// names).
+fn check_staged_columns(
+    conn: &Connection,
+    relation: &str,
+    staged: &str,
+    also: &[&str],
+) -> Result<()> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT column_name FROM (DESCRIBE SELECT * FROM {staged})"
+    ))?;
+    let names = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    for name in names {
+        let name = name?;
+        let folded = name.to_lowercase();
+        // DuckDB resolves identifiers case-insensitively, so `_OX_ROW` would
+        // collide with the engine's `_ox_row` just as surely.
+        if folded.starts_with(RESERVED_PREFIX) {
+            return Err(EngineError::Invalid(format!(
+                "{relation} has a column {name:?}; names starting {RESERVED_PREFIX} \
+                 are reserved for the engine"
+            )));
+        }
+        if also.contains(&folded.as_str()) {
+            return Err(EngineError::Invalid(format!(
+                "{relation} has a column {name:?}; that name is reserved for the engine, \
+                 which numbers a source's rows by it"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The column DuckDB adds to a Parquet read that numbers the file's rows;
+/// a Parquet source's view numbers rows by it (`parquet::create_source_view`).
+const FILE_ROW_NUMBER: &str = "file_row_number";
+
+/// Write `staged` (a schema-qualified, quoted relation) as Parquet files of
+/// source `source_id` under `data_dir`, and make `src_<source_id>."<relation>"`
+/// the view over them (`parquet::create_source_view`, which reads the
+/// source's `ox.inventory_dataset` record, so that is written first).
+/// Returns what `materialize` does: the row count and the first and last
+/// `_ox_row`, both 0 when there are no rows.
+///
+/// `by_host` is the relation's host column and the hosts to write: one
+/// file per host (the rows whose host column holds it), or one for the whole
+/// relation when it is `None`; a host with no rows gets none. A relation with no rows at all gets one
+/// empty file, so that its view has its columns. Files are named
+/// `src_<id>/<n>.parquet`, `n` counting the source's files from 0: a host's
+/// name never reaches the file system. Each is written in the staged
+/// relation's own row order (no sort, `preserve_insertion_order`), which is
+/// the order the view numbers them in.
+///
+/// The ids are one block from `ox.row_seq`, taken after the files are
+/// written, and given to the files in turn: nothing is stored per row.
+/// The source's folder is sealed when its files are written
+/// (`parquet::seal_source_folder`).
+pub(crate) fn materialize_parquet(
+    conn: &Connection,
+    data_dir: &std::path::Path,
+    source_id: i64,
+    relation: &str,
+    staged: &str,
+    by_host: Option<(&str, &[String])>,
+) -> Result<(u64, i64, i64)> {
+    check_staged_columns(conn, relation, staged, &[FILE_ROW_NUMBER])?;
+    let schema = source_schema(source_id);
+    let folder = std::path::absolute(data_dir)?.join(&schema);
+    std::fs::create_dir_all(&folder)?;
+    // An earlier relation of the same load may have sealed it. Best effort,
+    // as the seal is: where mode changes are refused nothing was sealed,
+    // and a folder that stayed sealed fails the write below anyway.
+    let _ = super::parquet::unseal_source_folder(&folder);
+    let mut next: i64 = conn.query_row(
+        "SELECT count(*) FROM ox.source_file WHERE source_id = ?",
+        params![source_id],
+        |r| r.get(0),
+    )?;
+    conn.execute_batch("SET preserve_insertion_order = true;")?;
+
+    let selections: Vec<(Option<&String>, String)> = match by_host {
+        Some((column, hosts)) => hosts
+            .iter()
+            .map(|host| {
+                (
+                    Some(host),
+                    format!(
+                        "SELECT * FROM {staged} WHERE {} = {}",
+                        quote_ident(column),
+                        quote_literal(host)
+                    ),
+                )
+            })
+            .collect(),
+        None => vec![(None, format!("SELECT * FROM {staged}"))],
+    };
+    // (file, host, rows) of each file kept.
+    let mut written: Vec<(String, Option<&String>, i64)> = Vec::new();
+    for (host, select) in selections {
+        let file = format!("{schema}/{next}.parquet");
+        let path = folder.join(format!("{next}.parquet"));
+        let rows = copy_parquet(conn, &select, &path)?;
+        if rows == 0 {
+            std::fs::remove_file(&path)?;
+            continue;
+        }
+        written.push((file, host, rows));
+        next += 1;
+    }
+    let total: i64 = written.iter().map(|(_, _, rows)| rows).sum();
+    if total == 0 {
+        // Its columns, for the view; no row, so no id: `first_row` is 0,
+        // which numbers nothing.
+        let file = format!("{schema}/{next}.parquet");
+        copy_parquet(
+            conn,
+            &format!("SELECT * FROM {staged} LIMIT 0"),
+            &folder.join(format!("{next}.parquet")),
+        )?;
+        conn.execute(
+            "INSERT INTO ox.source_file (source_id, relation, host, file, first_row, rows) \
+             VALUES (?, ?, NULL, ?, 0, 0)",
+            params![source_id, relation, file],
+        )?;
+        super::parquet::create_source_view(conn, data_dir, source_id, relation)?;
+        seal_best_effort(&folder);
+        return Ok((0, 0, 0));
+    }
+
+    let (low, high): (i64, i64) = conn.query_row(
+        "SELECT min(v), max(v) FROM (SELECT nextval('ox.row_seq') AS v FROM range(?))",
+        params![total],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if high - low + 1 != total {
+        return Err(EngineError::Internal(format!(
+            "{relation}: {total} rows got ids {low}..={high}; a load numbers its rows in one block"
+        )));
+    }
+    let mut first_row = low;
+    for (file, host, rows) in &written {
+        conn.execute(
+            "INSERT INTO ox.source_file (source_id, relation, host, file, first_row, rows) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+            params![source_id, relation, host, file, first_row, rows],
+        )?;
+        first_row += rows;
+    }
+    super::parquet::create_source_view(conn, data_dir, source_id, relation)?;
+    seal_best_effort(&folder);
+    Ok((u64::try_from(total).unwrap_or_default(), low, high))
+}
+
+/// Seal `folder` (`parquet::seal_source_folder`) if the filesystem lets
+/// it: one that refuses mode changes (exFAT, some CIFS mounts) must not fail
+/// every load. The seal is what lets the locked `query` instance read the
+/// files, and its probe refuses files that are not sealed, so a failed
+/// seal costs `query` on this case, not safety; a later read-write open tries again.
+fn seal_best_effort(folder: &std::path::Path) {
+    let _ = super::parquet::seal_source_folder(folder);
+}
+
+/// Write `select`'s rows, in the order it gives them, to the Parquet file
+/// `path`, and return how many there were.
+fn copy_parquet(conn: &Connection, select: &str, path: &std::path::Path) -> Result<i64> {
+    let rows = conn.execute(
+        &format!(
+            "COPY ({select}) TO {} \
+             (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 122880)",
+            quote_literal(&super::parquet::view_path(path))
+        ),
+        [],
+    )?;
+    Ok(i64::try_from(rows).unwrap_or(i64::MAX))
+}
+
 /// Give `target`'s rows (`_ox_row` NULL) a block of ids from `ox.row_seq`,
 /// in the order they are stored. Inside a transaction a new table's
 /// `rowid` starts at a large offset, so the ids count from its smallest.
@@ -174,7 +398,7 @@ fn number_rows(conn: &Connection, target: &str) -> Result<()> {
 /// means moving a value from one column to the next changes the hash. The
 /// names are literals because a CREATE TABLE AS cannot bind parameters;
 /// quote_literal escapes them.
-fn row_hash_sql(columns: &[HashColumn]) -> String {
+pub(crate) fn row_hash_sql(columns: &[HashColumn]) -> String {
     let pairs: Vec<String> = columns
         .iter()
         .map(|c| {
@@ -190,7 +414,9 @@ fn row_hash_sql(columns: &[HashColumn]) -> String {
 
 /// Recreate, for every relation in `ox.relation`, the view `main."<name>"`
 /// over its active source tables and the all-text view `main."raw_<name>"`,
-/// which shows every catalogued column's text under the column's own name.
+/// which shows every catalogued column's text under the column's own name,
+/// then `_ox_row` and `_ox_hash` (not `_ox_occ`, which a Parquet source does
+/// not have).
 ///
 /// Each source's table is one arm of a `UNION ALL BY NAME`, filtered to the
 /// hosts that are active for it in `ox.source_dataset`; a removed source
@@ -249,7 +475,7 @@ pub(crate) fn rebuild_relations(conn: &Connection) -> Result<()> {
                 format!("{source} AS {}", quote_ident(name))
             })
             .collect();
-        select.extend(["_ox_row", "_ox_hash", "_ox_occ"].map(String::from));
+        select.extend(["_ox_row", "_ox_hash"].map(String::from));
         conn.execute_batch(&format!(
             "CREATE OR REPLACE VIEW {raw_view} AS SELECT {} FROM {view};",
             select.join(", ")

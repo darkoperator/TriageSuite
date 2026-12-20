@@ -615,10 +615,11 @@ fn duplicate_rows_rebind_by_occurrence() {
         &analyst(),
     )
     .unwrap();
+    // The second of the two identical rows: occurrence 2.
     mark(
         &mut case,
-        "SELECT _ox_row FROM evtxtriage_events \
-         WHERE EventId = 1102 AND _triage_host = 'WS01' AND _ox_occ = 2",
+        "SELECT max(_ox_row) FROM evtxtriage_events \
+         WHERE EventId = 1102 AND _triage_host = 'WS01'",
     );
     let r = load_run(&mut case, &two_hosts_again(&d.path().join("b")), &analyst()).unwrap();
     let mut pairs = superseded_pairs(&r);
@@ -641,14 +642,134 @@ fn duplicate_rows_rebind_by_occurrence() {
         .unwrap();
     assert_eq!((evtx_ws01.moved, evtx_ws01.left_behind), (1, 0));
     assert_eq!(
+        n(&case, "select row_id from ox.row_mark"),
         n(
             &case,
-            "select e._ox_occ from ox.row_mark m join evtxtriage_events e on e._ox_row = m.row_id \
-             where e.EventId = 1102 and e._triage_run_id = '20260104000000-dddd'"
-        ),
-        2
+            "select max(_ox_row) from evtxtriage_events \
+             where EventId = 1102 and _triage_host = 'WS01' \
+               and _triage_run_id = '20260104000000-dddd'"
+        )
     );
     assert_eq!(n(&case, "select count(*) from evtxtriage_events"), 11);
+}
+
+/// The second of two identical rows, marked, is the second of the two in
+/// the run that supersedes its host, and nothing marks the first; both runs
+/// are Parquet sources, whose occurrences are worked out when needed.
+#[test]
+fn mark_on_second_duplicate_follows_to_second_after_supersede() {
+    let (d, mut case) = setup();
+    load_run(
+        &mut case,
+        &oxl_fixtures::two_hosts(&d.path().join("a")),
+        &analyst(),
+    )
+    .unwrap();
+    let second = "SELECT max(_ox_row) FROM evtxtriage_events \
+                  WHERE EventId = 1102 AND _triage_host = 'WS01'";
+    let first = "SELECT min(_ox_row) FROM evtxtriage_events \
+                 WHERE EventId = 1102 AND _triage_host = 'WS01'";
+    let old = mark(&mut case, second);
+    assert_ne!(old, n(&case, first));
+    let r = load_run(
+        &mut case,
+        &oxl_fixtures::rerun_ws01_events(&d.path().join("b")),
+        &analyst(),
+    )
+    .unwrap();
+    assert_eq!(
+        superseded_pairs(&r),
+        [("evtxtriage_events".to_string(), "WS01".to_string())]
+    );
+    assert_eq!((r.superseded[0].moved, r.superseded[0].left_behind), (1, 0));
+    let new = n(&case, second);
+    assert_ne!(new, old, "the view shows the new run's row");
+    assert_eq!(n(&case, "select count(*) from ox.row_mark"), 1);
+    assert_eq!(n(&case, "select row_id from ox.row_mark"), new);
+    // The superseded row's place is the new second one.
+    let place = oxl_engine::row_place(&case, old).unwrap().unwrap();
+    assert_eq!(place.current_row, Some(new));
+}
+
+/// A run copied into tables (a case's source before format 7) superseded
+/// by a run loaded as Parquet: the mark follows by hash and occurrence from
+/// the stored numbers to the worked-out ones, and back again when the
+/// Parquet run is removed.
+#[test]
+fn supersede_from_table_source_to_parquet_source_moves_marks() {
+    let (d, mut case) = setup();
+    oxl_engine::load::load_run_as_tables(
+        &mut case,
+        &oxl_fixtures::two_hosts(&d.path().join("a")),
+        &analyst(),
+    )
+    .unwrap();
+    assert_eq!(
+        n(
+            &case,
+            "SELECT count(*) FROM duckdb_tables() WHERE schema_name = 'src_1'"
+        ),
+        3
+    );
+    let second = "SELECT max(_ox_row) FROM evtxtriage_events \
+                  WHERE EventId = 1102 AND _triage_host = 'WS01'";
+    let old_dup = mark(&mut case, second);
+    let old_4624 = mark(
+        &mut case,
+        "SELECT _ox_row FROM evtxtriage_events WHERE EventId = 4624 AND _triage_host = 'WS01'",
+    );
+    let rclone = "SELECT _ox_row FROM evtxtriage_events \
+                  WHERE PayloadData1 = 'rclone.exe' AND _triage_host = 'WS01'";
+    let old_rclone = mark(&mut case, rclone);
+
+    let r = load_run(
+        &mut case,
+        &oxl_fixtures::rerun_ws01_events(&d.path().join("b")),
+        &analyst(),
+    )
+    .unwrap();
+    assert_eq!(
+        n(
+            &case,
+            &format!(
+                "SELECT count(*) FROM duckdb_views() WHERE schema_name = 'src_{}'",
+                r.source_id
+            )
+        ),
+        1
+    );
+    // The rclone row was edited in the rerun: its mark stays behind.
+    assert_eq!((r.superseded[0].moved, r.superseded[0].left_behind), (2, 1));
+    let new_dup = n(&case, second);
+    let new_4624 = n(
+        &case,
+        "SELECT _ox_row FROM evtxtriage_events WHERE EventId = 4624 AND _triage_host = 'WS01'",
+    );
+    assert!(new_dup != old_dup && new_4624 != old_4624);
+    let marked: Vec<i64> = [new_dup, new_4624, old_rclone]
+        .into_iter()
+        .filter(|row| {
+            n(
+                &case,
+                &format!("select count(*) from ox.row_mark where row_id = {row}"),
+            ) == 1
+        })
+        .collect();
+    assert_eq!(marked, [new_dup, new_4624, old_rclone]);
+    assert_eq!(n(&case, "select count(*) from ox.row_mark"), 3);
+
+    // Removing the Parquet run moves them back to the table rows.
+    remove_source(&mut case, r.source_id, true, &analyst()).unwrap();
+    for row in [old_dup, old_4624, old_rclone] {
+        assert_eq!(
+            n(
+                &case,
+                &format!("select count(*) from ox.row_mark where row_id = {row}")
+            ),
+            1,
+            "{row}"
+        );
+    }
 }
 
 #[test]

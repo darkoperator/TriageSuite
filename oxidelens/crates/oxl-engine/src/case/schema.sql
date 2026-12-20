@@ -1,8 +1,9 @@
--- OxideLens case file, format 6: the case tables in schema ox. An older
+-- OxideLens case file, format 7: the case tables in schema ox. An older
 -- case is brought to this in one transaction: format 1 (step 1) by
 -- upgrade_1_2.sql, format 2 (step 2) by upgrade_2_3.sql, format 3 (step 3)
 -- by upgrade_3_4.sql, format 4 (step 4) by upgrade_4_5.sql, then format 5
--- by upgrade_5_6.sql, which must make the same tables;
+-- by upgrade_5_6.sql, then format 6 by upgrade_6_7.sql, which must make the
+-- same tables;
 -- tests/case_upgrade.rs compares the catalogs.
 --
 -- Every table, view and column carries a COMMENT, because an analyst or an
@@ -57,7 +58,8 @@ CREATE TABLE ox.source_table (
     table_schema VARCHAR NOT NULL,
     first_row BIGINT,
     last_row BIGINT,
-    rows BIGINT NOT NULL
+    rows BIGINT NOT NULL,
+    storage VARCHAR NOT NULL DEFAULT 'table'
 );
 COMMENT ON TABLE ox.source_table IS 'One row per table a source materialized, and the row-id range it took.';
 COMMENT ON COLUMN ox.source_table.source_id IS 'The ox.source this table belongs to.';
@@ -66,6 +68,23 @@ COMMENT ON COLUMN ox.source_table.table_schema IS 'The schema holding the table,
 COMMENT ON COLUMN ox.source_table.first_row IS 'The smallest _ox_row in the table; NULL when it has no rows.';
 COMMENT ON COLUMN ox.source_table.last_row IS 'The largest _ox_row in the table; NULL when it has no rows.';
 COMMENT ON COLUMN ox.source_table.rows IS 'Row count at load time.';
+COMMENT ON COLUMN ox.source_table.storage IS 'Where the relation''s rows are kept: table (a DuckDB table in schema src_<source id>) or parquet (files listed in ox.source_file, read through a view of the same name).';
+
+CREATE TABLE ox.source_file (
+    source_id BIGINT NOT NULL,
+    relation VARCHAR NOT NULL,
+    host VARCHAR,
+    file VARCHAR NOT NULL,
+    first_row BIGINT NOT NULL,
+    rows BIGINT NOT NULL
+);
+COMMENT ON TABLE ox.source_file IS 'One row per Parquet file of a source stored as parquet: the rows of one relation (and host) it holds, and the row-id range it took.';
+COMMENT ON COLUMN ox.source_file.source_id IS 'The ox.source the file belongs to.';
+COMMENT ON COLUMN ox.source_file.relation IS 'The relation (view name) the file feeds.';
+COMMENT ON COLUMN ox.source_file.host IS 'The host whose rows the file holds; NULL when the relation has no host.';
+COMMENT ON COLUMN ox.source_file.file IS 'The file, relative to the case data folder (for example src_12/3.parquet).';
+COMMENT ON COLUMN ox.source_file.first_row IS 'The _ox_row of the file''s first row; its rows are numbered consecutively from it.';
+COMMENT ON COLUMN ox.source_file.rows IS 'Row count of the file.';
 
 CREATE TABLE ox.source_dataset (
     source_id BIGINT NOT NULL,

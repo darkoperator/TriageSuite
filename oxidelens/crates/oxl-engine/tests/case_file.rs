@@ -168,7 +168,7 @@ fn create_then_open_round_trips_info() {
     let info = Case::open(&p).unwrap().info().unwrap();
     assert_eq!(
         (info.name.as_str(), info.format, info.created_by.as_str()),
-        ("IR-1", 6, "analyst:tester")
+        ("IR-1", 7, "analyst:tester")
     );
     assert_eq!(info.path, p);
     assert!(
@@ -192,6 +192,33 @@ fn create_refuses_an_existing_file_and_a_wrong_suffix() {
     let wrong = d.path().join("a.case.db");
     assert_eq!(code(Case::create(&wrong, "IR-1", &actor)), "invalid");
     assert!(!wrong.exists());
+}
+
+/// A data folder left behind by another case (its case file moved, deleted
+/// or not yet restored) is not a new case's: creating one beside it is
+/// refused, so no load writes over its files and no open removes them as
+/// orphans.
+#[test]
+fn create_refuses_an_existing_data_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let actor = Actor::Analyst("tester".into());
+    let old = d.path().join("IR-1.data").join("src_2");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("0.parquet"), b"another case's rows").unwrap();
+
+    let path = d.path().join("IR-1.duckdb");
+    let Err(e) = Case::create(&path, "IR-1", &actor) else {
+        panic!("a case was created over an existing data folder");
+    };
+    assert_eq!(e.code(), "invalid", "{e}");
+    let folder = d.path().join("IR-1.data").display().to_string();
+    assert!(e.to_string().contains(&folder), "{e}");
+    assert!(e.to_string().contains("already exists"), "{e}");
+    assert!(!path.exists());
+    assert_eq!(
+        std::fs::read(old.join("0.parquet")).unwrap(),
+        b"another case's rows"
+    );
 }
 
 #[test]
@@ -296,7 +323,7 @@ fn a_newer_format_needs_upgrade() {
     drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
     {
         let conn = duckdb::Connection::open(&p).unwrap();
-        conn.execute("UPDATE ox.meta SET value = '7' WHERE key = 'format'", [])
+        conn.execute("UPDATE ox.meta SET value = '8' WHERE key = 'format'", [])
             .unwrap();
     }
     match Case::open(&p) {
@@ -305,12 +332,12 @@ fn a_newer_format_needs_upgrade() {
             assert!(matches!(
                 e,
                 oxl_engine::EngineError::NeedsUpgrade {
-                    found: 7,
-                    expected: 6
+                    found: 8,
+                    expected: 7
                 }
             ));
         }
-        Ok(_) => panic!("a format-7 case opened under format 6"),
+        Ok(_) => panic!("a format-8 case opened under format 7"),
     }
 }
 
@@ -392,7 +419,7 @@ fn every_ox_table_and_column_has_a_comment() {
     let tables = case
         .scalar_i64("SELECT count(*) FROM duckdb_tables() WHERE schema_name = 'ox'")
         .unwrap();
-    assert_eq!(tables, 29, "schema ox should hold the 29 format-5 tables");
+    assert_eq!(tables, 30, "schema ox should hold the 30 format-7 tables");
     let views = case
         .scalar_i64("SELECT count(*) FROM duckdb_views() WHERE schema_name = 'ox'")
         .unwrap();

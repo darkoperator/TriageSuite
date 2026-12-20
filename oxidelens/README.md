@@ -80,7 +80,8 @@ datasets it feeds; when marks, tags, notes or Timeline evidence sit on its
 rows it says how many will be orphaned (kept, and shown as "source removed")
 and the confirmation removes it anyway (`source remove --confirm-orphans`).
 The file or run folder on disk is never changed, and the source can be loaded
-again. It is the analyst's alone: an agent cannot remove a source, and the
+again. Its Parquet files in the case data folder are deleted; any that cannot
+be are listed in the reply's `warnings`. It is the analyst's alone: an agent cannot remove a source, and the
 agent bridge refuses `source remove` (below).
 
 **Reviewing a change.** [CODING_STANDARDS.md](CODING_STANDARDS.md) is what a
@@ -575,7 +576,9 @@ CLI. Narrow the rows with a filter on that column instead.
 
 `query` runs one SELECT on a separate, read-only, locked DuckDB instance with
 no file, network or environment access and no temporary files (2 GiB of
-memory). Anything but a single SELECT is refused; so are table functions other
+memory). The one exception is the case's own runs' Parquet files, which its
+views read; `query` checks first that they are read-only and refuses the case
+if not ([docs/APP.md](docs/APP.md), *The case data folder*). Anything but a single SELECT is refused; so are table functions other
 than `range`, `generate_series` and `unnest`, functions
 that read files, the environment or a setting (`read_*`, `parquet_*`,
 `getenv`, `current_setting`, `glob` and the like), and any table outside the

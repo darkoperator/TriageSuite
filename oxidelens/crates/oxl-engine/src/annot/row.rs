@@ -13,6 +13,7 @@ use crate::case::Case;
 use crate::catalog::{self, physical_columns, ColumnRole};
 use crate::error::{EngineError, Result};
 use crate::filter::failed_sql;
+use crate::load::occurrence::{find_matches, occurrences};
 use crate::load::stage::{host_column, source_schema};
 use crate::query::{read_mark, Cell, MarkState, MARK_SUSPICIOUS};
 use crate::record::marks_relation;
@@ -75,33 +76,35 @@ fn place_of(conn: &Connection, row: &LocatedRow) -> Result<RowPlace> {
 }
 
 /// The row in the view with superseded `row`'s content, matched as
-/// supersession matches rows: same hash, occurrence and host.
+/// supersession matches rows: same hash, occurrence and host. The view's
+/// rows of that host are those of the sources active for it.
 fn replacement(conn: &Connection, row: &LocatedRow) -> Result<Option<i64>> {
-    let (Some(host_column), Some(host)) = (host_column(conn, &row.relation)?, &row.host) else {
+    let (Some(_), Some(host)) = (host_column(conn, &row.relation)?, &row.host) else {
         return Ok(None);
     };
-    let has_view: i64 = conn.query_row(
-        "SELECT count(*) FROM duckdb_views() \
-         WHERE database_name = current_database() AND schema_name = 'main' AND view_name = ?",
-        params![row.relation],
-        |r| r.get(0),
-    )?;
-    if has_view == 0 {
+    let Some(wanted) =
+        occurrences(conn, row.source_id, &row.relation, &[row.row_id])?.remove(&row.row_id)
+    else {
         return Ok(None);
+    };
+    let active: Vec<i64> = conn
+        .prepare(
+            "SELECT sd.source_id FROM ox.source_dataset sd \
+             JOIN ox.source s ON s.id = sd.source_id \
+             WHERE sd.relation = ? AND sd.host = ? AND sd.active AND NOT s.removed \
+             ORDER BY sd.source_id",
+        )?
+        .query_map(params![row.relation, host], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    let key = (wanted.hash.clone(), wanted.occ);
+    let mut found = None;
+    for source in active {
+        let matched = find_matches(conn, source, &row.relation, std::slice::from_ref(&wanted))?;
+        if let Some(&id) = matched.get(&key) {
+            found = Some(found.map_or(id, |f: i64| f.min(id)));
+        }
     }
-    let host_column = quote_ident(&host_column);
-    Ok(conn
-        .prepare(&format!(
-            "SELECT v._ox_row FROM main.{view} v \
-             JOIN {table} o ON o._ox_hash = v._ox_hash AND o._ox_occ = v._ox_occ \
-             WHERE o._ox_row = ? AND CAST(v.{host_column} AS VARCHAR) = ? \
-             ORDER BY v._ox_row LIMIT 1",
-            view = quote_ident(&row.relation),
-            table = row.table,
-        ))?
-        .query_map(params![row.row_id, host], |r| r.get(0))?
-        .next()
-        .transpose()?)
+    Ok(found)
 }
 
 #[derive(Debug, Clone, serde::Serialize)]

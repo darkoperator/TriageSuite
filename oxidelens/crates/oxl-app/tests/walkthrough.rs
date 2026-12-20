@@ -520,7 +520,7 @@ fn walk(state: &Arc<AppState>, case_path: &Path, export: &Path, plan: &Plan<'_>)
         reopened.display_zone, plan.zone,
         "the zone is kept with the case"
     );
-    assert_eq!(reopened.format, 6);
+    assert_eq!(reopened.format, 7);
     seen.reopened_zone = reopened.display_zone.clone();
     let offered = views::views_matching(state, at("views"), 50, 0).unwrap();
     let entry = offered
@@ -1193,7 +1193,7 @@ fn the_walkthrough_on_two_hosts() {
     let case_path = scratch.path().join("walk.case.duckdb");
 
     let summary = case::case_new(&state, &case_path, "WS01 triage").unwrap();
-    assert_eq!((summary.format, summary.display_zone.as_str()), (6, "UTC"));
+    assert_eq!((summary.format, summary.display_zone.as_str()), (7, "UTC"));
     let report = load::load_run(&state, &run).unwrap();
     assert_eq!(report.relations.len(), 3);
     events.clear();
@@ -2319,8 +2319,8 @@ fn the_overview_find_stack_and_sql_walkthrough() {
     let v3 = step3_case(&v3_dir, &v3_runs);
     let start = Instant::now();
     let upgraded = case::case_open(&state, &v3).unwrap();
-    println!("\nformat 3 → 6 on open: {} ms", ms(start.elapsed()));
-    assert_eq!(upgraded.format, 6);
+    println!("\nformat 3 → 7 on open: {} ms", ms(start.elapsed()));
+    assert_eq!(upgraded.format, 7);
     assert_eq!(upgraded.relations.len(), 3);
     assert_eq!(upgraded.sources.len(), 2);
     let checks = cmd::overview::attention(&state, at("overview:attention"), "UTC").unwrap();
@@ -3892,7 +3892,7 @@ fn the_agent_walkthrough_over_the_bridge() {
     let case_path = scratch.path().join("t.case.duckdb");
     // The same case for step 6, run direct with the app closed.
     let copy = scratch.path().join("direct.case.duckdb");
-    std::fs::copy(&case_path, &copy).unwrap();
+    oxl_fixtures::copy_case(&case_path, &copy);
     let bridge = BridgeDir::new();
     let (events, state) = bridge.app();
     let analyst = state.actor().label();
