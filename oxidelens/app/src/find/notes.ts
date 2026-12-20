@@ -9,7 +9,7 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 
 /** Why `relation` is not among the rows of All hits or Mark all, and how to include it. */
 export const leftOutNote = (relation: string): string =>
-  `\`${displaySafe(relation)}\` not included: found in more than ${fmt(FIND_BREAKDOWN_CAP)} rows. Break it down to include it.`;
+  `${displaySafe(relation)} not included: found in more than ${fmt(FIND_BREAKDOWN_CAP)} rows. Break it down to include it.`;
 
 /** The Find tab's line for a dataset found in too many rows to break down. */
 export const commonNote = (c: FindCommon): string =>

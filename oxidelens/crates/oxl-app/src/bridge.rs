@@ -303,7 +303,10 @@ impl HeldRequest {
             let _reading = Reading(&self.control);
             let _watchdog = Watchdog::start(self.seconds, self.control.clone());
             let case = lock(&self.served.read);
-            work(&case)
+            // As every app reader is handed out (`ReaderPool::checkout`): a
+            // capped find stopped by an earlier request may have left it not
+            // keeping insertion order.
+            oxl_engine::restore_insertion_order(&case).and_then(|()| work(&case))
         };
         match (result, self.control.why()) {
             (Err(_), Some(why)) => Err(why.error(true)),

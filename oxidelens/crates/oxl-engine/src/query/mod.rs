@@ -33,12 +33,13 @@ pub use around::{
 };
 pub(crate) use fan::in_order;
 pub use find::{
-    find, find_row_ids, left_out_note, FindCommon, FindHit, FindMode, FindRequest, FindResult,
-    FindRowIds, FindStep, FIND_BREAKDOWN_CAP, MAX_VALUE,
+    find, find_row_ids, left_out_note, restore_insertion_order, FindCommon, FindHit, FindMode,
+    FindRequest, FindResult, FindRowIds, FindStep, FIND_BREAKDOWN_CAP, MAX_VALUE,
 };
 #[cfg(feature = "test-support")]
 pub use find::{
     find_row_ids_tested, find_row_ids_with_cap, find_searched, find_unpruned, find_with_cap,
+    insertion_order_off,
 };
 pub(crate) use group::{
     as_count, group_key_sql, group_spans, primary_time_semantics, typed_primary_time,

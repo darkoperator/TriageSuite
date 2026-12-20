@@ -7,9 +7,10 @@ mod common;
 
 use common::analyst;
 use oxl_engine::{
-    find, find_row_ids, find_row_ids_with_cap, find_with_cap, left_out_note, load_run, merged_rows,
-    merged_rows_with_cap, page, Case, FindCommon, FindHit, FindMode, FindRequest, FindResult,
-    FindRowIds, GridState, MergedSource, FIND_BREAKDOWN_CAP,
+    find, find_row_ids, find_row_ids_with_cap, find_with_cap, insertion_order_off, left_out_note,
+    load_run, merged_rows, merged_rows_with_cap, page, restore_insertion_order, Case, FindCommon,
+    FindHit, FindMode, FindRequest, FindResult, FindRowIds, GridState, MergedSource,
+    FIND_BREAKDOWN_CAP,
 };
 use std::sync::atomic::AtomicBool;
 
@@ -357,7 +358,7 @@ fn ids_of(case: &Case, relation: &str) -> Vec<i64> {
 fn the_left_out_note_says_how_to_include_it() {
     assert_eq!(
         left_out_note("evtx"),
-        "`evtx` not included: found in more than 1,000,000 rows. Break it down to include it."
+        "evtx not included: found in more than 1,000,000 rows. Break it down to include it."
     );
 }
 
@@ -391,10 +392,15 @@ fn mark_all_refuses_only_on_included_hits() {
     // count only themselves.
     let e = find_row_ids_with_cap(&case, &request(), 1, 10, &AtomicBool::new(false)).unwrap_err();
     assert_eq!(e.code(), "invalid");
-    assert!(e.to_string().ends_with("this find has 2"), "{e}");
+    // The refusal names what it left out of the count, as the action would.
+    assert!(
+        e.to_string()
+            .ends_with(&format!("this find has 2. {}", left_out_note(MANY))),
+        "{e}"
+    );
     // Not left out, the same find counts all 14.
     let e = find_row_ids_with_cap(&case, &request(), 1, 12, &AtomicBool::new(false)).unwrap_err();
-    assert!(e.to_string().ends_with("this find has 14"), "{e}");
+    assert!(e.to_string().ends_with("this find has 14."), "{e}");
 }
 
 #[test]
@@ -451,7 +457,7 @@ fn a_broken_down_relation_is_included() {
     assert!(m.left_out.is_empty());
     // Over the action's rows, it counts toward the refusal.
     let e = find_row_ids_with_cap(&case, &req, 13, 10, &AtomicBool::new(false)).unwrap_err();
-    assert!(e.to_string().ends_with("this find has 14"), "{e}");
+    assert!(e.to_string().ends_with("this find has 14."), "{e}");
 }
 
 /// A /24 find counts toward the cap only the rows that truly match, in mark
@@ -586,4 +592,25 @@ fn capped_reads_leave_the_case_connection_keeping_insertion_order() {
     assert!(keeps(&case), "after all hits");
     capped(&case, &request(), 10);
     assert!(keeps(&case), "after a find");
+}
+
+/// A reader whose own reset was interrupted (the app's interrupter landing
+/// on it while a cancel winds down) is left not keeping insertion order;
+/// `restore_insertion_order`, which the app runs at every checkout, puts it
+/// back, and does nothing to a connection already keeping it.
+#[test]
+fn restore_insertion_order_puts_back_an_interrupted_reset() {
+    let (_d, case) = loaded();
+    let keeps = |case: &Case| {
+        common::n(
+            case,
+            "SELECT current_setting('preserve_insertion_order')::INTEGER",
+        ) == 1
+    };
+    insertion_order_off(&case).unwrap();
+    assert!(!keeps(&case), "the session is left unordered");
+    restore_insertion_order(&case).unwrap();
+    assert!(keeps(&case), "after the restore");
+    restore_insertion_order(&case).unwrap();
+    assert!(keeps(&case), "a second restore changes nothing");
 }

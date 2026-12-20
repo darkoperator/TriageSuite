@@ -168,8 +168,8 @@ describe("merged tab selection", () => {
     await mount(1, false, ["evtxtriage_events", "mock_events"]);
     const list = await screen.findByRole("list", { name: "Left out of all hits" });
     expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "`evtxtriage_events` not included: found in more than 1,000,000 rows. Break it down to include it.",
-      "`mock_events` not included: found in more than 1,000,000 rows. Break it down to include it.",
+      "evtxtriage_events not included: found in more than 1,000,000 rows. Break it down to include it.",
+      "mock_events not included: found in more than 1,000,000 rows. Break it down to include it.",
     ]);
   });
 

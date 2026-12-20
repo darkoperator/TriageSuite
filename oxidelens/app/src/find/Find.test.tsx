@@ -272,9 +272,9 @@ describe("find everywhere", () => {
     const user = await openCase();
     await find(user, IP);
     await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
-    overrideCommand("find_row_ids", () => Promise.reject({ code: "invalid", message: "the find has 12,345 rows, over the 10,000 one action takes" }));
+    overrideCommand("find_row_ids", () => Promise.reject({ code: "invalid", message: "mark all hits takes at most 10,000 rows; this find has 12,345." }));
     await user.click(within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" }));
-    await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("the find has 12,345 rows, over the 10,000 one action takes"));
+    await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("mark all hits takes at most 10,000 rows; this find has 12,345."));
     const asked = callsOf("find_row_ids")[0].args as { request: FindRequest; cap: number };
     expect(asked.cap).toBe(MAX_ACTION_ROWS);
     expect(asked.request).toEqual({ value: IP, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] });
@@ -453,7 +453,7 @@ describe("find everywhere", () => {
     overrideCommand("merged_page", () => ({ items: [], truncated: false, left_out: ["evtxtriage_events"] }));
     await find(user, IP);
     await waitFor(() => expect(commonList()).toHaveTextContent(NOTE));
-    const line = "`evtxtriage_events` not included: found in more than 1,000,000 rows. Break it down to include it.";
+    const line = "evtxtriage_events not included: found in more than 1,000,000 rows. Break it down to include it.";
     // The note is the engine's sentence (`find::left_out_note`), word for word.
     expect(leftOutNote("evtxtriage_events")).toBe(line);
     // The all-hits preview says what it left out.
@@ -472,6 +472,22 @@ describe("find everywhere", () => {
     await waitFor(() => expect(within(findPanel()).queryByRole("list", { name: "Found in too many rows" })).toBeNull());
     expect(within(findPanel()).queryByRole("list", { name: "Left out of mark all" })).toBeNull();
     expect(within(findPanel()).getByRole("status", { name: "Find action" })).toHaveTextContent(/^$/);
+  });
+
+  it("mark all refused over the cap says what its count left out", async () => {
+    const user = await openCase();
+    overrideCommand("find_run", () => withNote());
+    await find(user, IP);
+    await waitFor(() => expect(commonList()).toHaveTextContent(NOTE));
+    // The engine's refusal (`find_row_ids_within`) carries the count and then each left-out relation's line, in the
+    // words the action uses; the window shows it whole, so the count is never read as the whole find's.
+    const said = `mark all hits takes at most 10,000 rows; this find has 12,345. ${leftOutNote("evtxtriage_events")}`;
+    overrideCommand("find_row_ids", () => Promise.reject({ code: "invalid", message: said }));
+    await user.click(within(findPanel()).getByRole("button", { name: /^Mark all/ }));
+    const refusal = await within(findPanel()).findByRole("alert");
+    expect(refusal).toHaveTextContent(said);
+    expect(refusal).toHaveTextContent("evtxtriage_events not included: found in more than 1,000,000 rows. Break it down to include it.");
+    expect(callsOf("mark_set")).toHaveLength(0);
   });
 
   it("a_time_range_is_sent_as_the_engines_utc", async () => {

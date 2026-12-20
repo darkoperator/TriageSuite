@@ -72,18 +72,19 @@ pub use overview::{
 pub use query::{
     anchor_of, around, count, describe, describe_case, describe_on, find, find_row_ids,
     group_filter, groups, histogram, left_out_note, merged_rows, page, query_sql, query_sql_on,
-    query_sql_within, sql_check, sql_export, stack, stack_export, stack_open_chips, stack_sql,
-    AroundCount, Bucket, Cell, Described, DescribedCase, DescribedColumn, FindCommon, FindHit,
-    FindMode, FindRequest, FindResult, FindRowIds, FindStep, GridQuery, GroupRow, Histogram,
-    MarkState, MergedListing, MergedRow, MergedSource, Page, RowAnchor, SortKey, SqlCheck,
-    SqlResult, Stack, StackMarks, StackOrder, StackRow, ValueKind, BUCKET_LADDER, CELL_CAP,
-    DEFAULT_LIMIT, ENGINE_CELL_MAX, FIND_BREAKDOWN_CAP, MAX_LIMIT, MAX_VALUE, SQL_MEMORY_LIMIT,
-    SQL_TEXT_MAX, SQL_TIME_LIMIT, SQL_TIME_LIMIT_MAX,
+    query_sql_within, restore_insertion_order, sql_check, sql_export, stack, stack_export,
+    stack_open_chips, stack_sql, AroundCount, Bucket, Cell, Described, DescribedCase,
+    DescribedColumn, FindCommon, FindHit, FindMode, FindRequest, FindResult, FindRowIds, FindStep,
+    GridQuery, GroupRow, Histogram, MarkState, MergedListing, MergedRow, MergedSource, Page,
+    RowAnchor, SortKey, SqlCheck, SqlResult, Stack, StackMarks, StackOrder, StackRow, ValueKind,
+    BUCKET_LADDER, CELL_CAP, DEFAULT_LIMIT, ENGINE_CELL_MAX, FIND_BREAKDOWN_CAP, MAX_LIMIT,
+    MAX_VALUE, SQL_MEMORY_LIMIT, SQL_TEXT_MAX, SQL_TIME_LIMIT, SQL_TIME_LIMIT_MAX,
 };
 #[cfg(feature = "test-support")]
 pub use query::{
     describe_case_bounded, find_accepted_chars, find_row_ids_tested, find_row_ids_with_cap,
-    find_searched, find_unpruned, find_with_cap, merged_rows_with_cap, stack_open_chips_tested,
+    find_searched, find_unpruned, find_with_cap, insertion_order_off, merged_rows_with_cap,
+    stack_open_chips_tested,
 };
 pub use record::{
     account_record, accounts, accounts_matching, accounts_ordered, attach_rows, candidates,

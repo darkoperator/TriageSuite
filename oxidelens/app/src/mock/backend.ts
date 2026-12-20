@@ -66,6 +66,7 @@ import type { ValuePart } from "../contract/generated/ValuePart";
 import type { ViewDoc } from "../contract/generated/ViewDoc";
 import type { ViewWarning } from "../contract/generated/ViewWarning";
 import { MAX_HIGHLIGHTS } from "../contract/generated/limits";
+import { leftOutNote } from "../find/notes";
 import * as fx from "../test/fixtures";
 import { EVENT_COLUMNS, EVENT_ROWS, HAYABUSA_COLUMNS, HAYABUSA_FIRST_ID, HAYABUSA_ROWS, eventRows, hayabusaRows } from "./generated";
 import * as rec from "./records";
@@ -1555,7 +1556,9 @@ const handlers: Handlers = {
     read(a.slot, a.queryId, () => {
       const found = recordedFindOf(a.request)?.row_ids ?? fx.findRowIdsIp();
       const n = found.ids.length;
-      if (n > a.cap) fail("invalid", `the find has ${n.toLocaleString("en-US")} rows, over the ${a.cap.toLocaleString("en-US")} one action takes`);
+      // In the engine's words (`find_row_ids_within`): the count, then the line of each relation left out of it.
+      const notes = found.left_out.map((r) => ` ${leftOutNote(r)}`).join("");
+      if (n > a.cap) fail("invalid", `mark all hits takes at most ${a.cap.toLocaleString("en-US")} rows; this find has ${n.toLocaleString("en-US")}.${notes}`);
       return found;
     }),
 

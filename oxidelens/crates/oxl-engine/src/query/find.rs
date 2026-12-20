@@ -674,6 +674,27 @@ fn matching_rows(
 
 /// What turns insertion order off for one connection's session only.
 const UNORDERED: &str = "SET SESSION preserve_insertion_order = false";
+/// What puts it back to the database's setting (on, `load::stage` keeps it
+/// so). A plain global `SET` does not undo a session's own value.
+const ORDERED: &str = "RESET SESSION preserve_insertion_order";
+
+/// Put `case`'s connection back to keeping insertion order, as `unordered`
+/// leaves it. `unordered`'s own reset runs while whoever stopped the call
+/// may still be interrupting the connection (the app interrupts a stopped
+/// query again and again until it returns), and an interrupt that lands on
+/// the reset fails it twice over only rarely, but can; so a caller that
+/// hands a connection on runs this first, when nothing interrupts it.
+/// Harmless on a connection that already keeps insertion order.
+pub fn restore_insertion_order(case: &Case) -> Result<()> {
+    Ok(case.conn().execute_batch(ORDERED)?)
+}
+
+/// `case`'s connection left not keeping insertion order, as an `unordered`
+/// call whose reset was interrupted leaves it.
+#[cfg(feature = "test-support")]
+pub fn insertion_order_off(case: &Case) -> Result<()> {
+    Ok(case.conn().execute_batch(UNORDERED)?)
+}
 
 /// `run`, with `conn`'s session not keeping insertion order, as every
 /// statement over a capped CTE (`capped_ids`, `capped_sql`) is run: a
@@ -683,16 +704,19 @@ const UNORDERED: &str = "SET SESSION preserve_insertion_order = false";
 /// them all whenever there are no more than `cap`. Every such statement
 /// orders what it answers itself, or its reader does. `SET SESSION` is this
 /// connection's alone (not its clones', nor the database's), and the guard
-/// resets it however `run` ends.
+/// resets it however `run` ends, trying twice: an interrupt meant for `run`
+/// can land on the first try. Should both fail, the session keeps the
+/// setting until `restore_insertion_order`, which the app runs on every
+/// reader it hands out.
 pub(super) fn unordered<T>(conn: &Connection, run: impl FnOnce() -> Result<T>) -> Result<T> {
     struct Reset<'a>(&'a Connection);
     impl Drop for Reset<'_> {
         fn drop(&mut self) {
-            // Nothing to do on failure: the session then keeps the
-            // setting, which only reorders statements that order nothing.
-            let _ = self
-                .0
-                .execute_batch("RESET SESSION preserve_insertion_order");
+            // Nothing more to do on a second failure: until a restore, the
+            // session only reorders statements that order nothing.
+            if self.0.execute_batch(ORDERED).is_err() {
+                let _ = self.0.execute_batch(ORDERED);
+            }
         }
     }
     conn.execute_batch(UNORDERED)?;
@@ -1083,7 +1107,7 @@ pub struct FindRowIds {
 /// (`FindRowIds::left_out`, `MergedListing::left_out`).
 pub fn left_out_note(relation: &str) -> String {
     format!(
-        "`{relation}` not included: found in more than {} rows. Break it down to include it.",
+        "{relation} not included: found in more than {} rows. Break it down to include it.",
         with_commas(u128::from(FIND_BREAKDOWN_CAP))
     )
 }
@@ -1299,9 +1323,14 @@ fn find_row_ids_within(
             found.sort_unstable();
             out.ids.extend(found);
             if out.ids.len() > most {
-                let total = hit_rows(conn, req, &targets, breakdown, cancel, hook)?;
+                let (total, left_out) = hit_rows(conn, req, &targets, breakdown, cancel, hook)?;
+                // What the count leaves out, in the words the action uses.
+                let notes = left_out
+                    .iter()
+                    .map(|r| format!(" {}", left_out_note(r)))
+                    .collect::<String>();
                 return Err(EngineError::Invalid(format!(
-                    "mark all hits takes at most {} rows; this find has {}",
+                    "mark all hits takes at most {} rows; this find has {}.{notes}",
                     with_commas(u128::from(cap)),
                     with_commas(u128::from(total))
                 )));
@@ -1316,7 +1345,8 @@ fn find_row_ids_within(
 
 /// How many rows `req` finds in `targets`, each once, leaving out the
 /// relations it finds in more than `breakdown` rows of (as `find_row_ids`
-/// does), each statement run as `find_row_ids` runs its own.
+/// does), and the names of those, in relation order; each statement run as
+/// `find_row_ids` runs its own.
 fn hit_rows(
     conn: &Connection,
     req: &FindRequest,
@@ -1324,8 +1354,9 @@ fn hit_rows(
     breakdown: u64,
     cancel: &AtomicBool,
     hook: Option<&ScanHook>,
-) -> Result<u64> {
+) -> Result<(u64, Vec<String>)> {
     let mut total: u64 = 0;
+    let mut left_out = Vec::new();
     for target in targets {
         let mut params = Vec::new();
         let sql = per_relation_sql(
@@ -1348,10 +1379,11 @@ fn hit_rows(
                 .collect::<std::result::Result<Vec<_>, _>>()?)
         })?;
         if read.iter().any(|(over, _)| *over) {
+            left_out.push(target.scope.relation.name.clone());
             continue;
         }
         let n = read.iter().filter_map(|(_, n)| *n).sum::<i64>();
         total = total.saturating_add(as_count(n));
     }
-    Ok(total)
+    Ok((total, left_out))
 }
