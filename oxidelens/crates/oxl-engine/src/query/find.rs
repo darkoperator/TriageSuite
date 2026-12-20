@@ -643,6 +643,11 @@ pub(super) fn cells_sql(
 /// uncapped one does, each row `FALSE, _ox_i, _ox_h, count, first, last`;
 /// over it, it answers instead one row `TRUE, NULL, _ox_h, …` per host
 /// among the CTE's rows. `None` when the relation has no searched column.
+///
+/// The CTE holds only rows that truly match (Ruling L), so the cap counts
+/// them: for `Exact` and `Contains` stage one is already the cell test; for
+/// `Subnet24`, whose stage one keeps any row holding the prefix, the CTE
+/// also asks for a cell passing the boundary regex, run only on those rows.
 fn capped_sql(
     req: &FindRequest,
     target: &Target,
@@ -665,7 +670,20 @@ fn capped_sql(
         .collect();
     let read: Vec<String> = (0..st.cells.len()).map(|i| format!("_ox_c{i}")).collect();
     let (first, last) = first_last_sql(&scope.relation.primary_time, &scope.columns);
+    let mut rows = st.rows;
     params.extend(st.rows_params);
+    if req.mode == FindMode::Subnet24 {
+        // One leaf at a time: a relation may have more searched columns
+        // than one filter takes conditions (`MAX_LEAVES`).
+        let mut tests = Vec::new();
+        for c in &target.searched {
+            let leaf = FilterNode::Leaf(cell_test(req, &c.name)?);
+            let test = compile_filter(&leaf, std::slice::from_ref(c))?;
+            tests.push(test.sql);
+            params.extend(test.params);
+        }
+        rows = format!("{rows} AND ({})", tests.join(" OR "));
+    }
     params.extend(st.test.params);
     Ok(Some(format!(
         "WITH ox_rows AS MATERIALIZED (\
@@ -685,7 +703,6 @@ fn capped_sql(
         host = st.host,
         row_time = st.time,
         kept = kept.join(", "),
-        rows = st.rows,
         limit = cap.saturating_add(1),
         n = st.cells.len(),
         read = read.join(", "),

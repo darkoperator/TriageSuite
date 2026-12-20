@@ -216,3 +216,91 @@ fn progress_carries_the_note() {
         ]
     );
 }
+
+/// A case of one relation, `probe_cells` on WS01, header `A,B`, untyped.
+fn probe(rows: &[&str]) -> (tempfile::TempDir, Case) {
+    probe_with("A,B", rows)
+}
+
+fn probe_with(header: &str, rows: &[&str]) -> (tempfile::TempDir, Case) {
+    let d = tempfile::tempdir().unwrap();
+    let root =
+        oxl_fixtures::probe_cells_run(d.path(), "20260122000000-pppp", "WS01", header, &[], rows);
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(&mut case, &root, &analyst()).unwrap();
+    (d, case)
+}
+
+fn subnet(value: &str) -> FindRequest {
+    FindRequest {
+        value: value.into(),
+        mode: FindMode::Subnet24,
+        ..request()
+    }
+}
+
+/// Ruling L: the cap counts rows that truly match, so rows holding the /24's
+/// prefix only inside a longer address never make a relation common.
+#[test]
+fn prefix_only_rows_do_not_count_toward_the_cap() {
+    let (_d, case) = probe(&["110.1.2.5,x", "10.1.2.300,y", "210.1.2.9,z"]);
+    let r = capped(&case, &subnet("10.1.2.7"), 2);
+    assert!(r.common.is_empty(), "{:?}", r.common);
+    assert!(r.hits.is_empty());
+    assert_eq!(r.no_hit, s(&["probe_cells"]));
+    assert_eq!(r.hosts_not_seen, s(&["WS01"]));
+}
+
+#[test]
+fn true_subnet_matches_over_the_cap_open_exactly_their_rows() {
+    let (_d, case) = probe(&[
+        "10.1.2.5,x",
+        "from 10.1.2.6,y",
+        "a,10.1.2.250",
+        "110.1.2.5,x",
+        "10.1.2.300,y",
+    ]);
+    let r = capped(&case, &subnet("10.1.2.7"), 2);
+    assert_eq!(r.common.len(), 1, "{:?}", r.common);
+    let state: GridState = serde_json::from_value(serde_json::json!({
+        "relation": "probe_cells",
+        "chips": r.common[0].open,
+    }))
+    .unwrap();
+    let p = page(&case, &state.query().unwrap(), 1000, 0).unwrap();
+    assert_eq!(p.row_ids.len(), 3);
+    // Not over the cap: broken down, as the uncapped find has it.
+    assert!(capped(&case, &subnet("10.1.2.7"), 3).common.is_empty());
+}
+
+#[test]
+fn the_cap_counts_rows_not_cells() {
+    // Three rows, each matching in both columns: six cells, three rows.
+    let (_d, case) = probe(&["alpha,alpha", "alpha 2,alpha", "x alpha,alpha y"]);
+    let r = capped(&case, &request(), 3);
+    assert!(r.common.is_empty(), "{:?}", r.common);
+    assert_eq!(r.hits.iter().map(|h| h.count).sum::<u64>(), 6);
+    assert_eq!(capped(&case, &request(), 2).common.len(), 1);
+}
+
+/// More searched columns than a filter takes conditions: the /24 find still
+/// counts toward the cap (its test is not one filter), and the note has no
+/// `open` chips.
+#[test]
+fn a_relation_wider_than_a_filter_still_counts_and_opens_nothing() {
+    let header: Vec<String> = (0..=200).map(|i| format!("C{i}")).collect();
+    let row = |ip: &str| {
+        let mut cells = vec!["x".to_string(); 200];
+        cells.push(ip.to_string());
+        cells.join(",")
+    };
+    let rows = [row("10.1.2.5"), row("10.1.2.6"), row("110.1.2.5")];
+    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+    let (_d, case) = probe_with(&header.join(","), &rows);
+    let r = capped(&case, &subnet("10.1.2.7"), 1);
+    assert_eq!(r.common.len(), 1, "{:?}", r.no_hit);
+    assert!(r.common[0].open.is_empty());
+    let r = capped(&case, &subnet("10.1.2.7"), 2);
+    assert!(r.common.is_empty());
+    assert_eq!(r.hits.iter().map(|h| h.count).sum::<u64>(), 2);
+}
