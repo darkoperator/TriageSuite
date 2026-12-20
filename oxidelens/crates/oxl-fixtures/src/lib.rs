@@ -1866,6 +1866,69 @@ pub fn common_term_run(dir: &Path) -> PathBuf {
     )
 }
 
+/// A run of three relations with `alpha`, untyped, header `Name,Detail`,
+/// for a common relation between two others. Run id
+/// `20260123000000-bbbb`.
+///
+/// - `between_a` (tool `ATool`): 2 WS01 rows with `alpha`.
+/// - `between_b` (tool `BTool`): 5 WS02 rows with `alpha`.
+/// - `between_c` (tool `CTool`): 2 WS03 rows with `alpha`.
+pub fn common_between_run(dir: &Path) -> PathBuf {
+    const A: &[&str] = &["alpha a1,one", "alpha a2,two"];
+    const B: &[&str] = &[
+        "alpha b1,one",
+        "alpha b2,two",
+        "alpha b3,three",
+        "alpha b4,four",
+        "alpha b5,five",
+    ];
+    const C: &[&str] = &["alpha c1,one", "alpha c2,two"];
+    let dataset = |tool, dataset_id, view, host, path, rows| DatasetSpec {
+        tool,
+        dataset_id,
+        view,
+        source: "internal",
+        evidence_path_column: None,
+        typed: &[],
+        files: vec![FileSpec {
+            host,
+            path,
+            header: "Name,Detail",
+            rows,
+        }],
+    };
+    write_run(
+        &dir.join("run-20260123000000-bbbb"),
+        "20260123000000-bbbb",
+        vec![
+            dataset(
+                "ATool",
+                "a",
+                "between_a",
+                "WS01",
+                "Processed-WS01-20260123000000/A/a.csv",
+                A,
+            ),
+            dataset(
+                "BTool",
+                "b",
+                "between_b",
+                "WS02",
+                "Processed-WS02-20260123000000/B/b.csv",
+                B,
+            ),
+            dataset(
+                "CTool",
+                "c",
+                "between_c",
+                "WS03",
+                "Processed-WS03-20260123000000/C/c.csv",
+                C,
+            ),
+        ],
+    )
+}
+
 /// The header of [`attention_run`]'s event files: the columns of
 /// [`EVTX_REAL_HEADER`] the Needs-attention checks and the notebook's
 /// starter queries read, in its order.

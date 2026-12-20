@@ -436,3 +436,100 @@ fn subnet_prefix_only_rows_do_not_leave_a_relation_out() {
     assert_eq!(m.items.len(), 1);
     assert!(m.left_out.is_empty());
 }
+
+#[test]
+fn all_hits_leaves_out_every_relation_over_the_cap() {
+    let (_d, case) = loaded();
+    let source = MergedSource::Find(request());
+    let r = merged_rows_with_cap(&case, &source, 1000, 0, 1).unwrap();
+    assert!(r.items.is_empty(), "{:?}", r.items);
+    assert!(!r.truncated);
+    assert_eq!(r.left_out, s(&[FEW, MANY]));
+    let ids = row_ids(&case, &request(), 1000, 1);
+    assert!(ids.ids.is_empty());
+    assert_eq!(ids.left_out, s(&[FEW, MANY]));
+}
+
+#[test]
+fn mark_all_keeps_relation_order_around_a_left_out_relation() {
+    let d = tempfile::tempdir().unwrap();
+    let root = oxl_fixtures::common_between_run(d.path());
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_run(&mut case, &root, &analyst()).unwrap();
+    let a = ids_of(&case, "between_a");
+    let c = ids_of(&case, "between_c");
+    assert_eq!((a.len(), c.len()), (2, 2));
+    let r = row_ids(&case, &request(), 1000, 4);
+    assert_eq!(r.left_out, s(&["between_b"]));
+    let mut want = a.clone();
+    want.extend(&c);
+    assert_eq!(r.ids, want, "by relation, then id");
+    let m = merged_rows_with_cap(&case, &MergedSource::Find(request()), 1000, 0, 4).unwrap();
+    assert_eq!(m.left_out, s(&["between_b"]));
+    let mut listed: Vec<i64> = m.items.iter().map(|i| i.row_id).collect();
+    listed.sort_unstable();
+    let mut want_sorted = want;
+    want_sorted.sort_unstable();
+    assert_eq!(listed, want_sorted);
+}
+
+/// Capped, all hits and mark all read only the ids of stage one's rows;
+/// broken down, the find's cells. Both name the same rows, for every mode
+/// and for needles whose matching differs from a plain comparison.
+#[test]
+fn capped_ids_are_the_rows_the_cells_name() {
+    let (_d, case) = probe(&[
+        "WS01,x",
+        "ws01x,y",
+        "É1,é1",
+        "a_b,aXb",
+        "a%b,a\\b",
+        "10.1.2.5,110.1.2.5",
+        "10.1.2.300,z",
+        "İx,x",
+        ",",
+    ]);
+    let cases = [
+        ("ws01", FindMode::Exact),
+        ("ws01", FindMode::Contains),
+        ("é1", FindMode::Exact),
+        ("É1", FindMode::Contains),
+        ("a_b", FindMode::Exact),
+        ("a_b", FindMode::Contains),
+        ("a%b", FindMode::Contains),
+        ("a\\b", FindMode::Exact),
+        ("İX", FindMode::Exact),
+        ("1", FindMode::Contains),
+        ("10.1.2.7", FindMode::Subnet24),
+    ];
+    let mut found = 0;
+    for (value, mode) in cases {
+        let capped = FindRequest {
+            value: value.into(),
+            mode,
+            ..request()
+        };
+        let broken = FindRequest {
+            break_down: s(&["probe_cells"]),
+            ..capped.clone()
+        };
+        let a = row_ids(&case, &capped, 1000, FIND_BREAKDOWN_CAP);
+        let b = row_ids(&case, &broken, 1000, FIND_BREAKDOWN_CAP);
+        assert_eq!(a, b, "{value:?} {mode:?}");
+        let listed = |req: &FindRequest| {
+            let mut ids: Vec<i64> = merged_rows(&case, &MergedSource::Find(req.clone()), 1000, 0)
+                .unwrap()
+                .items
+                .iter()
+                .map(|m| m.row_id)
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(listed(&capped), listed(&broken), "{value:?} {mode:?}");
+        assert_eq!(listed(&capped), a.ids, "{value:?} {mode:?}");
+        found += usize::from(!a.ids.is_empty());
+    }
+    // Every needle but none finds a row: the comparisons are not vacuous.
+    assert_eq!(found, cases.len(), "needles that found rows");
+}

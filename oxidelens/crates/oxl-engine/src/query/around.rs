@@ -14,7 +14,9 @@
 //! for every row of the pivot before paging cost several times the paging.
 
 use super::fan::in_order;
-use super::find::{cap_of, capped, cells_sql, resolved, targets, FindRequest, FIND_BREAKDOWN_CAP};
+use super::find::{
+    cap_of, capped_ids, cells_sql, resolved, targets, FindRequest, FIND_BREAKDOWN_CAP,
+};
 use super::group::{as_count, primary_time_semantics, typed_primary_time};
 use super::page::{mark_sql, read_mark};
 use super::{
@@ -268,7 +270,7 @@ const FALLBACK_VALUES: usize = 4;
 /// A find leaves out each relation it finds in more than
 /// `FIND_BREAKDOWN_CAP` rows of, unless it names it in `break_down`, and
 /// lists it in `left_out`. Its stage one is read once, in the same
-/// statement as the page, under the cap (`find::capped`).
+/// statement as the page, under the cap, as ids only (`find::capped_ids`).
 pub fn merged_rows(
     case: &Case,
     source: &MergedSource,
@@ -315,28 +317,30 @@ fn merged_rows_within(
             let subjects = subjects(case)?;
             for target in targets(case, req, &subjects)? {
                 let mut cell_params = Vec::new();
-                let cells = match cap_of(&target, breakdown) {
+                let rows = match cap_of(&target, breakdown) {
+                    // Only the ids of its matching rows, read once.
                     Some(cap) => {
                         let tag = overs.len().to_string();
-                        let Some(c) = capped(req, &target, cap, &tag)? else {
+                        let Some((ctes, ctes_params)) = capped_ids(req, &target, cap, &tag)? else {
                             continue;
                         };
-                        with.push(c.with);
-                        with_params.extend(c.with_params);
-                        cell_params = c.cells_params;
+                        with.push(ctes);
+                        with_params.extend(ctes_params);
                         overs.push((
                             target.scope.relation.name.clone(),
                             format!("SELECT {tag} AS k FROM ox_over{tag} WHERE over"),
                         ));
-                        c.cells
+                        format!(
+                            "SELECT _ox_row FROM ox_ids{tag} \
+                             WHERE NOT (SELECT over FROM ox_over{tag})"
+                        )
                     }
                     None => match cells_sql(req, &target, &mut cell_params)? {
-                        Some(cells) => cells,
+                        Some(cells) => format!("SELECT ox_c._ox_row FROM {cells} AS ox_c"),
                         None => continue,
                     },
                 };
-                let matched =
-                    format!("{ROW_ALIAS}._ox_row IN (SELECT ox_c._ox_row FROM {cells} AS ox_c)");
+                let matched = format!("{ROW_ALIAS}._ox_row IN ({rows})");
                 parts.push(part_sql(&target.scope, &matched, &mut params));
                 params.extend(cell_params);
                 scopes.insert(target.scope.relation.name.clone(), target.scope);
