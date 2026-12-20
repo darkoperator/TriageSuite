@@ -97,7 +97,7 @@ fn a_pivot_reads_the_catalog_once_however_many_relations_there_are() {
 /// test of each cell; and an exact find kept every row whose joined cells
 /// merely contained the value, so `_` kept nearly all of them for the
 /// per-cell stage. A search now tests each cell, and an exact find asks
-/// each cell for equality from the start.
+/// each cell for equality (a whole-cell pattern) from the start.
 #[test]
 fn a_search_tests_each_cell_and_an_exact_find_asks_for_equality() {
     let (_d, case) = loaded();
@@ -119,8 +119,11 @@ fn a_search_tests_each_cell_and_an_exact_find_asks_for_equality() {
         };
         oxl_engine::page(c, &q, 10, 0).unwrap();
     }));
+    // `svc_backup` holds `_`, so each cell is an escaped `ILIKE` pattern.
     assert!(
-        searches.iter().any(|s| s.contains("contains(")),
+        searches
+            .iter()
+            .any(|s| s.contains("\"UserName\" ILIKE ? ESCAPE")),
         "{searches:#?}"
     );
     assert!(

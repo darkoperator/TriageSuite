@@ -202,24 +202,23 @@ pub(crate) enum LiteralMatch {
 }
 
 /// `haystack` (SQL) tested for the literal text `needle`, which is pushed as
-/// a parameter as written. Unless `case_sensitive`, both sides are lowered
-/// first, which is what `ILIKE` does to them.
+/// a parameter. Unless `case_sensitive`, it selects the rows that lowering
+/// both sides would, which is what `ILIKE` does to them.
 ///
-/// These are DuckDB's substring functions rather than `LIKE` with the needle
-/// escaped: the two select the same rows, but `LIKE … ESCAPE` runs the
-/// general pattern matcher over every row and costs about twice as much.
+/// A needle of ASCII with no letter in it is compared as written, with
+/// DuckDB's substring functions, because lowering cannot change whether it
+/// matches: it leaves such a needle as it is, and lowering the text maps
+/// each character on its own, never to an ASCII character that is not a
+/// letter unless it already was one. Lowering every cell was most of the
+/// cost of a find over 20 M rows.
 ///
-/// A needle of ASCII with no letter in it is compared as written, because
-/// lowering cannot change whether it matches: it leaves such a needle
-/// as it is, and lowering the text maps each character on its own, never
-/// to an ASCII character that is not a letter unless it already was one.
-/// Lowering every cell was most of the cost of a find over 20 M rows.
-///
-/// Any other needle without `%`, `_` or `\` is matched with `ILIKE` and no
-/// `ESCAPE`, which selects the same rows as lowering both sides without
-/// building a lowered copy of each cell: over 20 M rows it took a find for
-/// a word from about 10 s to under 5 s. A needle with one of those three
-/// would need `ESCAPE`, and so keeps the lowered substring test.
+/// Any other needle is an `ILIKE` pattern, which selects the same rows as
+/// lowering both sides without building a lowered copy of each cell: over
+/// 20 M rows it took a find for a word from about 10 s to under 5 s. A
+/// needle with `%`, `_` or `\` is escaped and needs `ESCAPE '\'`. That runs
+/// DuckDB's general pattern matcher, slower than a plain substring test, but
+/// the test it replaces is the lowered one: over 150 M rows and 27 columns
+/// ORed it took 10–12 s where `contains(lower(c), lower(?))` took 21–26 s.
 pub(crate) fn literal_sql(
     haystack: &str,
     needle: &str,
@@ -227,16 +226,15 @@ pub(crate) fn literal_sql(
     case_sensitive: bool,
     params: &mut Vec<SqlValue>,
 ) -> String {
-    let case_sensitive =
-        case_sensitive || (needle.is_ascii() && !needle.bytes().any(|b| b.is_ascii_alphabetic()));
-    if !case_sensitive && !needle.contains(['%', '_', '\\']) {
+    if !case_sensitive && !lowering_is_inert(needle) {
+        let (escaped, escape) = like_escaped(needle);
         let pattern = match shape {
-            LiteralMatch::Contains => format!("%{needle}%"),
-            LiteralMatch::StartsWith => format!("{needle}%"),
-            LiteralMatch::EndsWith => format!("%{needle}"),
+            LiteralMatch::Contains => format!("%{escaped}%"),
+            LiteralMatch::StartsWith => format!("{escaped}%"),
+            LiteralMatch::EndsWith => format!("%{escaped}"),
         };
         params.push(SqlValue::Text(pattern));
-        return format!("{haystack} ILIKE ?");
+        return format!("{haystack} ILIKE ?{escape}");
     }
     params.push(SqlValue::Text(needle.to_string()));
     let function = match shape {
@@ -244,28 +242,51 @@ pub(crate) fn literal_sql(
         LiteralMatch::StartsWith => "starts_with",
         LiteralMatch::EndsWith => "ends_with",
     };
-    format!(
-        "{function}({}, {})",
-        fold(haystack, case_sensitive),
-        fold("?", case_sensitive)
-    )
+    format!("{function}({haystack}, ?)")
 }
 
 /// `haystack` (SQL) tested for being exactly the text `needle`, which is
-/// pushed as a parameter; both sides lowered first unless `case_sensitive`,
-/// as an `eq` filter on a column's text compares them.
+/// pushed as a parameter; without regard to case unless `case_sensitive`,
+/// selecting the rows `lower(haystack) = lower(needle)` would, by the rule
+/// `literal_sql` follows: equality for an ASCII needle with no letter,
+/// otherwise the needle as its own `ILIKE` pattern, escaped when it holds
+/// `%`, `_` or `\`. Over 150 M rows and 27 columns ORed the escaped
+/// pattern took 8–10 s where the lowered equality took up to 26 s.
 pub(crate) fn literal_eq_sql(
     haystack: &str,
     needle: &str,
     case_sensitive: bool,
     params: &mut Vec<SqlValue>,
 ) -> String {
-    params.push(SqlValue::Text(needle.to_string()));
-    format!(
-        "{} = {}",
-        fold(haystack, case_sensitive),
-        fold("?", case_sensitive)
-    )
+    if case_sensitive || lowering_is_inert(needle) {
+        params.push(SqlValue::Text(needle.to_string()));
+        return format!("{haystack} = ?");
+    }
+    let (pattern, escape) = like_escaped(needle);
+    params.push(SqlValue::Text(pattern));
+    format!("{haystack} ILIKE ?{escape}")
+}
+
+/// True when lowering cannot change whether text matches `needle`: it is
+/// ASCII with no letter in it.
+fn lowering_is_inert(needle: &str) -> bool {
+    needle.is_ascii() && !needle.bytes().any(|b| b.is_ascii_alphabetic())
+}
+
+/// `needle` as a `LIKE` pattern that matches only itself, and the `ESCAPE`
+/// clause it needs: none when it holds no `%`, `_` or `\`.
+fn like_escaped(needle: &str) -> (String, &'static str) {
+    if !needle.contains(['%', '_', '\\']) {
+        return (needle.to_string(), "");
+    }
+    let mut out = String::with_capacity(needle.len() + 4);
+    for ch in needle.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    (out, " ESCAPE '\\'")
 }
 
 /// `haystack` (SQL) tested against the regex `pattern`, which is pushed as a
@@ -294,8 +315,7 @@ fn positive_sql(
     // shape of value, so each operator meets the shape `leaf_value` gave it.
     match (op, leaf_value(leaf)?) {
         (Op::Eq, LeafValue::Text(value)) => {
-            params.push(SqlValue::Text(value.to_string()));
-            Ok(format!("{} = {}", fold(&text), fold("?")))
+            Ok(literal_eq_sql(&text, value, leaf.case_sensitive, params))
         }
         (Op::In, LeafValue::Texts(values)) => {
             if values.is_empty() {
@@ -491,39 +511,48 @@ fn mark_sql(leaf: &Leaf, marks: &str, params: &mut Vec<SqlValue>) -> Result<Stri
 mod tests {
     use super::*;
 
-    /// Found on the first real run: `ILIKE ? ESCAPE '\'` sends every row
-    /// through DuckDB's general pattern matcher, which no rewrite reaches
-    /// once there is an `ESCAPE`. Searching 75,000 events for a word took
-    /// 640 ms that way and 300 ms as a substring test, with the same rows.
+    /// The needle's `%`, `_` and `\` are escaped, so each matches only
+    /// itself. An older run over 75,000 events had `ILIKE ? ESCAPE '\'`
+    /// slower than a substring test (640 ms against 300 ms), but the test it
+    /// replaces is the lowered one, and over the 150,579,828 rows of an IIS
+    /// access relation, 27 columns ORed, three runs each, the escaped pattern
+    /// took 10.1-10.6 s and 11.7-12.1 s where `contains(lower(c), lower(?))`
+    /// took 21.4-24.9 s and 25.1-25.7 s, with the same rows. Case-sensitive
+    /// stays a substring test.
     #[test]
-    fn a_literal_match_is_a_substring_test_not_a_pattern() {
+    fn a_literal_match_with_wildcard_characters_is_an_escaped_pattern() {
         let compiled = |shape, case_sensitive| {
             let mut params = Vec::new();
             let sql = literal_sql("\"c\"", "50%_a\\B", shape, case_sensitive, &mut params);
-            // The needle is bound as written: nothing in it is a wildcard.
-            assert_eq!(params, [SqlValue::Text("50%_a\\B".into())]);
-            sql
+            (sql, params)
         };
+        let text = |s: &str| vec![SqlValue::Text(s.into())];
+        let escaped = "\"c\" ILIKE ? ESCAPE '\\'".to_string();
         assert_eq!(
             compiled(LiteralMatch::Contains, false),
-            "contains(lower(\"c\"), lower(?))"
+            (escaped.clone(), text("%50\\%\\_a\\\\B%"))
         );
         assert_eq!(
             compiled(LiteralMatch::StartsWith, false),
-            "starts_with(lower(\"c\"), lower(?))"
+            (escaped.clone(), text("50\\%\\_a\\\\B%"))
         );
         assert_eq!(
             compiled(LiteralMatch::EndsWith, false),
-            "ends_with(lower(\"c\"), lower(?))"
+            (escaped, text("%50\\%\\_a\\\\B"))
         );
-        assert_eq!(compiled(LiteralMatch::Contains, true), "contains(\"c\", ?)");
+        // The needle is bound as written: nothing in it is a wildcard.
+        let as_written = text("50%_a\\B");
+        assert_eq!(
+            compiled(LiteralMatch::Contains, true),
+            ("contains(\"c\", ?)".to_string(), as_written.clone())
+        );
         assert_eq!(
             compiled(LiteralMatch::StartsWith, true),
-            "starts_with(\"c\", ?)"
+            ("starts_with(\"c\", ?)".to_string(), as_written.clone())
         );
         assert_eq!(
             compiled(LiteralMatch::EndsWith, true),
-            "ends_with(\"c\", ?)"
+            ("ends_with(\"c\", ?)".to_string(), as_written)
         );
     }
 
@@ -556,8 +585,7 @@ mod tests {
 
     /// Measured on the same case: `ILIKE` with the needle as a bound pattern
     /// took a find for `svchost` from 9.7–10.9 s to 4.4–4.8 s, with the same
-    /// hits. A needle holding `%`, `_` or `\` would need `ESCAPE`, which runs
-    /// the general pattern matcher, so it keeps the lowered substring test.
+    /// hits. A needle holding `%`, `_` or `\` is escaped and needs `ESCAPE`.
     #[test]
     fn a_needle_with_letters_is_an_ilike_pattern() {
         let compiled = |needle: &str, shape, case_sensitive| {
@@ -584,10 +612,14 @@ mod tests {
                 "{needle:?}"
             );
         }
-        for needle in ["50%a", "a_b", "C:\\Windows"] {
+        for (needle, pattern) in [
+            ("50%a", "%50\\%a%"),
+            ("a_b", "%a\\_b%"),
+            ("C:\\Windows", "%C:\\\\Windows%"),
+        ] {
             assert_eq!(
                 compiled(needle, LiteralMatch::Contains, false),
-                ("contains(lower(\"c\"), lower(?))".to_string(), text(needle)),
+                ("\"c\" ILIKE ? ESCAPE '\\'".to_string(), text(pattern)),
                 "{needle:?}"
             );
         }
@@ -595,6 +627,46 @@ mod tests {
             compiled("ws01", LiteralMatch::Contains, true),
             ("contains(\"c\", ?)".to_string(), text("ws01"))
         );
+    }
+
+    /// An exact needle with no letter in it, ASCII only, cannot be changed
+    /// by lowering either side, so it is compared as written.
+    #[test]
+    fn exact_without_letters_is_plain_equality() {
+        let mut params = Vec::new();
+        let sql = literal_eq_sql("\"c\"", "203.0.113.7", false, &mut params);
+        assert_eq!(sql, "\"c\" = ?");
+        assert_eq!(params, [SqlValue::Text("203.0.113.7".into())]);
+    }
+
+    /// Any other exact needle without `%`, `_` or `\` is its own `ILIKE`
+    /// pattern, which matches it whole, without a lowered copy of each cell.
+    #[test]
+    fn exact_with_letters_is_ilike() {
+        let mut params = Vec::new();
+        let sql = literal_eq_sql("\"c\"", "WS01", false, &mut params);
+        assert_eq!(sql, "\"c\" ILIKE ?");
+        assert_eq!(params, [SqlValue::Text("WS01".into())]);
+        // Case-sensitive is equality whatever the needle.
+        let mut params = Vec::new();
+        let sql = literal_eq_sql("\"c\"", "a_B", true, &mut params);
+        assert_eq!(sql, "\"c\" = ?");
+        assert_eq!(params, [SqlValue::Text("a_B".into())]);
+    }
+
+    /// An exact needle with `%`, `_` or `\` is its `ILIKE` pattern escaped.
+    /// Over the 150,579,828 rows of an IIS access relation, 27 columns ORed,
+    /// three runs each, it took 8.0-9.1 s and 10.3 s where
+    /// `lower(c) = lower(?)` took 9.6-24.6 s and 25.1-25.9 s, with the same
+    /// rows.
+    #[test]
+    fn exact_with_wildcard_characters_uses_the_measured_form() {
+        for (needle, pattern) in [("a_b", "a\\_b"), ("a%b", "a\\%b"), ("a\\b", "a\\\\b")] {
+            let mut params = Vec::new();
+            let sql = literal_eq_sql("\"c\"", needle, false, &mut params);
+            assert_eq!(sql, "\"c\" ILIKE ? ESCAPE '\\'", "{needle:?}");
+            assert_eq!(params, [SqlValue::Text(pattern.into())], "{needle:?}");
+        }
     }
 
     /// Each rewrite selects the same rows as lowering both sides, in DuckDB
