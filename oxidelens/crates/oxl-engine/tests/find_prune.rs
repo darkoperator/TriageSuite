@@ -146,14 +146,16 @@ fn unusual_spellings_are_not_pruned() {
             ("Flag2", SqlType::Boolean, None),
         ],
         &[
-            "one,\" 42\",infinity,yes,\" t \"",
-            "two,+5,epoch,no,",
+            "one,\" 42\",infinity,yes,Y",
+            "two,+5,epoch,no,F",
             "three,1_000,2026-12-19T10:00:00Z,true,",
         ],
     );
     let case = case_with(d.path(), &root);
-    // Big, Ts and Flag converted every value, so they are pruning candidates.
-    for column in ["Big", "Ts", "Flag"] {
+    // Every typed column converted every value, so each is a pruning
+    // candidate. (` t ` would not do: `TRY_CAST(' t ' AS BOOLEAN)` is NULL,
+    // a failure, which keeps the column whatever the needle.)
+    for column in ["Big", "Ts", "Flag", "Flag2"] {
         assert!(
             !failing(&case).contains(&column.to_string()),
             "{column} has failures: {:?}",
@@ -168,7 +170,8 @@ fn unusual_spellings_are_not_pruned() {
         ("Ts", "epoch"),
         ("Ts", "2026-12-19T10:00:00Z"),
         ("Flag", "yes"),
-        ("Flag2", " t "),
+        ("Flag2", "Y"),
+        ("Flag2", "F"),
     ] {
         let hits = found(&case, cell, FindMode::Contains);
         assert!(
@@ -177,6 +180,89 @@ fn unusual_spellings_are_not_pruned() {
             "a find of {cell:?} misses {column}: {hits:?}"
         );
     }
+}
+
+/// The characters DuckDB's case folding turns into ASCII letters (found by
+/// sweeping U+0080..U+10FFFF): dotted capital I, dotless i, long s, Kelvin.
+const FOLDS_TO_ASCII: [char; 4] = ['\u{0130}', '\u{0131}', '\u{017F}', '\u{212A}'];
+
+/// A needle holding a character DuckDB folds to ASCII still finds a typed
+/// column whose text matches it: whenever DuckDB's `ILIKE` (what find
+/// compares with) matches the cell, the column is searched.
+#[test]
+fn a_needle_character_duckdb_folds_to_ascii_never_prunes_a_match() {
+    let d = tempfile::tempdir().unwrap();
+    let cells = [
+        ("Ts", "infinity"),
+        ("Ts2", "epoch"),
+        ("Big", "0xabcdef"),
+        ("Flag", "true"),
+        ("Flag2", "yes"),
+        ("Ts3", "2026-12-19T10:00:00Z"),
+    ];
+    let header = format!(
+        "Name,{}",
+        cells.iter().map(|(c, _)| *c).collect::<Vec<_>>().join(",")
+    );
+    let row = format!(
+        "one,{}",
+        cells.iter().map(|(_, v)| *v).collect::<Vec<_>>().join(",")
+    );
+    let root = oxl_fixtures::probe_cells_run(
+        d.path(),
+        "20260201000000-pppp",
+        "WS01",
+        &header,
+        &[
+            ("Ts", SqlType::Timestamp, Some(TimeSemantics::Utc)),
+            ("Ts2", SqlType::Timestamp, Some(TimeSemantics::Utc)),
+            ("Big", SqlType::BigInt, None),
+            ("Flag", SqlType::Boolean, None),
+            ("Flag2", SqlType::Boolean, None),
+            ("Ts3", SqlType::Timestamp, Some(TimeSemantics::Utc)),
+        ],
+        &[row.as_str()],
+    );
+    let case = case_with(d.path(), &root);
+    assert!(failing(&case).is_empty(), "{:?}", failing(&case));
+    let duck = duckdb::Connection::open_in_memory().unwrap();
+    let ilike = |cell: &str, pattern: String| -> bool {
+        duck.query_row("SELECT ? ILIKE ?", [cell, pattern.as_str()], |r| r.get(0))
+            .unwrap()
+    };
+    let mut matched = 0;
+    for (column, cell) in cells {
+        for fold in FOLDS_TO_ASCII {
+            // The fold alone, and the cell with each character in turn
+            // replaced by it.
+            let chars: Vec<char> = cell.chars().collect();
+            let mut needles = vec![fold.to_string()];
+            for i in 0..chars.len() {
+                let mut needle = chars.clone();
+                needle[i] = fold;
+                needles.push(needle.into_iter().collect());
+            }
+            for needle in needles {
+                for (mode, pattern) in [
+                    (FindMode::Contains, format!("%{needle}%")),
+                    (FindMode::Exact, needle.clone()),
+                ] {
+                    if !ilike(cell, pattern) {
+                        continue;
+                    }
+                    matched += 1;
+                    assert!(
+                        searched(&case, &needle, mode).contains(&column.to_string()),
+                        "{mode:?} {needle:?} matches {column} ({cell:?}) in DuckDB but prunes it"
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        matched > 0,
+        "no folded needle matched; the test checks nothing"
+    );
 }
 
 #[test]

@@ -284,10 +284,16 @@ pub fn find_accepted_chars(t: SqlType) -> fn(char) -> bool {
 }
 
 /// Whether `ch` of a needle can be in a text of characters `accepted`
-/// takes: itself, or (`case_blind`) its lower or upper case, is.
+/// takes: itself, or (`case_blind`) its lower or upper case, is. A
+/// character outside ASCII always can: DuckDB's case folding, which `ILIKE`
+/// compares by, turns some into ASCII letters that Rust's case mapping
+/// does not (`İ` folds to `i`, where Rust lowers it to `i` and a combining
+/// dot; `ı`, `ſ` and the Kelvin sign `K` fold too), and the accepted sets
+/// hold only ASCII and whitespace.
 fn can_hold(accepted: fn(char) -> bool, ch: char, case_blind: bool) -> bool {
-    accepted(ch)
-        || (case_blind && (ch.to_lowercase().all(accepted) || ch.to_uppercase().all(accepted)))
+    !ch.is_ascii()
+        || accepted(ch)
+        || (case_blind && (accepted(ch.to_ascii_lowercase()) || accepted(ch.to_ascii_uppercase())))
 }
 
 /// Whether the case keeps conversion counts (format 4 and later), read
