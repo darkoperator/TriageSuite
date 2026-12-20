@@ -223,7 +223,8 @@ const stopped = (run: Run, held: Run | null, stale = false): Life => ({
 
 /**
  * `run` with its note on `relation` replaced by `got`, the answer of that relation broken down: its hits in the order
- * the relations were searched, the hosts they came from seen, and the relation broken down in the run's request.
+ * the relations were searched, the hosts they came from taken off those not seen, and the relation broken down in the
+ * run's request.
  */
 function brokenDown(run: Run, relation: string, got: FindResult): Run {
   const result = run.result!;
@@ -235,9 +236,11 @@ function brokenDown(run: Run, relation: string, got: FindResult): Run {
   // Stable: each relation's hits keep the engine's order.
   const hits = [...result.hits, ...mine].sort((a, b) => rank(a.relation) - rank(b.relation));
   const seen = new Set(hits.flatMap((h) => (h.host === null ? [] : [h.host])));
-  const hostsNotSeen = [...new Set([...result.hosts_not_seen, ...got.hosts_not_seen])].filter((h) => !seen.has(h)).sort();
+  // Never a host added: the engine left off the list hosts a common relation's sample saw, which the app cannot know of,
+  // so a host the break down did not see may have been seen elsewhere. Only hosts now hit come off.
+  const hostsNotSeen = result.hosts_not_seen.filter((h) => !seen.has(h));
   const common = result.common.filter((c) => c.relation !== relation);
-  const noHit = mine.length === 0 ? [...result.no_hit, relation] : result.no_hit;
+  const noHit = mine.length === 0 ? [...result.no_hit, relation].sort((a, b) => rank(a) - rank(b)) : result.no_hit;
   const breakDown = [...(run.inputs.breakDown ?? []), relation];
   return {
     ...run,

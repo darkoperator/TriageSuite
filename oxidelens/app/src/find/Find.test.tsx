@@ -465,6 +465,13 @@ describe("find everywhere", () => {
     await waitFor(() => expect(within(findPanel()).getByRole("status", { name: "Find action" })).toHaveTextContent("1 row marked suspicious"));
     const marked = within(findPanel()).getByRole("list", { name: "Left out of mark all" });
     expect(within(marked).getAllByRole("listitem").map((li) => li.textContent)).toEqual([line]);
+
+    // Broken down, the relation is in: what Mark all said before (left out, n marked) is no longer shown.
+    answerNoteThenHits();
+    await user.click(within(commonList()).getByRole("button", { name: "Break down evtxtriage_events" }));
+    await waitFor(() => expect(within(findPanel()).queryByRole("list", { name: "Found in too many rows" })).toBeNull());
+    expect(within(findPanel()).queryByRole("list", { name: "Left out of mark all" })).toBeNull();
+    expect(within(findPanel()).getByRole("status", { name: "Find action" })).toHaveTextContent(/^$/);
   });
 
   it("a_time_range_is_sent_as_the_engines_utc", async () => {

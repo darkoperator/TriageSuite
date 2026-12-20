@@ -28,6 +28,9 @@ function after(events: LifeEvent[], from: Life = IDLE): { life: Life; commands: 
   return { life, commands };
 }
 
+/** A done life drawing `run`. */
+const runAgain = (run: ReturnType<typeof runOf> & object): Life => ({ phase: "done", run });
+
 // The places a find can be when the analyst presses Cancel. A is the first find, asked in UTC; "A2" and "A3" are A
 // asked again; B is a find started between a change of the case and its summary.
 const startA: LifeEvent = { type: "start", id: "A", inputs: plain, zone: "UTC" };
@@ -288,6 +291,29 @@ describe("find lifecycle", () => {
     // Asked again after a change, the find keeps the relation broken down.
     const again = after([changed, { type: "summary", zone: "UTC", id: "A2" }], answered);
     expect(again.commands).toEqual([{ do: "find", run: "A2", request: { ...run.request!, break_down: ["big"] }, zone: "UTC" }]);
+  });
+
+  // The engine leaves off `hosts_not_seen` a host a common relation's sample saw, which the app cannot know of: a break
+  // down never adds a host to the list (H would read "searched there, nothing found"), it only removes hosts now hit.
+  it("a_break_down_never_adds_hosts_to_not_seen_and_keeps_no_hit_in_searched_order", () => {
+    const a: FindCommon = { relation: "a", rows_at_least: 1_000_000, open: [] };
+    const b: FindCommon = { relation: "b", rows_at_least: 1_000_000, open: [] };
+    const first: FindResult = {
+      hits: [{ ...hit("d"), host: "WS01" }], common: [a, b], searched: ["a", "b", "c", "d"], no_hit: ["c"], hosts_not_seen: ["SRV01", "WS02"], total: 4, cancelled: false,
+    };
+    const asked = after([startA, { type: "answer", id: "A", result: first }, { type: "break-down", id: "X", relation: "a" }]).life;
+    // A broken down: no hit at all, and its hosts H and SRV01 not seen in it.
+    const none: FindResult = { hits: [], common: [], searched: ["a"], no_hit: ["a"], hosts_not_seen: ["H", "SRV01"], total: 1, cancelled: false };
+    const run = runOf(step(asked, { type: "broken-down", run: "A", relation: "a", result: none }).life)!;
+    expect(run.result!.hosts_not_seen).toEqual(["SRV01", "WS02"]);
+    expect(run.result!.no_hit).toEqual(["a", "c"]);
+    expect(run.noHit).toEqual(["a", "c"]);
+    // B broken down with a hit on WS02: WS02 is seen now.
+    const again = step(runAgain(run), { type: "break-down", id: "Y", relation: "b" }).life;
+    const hitB: FindResult = { ...none, hits: [{ ...hit("b"), host: "WS02" }], searched: ["b"], no_hit: [], hosts_not_seen: ["H"] };
+    const after2 = runOf(step(again, { type: "broken-down", run: "A", relation: "b", result: hitB }).life)!;
+    expect(after2.result!.hosts_not_seen).toEqual(["SRV01"]);
+    expect(after2.hits.map((h) => h.relation)).toEqual(["b", "d"]);
   });
 
   it("a_break_down_is_dropped_when_the_case_changes_or_it_is_refused", () => {

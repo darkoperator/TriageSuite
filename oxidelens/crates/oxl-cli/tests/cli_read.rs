@@ -385,8 +385,14 @@ fn find_reply_has_common() {
     let (c, rows) = ox(&["--case", p, "find", "203.0.113.7", "--rows"]);
     assert_eq!(c, 0, "{rows}");
     assert_eq!(inner(&rows["data"]["untrusted"])["left_out"], json!([]));
-    // A name that is not a relation of the case is refused.
+    // A name that is not a relation of the case is refused, naming it.
     assert_invalid(&["--case", p, "find", "x", "--break-down", "no_such_relation"]);
+    for flag in ["--relation", "--break-down"] {
+        let (c, v) = ox(&["--case", p, "find", "x", flag, "no_such_relation"]);
+        assert_eq!(c, 2, "{v}");
+        assert_eq!(v["error"]["code"], "invalid", "{v}");
+        assert!(v.to_string().contains("no_such_relation"), "{flag}: {v}");
+    }
 }
 
 #[test]

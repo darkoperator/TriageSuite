@@ -58,6 +58,9 @@ const MODES: ReadonlyArray<readonly [FindMode, string]> = [["exact", "exact"], [
 const stoppedAt = (run: Run) =>
   run.total === null ? "stopped before any dataset was searched" : `stopped after ${fmt(run.searched)} of ${fmt(run.total)} datasets`;
 
+/** Whose an action's answer is: the run, and the relations its find breaks down (a break down changes what it acts on). */
+const actionKey = (run: Run) => `${run.id}|${JSON.stringify(run.request?.break_down ?? [])}`;
+
 /** A counter that rises with each `case-changed` that can move the data a find reads (as the Overview's). */
 function useDataEpoch(change: { generation: number; kinds: string[] }): number {
   const [seen, setSeen] = useState({ generation: change.generation, epoch: 0 });
@@ -164,13 +167,18 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
    * once another run is the machine's, it is no longer shown, and an answer still on its way is not drawn.
    */
   const [action, setAction] = useState<{ of: string; note: string | null; error: string | null; leftOut: string[] } | null>(null);
-  const shownAction = action !== null && action.of === run?.id ? action : null;
+  // Also tied to the find's broken-down relations: a Mark all from before a break down named what it left out then.
+  const actionOf = run === null ? null : actionKey(run);
+  const shownAction = action !== null && action.of === actionOf ? action : null;
 
   /** Mark all hits suspicious: the engine names the rows (refusing past the cap, with the count), then one write. */
   const markAll = async () => {
     if (!request || run === null || marking || !drawnIsCurrent(runner.current())) return;
-    const of = run.id;
-    const mine = () => live.current && runOf(runner.current())?.id === of;
+    const of = actionKey(run);
+    const mine = () => {
+      const now = runOf(runner.current());
+      return live.current && now !== null && actionKey(now) === of;
+    };
     setMarking(true);
     setAction(null);
     try {
