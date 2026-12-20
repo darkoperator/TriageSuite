@@ -11,7 +11,7 @@ const hit = (relation: string): FindHit => ({
   relation, column: "RemoteHost", host: "WS01", count: 1, first: null, last: null, first_shown: null, last_shown: null, time_semantics: null, open: [],
 });
 const result = (cancelled: boolean): FindResult => ({
-  hits: [hit("answered")], searched: ["answered"], no_hit: [], hosts_not_seen: [], total: 4, cancelled,
+  hits: [hit("answered")], common: [], searched: ["answered"], no_hit: [], hosts_not_seen: [], total: 4, cancelled,
 });
 const progress = (id: string): LifeEvent => ({ type: "progress", progress: { queryId: id, relation: "streamed", hits: [hit("streamed")], searched: 1, total: 4 } });
 
@@ -221,7 +221,7 @@ describe("find lifecycle", () => {
   it("the_summary_asks_the_out_of_date_run_again_in_its_zone_and_holds_what_was_drawn", () => {
     const gap = after([...completedA, changed]).life;
     const asked = step(gap, { type: "summary", zone: "America/New_York", id: "A2" });
-    expect(asked.commands).toEqual([{ do: "find", run: "A2", request: { value: plain.value, mode: "exact", hosts: [], from: null, to: null }, zone: "America/New_York" }]);
+    expect(asked.commands).toEqual([{ do: "find", run: "A2", request: { value: plain.value, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] }, zone: "America/New_York" }]);
     expect(asked.life).toMatchObject({ phase: "running", run: { id: "A2", zone: "America/New_York", hits: [] }, held: { id: "A" } });
     expect(drawnOf(asked.life)!.id).toBe("A");
     const settled = step(asked.life, { type: "answer", id: "A2", result: result(false) }).life;

@@ -122,7 +122,7 @@ describe("find everywhere", () => {
     const runs = holdFind();
     await find(user, IP);
     await waitFor(() => expect(runs).toHaveLength(1));
-    expect(runs[0].request).toEqual({ value: IP, mode: "exact", hosts: [], from: null, to: null });
+    expect(runs[0].request).toEqual({ value: IP, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] });
     expect(screen.getByRole("tab", { name: `Find: ${IP}`, selected: true })).toBeInTheDocument();
     const id = runs[0].queryId;
 
@@ -158,7 +158,7 @@ describe("find everywhere", () => {
     // The engine stops after the relation it is on and answers what it found, cancelled.
     await act(async () =>
       runs[0].answer({
-        hits: hitsOf("evtxtriage_events"), searched: ["evtxtriage_events"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
+        hits: hitsOf("evtxtriage_events"), common: [], searched: ["evtxtriage_events"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
       }),
     );
     await waitFor(() => expect(footer()).toHaveTextContent("stopped after 1 of 4 datasets"));
@@ -247,7 +247,7 @@ describe("find everywhere", () => {
     const tab = await screen.findByRole("tab", { name: `Find: ${value}`, selected: true });
     expect(tab).toBeInTheDocument();
     await waitFor(() => expect(callsOf("find_run")).toHaveLength(1));
-    expect((callsOf("find_run")[0].args as { request: FindRequest }).request).toEqual({ value, mode: "exact", hosts: [], from: null, to: null });
+    expect((callsOf("find_run")[0].args as { request: FindRequest }).request).toEqual({ value, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] });
     expect(within(findPanel()).getByRole("textbox", { name: "Find value" })).toHaveValue(value);
     expect(within(findPanel()).getByRole("button", { name: "exact" })).toHaveAttribute("aria-pressed", "true");
     // The key strip names F on a grid.
@@ -261,7 +261,7 @@ describe("find everywhere", () => {
     overrideCommand("find_run", () => Promise.reject({ code: "invalid", message: "/24 needs an IPv4 address, such as 203.0.113.7" }));
     await find(user, "fe80::1", "/24");
     await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("/24 needs an IPv4 address, such as 203.0.113.7"));
-    expect((callsOf("find_run")[0].args as { request: FindRequest }).request).toEqual({ value: "fe80::1", mode: "subnet24", hosts: [], from: null, to: null });
+    expect((callsOf("find_run")[0].args as { request: FindRequest }).request).toEqual({ value: "fe80::1", mode: "subnet24", hosts: [], from: null, to: null, relations: [], break_down: [] });
     expect(footer()).not.toHaveTextContent("searching");
     expect(within(findPanel()).queryByRole("button", { name: /^Mark all/ })).toBeNull();
   });
@@ -275,7 +275,7 @@ describe("find everywhere", () => {
     await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("the find has 12,345 rows, over the 10,000 one action takes"));
     const asked = callsOf("find_row_ids")[0].args as { request: FindRequest; cap: number };
     expect(asked.cap).toBe(MAX_ACTION_ROWS);
-    expect(asked.request).toEqual({ value: IP, mode: "exact", hosts: [], from: null, to: null });
+    expect(asked.request).toEqual({ value: IP, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] });
     expect(callsOf("mark_set")).toHaveLength(0);
     expect(screen.queryByRole("dialog")).toBeNull(); // no dialog either way
 
@@ -345,7 +345,7 @@ describe("find everywhere", () => {
     const preview = within(findPanel()).getByRole("table", { name: "All hits, time order" });
     await waitFor(() => expect(within(preview).getAllByRole("row").length).toBeGreaterThan(0));
     const asked = callsOf("merged_page").map((c) => c.args as { source: MergedSource; limit: number });
-    expect(asked[0]).toMatchObject({ source: { find: { value: IP, mode: "exact", hosts: [], from: null, to: null } }, limit: 8 });
+    expect(asked[0]).toMatchObject({ source: { find: { value: IP, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] } }, limit: 8 });
 
     const before = callsOf("merged_page").length;
     await user.click(within(findPanel()).getByRole("button", { name: "Open all hits as one time-ordered tab" }));
@@ -353,7 +353,7 @@ describe("find everywhere", () => {
     expect(tab).toBeInTheDocument();
     await waitFor(() => expect(callsOf("merged_page").length).toBeGreaterThan(before));
     const opened = callsOf("merged_page").at(-1)!.args as { source: MergedSource; slot: string };
-    expect(opened.source).toEqual({ find: { value: IP, mode: "exact", hosts: [], from: null, to: null } });
+    expect(opened.source).toEqual({ find: { value: IP, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] } });
     expect(opened.slot).toMatch(/:merged:0$/);
   });
 
@@ -629,7 +629,7 @@ describe("find everywhere", () => {
     const b = runs[1].queryId;
     await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(b));
-    await act(async () => runs[1].answer({ ...whole, hits: [], searched: [], no_hit: [], hosts_not_seen: [], cancelled: true }));
+    await act(async () => runs[1].answer({ ...whole, hits: [], common: [], searched: [], no_hit: [], hosts_not_seen: [], cancelled: true }));
     await waitFor(() => expect(footer()).toHaveTextContent("stopped after 0 of 4 datasets"));
     await act(async () => summary.release());
     await settle();
@@ -665,7 +665,7 @@ describe("find everywhere", () => {
     const second: FindHit = { ...hitsOf("ext_hayabusa_csv_timeline")[0], count: 2 };
     await act(async () =>
       runs[1].answer({
-        hits: [mine, second], searched: ["evtxtriage_events", "ext_hayabusa_csv_timeline"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
+        hits: [mine, second], common: [], searched: ["evtxtriage_events", "ext_hayabusa_csv_timeline"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
       }),
     );
     await waitFor(() => expect(footer()).toHaveTextContent("stopped after 2 of 4 datasets"));
@@ -736,7 +736,7 @@ describe("find everywhere", () => {
       const answer = () =>
         act(async () =>
           runs[1].answer({
-            hits: [shown, late], searched: ["evtxtriage_events", "ext_hayabusa_csv_timeline"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
+            hits: [shown, late], common: [], searched: ["evtxtriage_events", "ext_hayabusa_csv_timeline"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
           }),
         );
       const release = () => act(async () => summary.release());
@@ -791,7 +791,7 @@ describe("find everywhere", () => {
     // Its cancelled answer: the footer says how far it got, and its partial hits do not take the place of A's lines.
     const partial: FindHit = { ...hitsOf("evtxtriage_events")[0], column: "PartialColumn", count: 9 };
     await act(async () =>
-      runs[1].answer({ hits: [partial], searched: ["evtxtriage_events"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true }),
+      runs[1].answer({ hits: [partial], common: [], searched: ["evtxtriage_events"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true }),
     );
     await waitFor(() => expect(footer()).toHaveTextContent("the case changed: finding again stopped after 1 of 4 datasets"));
     expect(resultLines()).toEqual(lines);
@@ -852,7 +852,7 @@ describe("find everywhere", () => {
     await waitFor(() => expect(runs).toHaveLength(2));
     await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
     await act(async () =>
-      runs[1].answer({ hits: [], searched: [], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true }),
+      runs[1].answer({ hits: [], common: [], searched: [], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true }),
     );
     await waitFor(() => expect(footer()).toHaveTextContent("the case changed: finding again stopped"));
     const mark = within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" });

@@ -575,6 +575,8 @@ fn sightings(
             hosts: Vec::new(),
             from: None,
             to: None,
+            relations: Vec::new(),
+            break_down: Vec::new(),
         },
         // A sighting carries no shown time of its own; the hits' zone is unused.
         "UTC",

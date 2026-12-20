@@ -398,6 +398,8 @@ pub fn find(ctx: &Ctx, args: &FindArgs) -> Result<Reply> {
         hosts: args.hosts.clone(),
         from: args.from.clone(),
         to: args.to.clone(),
+        relations: Vec::new(),
+        break_down: Vec::new(),
     };
     ctx.read(|case| {
         if args.rows {

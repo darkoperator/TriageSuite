@@ -880,7 +880,7 @@ async function findRun(a: CommandArgs["find_run"]): Promise<FindResult> {
   }
   if (!stopped) return whole;
   return {
-    hits: whole.hits.filter((h) => searched.includes(h.relation)), searched,
+    hits: whole.hits.filter((h) => searched.includes(h.relation)), common: whole.common.filter((c) => searched.includes(c.relation)), searched,
     no_hit: whole.no_hit.filter((r) => searched.includes(r)), hosts_not_seen: [], total: whole.total, cancelled: true,
   };
 }

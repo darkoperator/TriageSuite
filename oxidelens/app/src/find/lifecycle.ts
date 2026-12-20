@@ -162,7 +162,7 @@ function begin(id: string, inputs: Inputs, zone: string, held: Run | null): Step
 
 /** The bounds are known: the find is sent. */
 function search(run: Run, held: Run | null, from: string | null, to: string | null): Step {
-  const request: FindRequest = { value: run.inputs.value, mode: run.inputs.mode, hosts: run.inputs.hosts, from, to };
+  const request: FindRequest = { value: run.inputs.value, mode: run.inputs.mode, hosts: run.inputs.hosts, from, to, relations: [], break_down: [] };
   return { life: { phase: "running", run: { ...run, request }, held }, commands: [{ do: "find", run: run.id, request, zone: run.zone }] };
 }
 

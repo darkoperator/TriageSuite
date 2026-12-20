@@ -203,6 +203,8 @@ fn matching_ignores_case_beyond_ascii() {
             hosts: vec![],
             from: None,
             to: None,
+            relations: Vec::new(),
+            break_down: Vec::new(),
         },
         "UTC",
         &mut |_| true,

@@ -553,7 +553,7 @@ describe("IOC sightings", () => {
     expect(tab).toHaveAttribute("aria-selected", "true");
     await waitFor(() => expect(callsOf("merged_page").length).toBeGreaterThan(0));
     const source = (callsOf("merged_page").at(-1)!.args as { source: MergedSource }).source;
-    expect(source).toEqual({ find: { value: "203.0.113.7", mode: "exact", hosts: [], from: null, to: null } });
+    expect(source).toEqual({ find: { value: "203.0.113.7", mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] } });
   });
 
   it("a_refused_sighting_shows_the_reason", async () => {

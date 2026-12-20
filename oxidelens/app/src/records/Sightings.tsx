@@ -233,7 +233,7 @@ export function SightingsPanel({ ioc, store }: { ioc: IocRecord; store: Sighting
   const { openScoped } = useShell();
   const s = store.results.get(ioc.id);
   const showHits = () => {
-    const source: MergedSource = { find: { value: ioc.value, mode: "exact", hosts: [], from: null, to: null } };
+    const source: MergedSource = { find: { value: ioc.value, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] } };
     openScoped({ id: `hits:${hash(stableKey(source))}`, kind: "merged", relation: null, title: clipLabel(`Hits: ${ioc.value}`), merged: { source } });
   };
   const found = s?.state === "found" ? s.sightings : null;

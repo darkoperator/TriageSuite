@@ -18,6 +18,11 @@
 //! (`subnet_pattern`), so it runs a regex only on rows that already hold
 //! the prefix.
 //!
+//! Stage one stops at `FIND_BREAKDOWN_CAP` rows and one more, inside the
+//! same statement (`capped_sql`): a relation with more matching rows than
+//! that is not broken down, and gets a note (`FindCommon`) instead of hits,
+//! unless the request names it in `break_down`.
+//!
 //! The searched columns are the data columns: the search box's searchable
 //! columns without the host column, since a hit there would only restate
 //! the host the hit is already attributed to.
@@ -30,7 +35,9 @@ use super::{resolve_hosts, scope_of, subjects, GridQuery, Scope, Subject, ROW_AL
 use crate::case::Case;
 use crate::catalog::{ColumnInfo, ColumnRole, TimeSemantics};
 use crate::error::{EngineError, Result};
-use crate::filter::{compile_filter, literal_eq_sql, null_safe, FilterNode, Leaf, Op, SqlFragment};
+use crate::filter::{
+    compile_filter, literal_eq_sql, null_safe, FilterNode, Leaf, Op, SqlFragment, MAX_LEAVES,
+};
 use crate::overview::{ScanEvent, ScanHook, HELD_FN};
 use crate::search::{compile_search, Search, SearchExpr, SearchOptions, Term};
 use crate::time::parse_utc_text;
@@ -44,6 +51,11 @@ use triage_core::output::duckdb::sql::quote_ident;
 
 /// Characters in one find value.
 pub const MAX_VALUE: usize = 1_000;
+
+/// Matching rows in one relation past which a find answers with a note
+/// (`FindCommon`) instead of breaking the relation down by column and host,
+/// unless the request names it in `break_down`.
+pub const FIND_BREAKDOWN_CAP: u64 = 1_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -75,6 +87,14 @@ pub struct FindRequest {
     /// leaves out the relations that have no primary time.
     pub from: Option<String>,
     pub to: Option<String>,
+    /// The relations to search, each a relation of the case; empty means
+    /// every relation.
+    #[serde(default)]
+    pub relations: Vec<String>,
+    /// Relations broken down by column and host however many rows the
+    /// value is found in (`FIND_BREAKDOWN_CAP`), each a relation of the case.
+    #[serde(default)]
+    pub break_down: Vec<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -106,19 +126,41 @@ pub struct FindHit {
     pub open: Vec<Chip>,
 }
 
+/// A relation the value was found in more than the breakdown cap's rows
+/// of (`FIND_BREAKDOWN_CAP`): a note in place of its hits, with no count
+/// per column or host and no first or last time.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FindCommon {
+    pub relation: String,
+    /// The cap it was found past: it has more matching rows than this.
+    pub rows_at_least: u64,
+    /// The chips that open the rows the note is about in the relation's
+    /// grid: a cell of any searched column matching as the find tests it,
+    /// the request's hosts when it names any, and the find's time bounds.
+    /// Empty when those would be more conditions than a grid takes
+    /// (`MAX_LEAVES`).
+    pub open: Vec<Chip>,
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FindResult {
     /// Ordered by relation, column, host.
     pub hits: Vec<FindHit>,
+    /// The relations found past the breakdown cap, in relation order; they
+    /// have no hits and are not in `no_hit`.
+    pub common: Vec<FindCommon>,
     /// The relations searched, in the order they were.
     pub searched: Vec<String>,
-    /// The searched relations without a hit.
+    /// The searched relations without a hit or a note.
     pub no_hit: Vec<String>,
     /// Hosts of the searched relations (narrowed to the request's hosts)
     /// that no hit came from, sorted. A host only a relation left out of
     /// the search has (by time span or host, or not reached before a
-    /// cancel) is not listed: it was never looked at.
+    /// cancel) is not listed: it was never looked at. Neither is a host
+    /// only a common relation has that none of its rows read was on: that
+    /// relation was not looked at in full.
     pub hosts_not_seen: Vec<String>,
     /// How many relations the find set out to search, known before the
     /// first: `searched` reaches it unless the find was cancelled.
@@ -128,12 +170,15 @@ pub struct FindResult {
 }
 
 /// One relation a find has searched, as its progress callback hears it:
-/// the relation, its hits, how many relations are searched with it, and
-/// how many the find set out to search.
+/// the relation, its hits or its note, how many relations are searched
+/// with it, and how many the find set out to search.
 #[derive(Debug, Clone, Copy)]
 pub struct FindStep<'a> {
     pub relation: &'a str,
+    /// Empty when the relation has none, or has a note.
     pub hits: &'a [FindHit],
+    /// The relation's note when it was found past the breakdown cap.
+    pub common: Option<&'a FindCommon>,
     pub searched: u32,
     pub total: u32,
 }
@@ -145,14 +190,31 @@ pub struct FindStep<'a> {
 /// will be (`FindStep`), and returning false cancels the rest. `Invalid`
 /// for a zone this build does not know, an empty value, one over
 /// `MAX_VALUE` characters, a `Subnet24` value that is not an IPv4 address,
-/// or a `from`/`to` that is not UTC text.
+/// a `from`/`to` that is not UTC text, or a name in `relations` or
+/// `break_down` that is not a relation of the case.
+///
+/// A relation found in more than `FIND_BREAKDOWN_CAP` rows, unless named in
+/// `break_down`, gets a note in `common` instead of hits.
 pub fn find(
     case: &Case,
     req: &FindRequest,
     zone: &str,
     progress: &mut dyn FnMut(&FindStep<'_>) -> bool,
 ) -> Result<FindResult> {
-    find_pruned(case, req, zone, progress, Prune::Yes)
+    find_pruned(case, req, zone, FIND_BREAKDOWN_CAP, progress, Prune::Yes)
+}
+
+/// `find` with `cap` in place of `FIND_BREAKDOWN_CAP`. Built only with
+/// `test-support`.
+#[cfg(feature = "test-support")]
+pub fn find_with_cap(
+    case: &Case,
+    req: &FindRequest,
+    zone: &str,
+    cap: u64,
+    progress: &mut dyn FnMut(&FindStep<'_>) -> bool,
+) -> Result<FindResult> {
+    find_pruned(case, req, zone, cap, progress, Prune::Yes)
 }
 
 /// `find` with every data column searched, none left out as unable to
@@ -165,7 +227,7 @@ pub fn find_unpruned(
     zone: &str,
     progress: &mut dyn FnMut(&FindStep<'_>) -> bool,
 ) -> Result<FindResult> {
-    find_pruned(case, req, zone, progress, Prune::No)
+    find_pruned(case, req, zone, FIND_BREAKDOWN_CAP, progress, Prune::No)
 }
 
 /// The relations `req` searches, each with the columns it searches in it,
@@ -196,6 +258,7 @@ fn find_pruned(
     case: &Case,
     req: &FindRequest,
     zone: &str,
+    cap: u64,
     progress: &mut dyn FnMut(&FindStep<'_>) -> bool,
     prune: Prune,
 ) -> Result<FindResult> {
@@ -207,53 +270,87 @@ fn find_pruned(
     let total = u32::try_from(targets.len()).unwrap_or(u32::MAX);
     let mut out = FindResult {
         hits: Vec::new(),
+        common: Vec::new(),
         searched: Vec::new(),
         no_hit: Vec::new(),
         hosts_not_seen: Vec::new(),
         total,
         cancelled: false,
     };
+    // Hosts seen among the rows read of each common relation.
+    let mut common_seen: Vec<Option<String>> = Vec::new();
     let finished = in_order(
         case.conn(),
         &targets,
-        |conn, target| relation_hits(conn, req, zone, target),
-        |target, hits| {
+        |conn, target| {
+            let cap = (!target.break_down).then_some(cap);
+            relation_hits(conn, req, zone, target, cap)
+        },
+        |target, outcome| {
             let name = &target.scope.relation.name;
-            if hits.is_empty() {
-                out.no_hit.push(name.clone());
-            }
             out.searched.push(name.clone());
-            let more = progress(&FindStep {
-                relation: name,
-                hits: &hits,
-                searched: u32::try_from(out.searched.len()).unwrap_or(u32::MAX),
-                total,
-            });
-            out.hits.extend(hits);
-            more
+            let searched = u32::try_from(out.searched.len()).unwrap_or(u32::MAX);
+            match outcome {
+                RelationOutcome::Hits(hits) => {
+                    if hits.is_empty() {
+                        out.no_hit.push(name.clone());
+                    }
+                    let more = progress(&FindStep {
+                        relation: name,
+                        hits: &hits,
+                        common: None,
+                        searched,
+                        total,
+                    });
+                    out.hits.extend(hits);
+                    more
+                }
+                RelationOutcome::Common(note, hosts) => {
+                    let more = progress(&FindStep {
+                        relation: name,
+                        hits: &[],
+                        common: Some(&note),
+                        searched,
+                        total,
+                    });
+                    out.common.push(note);
+                    common_seen.extend(hosts);
+                    more
+                }
+            }
         },
     )?;
     out.cancelled = !finished;
     // `subjects` is sorted by name and each relation's hits by column and
     // host, so the hits are already in their documented order.
-    out.hosts_not_seen = hosts_not_seen(&targets, &out.searched, &req.hosts, &out.hits);
+    let common: Vec<&str> = out.common.iter().map(|c| c.relation.as_str()).collect();
+    let seen: BTreeSet<&str> = out
+        .hits
+        .iter()
+        .filter_map(|h| h.host.as_deref())
+        .chain(common_seen.iter().filter_map(Option::as_deref))
+        .collect();
+    out.hosts_not_seen = hosts_not_seen(&targets, &out.searched, &common, &req.hosts, &seen);
     Ok(out)
 }
 
 /// The hosts the search looked at and found nothing on: those of the
-/// relations it searched (`searched`, so a relation it left out, by time
-/// span or host, or never reached after a cancel, adds none), narrowed to
-/// `wanted` when that is not empty, less the hosts a hit came from. Sorted.
+/// relations it searched in full (`searched` less `common`, so a relation
+/// it left out, by time span or host, never reached after a cancel, or
+/// only sampled to its note, adds none), narrowed to `wanted` when that is
+/// not empty, less the hosts in `seen` (a hit, or a common relation's row,
+/// came from them). Sorted.
 fn hosts_not_seen(
     targets: &[Target],
     searched: &[String],
+    common: &[&str],
     wanted: &[String],
-    hits: &[FindHit],
+    seen: &BTreeSet<&str>,
 ) -> Vec<String> {
-    let seen: BTreeSet<&str> = hits.iter().filter_map(|h| h.host.as_deref()).collect();
     let looked_at: BTreeSet<&str> = targets
         .iter()
         .filter(|t| searched.contains(&t.scope.relation.name))
+        .filter(|t| !common.contains(&t.scope.relation.name.as_str()))
         .flat_map(|t| t.scope.relation.hosts.iter().map(String::as_str))
         .collect();
     looked_at
@@ -277,6 +374,8 @@ pub(super) fn resolved(case: &Case, req: &FindRequest) -> Result<FindRequest> {
 pub(super) struct Target {
     pub scope: Scope,
     pub searched: Vec<ColumnInfo>,
+    /// The request names it in `break_down`: broken down past the cap.
+    pub break_down: bool,
 }
 
 /// The relations `req` searches, from `subjects`, in order, each with the
@@ -309,6 +408,11 @@ fn targets_pruned(
     let from = req.from.as_deref().map(utc_bound).transpose()?;
     let to = req.to.as_deref().map(utc_bound).transpose()?;
     let timed = from.is_some() || to.is_some();
+    for name in req.relations.iter().chain(&req.break_down) {
+        if !subjects.iter().any(|s| s.relation.name == *name) {
+            return Err(EngineError::Invalid(format!("no relation named {name:?}")));
+        }
+    }
 
     let pruner = match prune {
         Prune::Yes => Some(Pruner::read(case.conn())?),
@@ -316,6 +420,9 @@ fn targets_pruned(
     };
     let mut out = Vec::new();
     for subject in subjects {
+        if !req.relations.is_empty() && !req.relations.contains(&subject.relation.name) {
+            continue;
+        }
         if !req.hosts.is_empty() && subject.relation.host_column.is_none() {
             continue;
         }
@@ -351,7 +458,12 @@ fn targets_pruned(
             Some(p) => p.searchable(case.conn(), &scope.relation.name, data, &needle, req.mode)?,
             None => data,
         };
-        out.push(Target { scope, searched });
+        let break_down = req.break_down.contains(&scope.relation.name);
+        out.push(Target {
+            scope,
+            searched,
+            break_down,
+        });
     }
     Ok(out)
 }
@@ -395,16 +507,24 @@ fn utc_bound(text: &str) -> Result<String> {
 /// engine's, so no catalogued column has it.
 const CELL: &str = "_ox_v";
 
-/// A subquery holding one row per matching cell of `target`: `_ox_row`,
-/// `_ox_h` (the host), the relation's typed primary time under its own
-/// name when it has one, `_ox_i` (the cell's index in `target.searched`)
-/// and the cell's text. `None` when the relation has no searched column.
-/// Its parameters are pushed onto `params` in order.
-pub(super) fn cells_sql(
-    req: &FindRequest,
-    target: &Target,
-    params: &mut Vec<SqlValue>,
-) -> Result<Option<String>> {
+/// The parts of a find's statement over one relation: stage one, the
+/// rows with a cell that can match, and stage two's test of one cell.
+struct Stages {
+    /// `CAST(… AS VARCHAR) AS _ox_h`: the row's host.
+    host: String,
+    /// `, ox_r."<time>"` for the typed primary time, or empty.
+    time: String,
+    /// The searched cells' text, in `target.searched`'s order.
+    cells: Vec<String>,
+    /// `FROM … WHERE …` of stage one.
+    rows: String,
+    rows_params: Vec<SqlValue>,
+    /// Stage two's test of the cell named `CELL`.
+    test: SqlFragment,
+}
+
+/// `Stages` of `target`, or `None` when it has no searched column.
+fn stages(req: &FindRequest, target: &Target) -> Result<Option<Stages>> {
     if target.searched.is_empty() {
         return Ok(None);
     }
@@ -470,22 +590,107 @@ pub(super) fn cells_sql(
     };
     let test = compile_filter(&FilterNode::Leaf(cell_test(req, CELL)?), &[cell])?;
 
-    params.extend(scope.params.iter().cloned());
-    params.extend(rows.params);
-    params.extend(test.params);
+    let mut rows_params = scope.params.clone();
+    rows_params.extend(rows.params);
+    Ok(Some(Stages {
+        host,
+        time,
+        cells,
+        rows: format!(
+            "FROM {} WHERE ({}) AND {}",
+            scope.from_sql, scope.where_sql, rows.sql
+        ),
+        rows_params,
+        test,
+    }))
+}
+
+/// A subquery holding one row per matching cell of `target`: `_ox_row`,
+/// `_ox_h` (the host), the relation's typed primary time under its own
+/// name when it has one, `_ox_i` (the cell's index in `target.searched`)
+/// and the cell's text. `None` when the relation has no searched column.
+/// Its parameters are pushed onto `params` in order.
+pub(super) fn cells_sql(
+    req: &FindRequest,
+    target: &Target,
+    params: &mut Vec<SqlValue>,
+) -> Result<Option<String>> {
+    let Some(st) = stages(req, target)? else {
+        return Ok(None);
+    };
+    params.extend(st.rows_params);
+    params.extend(st.test.params);
     Ok(Some(format!(
         "(SELECT * FROM (\
            SELECT {ROW_ALIAS}._ox_row, {host} AS _ox_h{time}, \
            unnest(range({n})) AS _ox_i, unnest([{cells}]) AS {cell_ident} \
-           FROM {from} WHERE ({where_sql}) AND {rows_sql}\
+           {rows}\
          ) AS ox_u WHERE {test_sql})",
-        n = cells.len(),
-        cells = cells.join(", "),
+        host = st.host,
+        time = st.time,
+        n = st.cells.len(),
+        cells = st.cells.join(", "),
         cell_ident = quote_ident(CELL),
-        from = scope.from_sql,
-        where_sql = scope.where_sql,
-        rows_sql = rows.sql,
-        test_sql = test.sql,
+        rows = st.rows,
+        test_sql = st.test.sql,
+    )))
+}
+
+/// The statement `relation_hits` runs over `target` with a cap: stage one
+/// computed once, as a CTE of at most `cap + 1` rows holding each row's
+/// id, host, typed primary time and searched cells' text. While the CTE
+/// holds at most `cap` rows, the statement unpivots and groups them as the
+/// uncapped one does, each row `FALSE, _ox_i, _ox_h, count, first, last`;
+/// over it, it answers instead one row `TRUE, NULL, _ox_h, …` per host
+/// among the CTE's rows. `None` when the relation has no searched column.
+fn capped_sql(
+    req: &FindRequest,
+    target: &Target,
+    cap: u64,
+    params: &mut Vec<SqlValue>,
+) -> Result<Option<String>> {
+    let Some(st) = stages(req, target)? else {
+        return Ok(None);
+    };
+    let scope = &target.scope;
+    // The time under its own name, read from the CTE.
+    let time = typed_primary_time(&scope.relation.primary_time, &scope.columns)
+        .map(|t| format!(", {}", quote_ident(t)))
+        .unwrap_or_default();
+    let kept: Vec<String> = st
+        .cells
+        .iter()
+        .enumerate()
+        .map(|(i, cell)| format!("{cell} AS _ox_c{i}"))
+        .collect();
+    let read: Vec<String> = (0..st.cells.len()).map(|i| format!("_ox_c{i}")).collect();
+    let (first, last) = first_last_sql(&scope.relation.primary_time, &scope.columns);
+    params.extend(st.rows_params);
+    params.extend(st.test.params);
+    Ok(Some(format!(
+        "WITH ox_rows AS MATERIALIZED (\
+           SELECT {ROW_ALIAS}._ox_row, {host} AS _ox_h{row_time}, {kept} \
+           {rows} LIMIT {limit}\
+         ), ox_over AS (SELECT count(*) > {cap} AS over FROM ox_rows) \
+         SELECT FALSE, {ROW_ALIAS}._ox_i, {ROW_ALIAS}._ox_h, count(*), {first}, {last} \
+         FROM (SELECT * FROM (\
+           SELECT _ox_row, _ox_h{time}, \
+           unnest(range({n})) AS _ox_i, unnest([{read}]) AS {cell_ident} \
+           FROM ox_rows WHERE NOT (SELECT over FROM ox_over)\
+         ) AS ox_u WHERE {test_sql}) AS {ROW_ALIAS} \
+         GROUP BY {ROW_ALIAS}._ox_i, {ROW_ALIAS}._ox_h \
+         UNION ALL \
+         SELECT DISTINCT TRUE, NULL, _ox_h, NULL, NULL, NULL \
+         FROM ox_rows WHERE (SELECT over FROM ox_over)",
+        host = st.host,
+        row_time = st.time,
+        kept = kept.join(", "),
+        rows = st.rows,
+        limit = cap.saturating_add(1),
+        n = st.cells.len(),
+        read = read.join(", "),
+        cell_ident = quote_ident(CELL),
+        test_sql = st.test.sql,
     )))
 }
 
@@ -538,15 +743,6 @@ fn hit_chips(
     column: &str,
     host: Option<&str>,
 ) -> Result<Vec<Chip>> {
-    let leaf = |column: &str, op: Op, value: serde_json::Value, case_sensitive: bool| {
-        FilterNode::Leaf(Leaf {
-            column: column.to_string(),
-            op,
-            value,
-            case_sensitive,
-        })
-    };
-    let text = |v: &str| serde_json::Value::String(v.to_string());
     let matched = match req.mode {
         FindMode::Exact => format!("{column} = \"{}\"", req.value),
         FindMode::Contains => format!("{column} contains \"{}\"", req.value),
@@ -577,6 +773,26 @@ fn hit_chips(
             ),
         });
     }
+    out.extend(time_chip(req, scope)?);
+    Ok(out)
+}
+
+fn leaf(column: &str, op: Op, value: serde_json::Value, case_sensitive: bool) -> FilterNode {
+    FilterNode::Leaf(Leaf {
+        column: column.to_string(),
+        op,
+        value,
+        case_sensitive,
+    })
+}
+
+fn text(v: &str) -> serde_json::Value {
+    serde_json::Value::String(v.to_string())
+}
+
+/// The chip of the find's time bounds on the relation's primary time, as
+/// the find applied them; `None` without bounds or a primary time.
+fn time_chip(req: &FindRequest, scope: &Scope) -> Result<Option<Chip>> {
     let from = req.from.as_deref().map(utc_bound).transpose()?;
     let to = req.to.as_deref().map(utc_bound).transpose()?;
     if let (Some(time), true) = (&scope.relation.primary_time, from.is_some() || to.is_some()) {
@@ -597,52 +813,139 @@ fn hit_chips(
         } else {
             FilterNode::And(bounds)
         };
-        out.push(chip("find-time", label, ChipOrigin::DateRange, filter));
+        return Ok(Some(chip(
+            "find-time",
+            label,
+            ChipOrigin::DateRange,
+            filter,
+        )));
+    }
+    Ok(None)
+}
+
+/// How many leaves `node` has.
+fn leaves(node: &FilterNode) -> usize {
+    match node {
+        FilterNode::Leaf(_) => 1,
+        FilterNode::Not(inner) => leaves(inner),
+        FilterNode::And(children) | FilterNode::Or(children) => children.iter().map(leaves).sum(),
+    }
+}
+
+/// The chips that open the rows a common relation's note is about
+/// (`FindCommon::open`, Ruling I): a cell of any searched column matching
+/// as the find tests it; the request's hosts when it names any; and the
+/// find's time bounds, as `hit_chips` builds them. Empty when together they
+/// are more than `MAX_LEAVES` conditions.
+fn common_chips(req: &FindRequest, target: &Target) -> Result<Vec<Chip>> {
+    let scope = &target.scope;
+    let matched = match req.mode {
+        FindMode::Exact => format!("a column = \"{}\"", req.value),
+        FindMode::Contains => format!("a column contains \"{}\"", req.value),
+        FindMode::Subnet24 => format!("a column in {}.0/24", subnet_prefix(&req.value)?),
+    };
+    let tests = target
+        .searched
+        .iter()
+        .map(|c| Ok(FilterNode::Leaf(cell_test(req, &c.name)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let mut out = vec![chip(
+        "find-match",
+        matched,
+        ChipOrigin::Cell,
+        FilterNode::Or(tests),
+    )];
+    // Only a relation with a host column is searched for named hosts.
+    if let (Some(h), false) = (&scope.relation.host_column, req.hosts.is_empty()) {
+        out.push(match req.hosts.as_slice() {
+            [host] => chip(
+                "find-host",
+                format!("{h} = {host}"),
+                ChipOrigin::Cell,
+                leaf(h, Op::Eq, text(host), true),
+            ),
+            hosts => chip(
+                "find-host",
+                format!("{h} in {}", hosts.join(", ")),
+                ChipOrigin::Cell,
+                leaf(
+                    h,
+                    Op::In,
+                    serde_json::Value::Array(hosts.iter().map(|h| text(h)).collect()),
+                    true,
+                ),
+            ),
+        });
+    }
+    out.extend(time_chip(req, scope)?);
+    if out.iter().map(|c| leaves(&c.filter)).sum::<usize>() > MAX_LEAVES {
+        return Ok(Vec::new());
     }
     Ok(out)
 }
 
-/// The hits of `req` in one relation, ordered by column and host.
+/// What a find answers for one relation.
+enum RelationOutcome {
+    /// Its hits, ordered by column and host; empty when it has none.
+    Hits(Vec<FindHit>),
+    /// Its note, found past the cap, and the hosts of the rows read before
+    /// the find stopped counting.
+    Common(FindCommon, Vec<Option<String>>),
+}
+
+/// The hits of `req` in one relation, ordered by column and host, or with
+/// `cap` and more than `cap` matching rows, its note instead.
 fn relation_hits(
     conn: &Connection,
     req: &FindRequest,
     zone: &str,
     target: &Target,
-) -> Result<Vec<FindHit>> {
+    cap: Option<u64>,
+) -> Result<RelationOutcome> {
     let mut params = Vec::new();
-    let Some(cells) = cells_sql(req, target, &mut params)? else {
-        return Ok(Vec::new());
-    };
     let scope = &target.scope;
     // The cells keep the typed primary time under its own name, so the
     // group span reads it the way every other query does.
     let (first, last) = first_last_sql(&scope.relation.primary_time, &scope.columns);
-    let sql = format!(
-        "SELECT {ROW_ALIAS}._ox_i, {ROW_ALIAS}._ox_h, count(*), {first}, {last} \
-         FROM {cells} AS {ROW_ALIAS} GROUP BY {ROW_ALIAS}._ox_i, {ROW_ALIAS}._ox_h"
-    );
+    let sql = match cap {
+        Some(cap) => capped_sql(req, target, cap, &mut params)?,
+        None => cells_sql(req, target, &mut params)?.map(|cells| {
+            format!(
+                "SELECT FALSE, {ROW_ALIAS}._ox_i, {ROW_ALIAS}._ox_h, count(*), {first}, {last} \
+                 FROM {cells} AS {ROW_ALIAS} GROUP BY {ROW_ALIAS}._ox_i, {ROW_ALIAS}._ox_h"
+            )
+        }),
+    };
+    let Some(sql) = sql else {
+        return Ok(RelationOutcome::Hits(Vec::new()));
+    };
     let time_semantics = primary_time_semantics(&scope.relation.primary_time, &scope.columns);
     let converts = time_semantics == Some(TimeSemantics::Utc);
     let shown = |t: &Option<String>| t.as_deref().map(|t| instant_shown(t, zone, converts));
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_from_iter(params))?;
     let mut out = Vec::new();
+    let mut common_hosts: Option<Vec<Option<String>>> = None;
     while let Some(row) = rows.next()? {
-        let index: i64 = row.get(0)?;
+        if row.get::<_, bool>(0)? {
+            common_hosts.get_or_insert_with(Vec::new).push(row.get(2)?);
+            continue;
+        }
+        let index: i64 = row.get(1)?;
         let column = usize::try_from(index)
             .ok()
             .and_then(|i| target.searched.get(i))
             .ok_or_else(|| {
                 EngineError::Internal(format!("find produced an unknown cell index {index}"))
             })?;
-        let (first, last): (Option<String>, Option<String>) = (row.get(3)?, row.get(4)?);
-        let host: Option<String> = row.get(1)?;
+        let (first, last): (Option<String>, Option<String>) = (row.get(4)?, row.get(5)?);
+        let host: Option<String> = row.get(2)?;
         out.push(FindHit {
             open: hit_chips(req, scope, &column.name, host.as_deref())?,
             relation: scope.relation.name.clone(),
             column: column.name.clone(),
             host,
-            count: as_count(row.get(2)?),
+            count: as_count(row.get(3)?),
             first_shown: shown(&first),
             last_shown: shown(&last),
             first,
@@ -650,10 +953,18 @@ fn relation_hits(
             time_semantics,
         });
     }
+    if let (Some(hosts), Some(cap)) = (common_hosts, cap) {
+        let note = FindCommon {
+            relation: scope.relation.name.clone(),
+            rows_at_least: cap,
+            open: common_chips(req, target)?,
+        };
+        return Ok(RelationOutcome::Common(note, hosts));
+    }
     out.sort_by(|a, b| {
         (&a.column, a.host.is_none(), &a.host).cmp(&(&b.column, b.host.is_none(), &b.host))
     });
-    Ok(out)
+    Ok(RelationOutcome::Hits(out))
 }
 
 /// The ids of the rows `req` finds, each once however many of its cells

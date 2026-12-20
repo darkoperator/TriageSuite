@@ -15,4 +15,14 @@ hosts: Array<string>,
  * UTC text bounding the rows' primary time, inclusive. Either bound
  * leaves out the relations that have no primary time.
  */
-from: string | null, to: string | null, };
+from: string | null, to: string | null, 
+/**
+ * The relations to search, each a relation of the case; empty means
+ * every relation.
+ */
+relations: Array<string>, 
+/**
+ * Relations broken down by column and host however many rows the
+ * value is found in (`FIND_BREAKDOWN_CAP`), each a relation of the case.
+ */
+break_down: Array<string>, };

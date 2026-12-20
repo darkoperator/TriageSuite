@@ -1792,6 +1792,80 @@ pub fn probe_cells_run(
     )
 }
 
+/// A run for the find's common-term note, untyped, header `Name,Detail`.
+/// Run id `20260121000000-cccc`.
+///
+/// - `common_many` (tool `ManyTool`): 12 WS01 rows each with `alpha` in
+///   `Name` only, and 2 WS02 rows with no `alpha` anywhere.
+/// - `common_few` (tool `FewTool`): 2 WS03 rows with `alpha` in `Name`
+///   only, and nowhere else.
+pub fn common_term_run(dir: &Path) -> PathBuf {
+    const MANY_WS01: &[&str] = &[
+        "alpha 1,one",
+        "alpha 2,two",
+        "alpha 3,three",
+        "alpha 4,four",
+        "alpha 5,five",
+        "alpha 6,six",
+        "alpha 7,seven",
+        "alpha 8,eight",
+        "alpha 9,nine",
+        "alpha 10,ten",
+        "alpha 11,eleven",
+        "alpha 12,twelve",
+    ];
+    const MANY_WS02: &[&str] = &["beta,one", "gamma,two"];
+    const FEW_WS03: &[&str] = &["alpha x,one", "alphabet,two"];
+    let dataset = |tool, dataset_id, view, files| DatasetSpec {
+        tool,
+        dataset_id,
+        view,
+        source: "internal",
+        evidence_path_column: None,
+        typed: &[],
+        files,
+    };
+    let file = |host, path, rows| FileSpec {
+        host,
+        path,
+        header: "Name,Detail",
+        rows,
+    };
+    write_run(
+        &dir.join("run-20260121000000-cccc"),
+        "20260121000000-cccc",
+        vec![
+            dataset(
+                "ManyTool",
+                "many",
+                "common_many",
+                vec![
+                    file(
+                        "WS01",
+                        "Processed-WS01-20260121000000/Many/many.csv",
+                        MANY_WS01,
+                    ),
+                    file(
+                        "WS02",
+                        "Processed-WS02-20260121000000/Many/many.csv",
+                        MANY_WS02,
+                    ),
+                ],
+            ),
+            dataset(
+                "FewTool",
+                "few",
+                "common_few",
+                vec![file(
+                    "WS03",
+                    "Processed-WS03-20260121000000/Few/few.csv",
+                    FEW_WS03,
+                )],
+            ),
+        ],
+    )
+}
+
 /// The header of [`attention_run`]'s event files: the columns of
 /// [`EVTX_REAL_HEADER`] the Needs-attention checks and the notebook's
 /// starter queries read, in its order.

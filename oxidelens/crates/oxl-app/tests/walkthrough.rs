@@ -1552,6 +1552,8 @@ fn find_request(value: &str, mode: FindMode) -> FindRequest {
         hosts: Vec::new(),
         from: None,
         to: None,
+        relations: Vec::new(),
+        break_down: Vec::new(),
     }
 }
 

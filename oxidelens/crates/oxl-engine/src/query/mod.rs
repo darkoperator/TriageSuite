@@ -31,10 +31,11 @@ pub use around::{
 };
 pub(crate) use fan::in_order;
 pub use find::{
-    find, find_row_ids, FindHit, FindMode, FindRequest, FindResult, FindStep, MAX_VALUE,
+    find, find_row_ids, FindCommon, FindHit, FindMode, FindRequest, FindResult, FindStep,
+    FIND_BREAKDOWN_CAP, MAX_VALUE,
 };
 #[cfg(feature = "test-support")]
-pub use find::{find_row_ids_tested, find_searched, find_unpruned};
+pub use find::{find_row_ids_tested, find_searched, find_unpruned, find_with_cap};
 pub(crate) use group::{
     as_count, group_key_sql, group_spans, primary_time_semantics, typed_primary_time,
 };
