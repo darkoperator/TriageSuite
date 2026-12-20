@@ -15,7 +15,7 @@
 
 use super::fan::in_order;
 use super::find::{
-    cap_of, capped_ids, cells_sql, resolved, targets, FindRequest, FIND_BREAKDOWN_CAP,
+    cap_of, capped_ids, cells_sql, resolved, targets, unordered, FindRequest, FIND_BREAKDOWN_CAP,
 };
 use super::group::{as_count, primary_time_semantics, typed_primary_time};
 use super::page::{mark_sql, read_mark};
@@ -421,13 +421,21 @@ fn merged_rows_within(
     params.push(SqlValue::BigInt(fetch_limit(limit)));
     params.push(SqlValue::UBigInt(offset));
     type Key = (Option<i64>, Option<String>, Option<String>, Option<String>);
-    let read: Vec<Key> = case
-        .conn()
-        .prepare(&sql)?
-        .query_map(params_from_iter(params), |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-        })?
-        .collect::<std::result::Result<_, _>>()?;
+    let conn = case.conn();
+    let read_page = || -> Result<Vec<Key>> {
+        Ok(conn
+            .prepare(&sql)?
+            .query_map(params_from_iter(params), |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<std::result::Result<_, _>>()?)
+    };
+    // The page is ordered (`order`) and the over parts read as a set.
+    let read: Vec<Key> = if overs.is_empty() {
+        read_page()?
+    } else {
+        unordered(conn, read_page)?
+    };
     let over: BTreeSet<usize> = read
         .first()
         .and_then(|(_, _, _, ks)| ks.as_deref())

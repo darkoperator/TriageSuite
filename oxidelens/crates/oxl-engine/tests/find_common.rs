@@ -564,3 +564,26 @@ fn capped_ids_are_the_rows_the_cells_name() {
     // Every needle but none finds a row: the comparisons are not vacuous.
     assert_eq!(found, cases.len(), "needles that found rows");
 }
+
+/// Mark all and all hits turn insertion order off for their capped reads on
+/// the case's own connection, which the grid and loads share; it is back on
+/// when they return, whether they answered or refused.
+#[test]
+fn capped_reads_leave_the_case_connection_keeping_insertion_order() {
+    let (_d, case) = loaded();
+    let keeps = |case: &Case| {
+        common::n(
+            case,
+            "SELECT current_setting('preserve_insertion_order')::INTEGER",
+        ) == 1
+    };
+    assert!(keeps(&case));
+    row_ids(&case, &request(), 1000, 10);
+    assert!(keeps(&case), "after mark all");
+    assert!(find_row_ids_with_cap(&case, &request(), 1, 10, &AtomicBool::new(false)).is_err());
+    assert!(keeps(&case), "after a refused mark all");
+    merged_rows_with_cap(&case, &MergedSource::Find(request()), 1000, 0, 10).unwrap();
+    assert!(keeps(&case), "after all hits");
+    capped(&case, &request(), 10);
+    assert!(keeps(&case), "after a find");
+}

@@ -27,7 +27,7 @@
 //! columns without the host column, since a hit there would only restate
 //! the host the hit is already attributed to.
 
-use super::fan::in_order;
+use super::fan::in_order_set;
 use super::group::{as_count, first_last_sql, primary_time_semantics, typed_primary_time};
 use super::prune::Pruner;
 use super::sql::{interruptible, is_interrupt};
@@ -279,8 +279,10 @@ fn find_pruned(
     };
     // Hosts seen among the rows read of each common relation.
     let mut common_seen: Vec<Option<String>> = Vec::new();
-    let finished = in_order(
+    // The workers' connections are the find's alone and end with it.
+    let finished = in_order_set(
         case.conn(),
+        Some(UNORDERED),
         &targets,
         |conn, target| relation_hits(conn, req, zone, target, cap_of(target, cap)),
         |target, outcome| {
@@ -670,6 +672,34 @@ fn matching_rows(
     Ok(Some((st, rows, params)))
 }
 
+/// What turns insertion order off for one connection's session only.
+const UNORDERED: &str = "SET SESSION preserve_insertion_order = false";
+
+/// `run`, with `conn`'s session not keeping insertion order, as every
+/// statement over a capped CTE (`capped_ids`, `capped_sql`) is run: a
+/// `LIMIT` over a filtered scan that keeps insertion order runs on about
+/// one thread (measured on a 150M-row relation: 120 s against 7 s), and
+/// which `cap + 1` rows a capped CTE keeps does not matter, since it keeps
+/// them all whenever there are no more than `cap`. Every such statement
+/// orders what it answers itself, or its reader does. `SET SESSION` is this
+/// connection's alone (not its clones', nor the database's), and the guard
+/// resets it however `run` ends.
+pub(super) fn unordered<T>(conn: &Connection, run: impl FnOnce() -> Result<T>) -> Result<T> {
+    struct Reset<'a>(&'a Connection);
+    impl Drop for Reset<'_> {
+        fn drop(&mut self) {
+            // Nothing to do on failure: the session then keeps the
+            // setting, which only reorders statements that order nothing.
+            let _ = self
+                .0
+                .execute_batch("RESET SESSION preserve_insertion_order");
+        }
+    }
+    conn.execute_batch(UNORDERED)?;
+    let _reset = Reset(conn);
+    run()
+}
+
 /// The ids of `target`'s matching rows (`matching_rows`), at most `cap + 1`
 /// of them, as the CTEs `ox_ids{tag} AS MATERIALIZED (SELECT _ox_row …),
 /// ox_over{tag} AS (SELECT count(*) > cap AS over …)` to follow `WITH`, with
@@ -990,6 +1020,8 @@ fn relation_hits(
     let time_semantics = primary_time_semantics(&scope.relation.primary_time, &scope.columns);
     let converts = time_semantics == Some(TimeSemantics::Utc);
     let shown = |t: &Option<String>| t.as_deref().map(|t| instant_shown(t, zone, converts));
+    // `conn` is a worker's of `find_pruned`, set `UNORDERED`: the capped
+    // statement's LIMIT runs on every thread (`unordered`).
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_from_iter(params))?;
     let mut out = Vec::new();
@@ -1223,60 +1255,63 @@ fn find_row_ids_within(
     let subjects = subjects(case)?;
     let targets = targets(case, req, &subjects)?;
     let conn = case.conn();
-    let mut out = FindRowIds {
-        ids: Vec::new(),
-        left_out: Vec::new(),
-    };
-    for target in &targets {
-        let mut params = Vec::new();
-        let sql = per_relation_sql(
-            req,
-            target,
-            cap_of(target, breakdown),
-            hook.is_some(),
-            &mut params,
-            |from, held, id| {
-                format!(
-                    "SELECT FALSE, _ox_row FROM (\
-                       SELECT {id} AS _ox_row FROM {from} WHERE {held} ORDER BY 1 LIMIT ?\
-                     )"
-                )
-            },
-        )?;
-        let Some(sql) = sql else {
-            continue;
+    // Every statement here orders its ids (`ORDER BY 1`) or only counts.
+    unordered(conn, || {
+        let mut out = FindRowIds {
+            ids: Vec::new(),
+            left_out: Vec::new(),
         };
-        // `ids` never holds more than `most` here, so the room is at least 1.
-        let room = most + 1 - out.ids.len();
-        params.push(SqlValue::BigInt(i64::try_from(room).unwrap_or(i64::MAX)));
-        let read = watched_read(conn, cancel, hook, || {
-            Ok(conn
-                .prepare(&sql)?
-                .query_map(params_from_iter(params), |r| {
-                    Ok((r.get::<_, bool>(0)?, r.get::<_, Option<i64>>(1)?))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?)
-        })?;
-        if read.iter().any(|(over, _)| *over) {
-            out.left_out.push(target.scope.relation.name.clone());
-            continue;
+        for target in &targets {
+            let mut params = Vec::new();
+            let sql = per_relation_sql(
+                req,
+                target,
+                cap_of(target, breakdown),
+                hook.is_some(),
+                &mut params,
+                |from, held, id| {
+                    format!(
+                        "SELECT FALSE, _ox_row FROM (\
+                           SELECT {id} AS _ox_row FROM {from} WHERE {held} ORDER BY 1 LIMIT ?\
+                         )"
+                    )
+                },
+            )?;
+            let Some(sql) = sql else {
+                continue;
+            };
+            // `ids` never holds more than `most` here, so the room is at least 1.
+            let room = most + 1 - out.ids.len();
+            params.push(SqlValue::BigInt(i64::try_from(room).unwrap_or(i64::MAX)));
+            let read = watched_read(conn, cancel, hook, || {
+                Ok(conn
+                    .prepare(&sql)?
+                    .query_map(params_from_iter(params), |r| {
+                        Ok((r.get::<_, bool>(0)?, r.get::<_, Option<i64>>(1)?))
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?)
+            })?;
+            if read.iter().any(|(over, _)| *over) {
+                out.left_out.push(target.scope.relation.name.clone());
+                continue;
+            }
+            let mut found: Vec<i64> = read.into_iter().filter_map(|(_, id)| id).collect();
+            found.sort_unstable();
+            out.ids.extend(found);
+            if out.ids.len() > most {
+                let total = hit_rows(conn, req, &targets, breakdown, cancel, hook)?;
+                return Err(EngineError::Invalid(format!(
+                    "mark all hits takes at most {} rows; this find has {}",
+                    with_commas(u128::from(cap)),
+                    with_commas(u128::from(total))
+                )));
+            }
         }
-        let mut found: Vec<i64> = read.into_iter().filter_map(|(_, id)| id).collect();
-        found.sort_unstable();
-        out.ids.extend(found);
-        if out.ids.len() > most {
-            let total = hit_rows(conn, req, &targets, breakdown, cancel, hook)?;
-            return Err(EngineError::Invalid(format!(
-                "mark all hits takes at most {} rows; this find has {}",
-                with_commas(u128::from(cap)),
-                with_commas(u128::from(total))
-            )));
+        if cancel.load(Ordering::SeqCst) {
+            return Err(cancelled());
         }
-    }
-    if cancel.load(Ordering::SeqCst) {
-        return Err(cancelled());
-    }
-    Ok(out)
+        Ok(out)
+    })
 }
 
 /// How many rows `req` finds in `targets`, each once, leaving out the

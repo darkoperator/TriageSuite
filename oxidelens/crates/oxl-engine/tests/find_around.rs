@@ -44,9 +44,17 @@ fn svch0st_row(case: &oxl_engine::Case) -> i64 {
     )
 }
 
-/// How many statements `call` makes the case run.
+/// How many statements `call` makes the case run, a connection's session
+/// settings left out: a find sets one on each worker connection it opens,
+/// at most a fixed number of them, and reads nothing with it.
 fn statements(case: &oxl_engine::Case, call: impl FnOnce(&oxl_engine::Case)) -> usize {
-    case.statements_during(|| call(case)).unwrap().1.len()
+    let (_, run) = case.statements_during(|| call(case)).unwrap();
+    run.iter()
+        .filter(|sql| {
+            let sql = sql.trim_start().to_ascii_uppercase();
+            !(sql.starts_with("SET SESSION") || sql.starts_with("RESET SESSION"))
+        })
+        .count()
 }
 
 /// Found on the first real run: a find and a pivot read the catalog again
