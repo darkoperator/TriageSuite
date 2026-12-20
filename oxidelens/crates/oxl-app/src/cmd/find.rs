@@ -18,7 +18,7 @@ use super::At;
 use crate::error::CmdError;
 use crate::events::{FindProgress, FIND_PROGRESS};
 use crate::state::AppState;
-use oxl_engine::{FindRequest, FindResult};
+use oxl_engine::{FindRequest, FindResult, FindRowIds};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -50,7 +50,8 @@ pub fn find_run(
 }
 
 /// The ids of the rows `request` finds, each once, at most `cap` of them
-/// (1 to `MAX_ACTION_ROWS`); more is `invalid` naming the count, never cut
+/// (1 to `MAX_ACTION_ROWS`); more is `invalid` naming the count, never cut,
+/// and the relations left out of them as found in too many rows
 /// (`find_row_ids`). Its statements run under the engine's own interrupt,
 /// so the cancel flag stops the one running.
 pub fn find_row_ids(
@@ -58,7 +59,7 @@ pub fn find_row_ids(
     at: At<'_>,
     request: &FindRequest,
     cap: u32,
-) -> Result<Vec<i64>, CmdError> {
+) -> Result<FindRowIds, CmdError> {
     let cancel = Arc::new(AtomicBool::new(false));
     state.read_with_flag(at.slot, at.query_id, cancel.clone(), |c| {
         oxl_engine::find_row_ids(c, request, cap, &cancel)
@@ -70,7 +71,7 @@ pub mod commands {
     use crate::cmd::At;
     use crate::error::CmdError;
     use crate::state::AppState;
-    use oxl_engine::{FindRequest, FindResult};
+    use oxl_engine::{FindRequest, FindResult, FindRowIds};
     use tauri::State;
 
     #[tauri::command(async)]
@@ -91,7 +92,7 @@ pub mod commands {
         slot: String,
         request: FindRequest,
         cap: u32,
-    ) -> Result<Vec<i64>, CmdError> {
+    ) -> Result<FindRowIds, CmdError> {
         super::find_row_ids(&app, At::new(&query_id, &slot), &request, cap)
     }
 }

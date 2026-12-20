@@ -1296,7 +1296,9 @@ fn find_request(value: &str, mode: &str) -> FindRequest {
 fn find_row_ids_answers_each_row_once_and_refuses_over_its_cap() {
     let l = loaded();
     let req = find_request("203.0.113.7", "contains");
-    let ids = cmd::find::find_row_ids(&l.state, at("find:ids"), &req, 1000).unwrap();
+    let found = cmd::find::find_row_ids(&l.state, at("find:ids"), &req, 1000).unwrap();
+    assert!(found.left_out.is_empty());
+    let ids = found.ids;
     let mut unique = ids.clone();
     unique.sort_unstable();
     unique.dedup();

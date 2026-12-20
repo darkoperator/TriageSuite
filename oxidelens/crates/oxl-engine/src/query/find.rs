@@ -282,10 +282,7 @@ fn find_pruned(
     let finished = in_order(
         case.conn(),
         &targets,
-        |conn, target| {
-            let cap = (!target.break_down).then_some(cap);
-            relation_hits(conn, req, zone, target, cap)
-        },
+        |conn, target| relation_hits(conn, req, zone, target, cap_of(target, cap)),
         |target, outcome| {
             let name = &target.scope.relation.name;
             out.searched.push(name.clone());
@@ -636,24 +633,34 @@ pub(super) fn cells_sql(
     )))
 }
 
-/// The statement `relation_hits` runs over `target` with a cap: stage one
-/// computed once, as a CTE of at most `cap + 1` rows holding each row's
-/// id, host, typed primary time and searched cells' text. While the CTE
-/// holds at most `cap` rows, the statement unpivots and groups them as the
-/// uncapped one does, each row `FALSE, _ox_i, _ox_h, count, first, last`;
-/// over it, it answers instead one row `TRUE, NULL, _ox_h, …` per host
-/// among the CTE's rows. `None` when the relation has no searched column.
+/// Stage one of `target` computed once, under a cap, as the CTEs a capped
+/// statement starts with (`capped`).
+pub(super) struct Capped {
+    /// `ox_rows{tag} AS MATERIALIZED (…), ox_over{tag} AS (…)`, to follow
+    /// `WITH`: at most `cap + 1` matching rows, each with its id, host
+    /// (`_ox_h`), typed primary time and searched cells' text, and whether
+    /// there are more than `cap` of them (`over`).
+    pub with: String,
+    pub with_params: Vec<SqlValue>,
+    /// A subquery of one row per matching cell of those rows, as
+    /// `cells_sql`'s, and none when they are more than `cap`.
+    pub cells: String,
+    pub cells_params: Vec<SqlValue>,
+}
+
+/// `target`'s stage one under `cap`, its CTEs named with `tag` so several
+/// can share a statement. `None` when the relation has no searched column.
 ///
 /// The CTE holds only rows that truly match (Ruling L), so the cap counts
 /// them: for `Exact` and `Contains` stage one is already the cell test; for
 /// `Subnet24`, whose stage one keeps any row holding the prefix, the CTE
 /// also asks for a cell passing the boundary regex, run only on those rows.
-fn capped_sql(
+pub(super) fn capped(
     req: &FindRequest,
     target: &Target,
     cap: u64,
-    params: &mut Vec<SqlValue>,
-) -> Result<Option<String>> {
+    tag: &str,
+) -> Result<Option<Capped>> {
     let Some(st) = stages(req, target)? else {
         return Ok(None);
     };
@@ -669,9 +676,8 @@ fn capped_sql(
         .map(|(i, cell)| format!("{cell} AS _ox_c{i}"))
         .collect();
     let read: Vec<String> = (0..st.cells.len()).map(|i| format!("_ox_c{i}")).collect();
-    let (first, last) = first_last_sql(&scope.relation.primary_time, &scope.columns);
     let mut rows = st.rows;
-    params.extend(st.rows_params);
+    let mut with_params = st.rows_params;
     if req.mode == FindMode::Subnet24 {
         // One leaf at a time: a relation may have more searched columns
         // than one filter takes conditions (`MAX_LEAVES`).
@@ -680,34 +686,72 @@ fn capped_sql(
             let leaf = FilterNode::Leaf(cell_test(req, &c.name)?);
             let test = compile_filter(&leaf, std::slice::from_ref(c))?;
             tests.push(test.sql);
-            params.extend(test.params);
+            with_params.extend(test.params);
         }
         rows = format!("{rows} AND ({})", tests.join(" OR "));
     }
-    params.extend(st.test.params);
+    Ok(Some(Capped {
+        with: format!(
+            "ox_rows{tag} AS MATERIALIZED (\
+               SELECT {ROW_ALIAS}._ox_row, {host} AS _ox_h{row_time}, {kept} \
+               {rows} LIMIT {limit}\
+             ), ox_over{tag} AS (SELECT count(*) > {cap} AS over FROM ox_rows{tag})",
+            host = st.host,
+            row_time = st.time,
+            kept = kept.join(", "),
+            limit = cap.saturating_add(1),
+        ),
+        with_params,
+        cells: format!(
+            "(SELECT * FROM (\
+               SELECT _ox_row, _ox_h{time}, \
+               unnest(range({n})) AS _ox_i, unnest([{read}]) AS {cell_ident} \
+               FROM ox_rows{tag} WHERE NOT (SELECT over FROM ox_over{tag})\
+             ) AS ox_u WHERE {test_sql})",
+            n = st.cells.len(),
+            read = read.join(", "),
+            cell_ident = quote_ident(CELL),
+            test_sql = st.test.sql,
+        ),
+        cells_params: st.test.params,
+    }))
+}
+
+/// The cap `target` is searched under: `cap`, or none when the request
+/// names it in `break_down`.
+pub(super) fn cap_of(target: &Target, cap: u64) -> Option<u64> {
+    (!target.break_down).then_some(cap)
+}
+
+/// The statement `relation_hits` runs over `target` with a cap (`capped`):
+/// while stage one holds at most `cap` rows, it unpivots and groups them as
+/// the uncapped one does, each row `FALSE, _ox_i, _ox_h, count, first,
+/// last`; over it, it answers instead one row `TRUE, NULL, _ox_h, …` per
+/// host among the rows read. `None` when the relation has no searched
+/// column.
+fn capped_sql(
+    req: &FindRequest,
+    target: &Target,
+    cap: u64,
+    params: &mut Vec<SqlValue>,
+) -> Result<Option<String>> {
+    let Some(c) = capped(req, target, cap, "")? else {
+        return Ok(None);
+    };
+    let scope = &target.scope;
+    let (first, last) = first_last_sql(&scope.relation.primary_time, &scope.columns);
+    params.extend(c.with_params);
+    params.extend(c.cells_params);
     Ok(Some(format!(
-        "WITH ox_rows AS MATERIALIZED (\
-           SELECT {ROW_ALIAS}._ox_row, {host} AS _ox_h{row_time}, {kept} \
-           {rows} LIMIT {limit}\
-         ), ox_over AS (SELECT count(*) > {cap} AS over FROM ox_rows) \
+        "WITH {with} \
          SELECT FALSE, {ROW_ALIAS}._ox_i, {ROW_ALIAS}._ox_h, count(*), {first}, {last} \
-         FROM (SELECT * FROM (\
-           SELECT _ox_row, _ox_h{time}, \
-           unnest(range({n})) AS _ox_i, unnest([{read}]) AS {cell_ident} \
-           FROM ox_rows WHERE NOT (SELECT over FROM ox_over)\
-         ) AS ox_u WHERE {test_sql}) AS {ROW_ALIAS} \
+         FROM {cells} AS {ROW_ALIAS} \
          GROUP BY {ROW_ALIAS}._ox_i, {ROW_ALIAS}._ox_h \
          UNION ALL \
          SELECT DISTINCT TRUE, NULL, _ox_h, NULL, NULL, NULL \
          FROM ox_rows WHERE (SELECT over FROM ox_over)",
-        host = st.host,
-        row_time = st.time,
-        kept = kept.join(", "),
-        limit = cap.saturating_add(1),
-        n = st.cells.len(),
-        read = read.join(", "),
-        cell_ident = quote_ident(CELL),
-        test_sql = st.test.sql,
+        with = c.with,
+        cells = c.cells,
     )))
 }
 
@@ -984,13 +1028,37 @@ fn relation_hits(
     Ok(RelationOutcome::Hits(out))
 }
 
+/// What `find_row_ids` answers: the ids of the rows marked, and the
+/// relations left out of them because the value is found in more than
+/// `FIND_BREAKDOWN_CAP` of their rows (`left_out_note` says so).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FindRowIds {
+    /// By relation and then id.
+    pub ids: Vec<i64>,
+    /// Relation names, in relation order.
+    pub left_out: Vec<String>,
+}
+
+/// What all hits and mark all say of a relation they left out
+/// (`FindRowIds::left_out`, `MergedListing::left_out`).
+pub fn left_out_note(relation: &str) -> String {
+    format!(
+        "`{relation}` not included: found in more than {} rows. Break it down to include it.",
+        with_commas(u128::from(FIND_BREAKDOWN_CAP))
+    )
+}
+
 /// The ids of the rows `req` finds, each once however many of its cells
 /// match, by relation and then id: what *mark all hits* marks (ruling
-/// Q11). At most `cap` of them, which is 1 to `MAX_ACTION_ROWS`; a find
-/// with more rows is `Invalid` naming how many it has, never cut. Each
-/// relation is asked for at most the ids there is still room for and one
-/// more, so no more than `cap + 1` ids are ever held; only a refusal counts
-/// the whole find. `Invalid` too for whatever `find` refuses.
+/// Q11). A relation the value is found in more than `FIND_BREAKDOWN_CAP`
+/// rows of is left out, and named in `left_out`, unless the request names
+/// it in `break_down`. At most `cap` ids, which is 1 to `MAX_ACTION_ROWS`;
+/// a find with more rows in the relations it includes is `Invalid` naming
+/// how many it has, never cut. Each relation is asked for at most the ids
+/// there is still room for and one more, so no more than `cap + 1` ids are
+/// ever held; only a refusal counts the whole find. `Invalid` too for
+/// whatever `find` refuses.
 ///
 /// Every statement runs under `interruptible`, so setting `cancel` stops
 /// the one running, in the middle of its run, and the call answers
@@ -1000,8 +1068,21 @@ pub fn find_row_ids(
     req: &FindRequest,
     cap: u32,
     cancel: &AtomicBool,
-) -> Result<Vec<i64>> {
-    find_row_ids_within(case, req, cap, cancel, None)
+) -> Result<FindRowIds> {
+    find_row_ids_within(case, req, cap, FIND_BREAKDOWN_CAP, cancel, None)
+}
+
+/// `find_row_ids` with `breakdown` in place of `FIND_BREAKDOWN_CAP`. Built
+/// only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn find_row_ids_with_cap(
+    case: &Case,
+    req: &FindRequest,
+    cap: u32,
+    breakdown: u64,
+    cancel: &AtomicBool,
+) -> Result<FindRowIds> {
+    find_row_ids_within(case, req, cap, breakdown, cancel, None)
 }
 
 /// `find_row_ids` with each statement a held scan, as `coverage_tested`
@@ -1016,9 +1097,16 @@ pub fn find_row_ids_tested(
     cap: u32,
     cancel: &AtomicBool,
     hook: std::sync::Arc<ScanHook>,
-) -> Result<Vec<i64>> {
+) -> Result<FindRowIds> {
     crate::overview::held::register(case.conn(), std::sync::Arc::clone(&hook))?;
-    find_row_ids_within(case, req, cap, cancel, Some(hook.as_ref()))
+    find_row_ids_within(
+        case,
+        req,
+        cap,
+        FIND_BREAKDOWN_CAP,
+        cancel,
+        Some(hook.as_ref()),
+    )
 }
 
 /// What a cancelled `find_row_ids` answers, as a cancelled SQL query does.
@@ -1063,13 +1151,55 @@ fn watched_read<T>(
     })
 }
 
+/// A statement over one relation's matching rows, each once, as
+/// `find_row_ids` and `hit_rows` run it: `select` is given the FROM and
+/// condition of a statement over the relation's matching cells
+/// (`cells_from`), and answers a SELECT whose rows each start with a
+/// boolean, FALSE. Under a cap (`cap_of`), the relation's stage one is read
+/// once (`capped`) and, when it is over the cap, the statement answers a
+/// single row whose boolean is TRUE instead. `None` when the relation has
+/// no searched column. Its parameters are pushed onto `params`; `select`
+/// may add its own after them.
+fn per_relation_sql(
+    req: &FindRequest,
+    target: &Target,
+    cap: Option<u64>,
+    held: bool,
+    params: &mut Vec<SqlValue>,
+    select: impl FnOnce(&str, &str) -> String,
+) -> Result<Option<String>> {
+    match cap {
+        Some(cap) => {
+            let Some(c) = capped(req, target, cap, "")? else {
+                return Ok(None);
+            };
+            params.extend(c.with_params);
+            params.extend(c.cells_params);
+            let (from, cond) = cells_from(&c.cells, held);
+            Ok(Some(format!(
+                "WITH {with} {inner} UNION ALL SELECT TRUE, NULL FROM ox_over WHERE over",
+                with = c.with,
+                inner = select(&from, &cond),
+            )))
+        }
+        None => {
+            let Some(cells) = cells_sql(req, target, params)? else {
+                return Ok(None);
+            };
+            let (from, cond) = cells_from(&cells, held);
+            Ok(Some(select(&from, &cond)))
+        }
+    }
+}
+
 fn find_row_ids_within(
     case: &Case,
     req: &FindRequest,
     cap: u32,
+    breakdown: u64,
     cancel: &AtomicBool,
     hook: Option<&ScanHook>,
-) -> Result<Vec<i64>> {
+) -> Result<FindRowIds> {
     let most = usize::try_from(cap).unwrap_or(usize::MAX);
     if most == 0 || most > MAX_ACTION_ROWS {
         return Err(EngineError::Invalid(format!(
@@ -1081,28 +1211,50 @@ fn find_row_ids_within(
     let subjects = subjects(case)?;
     let targets = targets(case, req, &subjects)?;
     let conn = case.conn();
-    let mut ids: Vec<i64> = Vec::new();
+    let mut out = FindRowIds {
+        ids: Vec::new(),
+        left_out: Vec::new(),
+    };
     for target in &targets {
         let mut params = Vec::new();
-        let Some(cells) = cells_sql(req, target, &mut params)? else {
+        let sql = per_relation_sql(
+            req,
+            target,
+            cap_of(target, breakdown),
+            hook.is_some(),
+            &mut params,
+            |from, held| {
+                format!(
+                    "SELECT FALSE, _ox_row FROM (\
+                       SELECT DISTINCT {ROW_ALIAS}._ox_row FROM {from} WHERE {held} \
+                       ORDER BY 1 LIMIT ?\
+                     )"
+                )
+            },
+        )?;
+        let Some(sql) = sql else {
             continue;
         };
         // `ids` never holds more than `most` here, so the room is at least 1.
-        let room = most + 1 - ids.len();
+        let room = most + 1 - out.ids.len();
         params.push(SqlValue::BigInt(i64::try_from(room).unwrap_or(i64::MAX)));
-        let (from, held) = cells_from(&cells, hook.is_some());
-        let sql = format!(
-            "SELECT DISTINCT {ROW_ALIAS}._ox_row FROM {from} WHERE {held} ORDER BY 1 LIMIT ?"
-        );
-        let found = watched_read(conn, cancel, hook, || {
+        let read = watched_read(conn, cancel, hook, || {
             Ok(conn
                 .prepare(&sql)?
-                .query_map(params_from_iter(params), |r| r.get::<_, i64>(0))?
+                .query_map(params_from_iter(params), |r| {
+                    Ok((r.get::<_, bool>(0)?, r.get::<_, Option<i64>>(1)?))
+                })?
                 .collect::<std::result::Result<Vec<_>, _>>()?)
         })?;
-        ids.extend(found);
-        if ids.len() > most {
-            let total = hit_rows(conn, req, &targets, cancel, hook)?;
+        if read.iter().any(|(over, _)| *over) {
+            out.left_out.push(target.scope.relation.name.clone());
+            continue;
+        }
+        let mut found: Vec<i64> = read.into_iter().filter_map(|(_, id)| id).collect();
+        found.sort_unstable();
+        out.ids.extend(found);
+        if out.ids.len() > most {
+            let total = hit_rows(conn, req, &targets, breakdown, cancel, hook)?;
             return Err(EngineError::Invalid(format!(
                 "mark all hits takes at most {} rows; this find has {}",
                 with_commas(u128::from(cap)),
@@ -1113,29 +1265,50 @@ fn find_row_ids_within(
     if cancel.load(Ordering::SeqCst) {
         return Err(cancelled());
     }
-    Ok(ids)
+    Ok(out)
 }
 
-/// How many rows `req` finds in `targets`, each once, each statement run
-/// as `find_row_ids` runs its own.
+/// How many rows `req` finds in `targets`, each once, leaving out the
+/// relations it finds in more than `breakdown` rows of (as `find_row_ids`
+/// does), each statement run as `find_row_ids` runs its own.
 fn hit_rows(
     conn: &Connection,
     req: &FindRequest,
     targets: &[Target],
+    breakdown: u64,
     cancel: &AtomicBool,
     hook: Option<&ScanHook>,
 ) -> Result<u64> {
     let mut total: u64 = 0;
     for target in targets {
         let mut params = Vec::new();
-        let Some(cells) = cells_sql(req, target, &mut params)? else {
+        let sql = per_relation_sql(
+            req,
+            target,
+            cap_of(target, breakdown),
+            hook.is_some(),
+            &mut params,
+            |from, held| {
+                format!(
+                    "SELECT FALSE, count(DISTINCT {ROW_ALIAS}._ox_row) FROM {from} WHERE {held}"
+                )
+            },
+        )?;
+        let Some(sql) = sql else {
             continue;
         };
-        let (from, held) = cells_from(&cells, hook.is_some());
-        let sql = format!("SELECT count(DISTINCT {ROW_ALIAS}._ox_row) FROM {from} WHERE {held}");
-        let n: i64 = watched_read(conn, cancel, hook, || {
-            Ok(conn.query_row(&sql, params_from_iter(params), |r| r.get(0))?)
+        let read = watched_read(conn, cancel, hook, || {
+            Ok(conn
+                .prepare(&sql)?
+                .query_map(params_from_iter(params), |r| {
+                    Ok((r.get::<_, bool>(0)?, r.get::<_, Option<i64>>(1)?))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?)
         })?;
+        if read.iter().any(|(over, _)| *over) {
+            continue;
+        }
+        let n = read.iter().filter_map(|(_, n)| *n).sum::<i64>();
         total = total.saturating_add(as_count(n));
     }
     Ok(total)

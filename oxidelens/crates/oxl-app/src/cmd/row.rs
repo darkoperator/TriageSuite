@@ -6,7 +6,7 @@
 use super::At;
 use crate::error::CmdError;
 use crate::state::AppState;
-use oxl_engine::{CellValue, Listing, MergedSource, MergedView, RowView, WindowTotal};
+use oxl_engine::{CellValue, MergedListing, MergedSource, MergedView, RowView, WindowTotal};
 
 /// Row `row_id` for the detail pane, its UTC times in `zone` (`row_view`).
 pub fn row_view(
@@ -48,7 +48,7 @@ pub fn merged_page(
     limit: u32,
     offset: u64,
     zone: &str,
-) -> Result<Listing<MergedView>, CmdError> {
+) -> Result<MergedListing<MergedView>, CmdError> {
     at.read(state, |c| {
         oxl_engine::merged_view(c, source, limit, offset, zone)
     })
@@ -61,7 +61,7 @@ pub mod commands {
     use crate::cmd::At;
     use crate::error::CmdError;
     use crate::state::AppState;
-    use oxl_engine::{CellValue, Listing, MergedSource, MergedView, RowView, WindowTotal};
+    use oxl_engine::{CellValue, MergedListing, MergedSource, MergedView, RowView, WindowTotal};
     use tauri::State;
 
     #[tauri::command(async)]
@@ -106,7 +106,7 @@ pub mod commands {
         limit: u32,
         offset: u64,
         zone: String,
-    ) -> Result<Listing<MergedView>, CmdError> {
+    ) -> Result<MergedListing<MergedView>, CmdError> {
         let at = At::new(&query_id, &slot);
         super::merged_page(&app, at, &source, limit, offset, &zone)
     }

@@ -6,7 +6,7 @@ use common::{analyst, loaded, n};
 use duckdb::types::Value as SqlValue;
 use oxl_engine::{
     anchor_of, around, find, load_file, load_run, mark_suspicious, merged_rows, set_primary_time,
-    EngineError, FileOptions, FindMode, FindRequest, Listing, MarkState, MergedSource,
+    EngineError, FileOptions, FindMode, FindRequest, MarkState, MergedListing, MergedSource,
     TimeSemantics, MAX_VALUE,
 };
 use oxl_fixtures::{empty_dataset, loose_fw_csv, new_case};
@@ -740,9 +740,10 @@ fn an_empty_relation_is_searched_without_hits() {
     let r = find(&case, &req("x", FindMode::Contains), "UTC", &mut |_| true).unwrap();
     assert!(r.hits.is_empty());
     assert_eq!(r.no_hit, s(&["rbtriage_main"]));
-    let Listing {
+    let MergedListing {
         items: rows,
         truncated,
+        ..
     } = merged_rows(
         &case,
         &MergedSource::Find(req("x", FindMode::Contains)),
@@ -889,9 +890,10 @@ fn anchor_of_a_row_with_no_host_is_invalid() {
 #[test]
 fn merged_rows_are_time_ordered_with_summaries() {
     let (_d, case) = loaded();
-    let Listing {
+    let MergedListing {
         items: rows,
         truncated,
+        ..
     } = merged_rows(&case, &around_ws01(), 50, 0).unwrap();
     assert_eq!((rows.len(), truncated), (4, false));
     assert_eq!(
@@ -933,16 +935,18 @@ fn merged_rows_page_and_carry_marks() {
     let (_d, mut case) = loaded();
     let row = svch0st_row(&case);
     assert!(mark_suspicious(&mut case, &[row], &analyst()).unwrap()[0].done);
-    let Listing {
+    let MergedListing {
         items: first,
         truncated,
+        ..
     } = merged_rows(&case, &around_ws01(), 2, 0).unwrap();
     assert_eq!((first.len(), truncated), (2, true));
     assert_eq!(first[0].mark, Some(MarkState::Suspicious));
     assert_eq!(first[1].mark, None);
-    let Listing {
+    let MergedListing {
         items: rest,
         truncated,
+        ..
     } = merged_rows(&case, &around_ws01(), 2, 2).unwrap();
     assert_eq!((rest.len(), truncated), (2, false));
     assert_eq!(rest[0].relation, "petriage_timeline");
@@ -954,9 +958,10 @@ fn merged_rows_page_and_carry_marks() {
 #[test]
 fn merged_rows_of_a_find() {
     let (_d, case) = loaded();
-    let Listing {
+    let MergedListing {
         items: rows,
         truncated,
+        ..
     } = merged_rows(
         &case,
         &MergedSource::Find(req("203.0.113.7", FindMode::Exact)),
@@ -983,7 +988,8 @@ fn merged_rows_of_a_find_put_untimed_rows_last() {
     // svc_backup on SRV01: two timed logons and one with an empty time.
     let mut q = req("svc_backup", FindMode::Exact);
     q.hosts = s(&["SRV01"]);
-    let Listing { items: rows, .. } = merged_rows(&case, &MergedSource::Find(q), 50, 0).unwrap();
+    let MergedListing { items: rows, .. } =
+        merged_rows(&case, &MergedSource::Find(q), 50, 0).unwrap();
     assert_eq!(
         rows.iter().map(|r| r.time.is_some()).collect::<Vec<_>>(),
         [true, true, false]
@@ -1036,7 +1042,10 @@ fn hosts_not_seen_covers_searched_relations_only() {
 
 /// `find_row_ids` with a cancel flag nothing sets.
 fn find_ids(case: &oxl_engine::Case, req: &FindRequest, cap: u32) -> oxl_engine::Result<Vec<i64>> {
-    oxl_engine::find_row_ids(case, req, cap, &std::sync::atomic::AtomicBool::new(false))
+    let found =
+        oxl_engine::find_row_ids(case, req, cap, &std::sync::atomic::AtomicBool::new(false))?;
+    assert!(found.left_out.is_empty(), "{:?}", found.left_out);
+    Ok(found.ids)
 }
 
 /// A case of its own holding `csv` loaded as `<name>.csv`, so a test reads

@@ -167,7 +167,8 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
     setMarking(true);
     setAction(null);
     try {
-      const rows = await findRowIds(request, MAX_ACTION_ROWS, `${slot}:ids`);
+      // The relations it left out (`left_out`) are shown with Task 5's notes.
+      const { ids: rows } = await findRowIds(request, MAX_ACTION_ROWS, `${slot}:ids`);
       if (!mine()) return;
       const outcomes = await markSet(rows);
       if (!mine()) return;

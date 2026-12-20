@@ -7,9 +7,11 @@ mod common;
 
 use common::analyst;
 use oxl_engine::{
-    find, find_with_cap, load_run, page, Case, FindCommon, FindHit, FindMode, FindRequest,
-    FindResult, GridState, FIND_BREAKDOWN_CAP,
+    find, find_row_ids, find_row_ids_with_cap, find_with_cap, left_out_note, load_run, merged_rows,
+    merged_rows_with_cap, page, Case, FindCommon, FindHit, FindMode, FindRequest, FindResult,
+    FindRowIds, GridState, MergedSource, FIND_BREAKDOWN_CAP,
 };
+use std::sync::atomic::AtomicBool;
 
 const ZONE: &str = "UTC";
 /// 12 rows with `alpha`, all on WS01; 2 WS02 rows without.
@@ -303,4 +305,134 @@ fn a_relation_wider_than_a_filter_still_counts_and_opens_nothing() {
     let r = capped(&case, &subnet("10.1.2.7"), 2);
     assert!(r.common.is_empty());
     assert_eq!(r.hits.iter().map(|h| h.count).sum::<u64>(), 2);
+}
+
+fn row_ids(case: &Case, req: &FindRequest, most: u32, cap: u64) -> FindRowIds {
+    find_row_ids_with_cap(case, req, most, cap, &AtomicBool::new(false)).unwrap()
+}
+
+/// The ids of `relation`'s rows, each once, in order.
+fn ids_of(case: &Case, relation: &str) -> Vec<i64> {
+    let req = FindRequest {
+        relations: s(&[relation]),
+        ..request()
+    };
+    let ids = row_ids(case, &req, 1000, FIND_BREAKDOWN_CAP);
+    assert!(ids.left_out.is_empty());
+    ids.ids
+}
+
+#[test]
+fn the_left_out_note_says_how_to_include_it() {
+    assert_eq!(
+        left_out_note("evtx"),
+        "`evtx` not included: found in more than 1,000,000 rows. Break it down to include it."
+    );
+}
+
+#[test]
+fn mark_all_leaves_out_common_relations() {
+    let (_d, case) = loaded();
+    let few = ids_of(&case, FEW);
+    assert_eq!(few.len(), 2);
+    let r = row_ids(&case, &request(), 1000, 10);
+    assert_eq!(r.ids, few);
+    assert_eq!(r.left_out, s(&[MANY]));
+    // At the cap, it is included.
+    let r = row_ids(&case, &request(), 1000, 12);
+    assert_eq!(r.ids.len(), 14);
+    assert!(r.left_out.is_empty());
+    // The public call uses the real cap.
+    let r = find_row_ids(&case, &request(), 1000, &AtomicBool::new(false)).unwrap();
+    assert_eq!(r.ids.len(), 14);
+    assert!(r.left_out.is_empty());
+}
+
+#[test]
+fn mark_all_refuses_only_on_included_hits() {
+    let (_d, case) = loaded();
+    // 14 rows in all, but the 12 of the common relation are left out: the
+    // 2 included fit an action of 2.
+    let r = row_ids(&case, &request(), 2, 10);
+    assert_eq!(r.ids.len(), 2);
+    assert_eq!(r.left_out, s(&[MANY]));
+    // The included hits alone over the action's rows still refuse, and
+    // count only themselves.
+    let e = find_row_ids_with_cap(&case, &request(), 1, 10, &AtomicBool::new(false)).unwrap_err();
+    assert_eq!(e.code(), "invalid");
+    assert!(e.to_string().ends_with("this find has 2"), "{e}");
+    // Not left out, the same find counts all 14.
+    let e = find_row_ids_with_cap(&case, &request(), 1, 12, &AtomicBool::new(false)).unwrap_err();
+    assert!(e.to_string().ends_with("this find has 14"), "{e}");
+}
+
+#[test]
+fn all_hits_leaves_out_common_relations() {
+    let (_d, case) = loaded();
+    let source = MergedSource::Find(request());
+    let full = merged_rows(&case, &source, 1000, 0).unwrap();
+    assert_eq!(full.items.len(), 14);
+    assert!(full.left_out.is_empty());
+
+    let r = merged_rows_with_cap(&case, &source, 1000, 0, 10).unwrap();
+    assert!(r.items.iter().all(|m| m.relation == FEW), "{:?}", r.items);
+    let mut listed: Vec<i64> = r.items.iter().map(|m| m.row_id).collect();
+    listed.sort_unstable();
+    assert_eq!(listed, ids_of(&case, FEW));
+    assert_eq!(r.left_out, s(&[MANY]));
+    assert!(!r.truncated);
+    // Paged, every page says so, an empty one past the end too.
+    let first = merged_rows_with_cap(&case, &source, 1, 0, 10).unwrap();
+    assert_eq!(first.items.len(), 1);
+    assert!(first.truncated);
+    assert_eq!(first.left_out, s(&[MANY]));
+    let past = merged_rows_with_cap(&case, &source, 10, 5, 10).unwrap();
+    assert!(past.items.is_empty());
+    assert_eq!(past.left_out, s(&[MANY]));
+    // A source that is not a find leaves nothing out.
+    let around = MergedSource::Marked { marks: Vec::new() };
+    assert!(merged_rows_with_cap(&case, &around, 10, 0, 10)
+        .unwrap()
+        .left_out
+        .is_empty());
+}
+
+#[test]
+fn a_broken_down_relation_is_included() {
+    let (_d, case) = loaded();
+    let req = FindRequest {
+        break_down: s(&[MANY]),
+        ..request()
+    };
+    let r = row_ids(&case, &req, 1000, 10);
+    assert_eq!(r.ids.len(), 14);
+    assert!(r.left_out.is_empty());
+    let mut all = ids_of(&case, FEW);
+    all.extend(ids_of(&case, MANY));
+    all.sort_unstable();
+    let mut got = r.ids.clone();
+    got.sort_unstable();
+    assert_eq!(got, all);
+
+    let source = MergedSource::Find(req.clone());
+    let m = merged_rows_with_cap(&case, &source, 1000, 0, 10).unwrap();
+    assert_eq!(m.items.len(), 14);
+    assert!(m.left_out.is_empty());
+    // Over the action's rows, it counts toward the refusal.
+    let e = find_row_ids_with_cap(&case, &req, 13, 10, &AtomicBool::new(false)).unwrap_err();
+    assert!(e.to_string().ends_with("this find has 14"), "{e}");
+}
+
+/// A /24 find counts toward the cap only the rows that truly match, in mark
+/// all and all hits as in the find (Ruling L).
+#[test]
+fn subnet_prefix_only_rows_do_not_leave_a_relation_out() {
+    let (_d, case) = probe(&["10.1.2.5,x", "110.1.2.5,x", "10.1.2.300,y"]);
+    let r = row_ids(&case, &subnet("10.1.2.7"), 1000, 1);
+    assert_eq!(r.ids.len(), 1);
+    assert!(r.left_out.is_empty());
+    let m =
+        merged_rows_with_cap(&case, &MergedSource::Find(subnet("10.1.2.7")), 100, 0, 1).unwrap();
+    assert_eq!(m.items.len(), 1);
+    assert!(m.left_out.is_empty());
 }

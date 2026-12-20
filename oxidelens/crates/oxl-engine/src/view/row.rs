@@ -16,11 +16,10 @@ use crate::case::Case;
 use crate::catalog::appmap::locator_for;
 use crate::catalog::{self, physical_columns, ColumnInfo, SqlType, TimeSemantics};
 use crate::error::{EngineError, Result};
-use crate::listing::Listing;
 use crate::load::stage::source_schema;
 use crate::query::{
-    anchor_of, around, check_zone, merged_rows, row_anchor, row_summary, MergedRow, MergedSource,
-    RowAnchor, ISO_FORMAT,
+    anchor_of, around, check_zone, merged_rows, row_anchor, row_summary, MergedListing, MergedRow,
+    MergedSource, RowAnchor, ISO_FORMAT,
 };
 use duckdb::{params, OptionalExt};
 use std::collections::HashMap;
@@ -432,7 +431,7 @@ pub fn merged_view(
     limit: u32,
     offset: u64,
     zone: &str,
-) -> Result<Listing<MergedView>> {
+) -> Result<MergedListing<MergedView>> {
     check_zone(zone)?;
     let page = merged_rows(case, source, limit, offset)?;
     let items = page
@@ -448,9 +447,10 @@ pub fn merged_view(
             MergedView { row, display_time }
         })
         .collect();
-    Ok(Listing {
+    Ok(MergedListing {
         items,
         truncated: page.truncated,
+        left_out: page.left_out,
     })
 }
 

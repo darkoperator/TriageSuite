@@ -1302,7 +1302,11 @@ const handlers: Handlers = {
       const ranged = "find" in a.source ? recordedFindOf(a.source.find) : null;
       if (ranged !== null) {
         const items = ranged.merged.items.map((v) => ({ ...v, row: { ...v.row, mark: marks.get(v.row.row_id) ?? v.row.mark } }));
-        return { items: items.slice(a.offset, a.offset + a.limit), truncated: items.length > a.offset + a.limit || ranged.merged.truncated };
+        return {
+          items: items.slice(a.offset, a.offset + a.limit),
+          truncated: items.length > a.offset + a.limit || ranged.merged.truncated,
+          left_out: ranged.merged.left_out,
+        };
       }
       const out: Array<{ view: MergedView; us: number | null }> = [];
       for (const rel of relations()) {
@@ -1351,7 +1355,8 @@ const handlers: Handlers = {
         if (x.view.row.relation !== y.view.row.relation) return x.view.row.relation < y.view.row.relation ? -1 : 1;
         return x.view.row.row_id - y.view.row.row_id;
       });
-      return { items: out.slice(a.offset, a.offset + a.limit).map((o) => o.view), truncated: out.length > a.offset + a.limit };
+      // The mock finds no relation in more than the cap's rows, so it leaves none out.
+      return { items: out.slice(a.offset, a.offset + a.limit).map((o) => o.view), truncated: out.length > a.offset + a.limit, left_out: [] };
     }),
 
   // saved views and presets
@@ -1547,9 +1552,10 @@ const handlers: Handlers = {
   find_run: findRun,
   find_row_ids: (a) =>
     read(a.slot, a.queryId, () => {
-      const ids = recordedFindOf(a.request)?.row_ids ?? fx.findRowIdsIp();
-      if (ids.length > a.cap) fail("invalid", `the find has ${ids.length.toLocaleString("en-US")} rows, over the ${a.cap.toLocaleString("en-US")} one action takes`);
-      return ids;
+      const found = recordedFindOf(a.request)?.row_ids ?? fx.findRowIdsIp();
+      const n = found.ids.length;
+      if (n > a.cap) fail("invalid", `the find has ${n.toLocaleString("en-US")} rows, over the ${a.cap.toLocaleString("en-US")} one action takes`);
+      return found;
     }),
 
   // Stack: the engine's recorded answers, looked up by what was asked (`recordedStack`); a request the recorder did not

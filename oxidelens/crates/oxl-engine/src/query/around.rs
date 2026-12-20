@@ -14,7 +14,7 @@
 //! for every row of the pivot before paging cost several times the paging.
 
 use super::fan::in_order;
-use super::find::{cells_sql, resolved, targets, FindRequest};
+use super::find::{cap_of, capped, cells_sql, resolved, targets, FindRequest, FIND_BREAKDOWN_CAP};
 use super::group::{as_count, primary_time_semantics, typed_primary_time};
 use super::page::{mark_sql, read_mark};
 use super::{
@@ -239,6 +239,21 @@ pub enum MergedSource {
     Batch { id: i64 },
 }
 
+/// Up to a page of merged rows, whether more follow, and the relations a
+/// find left out of them because the value is found in more than
+/// `FIND_BREAKDOWN_CAP` of their rows (`find::left_out_note` says so). A
+/// left-out relation takes no place in the page: `left_out` names every
+/// one, on every page, so a caller can report them whichever page it reads.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct MergedListing<T> {
+    pub items: Vec<T>,
+    /// More items exist past this page.
+    pub truncated: bool,
+    /// Relation names, in relation order; empty for a source not a find.
+    pub left_out: Vec<String>,
+}
+
 /// Characters of a merged row's summary.
 const SUMMARY_CAP: usize = 300;
 /// Values a summary takes when the relation has no `SUMMARY` entry.
@@ -249,26 +264,76 @@ const FALLBACK_VALUES: usize = 4;
 /// `Invalid` when `limit` is 0 or over `MAX_LIMIT`, `offset` is past
 /// `i64::MAX`, or for what `find` or `around` would refuse; `NotFound` for
 /// an entry that is unknown or deleted, or a batch that is unknown.
+///
+/// A find leaves out each relation it finds in more than
+/// `FIND_BREAKDOWN_CAP` rows of, unless it names it in `break_down`, and
+/// lists it in `left_out`. Its stage one is read once, in the same
+/// statement as the page, under the cap (`find::capped`).
 pub fn merged_rows(
     case: &Case,
     source: &MergedSource,
     limit: u32,
     offset: u64,
-) -> Result<Listing<MergedRow>> {
+) -> Result<MergedListing<MergedRow>> {
+    merged_rows_within(case, source, limit, offset, FIND_BREAKDOWN_CAP)
+}
+
+/// `merged_rows` with `breakdown` in place of `FIND_BREAKDOWN_CAP`. Built
+/// only with `test-support`.
+#[cfg(feature = "test-support")]
+pub fn merged_rows_with_cap(
+    case: &Case,
+    source: &MergedSource,
+    limit: u32,
+    offset: u64,
+    breakdown: u64,
+) -> Result<MergedListing<MergedRow>> {
+    merged_rows_within(case, source, limit, offset, breakdown)
+}
+
+fn merged_rows_within(
+    case: &Case,
+    source: &MergedSource,
+    limit: u32,
+    offset: u64,
+    breakdown: u64,
+) -> Result<MergedListing<MergedRow>> {
     check_limit(limit)?;
     check_offset(offset)?;
     let mut parts = Vec::new();
     let mut params = Vec::new();
     // The scope of each part, by its relation's name.
     let mut scopes: BTreeMap<String, Scope> = BTreeMap::new();
+    // A capped find's CTEs, with their parameters, which come first; and
+    // for each, the relation and the branch naming it when it is over.
+    let mut with: Vec<String> = Vec::new();
+    let mut with_params: Vec<SqlValue> = Vec::new();
+    let mut overs: Vec<(String, String)> = Vec::new();
     match source {
         MergedSource::Find(req) => {
             let req = &resolved(case, req)?;
             let subjects = subjects(case)?;
             for target in targets(case, req, &subjects)? {
                 let mut cell_params = Vec::new();
-                let Some(cells) = cells_sql(req, &target, &mut cell_params)? else {
-                    continue;
+                let cells = match cap_of(&target, breakdown) {
+                    Some(cap) => {
+                        let tag = overs.len().to_string();
+                        let Some(c) = capped(req, &target, cap, &tag)? else {
+                            continue;
+                        };
+                        with.push(c.with);
+                        with_params.extend(c.with_params);
+                        cell_params = c.cells_params;
+                        overs.push((
+                            target.scope.relation.name.clone(),
+                            format!("SELECT {tag} AS k FROM ox_over{tag} WHERE over"),
+                        ));
+                        c.cells
+                    }
+                    None => match cells_sql(req, &target, &mut cell_params)? {
+                        Some(cells) => cells,
+                        None => continue,
+                    },
                 };
                 let matched =
                     format!("{ROW_ALIAS}._ox_row IN (SELECT ox_c._ox_row FROM {cells} AS ox_c)");
@@ -317,28 +382,68 @@ pub fn merged_rows(
         }
     }
     if parts.is_empty() {
-        return Ok(Listing {
+        return Ok(MergedListing {
             items: Vec::new(),
             truncated: false,
+            left_out: Vec::new(),
         });
     }
 
     // Which rows the page holds, in order.
-    let sql = format!(
-        "SELECT _ox_row, _ox_rel, strftime(_ox_t, '{ISO_FORMAT}') \
-         FROM ({}) AS ox_merged \
-         ORDER BY _ox_t ASC NULLS LAST, _ox_rel ASC, _ox_row ASC LIMIT ? OFFSET ?",
+    let order = "ORDER BY _ox_t ASC NULLS LAST, _ox_rel ASC, _ox_row ASC";
+    let paged = format!(
+        "SELECT _ox_row, _ox_rel, _ox_t, strftime(_ox_t, '{ISO_FORMAT}') AS _ox_ts \
+         FROM ({}) AS ox_merged {order} LIMIT ? OFFSET ?",
         parts.join(" UNION ALL ")
     );
+    // A capped find also names the relations it found over the cap, from
+    // the same CTEs, on a row of their own when the page is empty.
+    let sql = if overs.is_empty() {
+        format!("SELECT _ox_row, _ox_rel, _ox_ts, NULL FROM ({paged}) AS ox_page {order}")
+    } else {
+        let branches: Vec<&str> = overs.iter().map(|(_, b)| b.as_str()).collect();
+        format!(
+            "WITH {with}, ox_left AS (\
+               SELECT string_agg(CAST(k AS VARCHAR), ',') AS ks FROM ({branches}) AS ox_k\
+             ) \
+             SELECT _ox_row, _ox_rel, _ox_ts, ox_left.ks \
+             FROM ox_left LEFT JOIN ({paged}) AS ox_page ON TRUE {order}",
+            with = with.join(", "),
+            branches = branches.join(" UNION ALL "),
+        )
+    };
+    with_params.extend(params);
+    let mut params = with_params;
     params.push(SqlValue::BigInt(fetch_limit(limit)));
     params.push(SqlValue::UBigInt(offset));
-    let keys: Vec<(i64, String, Option<String>)> = case
+    type Key = (Option<i64>, Option<String>, Option<String>, Option<String>);
+    let read: Vec<Key> = case
         .conn()
         .prepare(&sql)?
         .query_map(params_from_iter(params), |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })?
         .collect::<std::result::Result<_, _>>()?;
+    let over: BTreeSet<usize> = read
+        .first()
+        .and_then(|(_, _, _, ks)| ks.as_deref())
+        .into_iter()
+        .flat_map(|ks| ks.split(','))
+        .map(|k| {
+            k.parse()
+                .map_err(|_| EngineError::Internal(format!("merged list named over part {k:?}")))
+        })
+        .collect::<Result<_>>()?;
+    let left_out: Vec<String> = overs
+        .into_iter()
+        .enumerate()
+        .filter(|(k, _)| over.contains(k))
+        .map(|(_, (name, _))| name)
+        .collect();
+    let keys: Vec<(i64, String, Option<String>)> = read
+        .into_iter()
+        .filter_map(|(row, rel, time, _)| Some((row?, rel?, time)))
+        .collect();
     let page = Listing::from_fetched(keys, limit);
 
     // What those rows show, read from each relation the page has rows of.
@@ -383,9 +488,10 @@ pub fn merged_rows(
             })
         })
         .collect::<Result<_>>()?;
-    Ok(Listing {
+    Ok(MergedListing {
         items,
         truncated: page.truncated,
+        left_out,
     })
 }
 

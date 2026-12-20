@@ -24,18 +24,22 @@ mod prune;
 mod sql;
 mod stack;
 
+#[cfg(feature = "test-support")]
+pub use around::merged_rows_with_cap;
 pub(crate) use around::summary_sql;
 pub use around::{
-    anchor_of, around, merged_rows, row_anchor, row_summary, AroundCount, MergedRow, MergedSource,
-    RowAnchor,
+    anchor_of, around, merged_rows, row_anchor, row_summary, AroundCount, MergedListing, MergedRow,
+    MergedSource, RowAnchor,
 };
 pub(crate) use fan::in_order;
 pub use find::{
-    find, find_row_ids, FindCommon, FindHit, FindMode, FindRequest, FindResult, FindStep,
-    FIND_BREAKDOWN_CAP, MAX_VALUE,
+    find, find_row_ids, left_out_note, FindCommon, FindHit, FindMode, FindRequest, FindResult,
+    FindRowIds, FindStep, FIND_BREAKDOWN_CAP, MAX_VALUE,
 };
 #[cfg(feature = "test-support")]
-pub use find::{find_row_ids_tested, find_searched, find_unpruned, find_with_cap};
+pub use find::{
+    find_row_ids_tested, find_row_ids_with_cap, find_searched, find_unpruned, find_with_cap,
+};
 pub(crate) use group::{
     as_count, group_key_sql, group_spans, primary_time_semantics, typed_primary_time,
 };

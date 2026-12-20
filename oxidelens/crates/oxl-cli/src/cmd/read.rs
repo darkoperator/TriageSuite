@@ -7,8 +7,8 @@ use super::{Ctx, Reply};
 use crate::args::{AroundArgs, FindArgs, FindModeArg, PageArgs, QueryArgs, StackOrderArg};
 use crate::envelope::wrap;
 use oxl_engine::{
-    Chip, ChipOrigin, EngineError, FindMode, FindRequest, GridQuery, GridState, Listing, MergedRow,
-    MergedSource, Result, SearchMode, SearchState, SortKey, StackOrder, TimeSemantics,
+    Chip, ChipOrigin, EngineError, FindMode, FindRequest, GridQuery, GridState, MergedListing,
+    MergedRow, MergedSource, Result, SearchMode, SearchState, SortKey, StackOrder, TimeSemantics,
 };
 use serde_json::{json, Value};
 
@@ -368,7 +368,7 @@ pub fn stack_sql(
 }
 
 /// A merged-rows reply: ids and marks outside, the readable parts inside.
-fn merged_reply(listing: &Listing<MergedRow>) -> Reply {
+fn merged_reply(listing: &MergedListing<MergedRow>) -> Reply {
     let rows = &listing.items;
     let list: Vec<_> = rows
         .iter()

@@ -44,13 +44,13 @@ use crate::settings::{DamagedSettings, Settings, SettingsReply};
 use oxl_engine::{
     AppliedView, Candidate, CandidateKey, CellValue, CheckRun, Chip, ColourRule, ColumnMeta,
     Coverage, Entry, EntryQuery, EntryStatus, Evidence, ExportReport, FileOptions, FindRequest,
-    FindResult, GridCounts, GridPage, GridState, GroupView, Histogram, HistoryRow, HostCards,
-    HostZone, ImportReport, IocType, IocTypeCount, Listing, LoadReport, LogonSummary, MarkKind,
-    MatchPos, MatchingView, MergedSource, MergedView, Note, NotebookQuery, PageOptions,
-    PromoteOutcome, Proposal, RecordKind, RecordStatus, RemovalPreview, RemoveReport, ReviewCounts,
-    ReviewItem, ReviewKind, ReviewRef, RowOutcome, RowView, SavedView, Session, Sightings,
-    SqlCheck, SqlResult, Stack, StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc, ViewKind,
-    ViewListing, WindowTotal,
+    FindResult, FindRowIds, GridCounts, GridPage, GridState, GroupView, Histogram, HistoryRow,
+    HostCards, HostZone, ImportReport, IocType, IocTypeCount, Listing, LoadReport, LogonSummary,
+    MarkKind, MatchPos, MatchingView, MergedListing, MergedSource, MergedView, Note, NotebookQuery,
+    PageOptions, PromoteOutcome, Proposal, RecordKind, RecordStatus, RemovalPreview, RemoveReport,
+    ReviewCounts, ReviewItem, ReviewKind, ReviewRef, RowOutcome, RowView, SavedView, Session,
+    Sightings, SqlCheck, SqlResult, Stack, StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc,
+    ViewKind, ViewListing, WindowTotal,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -433,7 +433,7 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
                 limit: u32,
                 offset: u64,
                 zone: String,
-            ) -> Listing<MergedView>
+            ) -> MergedListing<MergedView>
         ),
         read!(
             c,
@@ -544,7 +544,10 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
             c,
             find_run(request: FindRequest, zone: String) -> FindResult
         ),
-        read!(c, find_row_ids(request: FindRequest, cap: u32) -> Vec<i64>),
+        read!(
+            c,
+            find_row_ids(request: FindRequest, cap: u32) -> FindRowIds
+        ),
         read!(
             c,
             stack(

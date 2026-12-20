@@ -283,7 +283,7 @@ describe("find everywhere", () => {
     overrideCommand("find_row_ids", () => findRowIdsIp());
     await user.click(within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" }));
     await waitFor(() => expect(callsOf("mark_set")).toHaveLength(1));
-    expect((callsOf("mark_set")[0].args as { rows: number[] }).rows).toEqual(findRowIdsIp());
+    expect((callsOf("mark_set")[0].args as { rows: number[] }).rows).toEqual(findRowIdsIp().ids);
     await waitFor(() => expect(within(findPanel()).getByRole("status", { name: "Find action" })).toHaveTextContent("4 rows marked suspicious"));
     expect(within(findPanel()).queryByRole("alert")).toBeNull();
   });
@@ -294,7 +294,7 @@ describe("find everywhere", () => {
     const user = await openCase();
     await find(user, IP);
     await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
-    const [kept, ...rest] = findRowIdsIp();
+    const [kept, ...rest] = findRowIdsIp().ids;
     overrideCommand("mark_set", async () => [
       { row_id: kept, done: true, reason: "already marked Malicious by analyst:alice" },
       ...rest.map((row_id) => ({ row_id, done: true, reason: null })),
@@ -425,7 +425,7 @@ describe("find everywhere", () => {
     // Mark all names the rows the engine named for the range.
     await user.click(within(findPanel()).getByRole("button", { name: "Mark all 1 suspicious" }));
     await waitFor(() => expect(callsOf("mark_set")).toHaveLength(1));
-    expect(callsOf("mark_set")[0].args).toEqual({ rows: recorded.row_ids });
+    expect(callsOf("mark_set")[0].args).toEqual({ rows: recorded.row_ids.ids });
 
     // Another range: no recording, so the mock refuses it rather than inventing an answer.
     overrideCommand("zone_to_utc", (a) => Promise.resolve((a as { end: boolean }).end ? "2026-01-05T02:20:00.999999Z" : "2026-01-05T02:19:00.000000Z"));
