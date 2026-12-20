@@ -114,6 +114,12 @@ impl ReaderPool {
     /// A free reader for the query `ticket` registered, waiting while every
     /// one is out: `no_case` once the pool is closed, and the query's stop
     /// code as soon as it is superseded or cancelled while it waits.
+    ///
+    /// The reader keeps insertion order (`restore_insertion_order`): a
+    /// capped find turns it off for its own statements and back on as it
+    /// ends, but an interrupt from its stopping can land on that reset. Here
+    /// nothing interrupts the reader yet (its query's handle is registered
+    /// only once it runs), so the restore cannot be cut short that way.
     fn checkout(&self, ticket: &Ticket<'_>) -> Result<Reader<'_>, CmdError> {
         loop {
             // The registry's lock is never taken under the pool's.
@@ -134,10 +140,14 @@ impl ReaderPool {
             }
             if let Some(case) = pool.free.pop() {
                 pool.out += 1;
-                return Ok(Reader {
+                drop(pool);
+                // Dropped on an error, it goes back to the pool.
+                let reader = Reader {
                     pool: self,
                     case: Some(case),
-                });
+                };
+                oxl_engine::restore_insertion_order(&reader)?;
+                return Ok(reader);
             }
         }
     }
@@ -1042,6 +1052,26 @@ mod tests {
             assert!(took < Duration::from_secs(3), "close_within took {took:?}");
             let _ = read.join();
         });
+    }
+
+    /// A reader left not keeping insertion order (a capped find whose own
+    /// reset an interrupt landed on) keeps it again before its next read:
+    /// every checkout restores it, whichever reader the pool hands out.
+    #[test]
+    fn every_read_gets_a_reader_keeping_insertion_order() {
+        let (_d, state) = opened();
+        let keeps =
+            |c: &Case| c.scalar_i64("SELECT current_setting('preserve_insertion_order')::INTEGER");
+        for n in 0..2 * READERS {
+            let kept = state
+                .read("t1:page", &format!("q{n}"), |c| {
+                    let kept = keeps(c)?;
+                    oxl_engine::insertion_order_off(c)?;
+                    Ok(kept)
+                })
+                .unwrap();
+            assert_eq!(kept, 1, "read {n} got a reader not keeping insertion order");
+        }
     }
 
     #[test]

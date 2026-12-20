@@ -99,6 +99,8 @@ fn sightings_are_find_exact_for_the_value() {
             hosts: Vec::new(),
             from: None,
             to: None,
+            relations: Vec::new(),
+            break_down: Vec::new(),
         },
         "UTC",
         &mut |_| true,

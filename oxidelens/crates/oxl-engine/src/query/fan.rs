@@ -31,6 +31,23 @@ pub(crate) fn in_order<I, T>(
     conn: &Connection,
     items: &[I],
     work: impl Fn(&Connection, &I) -> Result<T> + Sync,
+    deliver: impl FnMut(&I, T) -> bool,
+) -> Result<bool>
+where
+    I: Sync,
+    T: Send,
+{
+    in_order_set(conn, None, items, work, deliver)
+}
+
+/// `in_order` with `setup` run once on each of its connections before any
+/// work: a `SET SESSION` that only those connections, which nothing else
+/// uses and which end with the call, should have.
+pub(crate) fn in_order_set<I, T>(
+    conn: &Connection,
+    setup: Option<&str>,
+    items: &[I],
+    work: impl Fn(&Connection, &I) -> Result<T> + Sync,
     mut deliver: impl FnMut(&I, T) -> bool,
 ) -> Result<bool>
 where
@@ -38,8 +55,14 @@ where
     T: Send,
 {
     let connections = (0..items.len().min(MAX_WORKERS))
-        .map(|_| conn.try_clone())
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+        .map(|_| {
+            let c = conn.try_clone()?;
+            if let Some(setup) = setup {
+                c.execute_batch(setup)?;
+            }
+            Ok(c)
+        })
+        .collect::<std::result::Result<Vec<_>, duckdb::Error>>()?;
     // The next item nobody has taken, and whether to stop taking any.
     let next = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);

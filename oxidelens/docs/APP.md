@@ -611,6 +611,34 @@ suspicious* (`find_row_ids`, then one `mark_set`, no dialog; over 10,000
 rows it is refused with the count), and *Highlight in every grid* (at most
 20 values, cleared from the status-bar chip).
 
+What a find matches: exact is the whole cell,
+case-blind; contains is a part of the cell, case-blind; a `%`, `_` or `\` in
+the value is matched as itself. The find only skips work that cannot hit: a
+typed column (a time, number or flag) whose text cannot hold a character of
+the value, unless loading it failed to convert some of its cells, and a
+column every row group records as all NULL.
+
+A dataset the value is found in more than 1,000,000 rows of (`FIND_BREAKDOWN_CAP`)
+is not broken down into lines. It gets one note in their place, "Found in
+more than 1,000,000 rows of <dataset> — narrow the search, open the rows, or
+break it down", and is counted in the footer as found in too many rows, not
+as a dataset with no hit. *Open rows* opens exactly the rows the note is
+about (the find's value, hosts and time range as chips). *Break down* runs
+the same find on that dataset alone with no cap and puts its lines in place
+of the note; it can take as long as a find did before the cap. *Open all
+hits* and *Mark all* leave a dataset with a note out and say so, one line
+each: "<dataset> not included: found in more than 1,000,000 rows. Break it
+down to include it." A *Mark all* refused for having more than 10,000 rows
+says the same of each dataset its count left out. A dataset broken down is
+included in both from then on.
+
+A host that a dataset with a note holds is never listed among the hosts not
+seen, whatever other datasets hold it: the find did not look at all of that
+dataset's rows, so the value may be there on any of its hosts. After a
+*Break down* the list can only get shorter (the hosts the new lines come
+from are taken off); the app never adds a host back to it. Run the find again
+for the engine's own list.
+
 **Stack** (`stack/`): the values of one to four columns of a dataset,
 counted. It opens from **K** on a grid cell, on that cell's column, over the
 grid as it was when K was pressed ("over: current filter", its chips shown

@@ -7,7 +7,7 @@
 //! command names (`COMMANDS`, `Command`), each command's arguments and
 //! result (`CommandArgs`, `CommandResult`), and the events (`EVENTS`,
 //! `EventPayload`), and `limits.ts`: the engine's `MAX_LIMIT`,
-//! `MAX_ACTION_ROWS` and `MAX_HIGHLIGHTS`. The files are checked in under
+//! `MAX_ACTION_ROWS`, `MAX_HIGHLIGHTS` and `FIND_BREAKDOWN_CAP`. The files are checked in under
 //! `app/src/contract/generated/`; `tests/contract.rs` fails when they differ
 //! from what the Rust types generate, and checks through Tauri's own IPC
 //! that every command takes exactly the arguments `signatures` gives it.
@@ -44,13 +44,13 @@ use crate::settings::{DamagedSettings, Settings, SettingsReply};
 use oxl_engine::{
     AppliedView, Candidate, CandidateKey, CellValue, CheckRun, Chip, ColourRule, ColumnMeta,
     Coverage, Entry, EntryQuery, EntryStatus, Evidence, ExportReport, FileOptions, FindRequest,
-    FindResult, GridCounts, GridPage, GridState, GroupView, Histogram, HistoryRow, HostCards,
-    HostZone, ImportReport, IocType, IocTypeCount, Listing, LoadReport, LogonSummary, MarkKind,
-    MatchPos, MatchingView, MergedSource, MergedView, Note, NotebookQuery, PageOptions,
-    PromoteOutcome, Proposal, RecordKind, RecordStatus, RemovalPreview, RemoveReport, ReviewCounts,
-    ReviewItem, ReviewKind, ReviewRef, RowOutcome, RowView, SavedView, Session, Sightings,
-    SqlCheck, SqlResult, Stack, StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc, ViewKind,
-    ViewListing, WindowTotal,
+    FindResult, FindRowIds, GridCounts, GridPage, GridState, GroupView, Histogram, HistoryRow,
+    HostCards, HostZone, ImportReport, IocType, IocTypeCount, Listing, LoadReport, LogonSummary,
+    MarkKind, MatchPos, MatchingView, MergedListing, MergedSource, MergedView, Note, NotebookQuery,
+    PageOptions, PromoteOutcome, Proposal, RecordKind, RecordStatus, RemovalPreview, RemoveReport,
+    ReviewCounts, ReviewItem, ReviewKind, ReviewRef, RowOutcome, RowView, SavedView, Session,
+    Sightings, SqlCheck, SqlResult, Stack, StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc,
+    ViewKind, ViewListing, WindowTotal,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -433,7 +433,7 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
                 limit: u32,
                 offset: u64,
                 zone: String,
-            ) -> Listing<MergedView>
+            ) -> MergedListing<MergedView>
         ),
         read!(
             c,
@@ -544,7 +544,10 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
             c,
             find_run(request: FindRequest, zone: String) -> FindResult
         ),
-        read!(c, find_row_ids(request: FindRequest, cap: u32) -> Vec<i64>),
+        read!(
+            c,
+            find_row_ids(request: FindRequest, cap: u32) -> FindRowIds
+        ),
         read!(
             c,
             stack(
@@ -716,10 +719,15 @@ fn limits_ts() -> String {
          \n\
          /** The most values one grid highlights (`GridState.highlight`); the engine refuses \
          more (`MAX_HIGHLIGHTS`). */\n\
-         export const MAX_HIGHLIGHTS = {};\n",
+         export const MAX_HIGHLIGHTS = {};\n\
+         \n\
+         /** The most rows a find counts in one relation before it answers a note in place of \
+         its hits (`FIND_BREAKDOWN_CAP`). */\n\
+         export const FIND_BREAKDOWN_CAP = {};\n",
         oxl_engine::MAX_LIMIT,
         oxl_engine::MAX_ACTION_ROWS,
-        oxl_engine::MAX_HIGHLIGHTS
+        oxl_engine::MAX_HIGHLIGHTS,
+        oxl_engine::FIND_BREAKDOWN_CAP
     )
 }
 

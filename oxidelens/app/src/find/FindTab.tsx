@@ -15,6 +15,11 @@
 // zone stops the find in flight, whose later progress and answer are then never drawn, and asks again for the same
 // inputs; the lines on screen stay until the fresh answer replaces them (step 3's F6). The preview follows every write.
 //
+// A dataset the value is found in more than 1,000,000 rows of is a note in place of its hits (the engine counts no
+// further): *Open rows* opens the rows it found there, as a hit's *rows →* does, and *Break down* asks the same find of
+// that dataset alone, broken down, whose hits then take the note's place. All hits and Mark all leave such a dataset
+// out, and each says so in the engine's words (`notes.ts`).
+//
 // What a run is at any moment (converting its bounds, running, waiting for the summary to be asked again, stopped,
 // done, refused) is one state machine, `lifecycle.ts`: this file sends it what happens and draws its state.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -22,8 +27,8 @@ import { findRowIds, markSet, mergedPage, newQueryId } from "../api";
 import type { FindHit } from "../contract/generated/FindHit";
 import type { FindMode } from "../contract/generated/FindMode";
 import { MAX_ACTION_ROWS } from "../contract/generated/limits";
+import type { MergedListing } from "../contract/generated/MergedListing";
 import type { MergedView } from "../contract/generated/MergedView";
-import type { Listing } from "../contract/generated/Listing";
 import IocForm from "../records/IocForm";
 import MarkGlyph from "../records/MarkGlyph";
 import { isStale, messageOf, markReport } from "../records/outcomes";
@@ -33,6 +38,8 @@ import { findTitle, type Tab } from "../shell/tabs";
 import { displaySafe } from "../text";
 import Popover from "../grid/Popover";
 import { drawnIsCurrent, heldOf, runOf, type Inputs, type Run } from "./lifecycle";
+import LeftOut from "./LeftOut";
+import { commonNote } from "./notes";
 import { allHitsTab, hitRowsTab } from "./open";
 import { FindRunner } from "./runner";
 import "./find.css";
@@ -50,6 +57,9 @@ const MODES: ReadonlyArray<readonly [FindMode, string]> = [["exact", "exact"], [
 /** How far a stopped run got, in the footer's words. */
 const stoppedAt = (run: Run) =>
   run.total === null ? "stopped before any dataset was searched" : `stopped after ${fmt(run.searched)} of ${fmt(run.total)} datasets`;
+
+/** Whose an action's answer is: the run, and the relations its find breaks down (a break down changes what it acts on). */
+const actionKey = (run: Run) => `${run.id}|${JSON.stringify(run.request?.break_down ?? [])}`;
 
 /** A counter that rises with each `case-changed` that can move the data a find reads (as the Overview's). */
 function useDataEpoch(change: { generation: number; kinds: string[] }): number {
@@ -156,18 +166,24 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
    * What the last action said: a confirmation, or the engine's refusal. It belongs to the run it was asked under (`of`):
    * once another run is the machine's, it is no longer shown, and an answer still on its way is not drawn.
    */
-  const [action, setAction] = useState<{ of: string; note: string | null; error: string | null } | null>(null);
-  const shownAction = action !== null && action.of === run?.id ? action : null;
+  const [action, setAction] = useState<{ of: string; note: string | null; error: string | null; leftOut: string[] } | null>(null);
+  // Also tied to the find's broken-down relations: a Mark all from before a break down named what it left out then.
+  const actionOf = run === null ? null : actionKey(run);
+  const shownAction = action !== null && action.of === actionOf ? action : null;
 
   /** Mark all hits suspicious: the engine names the rows (refusing past the cap, with the count), then one write. */
   const markAll = async () => {
     if (!request || run === null || marking || !drawnIsCurrent(runner.current())) return;
-    const of = run.id;
-    const mine = () => live.current && runOf(runner.current())?.id === of;
+    const of = actionKey(run);
+    const mine = () => {
+      const now = runOf(runner.current());
+      return live.current && now !== null && actionKey(now) === of;
+    };
     setMarking(true);
     setAction(null);
     try {
-      const rows = await findRowIds(request, MAX_ACTION_ROWS, `${slot}:ids`);
+      // The datasets found in too many rows are left out (`left_out`), and the note says so under the action.
+      const { ids: rows, left_out: leftOut } = await findRowIds(request, MAX_ACTION_ROWS, `${slot}:ids`);
       if (!mine()) return;
       const outcomes = await markSet(rows);
       if (!mine()) return;
@@ -175,17 +191,18 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       const marked = outcomes.filter((o) => o.done && o.reason === null).length;
       const { refused, note } = markReport(outcomes);
       const said = `${plural(marked, "row", "rows")} marked suspicious`;
-      setAction({ of, note: note === null ? said : `${said} · ${note}`, error: refused });
+      setAction({ of, note: note === null ? said : `${said} · ${note}`, error: refused, leftOut });
     } catch (e) {
-      if (mine() && !isStale(e)) setAction({ of, note: null, error: messageOf(e) });
+      if (mine() && !isStale(e)) setAction({ of, note: null, error: messageOf(e), leftOut: [] });
     } finally {
       if (live.current) setMarking(false);
     }
   };
 
   // ---- the merged list's first rows, re-read on every write while the last answer stays up ------------------------------
-  const previewBase = done !== null && request !== null && view !== null ? `${view.id}|${zone}` : null;
-  const preview = useCaseRead<Listing<MergedView>>(
+  // A break down changes the find the preview lists (its relation is in from then on): it is read again.
+  const previewBase = done !== null && request !== null && view !== null ? `${view.id}|${zone}|${JSON.stringify(request.break_down)}` : null;
+  const preview = useCaseRead<MergedListing<MergedView>>(
     active ? previewBase : null,
     change.generation,
     (next) => mergedPage({ find: request! }, PREVIEW_ROWS, 0, zone, `${slot}:preview`, next()),
@@ -209,7 +226,10 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
    */
   const stoppedEarly = ended && !refreshStopped && done?.cancelled !== false;
   const hitRelations = new Set((view?.hits ?? []).map((h) => h.relation)).size;
-  const noHitOpenDefault = done !== null && done.hits.length === 0;
+  const noHitOpenDefault = done !== null && done.hits.length === 0 && done.common.length === 0;
+  const common = view?.common ?? [];
+  /** A note is broken down only on the done run drawn: while one runs, or one held is drawn, there is nothing to ask of. */
+  const canBreak = life.phase === "done" && current;
   const [noHitOpen, setNoHitOpen] = useState(false);
   const showNoHit = noHitOpen || noHitOpenDefault;
   const highlighted = request !== null && (highlight ?? []).includes(request.value);
@@ -245,12 +265,15 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
       const head = stoppedEarly
         ? stoppedAt(view)
         : hitCount === 0
-          ? `No hit in ${plural(view.searched, "dataset", "datasets")} searched`
+          ? common.length === 0
+            ? `No hit in ${plural(view.searched, "dataset", "datasets")} searched`
+            : `${plural(view.searched, "dataset", "datasets")} searched`
           : `${plural(hitCount, "hit", "hits")} in ${plural(hitRelations, "dataset", "datasets")}`;
       /** What is drawn, in words: how it ended, the datasets with no hit, the hosts not seen. */
       const account = (
         <>
           {head}
+          {common.length > 0 && ` · ${plural(common.length, "dataset", "datasets")} found in too many rows`}
           {view.noHit.length > 0 && (
             <>
               {` · ${plural(view.noHit.length, "dataset", "datasets")} searched with no hit `}
@@ -396,6 +419,40 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
             })}
           </tbody>
         </table>
+        {common.length > 0 && (
+          <ul className="find-common" aria-label="Found in too many rows">
+            {common.map((c) => {
+              const name = displaySafe(c.relation);
+              const breaking = view!.breaking.includes(c.relation);
+              return (
+                <li key={c.relation}>
+                  <span>{commonNote(c)}</span>
+                  <button
+                    type="button"
+                    className="link-button"
+                    aria-label={`Open rows of ${name}`}
+                    disabled={c.open.length === 0}
+                    title={c.open.length === 0 ? "Too many conditions to open in one grid: narrow the search" : undefined}
+                    onClick={() => openScoped(hitRowsTab(c))}
+                  >
+                    Open rows
+                  </button>
+                  <button
+                    type="button"
+                    className="link-button"
+                    aria-label={`Break down ${name}`}
+                    disabled={!canBreak || breaking}
+                    title={canBreak ? undefined : "Wait for the find to answer"}
+                    onClick={() => runner.send({ type: "break-down", id: newQueryId(), relation: c.relation })}
+                  >
+                    {breaking ? "Breaking down…" : "Break down"}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {view?.breakError != null && <p role="alert" className="find-error find-pad">{displaySafe(view.breakError)}</p>}
         {view === null && <p className="find-note find-pad">Type a value and press Enter: every dataset of the case is searched, on every host.</p>}
         <p className="find-footer" role="status" aria-label="Find progress">{footer}</p>
         {showNoHit && view !== null && view.noHit.length > 0 && (
@@ -427,10 +484,12 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
           </div>
           {shownAction?.error != null && <p role="alert" className="find-error">{displaySafe(shownAction.error)}</p>}
           <p className="find-note" role="status" aria-label="Find action">{shownAction?.note ?? ""}</p>
+          <LeftOut label="Left out of mark all" relations={shownAction?.leftOut ?? []} />
           <div className="find-preview">
             <div className="find-preview-head">
               {`All hits, time order · ${shownPreview?.value?.truncated ? `first ${PREVIEW_ROWS}` : "all"}`}
             </div>
+            <LeftOut label="Left out of all hits" relations={shownPreview?.value?.left_out ?? []} />
             {shownPreview?.error !== undefined && <p role="alert" className="find-error">{displaySafe(messageOf(shownPreview.error))}</p>}
             <table className="find-table" aria-label="All hits, time order">
               <tbody>

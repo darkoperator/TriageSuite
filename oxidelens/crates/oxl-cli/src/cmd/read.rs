@@ -7,8 +7,9 @@ use super::{Ctx, Reply};
 use crate::args::{AroundArgs, FindArgs, FindModeArg, PageArgs, QueryArgs, StackOrderArg};
 use crate::envelope::wrap;
 use oxl_engine::{
-    Chip, ChipOrigin, EngineError, FindMode, FindRequest, GridQuery, GridState, Listing, MergedRow,
-    MergedSource, Result, SearchMode, SearchState, SortKey, StackOrder, TimeSemantics,
+    left_out_note, Chip, ChipOrigin, EngineError, FindMode, FindRequest, GridQuery, GridState,
+    MergedListing, MergedRow, MergedSource, Result, SearchMode, SearchState, SortKey, StackOrder,
+    TimeSemantics,
 };
 use serde_json::{json, Value};
 
@@ -368,7 +369,7 @@ pub fn stack_sql(
 }
 
 /// A merged-rows reply: ids and marks outside, the readable parts inside.
-fn merged_reply(listing: &Listing<MergedRow>) -> Reply {
+fn merged_reply(listing: &MergedListing<MergedRow>) -> Reply {
     let rows = &listing.items;
     let list: Vec<_> = rows
         .iter()
@@ -381,14 +382,21 @@ fn merged_reply(listing: &Listing<MergedRow>) -> Reply {
             "row_ids": rows.iter().map(|r| r.row_id).collect::<Vec<_>>(),
             "marks": rows.iter().map(|r| r.mark).collect::<Vec<_>>(),
             "time_semantics": rows.iter().map(|r| zoning(r.time_semantics)).collect::<Vec<_>>(),
-            "untrusted": wrap(&json!({"rows": list})),
+            // A find's relations left out as found in too many rows, each
+            // with the note saying so; empty for any other source.
+            "untrusted": wrap(&json!({
+                "rows": list,
+                "left_out": listing.left_out,
+                "left_out_notes": listing.left_out.iter().map(|r| left_out_note(r)).collect::<Vec<_>>(),
+            })),
         }),
         truncated: listing.truncated,
     }
 }
 
-pub fn find(ctx: &Ctx, args: &FindArgs) -> Result<Reply> {
-    let req = FindRequest {
+/// The engine's request for `find`'s arguments.
+fn find_request(args: &FindArgs) -> FindRequest {
+    FindRequest {
         value: args.value.clone(),
         mode: match args.mode {
             FindModeArg::Exact => FindMode::Exact,
@@ -398,7 +406,13 @@ pub fn find(ctx: &Ctx, args: &FindArgs) -> Result<Reply> {
         hosts: args.hosts.clone(),
         from: args.from.clone(),
         to: args.to.clone(),
-    };
+        relations: args.relations.clone(),
+        break_down: args.break_down.clone(),
+    }
+}
+
+pub fn find(ctx: &Ctx, args: &FindArgs) -> Result<Reply> {
+    let req = find_request(args);
     ctx.read(|case| {
         if args.rows {
             let page = args.page.page();
@@ -417,6 +431,11 @@ pub fn find(ctx: &Ctx, args: &FindArgs) -> Result<Reply> {
                        "first_shown": h.first_shown, "last_shown": h.last_shown})
             })
             .collect();
+        let common: Vec<_> = found
+            .common
+            .iter()
+            .map(|c| json!({"relation": c.relation, "rows_at_least": c.rows_at_least, "open": c.open}))
+            .collect();
         Ok(Reply::new(json!({
             "hits": hits.len(),
             // One per hit, in the order of the wrapped list.
@@ -425,6 +444,7 @@ pub fn find(ctx: &Ctx, args: &FindArgs) -> Result<Reply> {
             "total": found.total,
             "untrusted": wrap(&json!({
                 "hits": hits,
+                "common": common,
                 "searched": found.searched,
                 "no_hit": found.no_hit,
                 "hosts_not_seen": found.hosts_not_seen,
@@ -584,5 +604,40 @@ mod tests {
         assert_eq!((k.column.as_str(), k.descending), ("Name", true));
         assert!(parse_sort(":desc").is_err());
         assert!(parse_sort("").is_err());
+    }
+
+    #[test]
+    fn find_maps_break_down_and_relation_flags() {
+        use crate::args::{Cli, Command};
+        use clap::Parser;
+        let cli = Cli::try_parse_from([
+            "oxidelens",
+            "find",
+            "203.0.113.7",
+            "--relation",
+            "evtxtriage_events",
+            "--relation",
+            "petriage_timeline",
+            "--break-down",
+            "evtxtriage_events",
+            "--host",
+            "WS01",
+        ])
+        .unwrap();
+        let Command::Find(args) = cli.command else {
+            panic!("not find")
+        };
+        let req = find_request(&args);
+        assert_eq!(req.relations, ["evtxtriage_events", "petriage_timeline"]);
+        assert_eq!(req.break_down, ["evtxtriage_events"]);
+        assert_eq!(req.hosts, ["WS01"]);
+        assert_eq!(req.value, "203.0.113.7");
+        // Neither flag given: every relation, none broken down.
+        let cli = Cli::try_parse_from(["oxidelens", "find", "x"]).unwrap();
+        let Command::Find(args) = cli.command else {
+            panic!("not find")
+        };
+        let req = find_request(&args);
+        assert!(req.relations.is_empty() && req.break_down.is_empty());
     }
 }

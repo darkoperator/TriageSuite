@@ -6,6 +6,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FindCommon } from "../contract/generated/FindCommon";
 import type { FindHit } from "../contract/generated/FindHit";
 import type { FindRequest } from "../contract/generated/FindRequest";
 import type { FindResult } from "../contract/generated/FindResult";
@@ -16,6 +17,7 @@ import { mockCall } from "../mock/backend";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
 import { findRanged, findRowIdsIp, findRunIp, zoneToUtc } from "../test/fixtures";
+import { leftOutNote } from "./notes";
 
 vi.mock("../grid/measure", () => ({ measureText: vi.fn(() => 50) }));
 vi.mock("../dialogs", () => ({ pickNewCasePath: vi.fn(), pickCaseFile: vi.fn(), pickRunFolder: vi.fn(), pickCsvFile: vi.fn() }));
@@ -109,7 +111,7 @@ function holdFind() {
 
 const progress = (queryId: string, relation: string, hits: FindHit[], searched: number, total = 4) =>
   act(async () => {
-    emitEvent("find-progress", { queryId, relation, hits, searched, total });
+    emitEvent("find-progress", { queryId, relation, hits, common: null, searched, total });
   });
 
 const whole = findRunIp();
@@ -122,7 +124,7 @@ describe("find everywhere", () => {
     const runs = holdFind();
     await find(user, IP);
     await waitFor(() => expect(runs).toHaveLength(1));
-    expect(runs[0].request).toEqual({ value: IP, mode: "exact", hosts: [], from: null, to: null });
+    expect(runs[0].request).toEqual({ value: IP, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] });
     expect(screen.getByRole("tab", { name: `Find: ${IP}`, selected: true })).toBeInTheDocument();
     const id = runs[0].queryId;
 
@@ -158,7 +160,7 @@ describe("find everywhere", () => {
     // The engine stops after the relation it is on and answers what it found, cancelled.
     await act(async () =>
       runs[0].answer({
-        hits: hitsOf("evtxtriage_events"), searched: ["evtxtriage_events"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
+        hits: hitsOf("evtxtriage_events"), common: [], searched: ["evtxtriage_events"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
       }),
     );
     await waitFor(() => expect(footer()).toHaveTextContent("stopped after 1 of 4 datasets"));
@@ -247,7 +249,7 @@ describe("find everywhere", () => {
     const tab = await screen.findByRole("tab", { name: `Find: ${value}`, selected: true });
     expect(tab).toBeInTheDocument();
     await waitFor(() => expect(callsOf("find_run")).toHaveLength(1));
-    expect((callsOf("find_run")[0].args as { request: FindRequest }).request).toEqual({ value, mode: "exact", hosts: [], from: null, to: null });
+    expect((callsOf("find_run")[0].args as { request: FindRequest }).request).toEqual({ value, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] });
     expect(within(findPanel()).getByRole("textbox", { name: "Find value" })).toHaveValue(value);
     expect(within(findPanel()).getByRole("button", { name: "exact" })).toHaveAttribute("aria-pressed", "true");
     // The key strip names F on a grid.
@@ -261,7 +263,7 @@ describe("find everywhere", () => {
     overrideCommand("find_run", () => Promise.reject({ code: "invalid", message: "/24 needs an IPv4 address, such as 203.0.113.7" }));
     await find(user, "fe80::1", "/24");
     await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("/24 needs an IPv4 address, such as 203.0.113.7"));
-    expect((callsOf("find_run")[0].args as { request: FindRequest }).request).toEqual({ value: "fe80::1", mode: "subnet24", hosts: [], from: null, to: null });
+    expect((callsOf("find_run")[0].args as { request: FindRequest }).request).toEqual({ value: "fe80::1", mode: "subnet24", hosts: [], from: null, to: null, relations: [], break_down: [] });
     expect(footer()).not.toHaveTextContent("searching");
     expect(within(findPanel()).queryByRole("button", { name: /^Mark all/ })).toBeNull();
   });
@@ -270,12 +272,12 @@ describe("find everywhere", () => {
     const user = await openCase();
     await find(user, IP);
     await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
-    overrideCommand("find_row_ids", () => Promise.reject({ code: "invalid", message: "the find has 12,345 rows, over the 10,000 one action takes" }));
+    overrideCommand("find_row_ids", () => Promise.reject({ code: "invalid", message: "mark all hits takes at most 10,000 rows; this find has 12,345." }));
     await user.click(within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" }));
-    await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("the find has 12,345 rows, over the 10,000 one action takes"));
+    await waitFor(() => expect(within(findPanel()).getByRole("alert")).toHaveTextContent("mark all hits takes at most 10,000 rows; this find has 12,345."));
     const asked = callsOf("find_row_ids")[0].args as { request: FindRequest; cap: number };
     expect(asked.cap).toBe(MAX_ACTION_ROWS);
-    expect(asked.request).toEqual({ value: IP, mode: "exact", hosts: [], from: null, to: null });
+    expect(asked.request).toEqual({ value: IP, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] });
     expect(callsOf("mark_set")).toHaveLength(0);
     expect(screen.queryByRole("dialog")).toBeNull(); // no dialog either way
 
@@ -283,7 +285,7 @@ describe("find everywhere", () => {
     overrideCommand("find_row_ids", () => findRowIdsIp());
     await user.click(within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" }));
     await waitFor(() => expect(callsOf("mark_set")).toHaveLength(1));
-    expect((callsOf("mark_set")[0].args as { rows: number[] }).rows).toEqual(findRowIdsIp());
+    expect((callsOf("mark_set")[0].args as { rows: number[] }).rows).toEqual(findRowIdsIp().ids);
     await waitFor(() => expect(within(findPanel()).getByRole("status", { name: "Find action" })).toHaveTextContent("4 rows marked suspicious"));
     expect(within(findPanel()).queryByRole("alert")).toBeNull();
   });
@@ -294,7 +296,7 @@ describe("find everywhere", () => {
     const user = await openCase();
     await find(user, IP);
     await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
-    const [kept, ...rest] = findRowIdsIp();
+    const [kept, ...rest] = findRowIdsIp().ids;
     overrideCommand("mark_set", async () => [
       { row_id: kept, done: true, reason: "already marked Malicious by analyst:alice" },
       ...rest.map((row_id) => ({ row_id, done: true, reason: null })),
@@ -345,7 +347,7 @@ describe("find everywhere", () => {
     const preview = within(findPanel()).getByRole("table", { name: "All hits, time order" });
     await waitFor(() => expect(within(preview).getAllByRole("row").length).toBeGreaterThan(0));
     const asked = callsOf("merged_page").map((c) => c.args as { source: MergedSource; limit: number });
-    expect(asked[0]).toMatchObject({ source: { find: { value: IP, mode: "exact", hosts: [], from: null, to: null } }, limit: 8 });
+    expect(asked[0]).toMatchObject({ source: { find: { value: IP, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] } }, limit: 8 });
 
     const before = callsOf("merged_page").length;
     await user.click(within(findPanel()).getByRole("button", { name: "Open all hits as one time-ordered tab" }));
@@ -353,7 +355,7 @@ describe("find everywhere", () => {
     expect(tab).toBeInTheDocument();
     await waitFor(() => expect(callsOf("merged_page").length).toBeGreaterThan(before));
     const opened = callsOf("merged_page").at(-1)!.args as { source: MergedSource; slot: string };
-    expect(opened.source).toEqual({ find: { value: IP, mode: "exact", hosts: [], from: null, to: null } });
+    expect(opened.source).toEqual({ find: { value: IP, mode: "exact", hosts: [], from: null, to: null, relations: [], break_down: [] } });
     expect(opened.slot).toMatch(/:merged:0$/);
   });
 
@@ -370,6 +372,122 @@ describe("find everywhere", () => {
     // Applied exactly as given: no chip added, dropped or rebuilt, and no host scope of the screen's own.
     expect(state.chips).toEqual(hit.open);
     expect(state.hosts).toEqual([]);
+  });
+
+  // ---- the common note (found in more than 1,000,000 rows of a dataset) ----------------------------------------------------
+  /** `evtxtriage_events` answered as a note: found in more than the cap's rows, its hit's chips as the note's. */
+  const noteOn = (): FindCommon => ({ relation: "evtxtriage_events", rows_at_least: 1_000_000, open: hitsOf("evtxtriage_events")[0].open });
+  const withNote = (): FindResult => ({
+    ...whole, hits: whole.hits.filter((h) => h.relation !== "evtxtriage_events"), common: [noteOn()],
+  });
+  const NOTE = "Found in more than 1,000,000 rows of evtxtriage_events — narrow the search, open the rows, or break it down";
+  const commonList = () => within(findPanel()).getByRole("list", { name: "Found in too many rows" });
+  /** `find_run` answering the note, and, asked to break `evtxtriage_events` down, its hits alone. */
+  const answerNoteThenHits = () =>
+    overrideCommand("find_run", (args) => {
+      const { request } = args as { request: FindRequest };
+      if (request.break_down.length === 0) return withNote();
+      return { hits: hitsOf("evtxtriage_events"), common: [], searched: ["evtxtriage_events"], no_hit: [], hosts_not_seen: [], total: 1, cancelled: false };
+    });
+
+  it("the note shows open rows and break down", async () => {
+    const user = await openCase();
+    overrideCommand("find_run", () => withNote());
+    await find(user, IP);
+    await waitFor(() => expect(commonList()).toHaveTextContent(NOTE));
+    // Found, not a dataset with no hit; its rows are not counted as hits.
+    expect(footer()).not.toHaveTextContent("evtxtriage_events");
+    expect(footer()).toHaveTextContent("1 hit in 1 dataset");
+    expect(footer()).toHaveTextContent("1 dataset found in too many rows");
+    expect(resultLines()).toEqual(["ext_hayabusa_csv_timeline Details WS01 1"]);
+    expect(within(commonList()).getByRole("button", { name: "Break down evtxtriage_events" })).toBeInTheDocument();
+    await user.click(within(commonList()).getByRole("button", { name: "Open rows of evtxtriage_events" }));
+    await screen.findByRole("tab", { name: /^evtxtriage_events · /, selected: true });
+    await waitFor(() => expect(callsOf("grid_page").some((c) => (c.args as { state: GridState }).state.relation === "evtxtriage_events")).toBe(true));
+    const state = callsOf("grid_page").map((c) => (c.args as { state: GridState }).state).find((st) => st.relation === "evtxtriage_events")!;
+    // Applied exactly as the engine gave them, as a hit's rows are.
+    expect(state.chips).toEqual(noteOn().open);
+  });
+
+  it("a common relation in progress is not listed as no hit", async () => {
+    const user = await openCase();
+    const runs = holdFind();
+    await find(user, IP);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    await act(async () => {
+      emitEvent("find-progress", { queryId: runs[0].queryId, relation: "evtxtriage_events", hits: [], common: noteOn(), searched: 1, total: 4 });
+    });
+    expect(commonList()).toHaveTextContent(NOTE);
+    await progress(runs[0].queryId, "petriage_timeline", [], 2);
+    await act(async () => runs[0].answer({ ...withNote(), hits: [], no_hit: ["petriage_timeline"], searched: ["evtxtriage_events", "petriage_timeline"], total: 2 }));
+    await waitFor(() => expect(footer()).toHaveTextContent("1 dataset searched with no hit"));
+    await user.click(within(footer()).getByRole("button", { name: "list ▾" }));
+    const none = within(findPanel()).getByRole("list", { name: "Datasets with no hit" });
+    expect(within(none).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["petriage_timeline"]);
+    expect(footer()).not.toHaveTextContent("No hit");
+  });
+
+  it("break down replaces the note with hits", async () => {
+    const user = await openCase();
+    answerNoteThenHits();
+    await find(user, IP);
+    await waitFor(() => expect(commonList()).toHaveTextContent(NOTE));
+    await user.click(within(commonList()).getByRole("button", { name: "Break down evtxtriage_events" }));
+    await waitFor(() => expect(callsOf("find_run")).toHaveLength(2));
+    // The same find (value, mode, hosts, time), for that dataset alone, broken down.
+    expect((callsOf("find_run")[1].args as { request: FindRequest }).request).toEqual({
+      value: IP, mode: "exact", hosts: [], from: null, to: null, relations: ["evtxtriage_events"], break_down: ["evtxtriage_events"],
+    });
+    await waitFor(() => expect(resultLines()).toEqual(["evtxtriage_events RemoteHost WS01 3", "ext_hayabusa_csv_timeline Details WS01 1"]));
+    expect(within(findPanel()).queryByRole("list", { name: "Found in too many rows" })).toBeNull();
+    expect(footer()).toHaveTextContent("4 hits in 2 datasets");
+    // Mark all and All hits now include it: their find names it broken down.
+    await user.click(within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" }));
+    await waitFor(() => expect(callsOf("find_row_ids")).toHaveLength(1));
+    expect((callsOf("find_row_ids")[0].args as { request: FindRequest }).request).toMatchObject({ relations: [], break_down: ["evtxtriage_events"] });
+  });
+
+  it("mark all lists left out relations", async () => {
+    const user = await openCase();
+    overrideCommand("find_run", () => withNote());
+    overrideCommand("merged_page", () => ({ items: [], truncated: false, left_out: ["evtxtriage_events"] }));
+    await find(user, IP);
+    await waitFor(() => expect(commonList()).toHaveTextContent(NOTE));
+    const line = "evtxtriage_events not included: found in more than 1,000,000 rows. Break it down to include it.";
+    // The note is the engine's sentence (`find::left_out_note`), word for word.
+    expect(leftOutNote("evtxtriage_events")).toBe(line);
+    // The all-hits preview says what it left out.
+    const preview = within(findPanel()).getByRole("list", { name: "Left out of all hits" });
+    await waitFor(() => expect(preview).toHaveTextContent(line));
+    overrideCommand("find_row_ids", () => ({ ids: [findRowIdsIp().ids[3]], left_out: ["evtxtriage_events"] }));
+    await user.click(within(findPanel()).getByRole("button", { name: "Mark all 1 suspicious" }));
+    await waitFor(() => expect(callsOf("mark_set")).toHaveLength(1));
+    await waitFor(() => expect(within(findPanel()).getByRole("status", { name: "Find action" })).toHaveTextContent("1 row marked suspicious"));
+    const marked = within(findPanel()).getByRole("list", { name: "Left out of mark all" });
+    expect(within(marked).getAllByRole("listitem").map((li) => li.textContent)).toEqual([line]);
+
+    // Broken down, the relation is in: what Mark all said before (left out, n marked) is no longer shown.
+    answerNoteThenHits();
+    await user.click(within(commonList()).getByRole("button", { name: "Break down evtxtriage_events" }));
+    await waitFor(() => expect(within(findPanel()).queryByRole("list", { name: "Found in too many rows" })).toBeNull());
+    expect(within(findPanel()).queryByRole("list", { name: "Left out of mark all" })).toBeNull();
+    expect(within(findPanel()).getByRole("status", { name: "Find action" })).toHaveTextContent(/^$/);
+  });
+
+  it("mark all refused over the cap says what its count left out", async () => {
+    const user = await openCase();
+    overrideCommand("find_run", () => withNote());
+    await find(user, IP);
+    await waitFor(() => expect(commonList()).toHaveTextContent(NOTE));
+    // The engine's refusal (`find_row_ids_within`) carries the count and then each left-out relation's line, in the
+    // words the action uses; the window shows it whole, so the count is never read as the whole find's.
+    const said = `mark all hits takes at most 10,000 rows; this find has 12,345. ${leftOutNote("evtxtriage_events")}`;
+    overrideCommand("find_row_ids", () => Promise.reject({ code: "invalid", message: said }));
+    await user.click(within(findPanel()).getByRole("button", { name: /^Mark all/ }));
+    const refusal = await within(findPanel()).findByRole("alert");
+    expect(refusal).toHaveTextContent(said);
+    expect(refusal).toHaveTextContent("evtxtriage_events not included: found in more than 1,000,000 rows. Break it down to include it.");
+    expect(callsOf("mark_set")).toHaveLength(0);
   });
 
   it("a_time_range_is_sent_as_the_engines_utc", async () => {
@@ -425,7 +543,7 @@ describe("find everywhere", () => {
     // Mark all names the rows the engine named for the range.
     await user.click(within(findPanel()).getByRole("button", { name: "Mark all 1 suspicious" }));
     await waitFor(() => expect(callsOf("mark_set")).toHaveLength(1));
-    expect(callsOf("mark_set")[0].args).toEqual({ rows: recorded.row_ids });
+    expect(callsOf("mark_set")[0].args).toEqual({ rows: recorded.row_ids.ids });
 
     // Another range: no recording, so the mock refuses it rather than inventing an answer.
     overrideCommand("zone_to_utc", (a) => Promise.resolve((a as { end: boolean }).end ? "2026-01-05T02:20:00.999999Z" : "2026-01-05T02:19:00.000000Z"));
@@ -629,7 +747,7 @@ describe("find everywhere", () => {
     const b = runs[1].queryId;
     await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(callsOf("query_cancel").map((c) => (c.args as { queryIds: string[] }).queryIds).flat()).toContain(b));
-    await act(async () => runs[1].answer({ ...whole, hits: [], searched: [], no_hit: [], hosts_not_seen: [], cancelled: true }));
+    await act(async () => runs[1].answer({ ...whole, hits: [], common: [], searched: [], no_hit: [], hosts_not_seen: [], cancelled: true }));
     await waitFor(() => expect(footer()).toHaveTextContent("stopped after 0 of 4 datasets"));
     await act(async () => summary.release());
     await settle();
@@ -665,7 +783,7 @@ describe("find everywhere", () => {
     const second: FindHit = { ...hitsOf("ext_hayabusa_csv_timeline")[0], count: 2 };
     await act(async () =>
       runs[1].answer({
-        hits: [mine, second], searched: ["evtxtriage_events", "ext_hayabusa_csv_timeline"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
+        hits: [mine, second], common: [], searched: ["evtxtriage_events", "ext_hayabusa_csv_timeline"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
       }),
     );
     await waitFor(() => expect(footer()).toHaveTextContent("stopped after 2 of 4 datasets"));
@@ -736,7 +854,7 @@ describe("find everywhere", () => {
       const answer = () =>
         act(async () =>
           runs[1].answer({
-            hits: [shown, late], searched: ["evtxtriage_events", "ext_hayabusa_csv_timeline"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
+            hits: [shown, late], common: [], searched: ["evtxtriage_events", "ext_hayabusa_csv_timeline"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true,
           }),
         );
       const release = () => act(async () => summary.release());
@@ -791,7 +909,7 @@ describe("find everywhere", () => {
     // Its cancelled answer: the footer says how far it got, and its partial hits do not take the place of A's lines.
     const partial: FindHit = { ...hitsOf("evtxtriage_events")[0], column: "PartialColumn", count: 9 };
     await act(async () =>
-      runs[1].answer({ hits: [partial], searched: ["evtxtriage_events"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true }),
+      runs[1].answer({ hits: [partial], common: [], searched: ["evtxtriage_events"], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true }),
     );
     await waitFor(() => expect(footer()).toHaveTextContent("the case changed: finding again stopped after 1 of 4 datasets"));
     expect(resultLines()).toEqual(lines);
@@ -852,7 +970,7 @@ describe("find everywhere", () => {
     await waitFor(() => expect(runs).toHaveLength(2));
     await user.click(within(footer()).getByRole("button", { name: "Cancel" }));
     await act(async () =>
-      runs[1].answer({ hits: [], searched: [], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true }),
+      runs[1].answer({ hits: [], common: [], searched: [], no_hit: [], hosts_not_seen: [], total: 4, cancelled: true }),
     );
     await waitFor(() => expect(footer()).toHaveTextContent("the case changed: finding again stopped"));
     const mark = within(findPanel()).getByRole("button", { name: "Mark all 4 suspicious" });

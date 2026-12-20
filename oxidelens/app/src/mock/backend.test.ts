@@ -53,7 +53,7 @@ const state = (over: Partial<GridState> = {}): GridState => ({
   ...over,
 });
 const opts = { zone: "UTC", rules: [] };
-const FIND: FindRequest = { value: "203.0.113.7", mode: "contains", hosts: [], from: null, to: null };
+const FIND: FindRequest = { value: "203.0.113.7", mode: "contains", hosts: [], from: null, to: null, relations: [], break_down: [] };
 const q = (slot: string, queryId = `q-${Math.random()}`) => ({ slot, queryId });
 const rejection = async (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
 
@@ -187,7 +187,7 @@ describe("the marked worklist", () => {
 describe("the recorded relations in a merged list", () => {
   const merged = (source: CommandArgs["merged_page"]["source"]) =>
     mockCall<Listing<MergedView>>("merged_page", { ...q("m"), source, limit: 1000, offset: 0, zone: "UTC" });
-  const find = (value: string, from: string | null, to: string | null) => merged({ find: { value, mode: "exact", hosts: [], from, to } });
+  const find = (value: string, from: string | null, to: string | null) => merged({ find: { value, mode: "exact", hosts: [], from, to, relations: [], break_down: [] } });
   /** The row ids of a recorded relation, in the recorded rows' order. */
   const idsOf = async (relation: string) =>
     (await mockCall<GridPage>("grid_page", { ...q("g"), state: state({ relation }), limit: 1000, offset: 0, options: opts })).row_ids;

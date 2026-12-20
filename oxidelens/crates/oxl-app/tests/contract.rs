@@ -412,6 +412,10 @@ fn limits_come_from_the_engine() {
                 "MAX_HIGHLIGHTS".to_string(),
                 oxl_engine::MAX_HIGHLIGHTS as u64
             ),
+            (
+                "FIND_BREAKDOWN_CAP".to_string(),
+                oxl_engine::FIND_BREAKDOWN_CAP
+            ),
         ])
     );
     let have = std::fs::read_to_string(generated_dir().join("limits.ts")).unwrap_or_default();

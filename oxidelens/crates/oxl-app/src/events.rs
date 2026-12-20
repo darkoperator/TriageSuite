@@ -78,6 +78,10 @@ pub struct FindProgress {
     pub relation: String,
     /// The relation's hits; empty when it had none.
     pub hits: Vec<oxl_engine::FindHit>,
+    /// The relation's note when the value is found in more than
+    /// `FIND_BREAKDOWN_CAP` of its rows: it has no hits then, and is found,
+    /// not a relation with no hit.
+    pub common: Option<oxl_engine::FindCommon>,
     /// How many relations are searched with this one: the tab's "n".
     pub searched: u32,
     /// How many relations the find set out to search, the same on every

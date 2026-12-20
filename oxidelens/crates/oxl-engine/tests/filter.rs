@@ -203,6 +203,8 @@ fn matching_ignores_case_beyond_ascii() {
             hosts: vec![],
             from: None,
             to: None,
+            relations: Vec::new(),
+            break_down: Vec::new(),
         },
         "UTC",
         &mut |_| true,
@@ -484,6 +486,82 @@ fn the_shape_check_and_the_compiler_agree() {
                     }
                 }
             }
+        }
+    }
+}
+
+/// An `eq`, `contains`, `starts_with` or `ends_with` leaf, whatever SQL it
+/// compiles to, selects the rows that lowering both sides selects, in DuckDB
+/// itself: over letters, non-ASCII letters whose lowering is not one to one
+/// (`İ`, the Kelvin sign, a final sigma), the three characters `LIKE` treats
+/// specially, alone, doubled and at the end, an empty cell and a NULL one.
+#[test]
+fn exact_and_contains_select_the_same_rows_as_lowering() {
+    let conn = duckdb::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE t (id INTEGER, c VARCHAR);
+         INSERT INTO t VALUES
+           (1, 'WS01'), (2, 'ws01'), (3, 'Ws01x'), (4, 'É1'), (5, 'é1'), (6, 'İx'),
+           (7, 'a_b'), (8, 'aXb'), (9, 'a%b'), (10, 'a\\b'), (11, ''), (12, NULL),
+           (13, 'x__y'), (14, '%%'), (15, 'a\\'), (16, '\u{212A}elvin'), (17, 'ΟΔΟΣ'),
+           (18, 'kelvin'), (19, 'οδος');",
+    )
+    .unwrap();
+    let column = ColumnInfo {
+        name: "c".into(),
+        role: oxl_engine::ColumnRole::Data,
+        text_column: "c".into(),
+        typed_column: None,
+        sql_type: None,
+        time_semantics: None,
+        origin: None,
+    };
+    let ids = |sql: &str, params: &[duckdb::types::Value]| -> Vec<i32> {
+        let mut stmt = conn
+            .prepare(&format!("SELECT id FROM t WHERE {sql} ORDER BY id"))
+            .unwrap();
+        stmt.query_map(duckdb::params_from_iter(params), |r| r.get(0))
+            .unwrap()
+            .map(|row| row.unwrap())
+            .collect()
+    };
+    let needles = [
+        "ws01",
+        "É1",
+        "é1",
+        "i\u{307}x",
+        "a_b",
+        "a%b",
+        "a\\b",
+        "1",
+        "\\",
+        "a\\",
+        "__",
+        "%%",
+        "kelvin",
+        "\u{212A}",
+        "ΟΔΟΣ",
+        "οδοσ",
+        "οδος",
+    ];
+    for needle in needles {
+        for (op, lowered) in [
+            ("eq", "lower(c) = lower(?)"),
+            ("contains", "contains(lower(c), lower(?))"),
+            ("starts_with", "starts_with(lower(c), lower(?))"),
+            ("ends_with", "ends_with(lower(c), lower(?))"),
+        ] {
+            let json = serde_json::json!({"column": "c", "op": op, "value": needle}).to_string();
+            let fragment =
+                compile_filter(&parse_filter(&json).unwrap(), std::slice::from_ref(&column))
+                    .unwrap();
+            let expected = ids(lowered, &[duckdb::types::Value::Text(needle.into())]);
+            assert_eq!(
+                ids(&fragment.sql, &fragment.params),
+                expected,
+                "{op} {needle:?}: {}",
+                fragment.sql
+            );
         }
     }
 }

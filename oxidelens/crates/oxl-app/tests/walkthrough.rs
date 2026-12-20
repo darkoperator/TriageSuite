@@ -1552,6 +1552,8 @@ fn find_request(value: &str, mode: FindMode) -> FindRequest {
         hosts: Vec::new(),
         from: None,
         to: None,
+        relations: Vec::new(),
+        break_down: Vec::new(),
     }
 }
 
@@ -1970,7 +1972,8 @@ fn focus_walk(
         )
     });
     fs.mark_all = Some(match named {
-        Ok(ids) => {
+        Ok(found) => {
+            let ids = found.ids;
             // A row is named once, though it may hit in two columns.
             assert!(ids.len() as u64 <= subnet_rows);
             let outcomes = r::mark_set(state, &ids, None).unwrap();

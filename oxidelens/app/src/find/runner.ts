@@ -81,6 +81,23 @@ export class FindRunner {
           (e: unknown) => this.refuse(c.run, c.run, e),
         );
         return;
+      case "break-down": {
+        // A slot of its own (a relation's name is not slot text): it supersedes neither the find nor another break down.
+        const { run, id, relation } = c;
+        this.calls.set(id, run);
+        const refused = (e: unknown) => {
+          this.calls.delete(id);
+          this.send({ type: "break-refused", run, relation, reason: isStale(e) ? null : messageOf(e) });
+        };
+        this.listening.then(() => {
+          if (!this.calls.has(id)) return;
+          findRun(c.request, c.zone, `${this.slot}:break:${id}`, id).then((result) => {
+            this.calls.delete(id);
+            this.send({ type: "broken-down", run, relation, result });
+          }, refused);
+        }, refused);
+        return;
+      }
     }
   }
 

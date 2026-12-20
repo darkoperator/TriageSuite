@@ -358,6 +358,44 @@ fn find_summary_and_rows() {
 }
 
 #[test]
+fn find_reply_has_common() {
+    let (_d, p) = loaded();
+    let p = p.as_str();
+    let r = "evtxtriage_events";
+    let (c, v) = ox(&["--case", p, "find", "203.0.113.7", "--relation", r]);
+    assert_eq!(c, 0, "{v}");
+    let body = inner(&v["data"]["untrusted"]);
+    assert_eq!(body["common"], json!([]));
+    assert_eq!(body["searched"], json!([r]));
+    assert_eq!(body["hits"][0]["relation"], r);
+    // Broken down, the same relation answers the same hits.
+    let (c, b) = ox(&[
+        "--case",
+        p,
+        "find",
+        "203.0.113.7",
+        "--relation",
+        r,
+        "--break-down",
+        r,
+    ]);
+    assert_eq!(c, 0, "{b}");
+    assert_eq!(inner(&b["data"]["untrusted"])["hits"], body["hits"]);
+    // `--rows` says which relations it left out: none here.
+    let (c, rows) = ox(&["--case", p, "find", "203.0.113.7", "--rows"]);
+    assert_eq!(c, 0, "{rows}");
+    assert_eq!(inner(&rows["data"]["untrusted"])["left_out"], json!([]));
+    // A name that is not a relation of the case is refused, naming it.
+    assert_invalid(&["--case", p, "find", "x", "--break-down", "no_such_relation"]);
+    for flag in ["--relation", "--break-down"] {
+        let (c, v) = ox(&["--case", p, "find", "x", flag, "no_such_relation"]);
+        assert_eq!(c, 2, "{v}");
+        assert_eq!(v["error"]["code"], "invalid", "{v}");
+        assert!(v.to_string().contains("no_such_relation"), "{flag}: {v}");
+    }
+}
+
+#[test]
 fn find_contains_also_matches_inside_longer_text() {
     let (_d, p) = loaded();
     // RemoteHost matches exactly; the Hayabusa Details text only contains it.

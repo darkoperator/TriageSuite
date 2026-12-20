@@ -4,7 +4,9 @@
     "mode": "exact",
     "hosts": [],
     "from": "2026-01-05T02:15:00.000000Z",
-    "to": "2026-01-05T02:16:00.999999Z"
+    "to": "2026-01-05T02:16:00.999999Z",
+    "relations": [],
+    "break_down": []
   },
   "result": {
     "hits": [
@@ -68,6 +70,7 @@
         ]
       }
     ],
+    "common": [],
     "searched": [
       "evtxtriage_events",
       "ext_hayabusa_csv_timeline",
@@ -83,9 +86,12 @@
     "total": 3,
     "cancelled": false
   },
-  "row_ids": [
-    4
-  ],
+  "row_ids": {
+    "ids": [
+      4
+    ],
+    "left_out": []
+  },
   "merged": {
     "items": [
       {
@@ -101,6 +107,7 @@
         "display_time": "2026-01-05 02:15:46.018000"
       }
     ],
-    "truncated": false
+    "truncated": false,
+    "left_out": []
   }
 }

@@ -31,6 +31,8 @@ import type { GroupView } from "../contract/generated/GroupView";
 import type { Histogram } from "../contract/generated/Histogram";
 import type { HostZone } from "../contract/generated/HostZone";
 import type { Listing } from "../contract/generated/Listing";
+import type { MergedListing } from "../contract/generated/MergedListing";
+import type { FindRowIds } from "../contract/generated/FindRowIds";
 import type { RowView } from "../contract/generated/RowView";
 import type { SavedView } from "../contract/generated/SavedView";
 import type { Session } from "../contract/generated/Session";
@@ -163,8 +165,8 @@ export interface RecordedConversion {
 export interface RecordedFind {
   request: FindRequest;
   result: FindResult;
-  row_ids: number[];
-  merged: Listing<MergedView>;
+  row_ids: FindRowIds;
+  merged: MergedListing<MergedView>;
 }
 
 /** One stack combination's `stack_open_chips`: the chips that select its rows, by the combination's key. */
@@ -288,7 +290,7 @@ export const FIXTURES = {
    * and `many` (120 accounts), in pages of 100.
    */
   entry_candidates: () => copy<RecordedCandidates[]>(entryCandidatesJson),
-  find_row_ids_ip: () => copy<number[]>(findRowIdsIpJson),
+  find_row_ids_ip: () => copy<FindRowIds>(findRowIdsIpJson),
   find_run_ip: () => copy<FindResult>(findRunIpJson),
   /** The address found exactly over a recorded time range: the request, its answer, the rows it names and its merged list. */
   find_ranged: () => copy<RecordedFind>(findRangedJson),

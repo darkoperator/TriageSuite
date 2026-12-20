@@ -1758,6 +1758,177 @@ pub fn second_dataset_with_column(dir: &Path, column: &str) -> PathBuf {
     )
 }
 
+/// A run of one host whose one dataset, `probe_cells` (tool `ProbeTool`),
+/// has the columns of `header` (comma-separated), typed as `typed` says,
+/// and `rows` written as given (a blank field is a NULL cell). Built for
+/// tests that need a typed or all-NULL column with chosen text. The run id
+/// is `run_id` (`yyyyMMddHHmmss-xxxx`), its root `run-<run_id>`.
+pub fn probe_cells_run(
+    dir: &Path,
+    run_id: &str,
+    host: &str,
+    header: &str,
+    typed: &[(&str, SqlType, Option<TimeSemantics>)],
+    rows: &[&str],
+) -> PathBuf {
+    let path = format!("Processed-{host}-{}/Probe/cells.csv", &run_id[..14]);
+    write_run(
+        &dir.join(format!("run-{run_id}")),
+        run_id,
+        vec![DatasetSpec {
+            tool: "ProbeTool",
+            dataset_id: "cells",
+            view: "probe_cells",
+            source: "internal",
+            evidence_path_column: None,
+            typed,
+            files: vec![FileSpec {
+                host,
+                path: &path,
+                header,
+                rows,
+            }],
+        }],
+    )
+}
+
+/// A run for the find's common-term note, untyped, header `Name,Detail`.
+/// Run id `20260121000000-cccc`.
+///
+/// - `common_many` (tool `ManyTool`): 12 WS01 rows each with `alpha` in
+///   `Name` only, and 2 WS02 rows with no `alpha` anywhere.
+/// - `common_few` (tool `FewTool`): 2 WS03 rows with `alpha` in `Name`
+///   only, and nowhere else.
+pub fn common_term_run(dir: &Path) -> PathBuf {
+    const MANY_WS01: &[&str] = &[
+        "alpha 1,one",
+        "alpha 2,two",
+        "alpha 3,three",
+        "alpha 4,four",
+        "alpha 5,five",
+        "alpha 6,six",
+        "alpha 7,seven",
+        "alpha 8,eight",
+        "alpha 9,nine",
+        "alpha 10,ten",
+        "alpha 11,eleven",
+        "alpha 12,twelve",
+    ];
+    const MANY_WS02: &[&str] = &["beta,one", "gamma,two"];
+    const FEW_WS03: &[&str] = &["alpha x,one", "alphabet,two"];
+    let dataset = |tool, dataset_id, view, files| DatasetSpec {
+        tool,
+        dataset_id,
+        view,
+        source: "internal",
+        evidence_path_column: None,
+        typed: &[],
+        files,
+    };
+    let file = |host, path, rows| FileSpec {
+        host,
+        path,
+        header: "Name,Detail",
+        rows,
+    };
+    write_run(
+        &dir.join("run-20260121000000-cccc"),
+        "20260121000000-cccc",
+        vec![
+            dataset(
+                "ManyTool",
+                "many",
+                "common_many",
+                vec![
+                    file(
+                        "WS01",
+                        "Processed-WS01-20260121000000/Many/many.csv",
+                        MANY_WS01,
+                    ),
+                    file(
+                        "WS02",
+                        "Processed-WS02-20260121000000/Many/many.csv",
+                        MANY_WS02,
+                    ),
+                ],
+            ),
+            dataset(
+                "FewTool",
+                "few",
+                "common_few",
+                vec![file(
+                    "WS03",
+                    "Processed-WS03-20260121000000/Few/few.csv",
+                    FEW_WS03,
+                )],
+            ),
+        ],
+    )
+}
+
+/// A run of three relations with `alpha`, untyped, header `Name,Detail`,
+/// for a common relation between two others. Run id
+/// `20260123000000-bbbb`.
+///
+/// - `between_a` (tool `ATool`): 2 WS01 rows with `alpha`.
+/// - `between_b` (tool `BTool`): 5 WS02 rows with `alpha`.
+/// - `between_c` (tool `CTool`): 2 WS03 rows with `alpha`.
+pub fn common_between_run(dir: &Path) -> PathBuf {
+    const A: &[&str] = &["alpha a1,one", "alpha a2,two"];
+    const B: &[&str] = &[
+        "alpha b1,one",
+        "alpha b2,two",
+        "alpha b3,three",
+        "alpha b4,four",
+        "alpha b5,five",
+    ];
+    const C: &[&str] = &["alpha c1,one", "alpha c2,two"];
+    let dataset = |tool, dataset_id, view, host, path, rows| DatasetSpec {
+        tool,
+        dataset_id,
+        view,
+        source: "internal",
+        evidence_path_column: None,
+        typed: &[],
+        files: vec![FileSpec {
+            host,
+            path,
+            header: "Name,Detail",
+            rows,
+        }],
+    };
+    write_run(
+        &dir.join("run-20260123000000-bbbb"),
+        "20260123000000-bbbb",
+        vec![
+            dataset(
+                "ATool",
+                "a",
+                "between_a",
+                "WS01",
+                "Processed-WS01-20260123000000/A/a.csv",
+                A,
+            ),
+            dataset(
+                "BTool",
+                "b",
+                "between_b",
+                "WS02",
+                "Processed-WS02-20260123000000/B/b.csv",
+                B,
+            ),
+            dataset(
+                "CTool",
+                "c",
+                "between_c",
+                "WS03",
+                "Processed-WS03-20260123000000/C/c.csv",
+                C,
+            ),
+        ],
+    )
+}
+
 /// The header of [`attention_run`]'s event files: the columns of
 /// [`EVTX_REAL_HEADER`] the Needs-attention checks and the notebook's
 /// starter queries read, in its order.

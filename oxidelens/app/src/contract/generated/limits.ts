@@ -9,3 +9,6 @@ export const MAX_ACTION_ROWS = 10000;
 
 /** The most values one grid highlights (`GridState.highlight`); the engine refuses more (`MAX_HIGHLIGHTS`). */
 export const MAX_HIGHLIGHTS = 20;
+
+/** The most rows a find counts in one relation before it answers a note in place of its hits (`FIND_BREAKDOWN_CAP`). */
+export const FIND_BREAKDOWN_CAP = 1000000;

@@ -71,7 +71,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "find",
-        "Find a value in every relation: find <value> [--mode exact|contains|subnet24 (default exact)] [--host h]... [--from <utc>] [--to <utc>] [--rows] [--limit N] [--offset N]. time_semantics says, per hit or row, whether its time is utc or unknown (compared with --from/--to as written)",
+        "Find a value in every relation: find <value> [--mode exact|contains|subnet24 (default exact)] [--host h]... [--from <utc>] [--to <utc>] [--relation r]... [--break-down r]... [--rows] [--limit N] [--offset N]. time_semantics says, per hit or row, whether its time is utc or unknown (compared with --from/--to as written). A relation the value is found in more than 1,000,000 rows of is listed in common (with the chips that open those rows) instead of broken down, unless named in --break-down; --relation searches only the relations named. --rows leaves common relations out and names them in left_out, each with its note in left_out_notes",
     ),
     (
         "around",
