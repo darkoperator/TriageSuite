@@ -236,8 +236,9 @@ function brokenDown(run: Run, relation: string, got: FindResult): Run {
   // Stable: each relation's hits keep the engine's order.
   const hits = [...result.hits, ...mine].sort((a, b) => rank(a.relation) - rank(b.relation));
   const seen = new Set(hits.flatMap((h) => (h.host === null ? [] : [h.host])));
-  // Never a host added: the engine left off the list hosts a common relation's sample saw, which the app cannot know of,
-  // so a host the break down did not see may have been seen elsewhere. Only hosts now hit come off.
+  // Never a host added: the engine left off the list every host of a common relation, since it did not look at all of
+  // that relation's rows, and the app cannot tell which of those a broken-down relation was the only one to hold. Only
+  // hosts now hit come off; the find run again gives the engine's whole answer.
   const hostsNotSeen = result.hosts_not_seen.filter((h) => !seen.has(h));
   const common = result.common.filter((c) => c.relation !== relation);
   const noHit = mine.length === 0 ? [...result.no_hit, relation].sort((a, b) => rank(a) - rank(b)) : result.no_hit;

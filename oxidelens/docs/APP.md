@@ -627,9 +627,17 @@ about (the find's value, hosts and time range as chips). *Break down* runs
 the same find on that dataset alone with no cap and puts its lines in place
 of the note; it can take as long as a find did before the cap. *Open all
 hits* and *Mark all* leave a dataset with a note out and say so, one line
-each: "`<dataset>` not included: found in more than 1,000,000 rows. Break it
-down to include it." A dataset broken down is included in both from then
-on.
+each: "<dataset> not included: found in more than 1,000,000 rows. Break it
+down to include it." A *Mark all* refused for having more than 10,000 rows
+says the same of each dataset its count left out. A dataset broken down is
+included in both from then on.
+
+A host that a dataset with a note holds is never listed among the hosts not
+seen, whatever other datasets hold it: the find did not look at all of that
+dataset's rows, so the value may be there on any of its hosts. After a
+*Break down* the list can only get shorter (the hosts the new lines come
+from are taken off); the app never adds a host back to it. Run the find again
+for the engine's own list.
 
 **Stack** (`stack/`): the values of one to four columns of a dataset,
 counted. It opens from **K** on a grid cell, on that cell's column, over the

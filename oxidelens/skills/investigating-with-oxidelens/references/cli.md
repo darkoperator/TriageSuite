@@ -101,9 +101,11 @@ into hits. The summary lists it in `common` instead, with `rows_at_least` and
 `open`, the chips that select those rows (use them with `rows` or `count`). Name it
 in `--break-down <r>` (repeatable) to get its hits; that can be slow. `--rows` leaves
 common relations out: it names them in `left_out`, each with a line in
-`left_out_notes` ("`<r>` not included: found in more than 1,000,000 rows. Break it
+`left_out_notes` ("<r> not included: found in more than 1,000,000 rows. Break it
 down to include it."). Add `--break-down <r>` to include one. A relation in
-`common` is not a relation with no hit.
+`common` is not a relation with no hit. A host of a relation in `common` is never
+listed in `hosts_not_seen`, whatever other relations have it: that relation's rows
+were not all looked at. Break it down to have its hosts counted.
 
 ```
 oxidelens find da39a3ee5e6b4b0d3255bfef95601890afd80709
