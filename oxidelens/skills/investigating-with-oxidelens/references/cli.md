@@ -93,12 +93,23 @@ oxidelens candidates --row 5120
 
 `find`: a value in every relation. Modes `exact` (the default), `contains` and
 `subnet24`. The summary lists `searched`, `no_hit` and `hosts_not_seen`; `--rows`
-returns the rows and their ids.
+returns the rows and their ids. `--relation <r>` (repeatable) searches only the
+relations named.
+
+A relation the value is found in more than 1,000,000 rows of is not broken down
+into hits. The summary lists it in `common` instead, with `rows_at_least` and
+`open`, the chips that select those rows (use them with `rows` or `count`). Name it
+in `--break-down <r>` (repeatable) to get its hits; that can be slow. `--rows` leaves
+common relations out: it names them in `left_out`, each with a line in
+`left_out_notes` ("`<r>` not included: found in more than 1,000,000 rows. Break it
+down to include it."). Add `--break-down <r>` to include one. A relation in
+`common` is not a relation with no hit.
 
 ```
 oxidelens find da39a3ee5e6b4b0d3255bfef95601890afd80709
 oxidelens find 203.0.113.7 --mode subnet24 --from 2026-01-05T00:00:00Z --to 2026-01-06T00:00:00Z
 oxidelens find rclone --mode contains --host WS01 --rows --limit 200
+oxidelens find svchost --mode contains --relation evtxtriage_events --break-down evtxtriage_events
 ```
 
 `stack`: distinct combinations, rarest first, with how many hosts each is on. `--sql`
