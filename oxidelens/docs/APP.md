@@ -690,6 +690,17 @@ zone-unknown. *Export CSV* writes DuckDB's own text of each value, not the
 grid's: a `TIMESTAMP` as `2026-01-05 02:15:44.5` (as typed, no zone), a
 `TIMESTAMP WITH TIME ZONE` as UTC with its offset, `2026-01-05 02:15:44.5+00`.
 
+**DuckDB 2.0.** The SQL tab runs DuckDB 2.0.1. Four changes meet an analyst
+who wrote SQL for 1.x. The lambda arrow is gone: write `lambda x: x + 1`, not
+`x -> x + 1`. `~` now matches the whole string, so use `regexp_full_match(col,
+pattern)` or `regexp_matches` for a partial match. Integer division by zero is
+an error (`1 // 0`, `1 % 0`), not NULL. An error inside an explicit transaction
+aborts it. Each failure comes back as an Invalid query carrying DuckDB's own
+message. The engine sets DuckDB's `TimeZone` to UTC on every connection, so a
+`TIMESTAMPTZ` cast to text reads as UTC on any machine; the app applies the
+display zone itself. A case made by an earlier build opens unchanged and stays
+in its old storage format; a new case uses 2.0 storage.
+
 **Q1, SQL in the app, and its limits.** The CLI's `query` runs on a separate,
 locked DuckDB instance that attaches the case read-only. The app holds the
 case open read-write, so its SQL runs on the case's own instance instead

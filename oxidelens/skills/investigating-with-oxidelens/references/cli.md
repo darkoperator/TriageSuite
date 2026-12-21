@@ -139,6 +139,11 @@ relation's host column is the one the engine records,
 oxidelens query "SELECT _triage_host, ExecutableName, count(*) AS n FROM petriage_timeline GROUP BY ALL ORDER BY n LIMIT 50"
 ```
 
+DuckDB 2.0 syntax: write `lambda x: x + 1`, not `x -> x + 1`. `~` is a full match; use
+`regexp_full_match(col, pattern)`, or `regexp_matches` for a partial one. Integer
+division by zero (`1 // 0`) is an error, not NULL. Old syntax comes back `invalid` with
+DuckDB's own message.
+
 `notebook list`, `notebook show` and `notebook run`: the saved queries, the starter
 set first. `[name]` placeholders are filled with `--param`.
 

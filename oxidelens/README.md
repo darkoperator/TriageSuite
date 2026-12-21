@@ -20,7 +20,10 @@ is a separate file and the run's output is only read.
 
 OxideLens is a Cargo workspace of its own, excluded from the suite's root
 workspace, because the engine bundles DuckDB. The first build compiles DuckDB
-from source and takes several minutes.
+from source and takes several minutes. The engine pins DuckDB 2.0.1, with ICU
+built in. A case made by this build uses DuckDB 2.0 storage, which a DuckDB 1.5
+build (an earlier OxideLens) cannot open. A case made by an earlier build opens
+and can be changed here, and stays in its old storage format.
 
 ```
 cd oxidelens
