@@ -159,3 +159,31 @@ fn fixture_holds_no_local_paths() {
         }
     }
 }
+
+/// DuckDB 2.0 reads and writes a 1.5 file in its own format: a case an
+/// older build wrote, opened read-write and changed, keeps the 1.5 storage
+/// header, so the build that wrote it can still open it, and the change is
+/// there when the case is read back.
+#[test]
+fn a_duckdb15_case_changes_without_converting() {
+    let d = tempfile::tempdir().unwrap();
+    let path = duckdb15_copy(d.path());
+    let mut case = Case::open(&path).unwrap();
+    let row = n(
+        &case,
+        "select _ox_row from evtxtriage_events where EventId = 4624 and _triage_host = 'SRV01' \
+         order by _ox_row limit 1",
+    );
+    mark_suspicious(&mut case, &[row], &analyst()).unwrap();
+    add_note(&mut case, row, "changed under a newer build", &analyst()).unwrap();
+    drop(case);
+    assert_eq!(storage_header(&path), DUCKDB15_STORAGE);
+
+    let case = Case::open_read_only(&path).unwrap();
+    let marked = marks(&case, None, 10, 0).unwrap();
+    assert_eq!(marked.items.len(), 2);
+    assert!(marked.items.iter().any(|m| m.row_id == row));
+    let written = notes(&case, row, 10, 0).unwrap();
+    assert_eq!(written.items.len(), 1);
+    assert_eq!(written.items[0].text, "changed under a newer build");
+}

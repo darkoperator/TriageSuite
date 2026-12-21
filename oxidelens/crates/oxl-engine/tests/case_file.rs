@@ -524,3 +524,63 @@ fn parse_utc_text_accepts_only_the_z_form() {
         assert!(parse_utc_text(bad).is_none(), "accepted {bad:?}");
     }
 }
+
+/// The storage version number DuckDB 2.0 writes into a new file's header
+/// (`storage_header`): the release notes' "new files use storage version
+/// 69", which DuckDB 1.5 cannot read.
+const DUCKDB2_STORAGE: u64 = 69;
+
+/// A new case is a DuckDB 2.0 file: nothing asks DuckDB for an older format.
+#[test]
+fn a_new_case_uses_duckdb2_storage() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("a.case.duckdb");
+    drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
+    assert_eq!(common::storage_header(&p), DUCKDB2_STORAGE);
+}
+
+/// DuckDB 2.0 aborts a transaction on any error inside it. A change the
+/// engine refuses inside its transaction, and one DuckDB itself fails
+/// there, each end their transaction: the same open case takes the next
+/// change.
+#[test]
+fn a_refused_change_leaves_the_case_usable() {
+    use oxl_engine::{add_note, mark_suspicious, marks};
+    let (d, mut case) = common::loaded();
+    let analyst = Actor::Analyst("tester".into());
+
+    // Refused by the engine after its BEGIN: the row is looked up inside
+    // the transaction.
+    assert_eq!(
+        code(add_note(&mut case, i64::MAX, "no such row", &analyst)),
+        "not_found"
+    );
+
+    // Failed by DuckDB inside the load's transaction: the bad row is past
+    // what the sniffer reads, so only the read itself meets it.
+    let late = d.path().join("late.csv");
+    let mut body = String::from("a,b\n");
+    for i in 1..=29_999 {
+        body.push_str(&format!("{i},x\n"));
+    }
+    body.push_str("30000,x,extra\n");
+    std::fs::write(&late, body).unwrap();
+    assert_eq!(
+        code(load_file(
+            &mut case,
+            &late,
+            FileOptions::default(),
+            None,
+            &analyst
+        )),
+        "invalid"
+    );
+
+    let row = case
+        .scalar_i64("SELECT min(_ox_row) FROM evtxtriage_events")
+        .unwrap();
+    assert!(mark_suspicious(&mut case, &[row], &analyst).unwrap()[0].done);
+    let marked = marks(&case, None, 10, 0).unwrap();
+    assert_eq!(marked.items.len(), 1);
+    assert_eq!(marked.items[0].row_id, row);
+}

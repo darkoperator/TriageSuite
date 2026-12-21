@@ -66,3 +66,45 @@ fn an_unknown_windows_zone_has_no_iana_name() {
         vec![zone("WS01", "Mars Standard Time", None)]
     );
 }
+
+/// DuckDB 2.0 moved time zones out of its core into the `icu` extension,
+/// and a case's instance never installs or autoloads an extension
+/// (`INSTANCE_SETTINGS`). The crate's bundled ICU is compiled in, so a page
+/// in a named display zone still converts on a case open as the engine
+/// opens it, with nothing loaded by hand.
+#[test]
+fn zone_conversion_needs_no_extension_load() {
+    use oxl_engine::{page_view, Case, GridState, PageOptions, SearchState};
+    let d = tempfile::tempdir().unwrap();
+    let path = oxl_fixtures::new_case(d.path()).path().to_path_buf();
+    let mut case = Case::open(&path).unwrap();
+    let file = d.path().join("utc.csv");
+    std::fs::write(&file, "t,what\n2024-01-15T12:00:00Z,noon in UTC\n").unwrap();
+    let report = load_file(&mut case, &file, FileOptions::default(), None, &analyst()).unwrap();
+    let state = GridState {
+        relation: report.relations[0].name.clone(),
+        chips: Vec::new(),
+        search: SearchState::default(),
+        hosts: Vec::new(),
+        sort: Vec::new(),
+        columns: None,
+        highlight: Vec::new(),
+    };
+    let opts = PageOptions {
+        zone: "America/New_York".into(),
+        rules: Vec::new(),
+    };
+    let page = page_view(&case, &state, 10, 0, &opts).unwrap();
+    let t = page.columns.iter().position(|c| c.name == "t").unwrap();
+    let cell = &page.cells[0][t];
+    assert!(!cell.failed, "{cell:?}");
+    assert_eq!(cell.display.as_deref(), Some("2024-01-15 07:00:00"));
+
+    assert_eq!(
+        case.scalar_i64(
+            "SELECT CAST(loaded AS BIGINT) FROM duckdb_extensions() WHERE extension_name = 'icu'"
+        )
+        .unwrap(),
+        1
+    );
+}
