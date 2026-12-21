@@ -453,8 +453,10 @@ fn check_reports_the_position() {
     assert!(!c.ok);
     assert_eq!(c.position, Some(0));
     assert!(c.message.unwrap().contains("SELEC"));
+    // DuckDB 2.0's parser points at the `from` that lacks its table, where
+    // 1.x pointed past the end of the text.
     let c = sql_check("select 1 from").unwrap();
-    assert_eq!((c.ok, c.position), (false, Some(13)));
+    assert_eq!((c.ok, c.position), (false, Some(9)));
     // A refusal of the walk points at what it refused, in characters.
     let c = sql_check("select * from read_text('x')").unwrap();
     assert_eq!((c.ok, c.position), (false, Some(14)));
