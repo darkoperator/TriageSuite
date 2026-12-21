@@ -749,16 +749,44 @@ impl Case {
         Ok(())
     }
 
-    /// Stop the query log and return what it holds, the stop itself left out.
+    /// Stop the query log and return the statements it holds, each once,
+    /// the stop itself left out.
+    ///
+    /// DuckDB 2.0 runs a prepare as a query of its own
+    /// (`ClientContext::PrepareInternal` runs a `PREPARE`), so a prepared
+    /// statement is logged twice, the prepare and then its execution, with
+    /// the same text and nothing else to tell them apart. An entry the same
+    /// as the one before it on its connection, when that one has not
+    /// already been paired, is taken to be that one's execution and counted
+    /// with it. A prepared statement run again straight after its first run
+    /// is then counted once per two runs; the engine prepares afresh for
+    /// each run (`Connection::execute`, `query_row`), so that is rare, and a
+    /// statement run once per row still shows as growing with the rows.
     fn stop_query_log(&self) -> Result<Vec<String>> {
         const STOP: &str = "CALL disable_logging()";
         self.conn().execute_batch(STOP)?;
-        Ok(self
+        let logged: Vec<(Option<i64>, Option<String>)> = self
             .conn()
-            .prepare("SELECT message FROM duckdb_logs WHERE type = 'QueryLog'")?
-            .query_map([], |r| r.get::<_, String>(0))?
-            .filter(|sql| sql.as_deref().map_or(true, |sql| sql.trim() != STOP))
-            .collect::<std::result::Result<_, _>>()?)
+            .prepare("SELECT connection_id, message FROM duckdb_logs WHERE type = 'QueryLog'")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        // Per connection: the last statement kept, and whether it is paired.
+        let mut last: std::collections::HashMap<Option<i64>, (Option<String>, bool)> =
+            std::collections::HashMap::new();
+        let mut statements = Vec::new();
+        for (connection, sql) in logged {
+            if sql.as_deref().is_some_and(|sql| sql.trim() == STOP) {
+                continue;
+            }
+            let previous = last.entry(connection).or_insert((None, true));
+            if !previous.1 && previous.0 == sql {
+                previous.1 = true;
+                continue;
+            }
+            *previous = (sql.clone(), false);
+            statements.push(sql.unwrap_or_default());
+        }
+        Ok(statements)
     }
 }
 
