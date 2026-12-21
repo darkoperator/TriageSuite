@@ -677,7 +677,8 @@ fn query_failure(e: duckdb::Error) -> EngineError {
 /// `message` without the `LINE n:` pointer DuckDB ends it with, which points
 /// into the SQL it ran (the caller's SELECT wrapped in the engine's own),
 /// not into anything the caller wrote. Only a trailing block of that shape
-/// is cut: a blank line, `LINE <digits>:`, then a caret line at the end.
+/// is cut: a blank line, `LINE <digits>:`, then a caret line at the end,
+/// one `^` (DuckDB 1.x) or a run of them under the whole token (DuckDB 2.0).
 fn without_pointer(message: &str) -> &str {
     let Some(at) = message.rfind("\n\nLINE ") else {
         return message;
@@ -686,9 +687,10 @@ fn without_pointer(message: &str) -> &str {
     let numbered = pointer
         .split_once(':')
         .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    let caret = pointer
-        .rsplit_once('\n')
-        .is_some_and(|(_, last)| last.trim() == "^");
+    let caret = pointer.rsplit_once('\n').is_some_and(|(_, last)| {
+        let last = last.trim();
+        !last.is_empty() && last.bytes().all(|b| b == b'^')
+    });
     if numbered && caret {
         message[..at].trim_end()
     } else {
@@ -897,6 +899,15 @@ mod tests {
             (
                 "Binder Error: no x\n\nLINE 1: SELECT x\n               ^",
                 "Binder Error: no x",
+            ),
+            // DuckDB 2.0 underlines the whole token.
+            (
+                "Catalog Error: no t\n\nLINE 1: SELECT * FROM t\n                      ^",
+                "Catalog Error: no t",
+            ),
+            (
+                "Catalog Error: no tab\n\nLINE 1: SELECT * FROM tab\n                      ^^^",
+                "Catalog Error: no tab",
             ),
             ("Binder Error: no x", "Binder Error: no x"),
             (
