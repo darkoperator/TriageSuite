@@ -108,3 +108,35 @@ fn zone_conversion_needs_no_extension_load() {
         1
     );
 }
+
+/// DuckDB 2.0's ICU reads and renders a `TIMESTAMPTZ` in the machine's own
+/// zone unless told otherwise. Every connection the engine opens is in UTC,
+/// so a case reads the same on every machine: the case's own, a clone of
+/// it (the app's SQL tab), and the locked instance of `query_sql`.
+#[test]
+fn duckdb_reads_zoned_times_in_utc() {
+    use oxl_engine::{query_sql, query_sql_on, Case};
+    const SQL: &str = "SELECT CAST(TIMESTAMPTZ '2024-01-15 12:00:00+00' AS VARCHAR) AS t";
+    const UTC: &str = "2024-01-15 12:00:00+00";
+    let d = tempfile::tempdir().unwrap();
+    let path = oxl_fixtures::new_case(d.path()).path().to_path_buf();
+    let opens: [fn(&std::path::Path) -> oxl_engine::Result<Case>; 2] =
+        [Case::open, Case::open_read_only];
+    for open in opens {
+        let case = open(&path).unwrap();
+        assert_eq!(case.scalar_text(SQL).unwrap().as_deref(), Some(UTC));
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let r = query_sql_on(
+            &case,
+            SQL,
+            10,
+            0,
+            std::time::Duration::from_secs(10),
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(r.rows, vec![vec![Some(UTC.to_string())]]);
+    }
+    let r = query_sql(&path, SQL, 10, 0).unwrap();
+    assert_eq!(r.rows, vec![vec![Some(UTC.to_string())]]);
+}
