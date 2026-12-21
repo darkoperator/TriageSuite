@@ -755,9 +755,20 @@ fn sql_tab_refuses_unsealed_files_and_says_how_to_reseal() {
 #[test]
 fn old_syntax_is_invalid_not_engine() {
     let (_d, path) = closed();
-    for sql in ["SELECT list_transform([1,2], x -> x + 1)", "SELECT 1 // 0"] {
+    // Each statement must be refused by DuckDB itself (its error kind after
+    // the engine's prefix), not by the engine's own walk or request check.
+    for (sql, kind) in [
+        (
+            "SELECT list_transform([1,2], x -> x + 1)",
+            "Binder Error: Deprecated lambda arrow",
+        ),
+        ("SELECT 1 // 0", "Invalid Input Error: Division by zero"),
+    ] {
         match query_sql(&path, sql, 10, 0) {
-            Err(oxl_engine::EngineError::Invalid(m)) => assert!(!m.is_empty(), "{sql}"),
+            Err(oxl_engine::EngineError::Invalid(m)) => assert!(
+                m.starts_with(&format!("the query failed: {kind}")),
+                "{sql}: {m}"
+            ),
             other => panic!("{sql}: {other:?}"),
         }
     }
