@@ -11,6 +11,7 @@ use crate::case::{check_format, data_dir_of, is_lock_conflict, DUCKDB_TIME_ZONE,
 use crate::error::{EngineError, Result};
 use crate::load::parquet;
 use duckdb::{params, Connection};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
@@ -276,15 +277,24 @@ fn probe_lockdown(conn: &Connection, existing: &str, data: &CaseData) -> Result<
             )));
         }
     }
-    let mut setting = conn.prepare("SELECT value FROM duckdb_settings() WHERE name = ?")?;
+    // One read of `duckdb_settings()` for them all: DuckDB 2.0 builds the
+    // whole list for each read (6 ms in a debug build), and query_sql calls
+    // running side by side wait on one another for it (measured: the six
+    // reads it took one at a time came to 0.4 to 0.8 s with twelve calls
+    // at once).
+    let names: Vec<String> = LOCKED_SETTINGS
+        .iter()
+        .map(|(name, _)| quote_literal(name))
+        .collect();
+    let values: HashMap<String, Option<String>> = conn
+        .prepare(&format!(
+            "SELECT name, value FROM duckdb_settings() WHERE name IN ({})",
+            names.join(", ")
+        ))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
     for (name, expected) in LOCKED_SETTINGS {
-        let value: Option<String> =
-            setting
-                .query_row(params![name], |r| r.get(0))
-                .or_else(|e| match e {
-                    duckdb::Error::QueryReturnedNoRows => Ok(None),
-                    other => Err(other),
-                })?;
+        let value = values.get(name).cloned().flatten();
         if value.as_deref() != Some(expected) {
             return Err(EngineError::Internal(format!(
                 "the query connection is not locked down ({name} is {value:?}, not {expected:?})"
