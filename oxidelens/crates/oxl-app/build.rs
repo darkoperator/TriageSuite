@@ -1,6 +1,28 @@
+//! The app manifest asks Windows for the Segment Heap as well as Common
+//! Controls v6.
+//!
+//! Under DuckDB 2.0's Parquet reader the default NT heap contends badly: a
+//! digit-term find measured 22-25 s on it and 4.8 s on the Segment Heap
+//! (1.5.5 took 11-12 s). Windows 10 2004 and later honour the element; older
+//! Windows ignores it.
+
+use tauri_build::{Attributes, WindowsAttributes};
+
 fn main() {
-    tauri_build::build();
+    // `build()` is `try_build(Attributes::new())` plus this panic; the default
+    // manifest is replaced by `APP_MANIFEST`, which extends it.
+    let windows = WindowsAttributes::new().app_manifest(app_manifest());
+    if let Err(error) = tauri_build::try_build(Attributes::new().windows_attributes(windows)) {
+        panic!("error found during tauri-build: {error:#}");
+    }
     test_manifest();
+}
+
+/// The app binary's manifest: Common Controls v6 and the Segment Heap.
+fn app_manifest() -> String {
+    format!(
+        "{ASSEMBLY_OPEN}{COMMON_CONTROLS_V6_DEPENDENCY}{SEGMENT_HEAP_APPLICATION}{ASSEMBLY_CLOSE}"
+    )
 }
 
 /// tauri-build embeds the app manifest, which asks Windows for Common
@@ -16,7 +38,8 @@ fn test_manifest() {
     }
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
     let manifest = out.join("test-common-controls.manifest");
-    std::fs::write(&manifest, COMMON_CONTROLS_V6).expect("OUT_DIR is writable");
+    let common_controls = format!("{ASSEMBLY_OPEN}{COMMON_CONTROLS_V6_DEPENDENCY}{ASSEMBLY_CLOSE}");
+    std::fs::write(&manifest, common_controls).expect("OUT_DIR is writable");
     println!("cargo:rustc-link-arg-tests=/MANIFEST:EMBED");
     println!(
         "cargo:rustc-link-arg-tests=/MANIFESTINPUT:{}",
@@ -24,9 +47,13 @@ fn test_manifest() {
     );
 }
 
-/// tauri-build's default app manifest (`windows-app-manifest.xml`).
-const COMMON_CONTROLS_V6: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <dependency>
+const ASSEMBLY_OPEN: &str =
+    "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\n";
+const ASSEMBLY_CLOSE: &str = "</assembly>\n";
+
+/// tauri-build's default app manifest (`windows-app-manifest.xml`), less the
+/// `<assembly>` wrapper.
+const COMMON_CONTROLS_V6_DEPENDENCY: &str = r#"  <dependency>
     <dependentAssembly>
       <assemblyIdentity
         type="win32"
@@ -38,5 +65,11 @@ const COMMON_CONTROLS_V6: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:a
       />
     </dependentAssembly>
   </dependency>
-</assembly>
+"#;
+
+const SEGMENT_HEAP_APPLICATION: &str = r#"  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <heapType xmlns="http://schemas.microsoft.com/SMI/2020/WindowsSettings">SegmentHeap</heapType>
+    </windowsSettings>
+  </application>
 "#;
