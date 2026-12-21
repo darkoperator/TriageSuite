@@ -692,9 +692,9 @@ grid's: a `TIMESTAMP` as `2026-01-05 02:15:44.5` (as typed, no zone), a
 
 **DuckDB 2.0.** The SQL tab runs DuckDB 2.0.1. Four changes meet an analyst
 who wrote SQL for 1.x. The lambda arrow is gone: write `lambda x: x + 1`, not
-`x -> x + 1`. `~` now matches the whole string, so use `regexp_full_match(col,
-pattern)` or `regexp_matches` for a partial match. Integer division by zero is
-an error (`1 // 0`, `1 % 0`), not NULL. An error inside an explicit transaction
+`x -> x + 1`. `~` now matches anywhere in the string (it was a full match in
+1.x); use `regexp_full_match(col, pattern)` for the old full match. Integer
+division by zero is an error (`1 // 0`, `1 % 0`), where 1.x gave NULL. An error inside an explicit transaction
 aborts it. Each failure comes back as an Invalid query carrying DuckDB's own
 message. The engine sets DuckDB's `TimeZone` to UTC on every connection, so a
 `TIMESTAMPTZ` cast to text reads as UTC on any machine; the app applies the
