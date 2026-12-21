@@ -5,7 +5,7 @@
 
 use oxl_engine::{load_run, Actor, Case};
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 pub fn analyst() -> Actor {
@@ -144,4 +144,47 @@ impl Holder {
         let status = self.0.wait().unwrap();
         assert!(status.success(), "hold_case exited with {status}");
     }
+}
+
+/// The storage version number of the DuckDB 1.5 case fixture, as
+/// `storage_header` reads it from the file: what DuckDB 1.5.5 wrote.
+pub const DUCKDB15_STORAGE: u64 = 64;
+
+/// The DuckDB 1.5 case fixture, `ws01.case.duckdb`, beside its data folder.
+pub fn duckdb15_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/duckdb15/ws01.case.duckdb")
+}
+
+/// The storage version number in the database file at `path`, read from its
+/// bytes without opening it in DuckDB. DuckDB's main header
+/// (`MainHeader::Write`, `storage/single_file_block_manager.cpp`; layout in
+/// `storage/storage_info.hpp`, libduckdb-sys 1.10505.0) is the file's first
+/// block: an 8-byte block checksum (`Storage::DEFAULT_BLOCK_HEADER_SIZE`),
+/// the magic `DUCK` (`MAGIC_BYTE_OFFSET` 8), then `version_number` as a
+/// little-endian u64 at offset 12.
+pub fn storage_header(path: &Path) -> u64 {
+    use std::io::Read;
+    let mut head = [0u8; 20];
+    std::fs::File::open(path)
+        .unwrap()
+        .read_exact(&mut head)
+        .unwrap();
+    assert_eq!(
+        &head[8..12],
+        b"DUCK",
+        "{} is not a DuckDB file",
+        path.display()
+    );
+    u64::from_le_bytes(head[12..20].try_into().unwrap())
+}
+
+/// A copy of the DuckDB 1.5 fixture in `dir`, with its data folder, opened
+/// read-write once as `oxl_fixtures::copy_case` does: the case records the
+/// absolute path of its data folder, so a copy elsewhere is a moved case,
+/// which a read-only open refuses until a read-write open re-points its
+/// views. Returns the copy's case file.
+pub fn duckdb15_copy(dir: &Path) -> PathBuf {
+    let to = dir.join("ws01.case.duckdb");
+    oxl_fixtures::copy_case(&duckdb15_fixture(), &to);
+    to
 }
