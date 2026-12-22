@@ -155,6 +155,12 @@ pub fn duckdb15_fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/duckdb15/ws01.case.duckdb")
 }
 
+/// The DuckDB 1.5 format-6 case fixture, `ws01-f6.case.duckdb`: a case of
+/// the format before Parquet storage, which a read-write open upgrades.
+pub fn duckdb15_format6_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/duckdb15/ws01-f6.case.duckdb")
+}
+
 /// The storage version number of the database file at `path`, read from its
 /// bytes without opening it in DuckDB.
 ///

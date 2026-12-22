@@ -10,12 +10,29 @@ table-backed source), and one mark, one tag and one note on a WS01 logon row.
 Its database header's storage version number is **64**
 (`common::storage_header`, pinned as `DUCKDB15_STORAGE`).
 
-It exists so that a later build can prove it opens, and changes, a case an
-older build wrote, without converting it. Do not regenerate it on a newer
-DuckDB: that would make the fixture a case that build wrote.
+`ws01-f6.case.duckdb` is a second case, also written on DuckDB 1.5.5, at
+case **format 6** (`Case::create_at_format_6`, the format before Parquet
+storage): one loose CSV (`fw.csv`, table storage) and one mark, one tag and
+one note on its denied row. It has no data folder: a format-6 case keeps
+its rows in DuckDB tables. A read-write open upgrades it to the current
+format (`upgrade_6_7.sql`: create, copy, drop, rename and comments in one
+transaction); `a_duckdb15_format6_case_upgrades_without_converting` proves
+that upgrade runs on 1.5 storage under a newer DuckDB and keeps the
+header at 64. Copy it by hand, not with `oxl_fixtures::copy_case`, which
+opens, and so upgrades, the copy. Its generator is
+`make_duckdb15_format6_fixture`, run as below with the same variables. It
+was generated on the engine of the last DuckDB 1.5 build (`main` at
+8adf035, with this branch's `duckdb15_case.rs` and `tests/common` copied
+in): a later engine sets `TimeZone`, which DuckDB 1.5 has only with ICU,
+so this branch with the 1.5.5 pin put back cannot open a case.
+
+Both exist so that a later build can prove it opens, and changes, a case
+an older build wrote, without converting it. Do not regenerate either on a
+newer DuckDB: that would make the fixture a case that build wrote.
 
 To regenerate it, on a checkout that bundles DuckDB 1.5.5, from `oxidelens/`,
-remove the fixture's case file and data folder and run (paths are examples):
+remove the fixture's case file and data folder and run (paths are examples;
+`OXL_FIXTURE_WORK` must be empty):
 
     OXL_FIXTURE_WORK='C:\w\fx' OXL_FIXTURE_OUT=<absolute fixture folder> \
     TMP='C:\w\tmp' TEMP='C:\w\tmp' \
