@@ -22,5 +22,5 @@ pub use event::{Event, FieldValue};
 pub use fields::{header_name, resolve_field, FieldKey};
 pub use level::{Level, UnknownLevel};
 pub use rule::{parse_documents, LoadError, Parsed, Rule, RuleMeta, RuleOrigin};
-pub use ruleset::{load, ReplacedRule, RuleSet, RuleSetOptions};
+pub use ruleset::{check, load, CheckReport, ReplacedRule, RuleSet, RuleSetOptions};
 pub use value::{compile_value, Needle, ValueMatcher};

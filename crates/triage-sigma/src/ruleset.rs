@@ -56,12 +56,36 @@ pub struct ReplacedRule {
     pub by: PathBuf,
 }
 
+/// What [`check`] found: the rules that load and what is wrong with the rest.
+#[derive(Debug)]
+pub struct CheckReport {
+    pub rules: Vec<CompiledRule>,
+    pub skipped: Vec<String>,
+    pub replaced: Vec<ReplacedRule>,
+    pub errors: Vec<LoadError>,
+}
+
 /// Loads and compiles every rule asked for, or returns everything that is wrong
-/// with them.
+/// with them: there is no partly loaded set.
+pub fn load(opts: &RuleSetOptions) -> Result<RuleSet, Vec<LoadError>> {
+    let report = check(opts);
+    if !report.errors.is_empty() {
+        return Err(report.errors);
+    }
+    Ok(RuleSet {
+        rules: report.rules,
+        skipped: report.skipped,
+        replaced: report.replaced,
+        min_level: opts.min_level,
+    })
+}
+
+/// Like [`load`], but keeps the rules that are good when others are not, for
+/// reporting on a rule collection. Do not detect with a report that has errors.
 ///
 /// An analyst rule replaces the built-in rule with the same id, whatever its
 /// level; two analyst rules cannot share one.
-pub fn load(opts: &RuleSetOptions) -> Result<RuleSet, Vec<LoadError>> {
+pub fn check(opts: &RuleSetOptions) -> CheckReport {
     let mut loader = Loader::default();
     if opts.builtin {
         for (file, origin, text) in BUILTIN {
@@ -82,10 +106,6 @@ pub fn load(opts: &RuleSetOptions) -> Result<RuleSet, Vec<LoadError>> {
         errors,
         analyst_ids,
     } = loader;
-    if !errors.is_empty() {
-        return Err(errors);
-    }
-
     let mut replaced = Vec::new();
     let mut rules = Vec::new();
     for rule in builtin {
@@ -100,12 +120,12 @@ pub fn load(opts: &RuleSetOptions) -> Result<RuleSet, Vec<LoadError>> {
     }
     rules.extend(analyst);
     rules.retain(|rule| rule.meta.level >= opts.min_level);
-    Ok(RuleSet {
+    CheckReport {
         rules,
         skipped,
         replaced,
-        min_level: opts.min_level,
-    })
+        errors,
+    }
 }
 
 #[derive(Default)]
@@ -136,17 +156,21 @@ impl Loader {
     }
 
     fn add_rule(&mut self, rule: Rule, file: &str) {
+        let mut taken = false;
         if let RuleOrigin::Analyst(path) = &rule.origin {
             match self.analyst_ids.entry(id_key(&rule.meta.id)) {
-                Entry::Occupied(first) => self.errors.push(LoadError {
-                    file: file.to_string(),
-                    rule: Some(rule.meta.title.clone()),
-                    message: format!(
-                        "id `{}` is already used by {}",
-                        rule.meta.id,
-                        first.get().display()
-                    ),
-                }),
+                Entry::Occupied(first) => {
+                    taken = true;
+                    self.errors.push(LoadError {
+                        file: file.to_string(),
+                        rule: Some(rule.meta.title.clone()),
+                        message: format!(
+                            "id `{}` is already used by {}",
+                            rule.meta.id,
+                            first.get().display()
+                        ),
+                    });
+                }
                 Entry::Vacant(entry) => {
                     entry.insert(path.clone());
                 }
@@ -154,7 +178,8 @@ impl Loader {
         }
         // Compiled even when its id is taken, to report all its faults at once.
         match compile(rule) {
-            Ok(rule) => self.rules.push(rule),
+            Ok(rule) if !taken => self.rules.push(rule),
+            Ok(_) => {}
             Err(err) => self.errors.push(err),
         }
     }
@@ -371,6 +396,30 @@ mod tests {
             opts.builtin = false;
             assert!(load(&opts).unwrap().replaced.is_empty());
         }
+    }
+
+    #[test]
+    fn check_keeps_the_good_rules_beside_the_errors() {
+        let skipped = rule("other", "Windows", "low")
+            .replace("category: webserver", "category: process_creation");
+        let bad = rule("bad", "Bad", "low").replace("condition: keywords", "condition: nope");
+        let dir = dir(&[
+            ("a.yml", &rule(GIT_RULE, "Mine", "low")),
+            ("b.yml", &bad),
+            ("c.yml", &skipped),
+            ("d.yml", &rule(GIT_RULE, "Duplicate", "low")),
+        ]);
+        let report = check(&RuleSetOptions {
+            paths: vec![dir.path().to_path_buf()],
+            ..RuleSetOptions::default()
+        });
+        assert!(report.rules.iter().any(|r| r.meta.title == "Mine"));
+        assert_eq!(report.rules.len(), BUILTIN.len());
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(report.replaced[0].id, GIT_RULE);
+        assert!(!report.rules.iter().any(|r| r.meta.title == "Duplicate"));
+        let failed: Vec<_> = report.errors.iter().map(|e| e.rule.as_deref()).collect();
+        assert_eq!(failed, [Some("Bad"), Some("Duplicate")]);
     }
 
     #[test]
