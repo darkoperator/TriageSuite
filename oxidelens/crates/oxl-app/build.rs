@@ -10,7 +10,7 @@ use tauri_build::{Attributes, WindowsAttributes};
 
 fn main() {
     // `build()` is `try_build(Attributes::new())` plus this panic; the default
-    // manifest is replaced by `APP_MANIFEST`, which extends it.
+    // manifest is replaced by `app_manifest()`, which extends it.
     let windows = WindowsAttributes::new().app_manifest(app_manifest());
     if let Err(error) = tauri_build::try_build(Attributes::new().windows_attributes(windows)) {
         panic!("error found during tauri-build: {error:#}");
