@@ -542,7 +542,8 @@ fn a_new_case_uses_duckdb2_storage() {
 /// DuckDB 2.0 aborts a transaction on any error inside it. A change the
 /// engine refuses inside its transaction, and one DuckDB itself fails
 /// there, each end their transaction: the same open case takes the next
-/// change.
+/// change. Only the bad-CSV load meets 2.0's abort: the note's refusal
+/// comes from a lookup that returns no row, which is no DuckDB error.
 #[test]
 fn a_refused_change_leaves_the_case_usable() {
     use oxl_engine::{add_note, mark_suspicious, marks};
@@ -550,7 +551,7 @@ fn a_refused_change_leaves_the_case_usable() {
     let analyst = Actor::Analyst("tester".into());
 
     // Refused by the engine after its BEGIN: the row is looked up inside
-    // the transaction.
+    // the transaction and is not there, so DuckDB never aborts it.
     assert_eq!(
         code(add_note(&mut case, i64::MAX, "no such row", &analyst)),
         "not_found"
