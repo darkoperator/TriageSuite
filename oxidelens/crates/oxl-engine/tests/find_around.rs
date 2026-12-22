@@ -129,11 +129,16 @@ fn a_search_tests_each_cell_and_an_exact_find_asks_for_equality() {
         };
         oxl_engine::page(c, &q, 10, 0).unwrap();
     }));
-    // `svc_backup` holds `_`, so each cell is an escaped `ILIKE` pattern.
+    // `svc_backup` holds `_`, so each cell is a lowered substring test; an
+    // `ESCAPE` clause would make the predicate fallible in DuckDB 2.0.
     assert!(
         searches
             .iter()
-            .any(|s| s.contains("\"UserName\" ILIKE ? ESCAPE")),
+            .any(|s| s.contains("contains(lower(\"UserName\"), lower(?))")),
+        "{searches:#?}"
+    );
+    assert!(
+        searches.iter().all(|s| !s.contains("ESCAPE")),
         "{searches:#?}"
     );
     assert!(
