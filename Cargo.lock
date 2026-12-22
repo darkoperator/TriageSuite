@@ -3454,6 +3454,7 @@ name = "triage-sigma"
 version = "0.3.0"
 dependencies = [
  "aho-corasick",
+ "percent-encoding",
  "regex",
  "serde",
  "serde_json",
