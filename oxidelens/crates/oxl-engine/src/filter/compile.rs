@@ -670,7 +670,7 @@ mod tests {
     /// Neither function emits `ESCAPE` for a needle with `%`, `_` or `\`, in
     /// any shape or case mode.
     #[test]
-    fn no_wildcard_needle_emits_escape() {
+    fn a_wildcard_needle_never_emits_escape() {
         for needle in ["a_b", "50%a", "C:\\Windows", "%", "_", "\\", "50%_a\\B"] {
             for case_sensitive in [false, true] {
                 for shape in [
@@ -703,7 +703,9 @@ mod tests {
                ('%_\\ :/'), ('a%_\\ :/b'), (''), (NULL),
                ('SVCHOST.EXE'), ('C:\\svc\u{212A}ost'), ('\u{17F}vchost'), ('İd'), ('id'),
                ('Straße'), ('STRA\u{1E9E}E'), ('ΟΔΟΣ'), ('οδος'), ('οδοσ'),
-               ('\u{1C5}'), ('\u{1C6}'), ('äöü'), ('50%A'), ('A_B'), ('c:\\windows');",
+               ('\u{1C5}'), ('\u{1C6}'), ('äöü'), ('50%A'), ('A_B'), ('c:\\windows'),
+               ('a\u{130}_xb'), ('i\u{307}_X'), ('\u{130}-x'), ('ΟΔΟΣ%'), ('οδος%x'),
+               ('\u{1E9E}\\'), ('ß\\b'), ('ßb');",
         )
         .unwrap();
         let rows = |sql: &str, param: &SqlValue| -> Vec<Option<String>> {
@@ -746,6 +748,11 @@ mod tests {
             "50%a",
             "a_b",
             "C:\\Windows",
+            // A wildcard character beside one whose lowering is not ASCII.
+            "\u{130}_x",
+            "ς%",
+            "Σ%",
+            "\u{1E9E}\\",
         ];
         for needle in needles {
             for (shape, function) in [
@@ -769,7 +776,7 @@ mod tests {
     }
 
     /// The exact form selects the rows `lower(c) = lower(?)` does, and the
-    /// rows the `ILIKE ? ESCAPE '\\'` form it replaced did, so the switch
+    /// rows the `ILIKE ? ESCAPE '\'` form it replaced did, so the switch
     /// changes no rows.
     #[test]
     fn every_exact_rewrite_selects_the_rows_of_the_lowered_test() {
