@@ -33,7 +33,7 @@ const REFUSED_PREFIXES: [&str; 3] = ["read_", "parquet_", "arrow_scan"];
 /// change the instance's state. A table function is already refused by the
 /// allowlist; these are refused by name as well so that a scalar of the
 /// same name, now or after an upgrade, is refused too.
-const REFUSED_FUNCTIONS: [&str; 28] = [
+const REFUSED_FUNCTIONS: [&str; 33] = [
     "nextval",
     "currval",
     "getenv",
@@ -64,13 +64,23 @@ const REFUSED_FUNCTIONS: [&str; 28] = [
     "create_external_resource",
     "deregister_external_resource",
     "destroy_external_resource",
+    // DuckDB 2.0: the instance's log, which can hold other connections'
+    // queries and the paths they read, and its external resources.
+    "duckdb_logs",
+    "duckdb_logs_parsed",
+    "duckdb_log_contexts",
+    "duckdb_external_resources",
+    "duckdb_external_resource_types",
 ];
 
 /// Relations no query may name, under any qualifier or none: DuckDB's own
-/// views over what `REFUSED_FUNCTIONS` refuses. `pg_settings` is
-/// `pg_catalog`'s view of `duckdb_settings()`: every setting of the
-/// instance, paths under the OS user's profile among them.
-const REFUSED_RELATIONS: [&str; 1] = ["pg_settings"];
+/// views over what `REFUSED_FUNCTIONS` refuses, since the walk does not
+/// read a view's body. `pg_settings` is `pg_catalog`'s view of
+/// `duckdb_settings()`: every setting of the instance, paths under the OS
+/// user's profile among them. `duckdb_logs` is the view of `duckdb_logs()`:
+/// the instance's log. `every_builtin_view_over_a_refused_function_is_refused`
+/// finds every such view of the pinned DuckDB.
+const REFUSED_RELATIONS: [&str; 2] = ["pg_settings", "duckdb_logs"];
 
 /// DuckDB's `query_location` of a node it has no position for.
 const NO_LOCATION: u64 = u64::MAX;
@@ -619,6 +629,105 @@ mod tests {
                 )
                 .unwrap();
             assert!(n > 0, "{name}");
+        }
+    }
+
+    /// DuckDB's built-in views the walk lets a query name although their
+    /// bodies call a refused function, each with why that is safe.
+    const ALLOWED_REFUSED_BODIES: &[(&str, &str)] = &[];
+
+    /// The calls `sql` makes: every identifier (lower-cased, any qualifier
+    /// apart) followed by `(`.
+    fn calls_in(sql: &str) -> Vec<String> {
+        let lower = sql.to_ascii_lowercase();
+        let b = lower.as_bytes();
+        let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < b.len() {
+            if word(b[i]) && (i == 0 || !word(b[i - 1])) {
+                let start = i;
+                while i < b.len() && word(b[i]) {
+                    i += 1;
+                }
+                let mut j = i;
+                while j < b.len() && b[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if b.get(j) == Some(&b'(') {
+                    out.push(lower[start..i].to_string());
+                }
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// The identifiers `sql` names, lower-cased.
+    fn words_in(sql: &str) -> HashSet<String> {
+        sql.to_ascii_lowercase()
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// The walk checks the parse tree, not the bodies of the views a query
+    /// names, so a built-in view over a refused function would get past
+    /// it. Every internal view of the bundled DuckDB (`main`,
+    /// `information_schema` and `pg_catalog` alike) whose body calls a
+    /// refused name, or names a view that does, must be refused by name
+    /// (`REFUSED_RELATIONS`) or allowed with a reason. On 1.5.6
+    /// `duckdb_logs` was already such a view, refused nowhere.
+    #[test]
+    fn every_builtin_view_over_a_refused_function_is_refused() {
+        let conn = Connection::open_in_memory().unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT schema_name, view_name, sql FROM duckdb_views() \
+                 WHERE internal ORDER BY 1, 2",
+            )
+            .unwrap();
+        let views: Vec<(String, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        let schemas: HashSet<&str> = views.iter().map(|v| v.0.as_str()).collect();
+        for schema in ["main", "information_schema", "pg_catalog"] {
+            assert!(schemas.contains(schema), "no internal views in {schema}");
+        }
+        // A view over a view that reaches outside reaches outside too.
+        let mut reaching: HashSet<String> = HashSet::new();
+        loop {
+            let before = reaching.len();
+            for (_, name, sql) in &views {
+                let calls = calls_in(sql);
+                if calls.iter().any(|c| is_refused_call(c))
+                    || words_in(sql).iter().any(|w| reaching.contains(w))
+                {
+                    reaching.insert(name.to_ascii_lowercase());
+                }
+            }
+            if reaching.len() == before {
+                break;
+            }
+        }
+        let mut unhandled: Vec<&String> = reaching
+            .iter()
+            .filter(|v| {
+                !is_refused_relation(v) && !ALLOWED_REFUSED_BODIES.iter().any(|(a, _)| a == v)
+            })
+            .collect();
+        unhandled.sort();
+        assert!(
+            unhandled.is_empty(),
+            "built-in views over refused functions, neither refused nor allowed: {unhandled:?}"
+        );
+        for (name, why) in ALLOWED_REFUSED_BODIES {
+            assert!(reaching.contains(*name), "{name} needs no allowance");
+            assert!(!why.is_empty() && !why.contains('\n'), "{name}");
         }
     }
 

@@ -38,8 +38,11 @@
 //!      `enable_logging`, `disable_logging`, `truncate_duckdb_logs`,
 //!      `write_log`, `enable_profiling`, `disable_profiling`, `checkpoint`,
 //!      `force_checkpoint`, `nextval`, `currval`, `duckdb_settings`,
-//!      `duckdb_secrets`, `duckdb_extensions`. They read files, the
-//!      environment, a setting, the instance's secrets or its extensions,
+//!      `duckdb_secrets`, `duckdb_extensions`, `duckdb_logs` (with
+//!      `duckdb_logs_parsed` and `duckdb_log_contexts`), and DuckDB 2.0's
+//!      grammar-extension and external-resource functions (the full list is
+//!      `walk::REFUSED_FUNCTIONS`). They read files, the environment, a
+//!      setting, the instance's secrets, extensions or log,
 //!      hide a statement in a value, advance or read a sequence (the case's
 //!      id allocation, not its data), or change the instance's state. A
 //!      scalar of one of these names is refused like the table function.
@@ -47,7 +50,10 @@
 //!      qualifier apart, so `"NEXTVAL"(…)` and `main.nextval(…)` are
 //!      refused as `nextval(…)` is.
 //!    - It names the relation `pg_settings` (`pg_catalog`'s view of every
-//!      setting), under any qualifier or none, in any case.
+//!      setting) or `duckdb_logs` (the view of the instance's log), under
+//!      any qualifier or none, in any case: the walk does not read a view's
+//!      body, so DuckDB's built-in views over a refused function are refused
+//!      by name.
 //!    - It names a table that is not the case's own. DuckDB answers a name
 //!      it cannot find with a replacement scan of the file that the whole
 //!      qualified name spells (`one.duckdb`, `main.csv`,

@@ -717,9 +717,9 @@ What that path does not have, the analyst approved (2026-11-28):
   instance, because loading reads the run's files; the parse-tree walk is
   all that stands between an app query and the file system, and the hostile
   suite (`oxl-engine/tests/sql_app.rs`) pins the routes known.
-- DuckDB's settings, secrets and extensions are refused by name
+- DuckDB's settings, secrets, extensions and log are refused by name
   (`current_setting`, `duckdb_settings`, `pg_settings`, `duckdb_secrets`,
-  `duckdb_extensions`); its other system views (`duckdb_databases`, which
+  `duckdb_extensions`, `duckdb_logs`); its other system views (`duckdb_databases`, which
   shows the case file's path) stay readable.
 - A view stored in the case runs as stored: the case files are the
   analyst's own.

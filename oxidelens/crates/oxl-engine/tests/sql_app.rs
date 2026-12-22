@@ -206,6 +206,9 @@ fn settings_functions_are_refused() {
         ("SELECT * FROM pg_catalog.pg_settings", "pg_settings"),
         ("SELECT * FROM duckdb_secrets()", "duckdb_secrets"),
         ("SELECT * FROM duckdb_extensions()", "duckdb_extensions"),
+        // A built-in view over a refused function: its body is not walked,
+        // so the view itself is refused by name.
+        ("SELECT * FROM duckdb_logs", "duckdb_logs"),
     ];
     let (_d, case) = loaded();
     for (sql, name) in cases {
