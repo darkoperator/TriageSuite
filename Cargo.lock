@@ -3450,6 +3450,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "triage-sigma"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_yaml",
+]
+
+[[package]]
 name = "triage-sqlite"
 version = "0.3.0"
 dependencies = [
