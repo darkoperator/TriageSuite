@@ -33,7 +33,7 @@ const REFUSED_PREFIXES: [&str; 3] = ["read_", "parquet_", "arrow_scan"];
 /// change the instance's state. A table function is already refused by the
 /// allowlist; these are refused by name as well so that a scalar of the
 /// same name, now or after an upgrade, is refused too.
-const REFUSED_FUNCTIONS: [&str; 20] = [
+const REFUSED_FUNCTIONS: [&str; 33] = [
     "nextval",
     "currval",
     "getenv",
@@ -54,13 +54,33 @@ const REFUSED_FUNCTIONS: [&str; 20] = [
     "duckdb_settings",
     "duckdb_secrets",
     "duckdb_extensions",
+    // DuckDB 2.0: change the instance's parser and its external resources,
+    // or list where extensions come from.
+    "duckdb_extension_repositories",
+    "add_grammar_extension",
+    "remove_grammar_extension",
+    "register_external_resource",
+    "register_external_resource_type",
+    "create_external_resource",
+    "deregister_external_resource",
+    "destroy_external_resource",
+    // DuckDB 2.0: the instance's log, which can hold other connections'
+    // queries and the paths they read, and its external resources.
+    "duckdb_logs",
+    "duckdb_logs_parsed",
+    "duckdb_log_contexts",
+    "duckdb_external_resources",
+    "duckdb_external_resource_types",
 ];
 
 /// Relations no query may name, under any qualifier or none: DuckDB's own
-/// views over what `REFUSED_FUNCTIONS` refuses. `pg_settings` is
-/// `pg_catalog`'s view of `duckdb_settings()`: every setting of the
-/// instance, paths under the OS user's profile among them.
-const REFUSED_RELATIONS: [&str; 1] = ["pg_settings"];
+/// views over what `REFUSED_FUNCTIONS` refuses, since the walk does not
+/// read a view's body. `pg_settings` is `pg_catalog`'s view of
+/// `duckdb_settings()`: every setting of the instance, paths under the OS
+/// user's profile among them. `duckdb_logs` is the view of `duckdb_logs()`:
+/// the instance's log. `every_builtin_view_over_a_refused_function_is_refused`
+/// finds every such view of the pinned DuckDB.
+const REFUSED_RELATIONS: [&str; 2] = ["pg_settings", "duckdb_logs"];
 
 /// DuckDB's `query_location` of a node it has no position for.
 const NO_LOCATION: u64 = u64::MAX;
@@ -405,23 +425,35 @@ mod tests {
     /// allowlist if the new one computes from its arguments alone, are
     /// brought up to date.
     const KNOWN_TABLE_FUNCTIONS: &[&str] = &[
+        "add_grammar_extension",
         "arrow_scan",
         "arrow_scan_dumb",
         "checkpoint",
+        "create_external_resource",
+        "deregister_external_resource",
+        "destroy_external_resource",
         "disable_logging",
         "disable_profiling",
         "duckdb_approx_database_count",
+        "duckdb_available_metrics",
         "duckdb_columns",
         "duckdb_connection_count",
         "duckdb_constraints",
         "duckdb_coordinate_systems",
         "duckdb_databases",
         "duckdb_dependencies",
+        "duckdb_dialects",
+        "duckdb_eviction_queues",
+        "duckdb_extension_repositories",
         "duckdb_extensions",
         "duckdb_external_file_cache",
+        "duckdb_external_resource_types",
+        "duckdb_external_resources",
         "duckdb_functions",
+        "duckdb_grammar_extensions",
         "duckdb_indexes",
         "duckdb_keywords",
+        "duckdb_live_query_metrics",
         "duckdb_log_contexts",
         "duckdb_logs",
         "duckdb_logs_parsed",
@@ -430,6 +462,7 @@ mod tests {
         "duckdb_prepared_statements",
         "duckdb_profiling_settings",
         "duckdb_schemas",
+        "duckdb_secret_type_parameters",
         "duckdb_secret_types",
         "duckdb_secrets",
         "duckdb_sequences",
@@ -437,6 +470,7 @@ mod tests {
         "duckdb_table_sample",
         "duckdb_tables",
         "duckdb_temporary_files",
+        "duckdb_triggers",
         "duckdb_types",
         "duckdb_variables",
         "duckdb_views",
@@ -447,6 +481,7 @@ mod tests {
         "glob",
         "histogram",
         "histogram_values",
+        "icu_calendar_names",
         "json_each",
         "json_execute_serialized_sql",
         "json_tree",
@@ -455,8 +490,10 @@ mod tests {
         "parquet_full_metadata",
         "parquet_kv_metadata",
         "parquet_metadata",
+        "parquet_page_index",
         "parquet_scan",
         "parquet_schema",
+        "pg_timezone_names",
         "pragma_collations",
         "pragma_database_size",
         "pragma_metadata_info",
@@ -481,7 +518,13 @@ mod tests {
         "read_ndjson_auto",
         "read_ndjson_objects",
         "read_parquet",
+        "read_single_csv_file",
+        "read_single_json_file",
+        "read_single_parquet_file",
         "read_text",
+        "register_external_resource",
+        "register_external_resource_type",
+        "remove_grammar_extension",
         "repeat",
         "repeat_row",
         "seq_scan",
@@ -586,6 +629,105 @@ mod tests {
                 )
                 .unwrap();
             assert!(n > 0, "{name}");
+        }
+    }
+
+    /// DuckDB's built-in views the walk lets a query name although their
+    /// bodies call a refused function, each with why that is safe.
+    const ALLOWED_REFUSED_BODIES: &[(&str, &str)] = &[];
+
+    /// The calls `sql` makes: every identifier (lower-cased, any qualifier
+    /// apart) followed by `(`.
+    fn calls_in(sql: &str) -> Vec<String> {
+        let lower = sql.to_ascii_lowercase();
+        let b = lower.as_bytes();
+        let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < b.len() {
+            if word(b[i]) && (i == 0 || !word(b[i - 1])) {
+                let start = i;
+                while i < b.len() && word(b[i]) {
+                    i += 1;
+                }
+                let mut j = i;
+                while j < b.len() && b[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if b.get(j) == Some(&b'(') {
+                    out.push(lower[start..i].to_string());
+                }
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// The identifiers `sql` names, lower-cased.
+    fn words_in(sql: &str) -> HashSet<String> {
+        sql.to_ascii_lowercase()
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// The walk checks the parse tree, not the bodies of the views a query
+    /// names, so a built-in view over a refused function would get past
+    /// it. Every internal view of the bundled DuckDB (`main`,
+    /// `information_schema` and `pg_catalog` alike) whose body calls a
+    /// refused name, or names a view that does, must be refused by name
+    /// (`REFUSED_RELATIONS`) or allowed with a reason. On 1.5.6
+    /// `duckdb_logs` was already such a view, refused nowhere.
+    #[test]
+    fn every_builtin_view_over_a_refused_function_is_refused() {
+        let conn = Connection::open_in_memory().unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT schema_name, view_name, sql FROM duckdb_views() \
+                 WHERE internal ORDER BY 1, 2",
+            )
+            .unwrap();
+        let views: Vec<(String, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        let schemas: HashSet<&str> = views.iter().map(|v| v.0.as_str()).collect();
+        for schema in ["main", "information_schema", "pg_catalog"] {
+            assert!(schemas.contains(schema), "no internal views in {schema}");
+        }
+        // A view over a view that reaches outside reaches outside too.
+        let mut reaching: HashSet<String> = HashSet::new();
+        loop {
+            let before = reaching.len();
+            for (_, name, sql) in &views {
+                let calls = calls_in(sql);
+                if calls.iter().any(|c| is_refused_call(c))
+                    || words_in(sql).iter().any(|w| reaching.contains(w))
+                {
+                    reaching.insert(name.to_ascii_lowercase());
+                }
+            }
+            if reaching.len() == before {
+                break;
+            }
+        }
+        let mut unhandled: Vec<&String> = reaching
+            .iter()
+            .filter(|v| {
+                !is_refused_relation(v) && !ALLOWED_REFUSED_BODIES.iter().any(|(a, _)| a == v)
+            })
+            .collect();
+        unhandled.sort();
+        assert!(
+            unhandled.is_empty(),
+            "built-in views over refused functions, neither refused nor allowed: {unhandled:?}"
+        );
+        for (name, why) in ALLOWED_REFUSED_BODIES {
+            assert!(reaching.contains(*name), "{name} needs no allowance");
+            assert!(!why.is_empty() && !why.contains('\n'), "{name}");
         }
     }
 

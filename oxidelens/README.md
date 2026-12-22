@@ -20,7 +20,10 @@ is a separate file and the run's output is only read.
 
 OxideLens is a Cargo workspace of its own, excluded from the suite's root
 workspace, because the engine bundles DuckDB. The first build compiles DuckDB
-from source and takes several minutes.
+from source and takes several minutes. The engine pins DuckDB 2.0.1, with ICU
+built in. A case made by this build uses DuckDB 2.0 storage, which a DuckDB 1.5
+build (an earlier OxideLens) cannot open. A case made by an earlier build opens
+and can be changed here, and stays in its old storage format.
 
 ```
 cd oxidelens
@@ -618,9 +621,9 @@ it.
 What stays reachable beyond the case's own tables and views is DuckDB's own
 system views: views such as `duckdb_databases` (by bare name),
 `information_schema` and `pg_catalog`. They describe the instance, which
-includes the case file's full path. Its settings, secrets and extensions are
-refused by name (`current_setting`, `duckdb_settings`, `pg_settings`,
-`duckdb_secrets`, `duckdb_extensions`). Like every query result, what the
+includes the case file's full path. Its settings, secrets, extensions and
+log are refused by name (`current_setting`, `duckdb_settings`, `pg_settings`,
+`duckdb_secrets`, `duckdb_extensions`, `duckdb_logs`). Like every query result, what the
 system views return comes back only inside the untrusted wrapper.
 
 ## The agent bridge

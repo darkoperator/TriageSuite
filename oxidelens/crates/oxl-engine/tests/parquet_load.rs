@@ -612,8 +612,9 @@ fn redeclare_replaces_companion() {
         declare_type(&mut case, rel, "EventID", sql_type, None, &analyst()).unwrap();
     }
     let sql = view_sql(&case, 1, rel);
+    // As DuckDB 2.0 stores the view's text: the type bare (1.x quoted it).
     assert!(
-        sql.contains(r#"TRY_CAST(EventID AS "UBIGINT") AS EventID__typed"#),
+        sql.contains("TRY_CAST(EventID AS UBIGINT) AS EventID__typed"),
         "{sql}"
     );
     assert!(!sql.contains("TRY_CAST(EventID AS BIGINT)"), "{sql}");

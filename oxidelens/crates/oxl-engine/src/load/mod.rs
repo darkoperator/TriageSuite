@@ -40,7 +40,11 @@ use triage_core::output::duckdb::sql::quote_ident;
 /// buffers, so on all 32 the load peaked at 7.2 GB; on 8 it peaked at 4.7 GB
 /// and took 41 s instead of 62 s (12 and 16 threads were slower than 8, and
 /// 4 no lighter). A memory limit was not the answer: under one, DuckDB 1.5
-/// failed some of the same loads out of memory and crashed others.
+/// failed some of the same loads out of memory and crashed others. On
+/// DuckDB 2.0.1 a Parquet-case load of the largest run at 8 threads crashed
+/// under a 2 GiB limit with the default Windows heap and finished under it
+/// with the Segment Heap (378 s, 2.3 GB); at 4 GiB it finished either way
+/// (`CASE_MEMORY_LIMIT`).
 pub(crate) const LOAD_THREADS: i64 = 8;
 
 /// The database's threads, bounded at `LOAD_THREADS` for the length of a

@@ -7,22 +7,24 @@ use super::{
     check_request, run_select, watched, Budget, Cells, Described, DescribedColumn, SqlResult,
 };
 use super::{SQL_MEMORY_LIMIT, SQL_TIME_LIMIT};
-use crate::case::{check_format, data_dir_of, is_lock_conflict, FORMAT_7};
+use crate::case::{check_format, data_dir_of, is_lock_conflict, DUCKDB_TIME_ZONE, FORMAT_7};
 use crate::error::{EngineError, Result};
 use crate::load::parquet;
 use duckdb::{params, Connection};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
 
 /// What the locked instance must report for each setting, as
 /// `duckdb_settings()` spells it, checked after the lockdown.
-const LOCKED_SETTINGS: [(&str, &str); 5] = [
+const LOCKED_SETTINGS: [(&str, &str); 6] = [
     ("temp_directory", ""),
     ("max_temp_directory_size", "0 bytes"),
     ("memory_limit", "2.0 GiB"),
     ("enable_external_access", "false"),
     ("lock_configuration", "true"),
+    ("TimeZone", DUCKDB_TIME_ZONE),
 ];
 
 /// Run one SELECT over the case at `case_path`: up to `limit` rows from
@@ -170,8 +172,9 @@ fn locked(case_path: &Path) -> Result<Connection> {
         "SET autoinstall_known_extensions = false; SET autoload_known_extensions = false; \
          SET allow_community_extensions = false; \
          SET temp_directory = ''; SET max_temp_directory_size = '0B'; \
-         SET memory_limit = {};",
-        quote_literal(SQL_MEMORY_LIMIT)
+         SET memory_limit = {}; SET TimeZone = {};",
+        quote_literal(SQL_MEMORY_LIMIT),
+        quote_literal(DUCKDB_TIME_ZONE)
     ))?;
     conn.execute_batch(&format!(
         "ATTACH {} AS {CASE_ALIAS} (READ_ONLY)",
@@ -274,15 +277,24 @@ fn probe_lockdown(conn: &Connection, existing: &str, data: &CaseData) -> Result<
             )));
         }
     }
-    let mut setting = conn.prepare("SELECT value FROM duckdb_settings() WHERE name = ?")?;
+    // One read of `duckdb_settings()` for them all: DuckDB 2.0 builds the
+    // whole list for each read (6 ms in a debug build), and query_sql calls
+    // running side by side wait on one another for it (measured: the six
+    // reads it took one at a time came to 0.4 to 0.8 s with twelve calls
+    // at once).
+    let names: Vec<String> = LOCKED_SETTINGS
+        .iter()
+        .map(|(name, _)| quote_literal(name))
+        .collect();
+    let values: HashMap<String, Option<String>> = conn
+        .prepare(&format!(
+            "SELECT name, value FROM duckdb_settings() WHERE name IN ({})",
+            names.join(", ")
+        ))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
     for (name, expected) in LOCKED_SETTINGS {
-        let value: Option<String> =
-            setting
-                .query_row(params![name], |r| r.get(0))
-                .or_else(|e| match e {
-                    duckdb::Error::QueryReturnedNoRows => Ok(None),
-                    other => Err(other),
-                })?;
+        let value = values.get(name).cloned().flatten();
         if value.as_deref() != Some(expected) {
             return Err(EngineError::Internal(format!(
                 "the query connection is not locked down ({name} is {value:?}, not {expected:?})"
@@ -567,8 +579,9 @@ mod tests {
         unseal(&data);
     }
 
-    const NO_SPILL: &str =
-        "SET temp_directory = ''; SET max_temp_directory_size = '0B'; SET memory_limit = '2GiB';";
+    /// What `locked` sets before its lockdown, the zone among it.
+    const NO_SPILL: &str = "SET temp_directory = ''; SET max_temp_directory_size = '0B'; \
+                            SET memory_limit = '2GiB'; SET TimeZone = 'UTC';";
     const LOCK: &str = "SET enable_external_access = false; SET lock_configuration = true;";
 
     #[test]
@@ -595,7 +608,8 @@ mod tests {
         ] {
             let conn = Connection::open_in_memory().unwrap();
             conn.execute_batch(keep_default).unwrap();
-            conn.execute_batch("SET memory_limit = '2GiB';").unwrap();
+            conn.execute_batch("SET memory_limit = '2GiB'; SET TimeZone = 'UTC';")
+                .unwrap();
             conn.execute_batch(LOCK).unwrap();
             let e = probe_lockdown(&conn, exe.to_str().unwrap(), &no_data()).unwrap_err();
             assert!(e.to_string().contains(setting), "{e}");

@@ -47,8 +47,9 @@ triage-testkit = { path = "../crates/triage-testkit" }
 # change between DuckDB releases is a case file the analyst can no longer open.
 # `parquet` compiles the Parquet reader and writer in: a case keeps a run's
 # rows as Parquet files in its data folder, and extensions are never loaded
-# on demand (case/mod.rs INSTANCE_SETTINGS).
-duckdb = { version = "=1.10505.0", features = ["bundled", "json", "parquet"] }
+# on demand (case/mod.rs INSTANCE_SETTINGS). `bundled-icu` compiles ICU in:
+# DuckDB 2.0 moved time zones out of its core into the `icu` extension.
+duckdb = { version = "=1.20001.0", features = ["bundled", "json", "parquet", "bundled-icu"] }
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 # preserve_order keeps JSON property order = struct declaration order, the

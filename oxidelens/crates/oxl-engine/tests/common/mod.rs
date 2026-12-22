@@ -5,7 +5,7 @@
 
 use oxl_engine::{load_run, Actor, Case};
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 pub fn analyst() -> Actor {
@@ -144,4 +144,77 @@ impl Holder {
         let status = self.0.wait().unwrap();
         assert!(status.success(), "hold_case exited with {status}");
     }
+}
+
+/// The storage version number of the DuckDB 1.5 case fixture, as
+/// `storage_header` reads it from the file: what DuckDB 1.5.5 wrote.
+pub const DUCKDB15_STORAGE: u64 = 64;
+
+/// The DuckDB 1.5 case fixture, `ws01.case.duckdb`, beside its data folder.
+pub fn duckdb15_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/duckdb15/ws01.case.duckdb")
+}
+
+/// The DuckDB 1.5 format-6 case fixture, `ws01-f6.case.duckdb`: a case of
+/// the format before Parquet storage, which a read-write open upgrades.
+pub fn duckdb15_format6_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/duckdb15/ws01-f6.case.duckdb")
+}
+
+/// The storage version number of the database file at `path`, read from its
+/// bytes without opening it in DuckDB.
+///
+/// DuckDB's main header (`MainHeader::Write`,
+/// `storage/single_file_block_manager.cpp`; layout in
+/// `storage/storage_info.hpp`) is the file's first block: an 8-byte block
+/// checksum (`Storage::DEFAULT_BLOCK_HEADER_SIZE`), the magic `DUCK`
+/// (`MAGIC_BYTE_OFFSET` 8), then `version_number` as a little-endian u64 at
+/// offset 12. A file in a format before DuckDB 2.0 holds its storage version
+/// there (64 for the 1.5 fixture).
+///
+/// From 2.0 (libduckdb-sys 1.20001.0) a file in the 2.0 format holds 999
+/// there instead (`StorageVersion::DEPRECATED`: "from v2.0.0 we write 999,
+/// to indicate that the version number is deprecated"), and the version
+/// moves to the database headers (`DatabaseHeader::Write`): two blocks at
+/// `Storage::FILE_HEADER_SIZE` (4096) and twice that, each an 8-byte
+/// checksum, then `iteration`, `meta_block`, `free_list`, `block_count`,
+/// `block_alloc_size`, `vector_size` and the storage version, little-endian
+/// u64s. The one with the higher iteration is the live one
+/// (`SingleFileBlockManager::LoadExistingDatabase`); its storage version is
+/// returned.
+pub fn storage_header(path: &Path) -> u64 {
+    const DEPRECATED: u64 = 999;
+    const FILE_HEADER_SIZE: usize = 4096;
+    const CHECKSUM: usize = 8;
+    let bytes = std::fs::read(path).unwrap();
+    let u64_at = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    assert_eq!(
+        &bytes[8..12],
+        b"DUCK",
+        "{} is not a DuckDB file",
+        path.display()
+    );
+    let main = u64_at(12);
+    if main != DEPRECATED {
+        return main;
+    }
+    let (first, second) = (FILE_HEADER_SIZE + CHECKSUM, 2 * FILE_HEADER_SIZE + CHECKSUM);
+    let live = if u64_at(first) > u64_at(second) {
+        first
+    } else {
+        second
+    };
+    // The seventh field: six u64s before it.
+    u64_at(live + 6 * 8)
+}
+
+/// A copy of the DuckDB 1.5 fixture in `dir`, with its data folder, opened
+/// read-write once as `oxl_fixtures::copy_case` does: the case records the
+/// absolute path of its data folder, so a copy elsewhere is a moved case,
+/// which a read-only open refuses until a read-write open re-points its
+/// views. Returns the copy's case file.
+pub fn duckdb15_copy(dir: &Path) -> PathBuf {
+    let to = dir.join("ws01.case.duckdb");
+    oxl_fixtures::copy_case(&duckdb15_fixture(), &to);
+    to
 }

@@ -690,6 +690,17 @@ zone-unknown. *Export CSV* writes DuckDB's own text of each value, not the
 grid's: a `TIMESTAMP` as `2026-01-05 02:15:44.5` (as typed, no zone), a
 `TIMESTAMP WITH TIME ZONE` as UTC with its offset, `2026-01-05 02:15:44.5+00`.
 
+**DuckDB 2.0.** The SQL tab runs DuckDB 2.0.1. Three changes meet an analyst
+who wrote SQL for 1.x. The lambda arrow is gone: write `lambda x: x + 1`, not
+`x -> x + 1`. `~` now matches anywhere in the string (it was a full match in
+1.x); use `regexp_full_match(col, pattern)` for the old full match. Integer
+division by zero is an error (`1 // 0`, `1 % 0`), where 1.x gave NULL. Each
+failure comes back as an Invalid query carrying DuckDB's own message. The
+engine sets DuckDB's `TimeZone` to UTC on every connection, so a
+`TIMESTAMPTZ` cast to text reads as UTC on any machine; the app applies the
+display zone itself. A case made by an earlier build opens unchanged and stays
+in its old storage format; a new case uses 2.0 storage.
+
 **Q1, SQL in the app, and its limits.** The CLI's `query` runs on a separate,
 locked DuckDB instance that attaches the case read-only. The app holds the
 case open read-write, so its SQL runs on the case's own instance instead
@@ -706,9 +717,9 @@ What that path does not have, the analyst approved (2026-11-28):
   instance, because loading reads the run's files; the parse-tree walk is
   all that stands between an app query and the file system, and the hostile
   suite (`oxl-engine/tests/sql_app.rs`) pins the routes known.
-- DuckDB's settings, secrets and extensions are refused by name
+- DuckDB's settings, secrets, extensions and log are refused by name
   (`current_setting`, `duckdb_settings`, `pg_settings`, `duckdb_secrets`,
-  `duckdb_extensions`); its other system views (`duckdb_databases`, which
+  `duckdb_extensions`, `duckdb_logs`); its other system views (`duckdb_databases`, which
   shows the case file's path) stay readable.
 - A view stored in the case runs as stored: the case files are the
   analyst's own.

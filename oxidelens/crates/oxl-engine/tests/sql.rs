@@ -748,3 +748,28 @@ fn sql_tab_refuses_unsealed_files_and_says_how_to_reseal() {
     let r = query_sql(&path, "SELECT count(*) FROM evtxtriage_events", 10, 0).unwrap();
     assert_eq!(r.rows, vec![vec![s("11")]]);
 }
+
+/// DuckDB 2.0 dropped the single-arrow lambda and made integer division by
+/// zero an error. Analyst SQL written for 1.x is the analyst's to fix:
+/// `invalid`, carrying DuckDB's reason, never an engine fault.
+#[test]
+fn old_syntax_is_invalid_not_engine() {
+    let (_d, path) = closed();
+    // Each statement must be refused by DuckDB itself (its error kind after
+    // the engine's prefix), not by the engine's own walk or request check.
+    for (sql, kind) in [
+        (
+            "SELECT list_transform([1,2], x -> x + 1)",
+            "Binder Error: Deprecated lambda arrow",
+        ),
+        ("SELECT 1 // 0", "Invalid Input Error: Division by zero"),
+    ] {
+        match query_sql(&path, sql, 10, 0) {
+            Err(oxl_engine::EngineError::Invalid(m)) => assert!(
+                m.starts_with(&format!("the query failed: {kind}")),
+                "{sql}: {m}"
+            ),
+            other => panic!("{sql}: {other:?}"),
+        }
+    }
+}

@@ -206,6 +206,9 @@ fn settings_functions_are_refused() {
         ("SELECT * FROM pg_catalog.pg_settings", "pg_settings"),
         ("SELECT * FROM duckdb_secrets()", "duckdb_secrets"),
         ("SELECT * FROM duckdb_extensions()", "duckdb_extensions"),
+        // A built-in view over a refused function: its body is not walked,
+        // so the view itself is refused by name.
+        ("SELECT * FROM duckdb_logs", "duckdb_logs"),
     ];
     let (_d, case) = loaded();
     for (sql, name) in cases {
@@ -453,8 +456,10 @@ fn check_reports_the_position() {
     assert!(!c.ok);
     assert_eq!(c.position, Some(0));
     assert!(c.message.unwrap().contains("SELEC"));
+    // DuckDB 2.0's parser points at the `from` that lacks its table, where
+    // 1.x pointed past the end of the text.
     let c = sql_check("select 1 from").unwrap();
-    assert_eq!((c.ok, c.position), (false, Some(13)));
+    assert_eq!((c.ok, c.position), (false, Some(9)));
     // A refusal of the walk points at what it refused, in characters.
     let c = sql_check("select * from read_text('x')").unwrap();
     assert_eq!((c.ok, c.position), (false, Some(14)));

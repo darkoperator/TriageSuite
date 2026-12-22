@@ -426,3 +426,25 @@ beta,SRV01
     assert_eq!(err.code(), "invalid");
     assert!(err.to_string().contains("no timestamp column"), "{err}");
 }
+
+/// Rows that all share one instant span no time at all: the histogram
+/// answers one bucket holding every row, not a division by a zero span.
+#[test]
+fn histogram_of_a_single_instant() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = new_case(d.path());
+    let file = d.path().join("one.csv");
+    std::fs::write(
+        &file,
+        "t,what\n2024-01-15T12:00:00Z,a\n2024-01-15T12:00:00Z,b\n2024-01-15T12:00:00Z,c\n",
+    )
+    .unwrap();
+    let report = load_file(&mut case, &file, FileOptions::default(), None, &analyst()).unwrap();
+    let rel = report.relations[0].name.clone();
+    for buckets in [1, 60] {
+        let h = histogram(&case, &q(&rel), None, buckets, "UTC").unwrap();
+        assert_eq!(h.buckets.len(), 1, "{buckets}: {h:?}");
+        assert_eq!(h.buckets[0].count, 3);
+        assert_eq!(h.untimed, 0);
+    }
+}

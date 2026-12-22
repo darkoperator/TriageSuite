@@ -38,8 +38,11 @@
 //!      `enable_logging`, `disable_logging`, `truncate_duckdb_logs`,
 //!      `write_log`, `enable_profiling`, `disable_profiling`, `checkpoint`,
 //!      `force_checkpoint`, `nextval`, `currval`, `duckdb_settings`,
-//!      `duckdb_secrets`, `duckdb_extensions`. They read files, the
-//!      environment, a setting, the instance's secrets or its extensions,
+//!      `duckdb_secrets`, `duckdb_extensions`, `duckdb_logs` (with
+//!      `duckdb_logs_parsed` and `duckdb_log_contexts`), and DuckDB 2.0's
+//!      grammar-extension and external-resource functions (the full list is
+//!      `walk::REFUSED_FUNCTIONS`). They read files, the environment, a
+//!      setting, the instance's secrets, extensions or log,
 //!      hide a statement in a value, advance or read a sequence (the case's
 //!      id allocation, not its data), or change the instance's state. A
 //!      scalar of one of these names is refused like the table function.
@@ -47,7 +50,10 @@
 //!      qualifier apart, so `"NEXTVAL"(…)` and `main.nextval(…)` are
 //!      refused as `nextval(…)` is.
 //!    - It names the relation `pg_settings` (`pg_catalog`'s view of every
-//!      setting), under any qualifier or none, in any case.
+//!      setting) or `duckdb_logs` (the view of the instance's log), under
+//!      any qualifier or none, in any case: the walk does not read a view's
+//!      body, so DuckDB's built-in views over a refused function are refused
+//!      by name.
 //!    - It names a table that is not the case's own. DuckDB answers a name
 //!      it cannot find with a replacement scan of the file that the whole
 //!      qualified name spells (`one.duckdb`, `main.csv`,
@@ -677,7 +683,8 @@ fn query_failure(e: duckdb::Error) -> EngineError {
 /// `message` without the `LINE n:` pointer DuckDB ends it with, which points
 /// into the SQL it ran (the caller's SELECT wrapped in the engine's own),
 /// not into anything the caller wrote. Only a trailing block of that shape
-/// is cut: a blank line, `LINE <digits>:`, then a caret line at the end.
+/// is cut: a blank line, `LINE <digits>:`, then a caret line at the end,
+/// one `^` (DuckDB 1.x) or a run of them under the whole token (DuckDB 2.0).
 fn without_pointer(message: &str) -> &str {
     let Some(at) = message.rfind("\n\nLINE ") else {
         return message;
@@ -686,9 +693,10 @@ fn without_pointer(message: &str) -> &str {
     let numbered = pointer
         .split_once(':')
         .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    let caret = pointer
-        .rsplit_once('\n')
-        .is_some_and(|(_, last)| last.trim() == "^");
+    let caret = pointer.rsplit_once('\n').is_some_and(|(_, last)| {
+        let last = last.trim();
+        !last.is_empty() && last.bytes().all(|b| b == b'^')
+    });
     if numbered && caret {
         message[..at].trim_end()
     } else {
@@ -897,6 +905,15 @@ mod tests {
             (
                 "Binder Error: no x\n\nLINE 1: SELECT x\n               ^",
                 "Binder Error: no x",
+            ),
+            // DuckDB 2.0 underlines the whole token.
+            (
+                "Catalog Error: no t\n\nLINE 1: SELECT * FROM t\n                      ^",
+                "Catalog Error: no t",
+            ),
+            (
+                "Catalog Error: no tab\n\nLINE 1: SELECT * FROM tab\n                      ^^^",
+                "Catalog Error: no tab",
             ),
             ("Binder Error: no x", "Binder Error: no x"),
             (

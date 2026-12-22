@@ -749,16 +749,44 @@ impl Case {
         Ok(())
     }
 
-    /// Stop the query log and return what it holds, the stop itself left out.
+    /// Stop the query log and return the statements it holds, each once,
+    /// the stop itself left out.
+    ///
+    /// DuckDB 2.0 runs a prepare as a query of its own
+    /// (`ClientContext::PrepareInternal` runs a `PREPARE`), so a prepared
+    /// statement is logged twice, the prepare and then its execution, with
+    /// the same text and nothing else to tell them apart. An entry the same
+    /// as the one before it on its connection, when that one has not
+    /// already been paired, is taken to be that one's execution and counted
+    /// with it. A prepared statement run again straight after its first run
+    /// is then counted once per two runs; the engine prepares afresh for
+    /// each run (`Connection::execute`, `query_row`), so that is rare, and a
+    /// statement run once per row still shows as growing with the rows.
     fn stop_query_log(&self) -> Result<Vec<String>> {
         const STOP: &str = "CALL disable_logging()";
         self.conn().execute_batch(STOP)?;
-        Ok(self
+        let logged: Vec<(Option<i64>, Option<String>)> = self
             .conn()
-            .prepare("SELECT message FROM duckdb_logs WHERE type = 'QueryLog'")?
-            .query_map([], |r| r.get::<_, String>(0))?
-            .filter(|sql| sql.as_deref().map_or(true, |sql| sql.trim() != STOP))
-            .collect::<std::result::Result<_, _>>()?)
+            .prepare("SELECT connection_id, message FROM duckdb_logs WHERE type = 'QueryLog'")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        // Per connection: the last statement kept, and whether it is paired.
+        let mut last: std::collections::HashMap<Option<i64>, (Option<String>, bool)> =
+            std::collections::HashMap::new();
+        let mut statements = Vec::new();
+        for (connection, sql) in logged {
+            if sql.as_deref().is_some_and(|sql| sql.trim() == STOP) {
+                continue;
+            }
+            let previous = last.entry(connection).or_insert((None, true));
+            if !previous.1 && previous.0 == sql {
+                previous.1 = true;
+                continue;
+            }
+            *previous = (sql.clone(), false);
+            statements.push(sql.unwrap_or_default());
+        }
+        Ok(statements)
     }
 }
 
@@ -1100,6 +1128,17 @@ fn finish_step(conn: &Connection, from: u32, to: u32, by: &str) -> Result<()> {
 /// DuckDB would be. 8 GiB holds a load of the largest runs seen and a busy
 /// grid; what needs more spills to disk (`CASE_SPILL_MAX`) or, for a query,
 /// fails `invalid` asking for less.
+///
+/// Re-tested on DuckDB 2.0.1 (2026-12-21) on a Parquet-backed copy of the
+/// largest run, to see whether the cap could become an analyst setting with
+/// a 2 GiB floor. With the default Windows heap the 2 GiB load crashed the
+/// process (access violation, no error) as 1.5 did. With the Segment Heap
+/// manifest the 2 GiB load finished, but a page sorted at row 1,000,000
+/// failed with DuckDB's raw "Out of Memory Error" (code `engine`), not this
+/// crate's out-of-memory message, which only the SQL path gives. 4 GiB
+/// finished every step. The cap stays a constant: a setting needs every
+/// path to fail with the message first. The process's peak working set
+/// passed the cap at both values (2.3 GB at 2 GiB, 4.4 GB at 4 GiB).
 pub const CASE_MEMORY_LIMIT: u64 = 8 << 30;
 
 /// The most a case's instance may write to its temporary directory, in
@@ -1133,8 +1172,21 @@ const RESOURCE_BOUNDS: [(&str, u64); 2] = [
     ("max_temp_directory_size", CASE_SPILL_MAX),
 ];
 
-/// Open the database with `INSTANCE_SETTINGS` and `RESOURCE_BOUNDS`,
-/// turning DuckDB's "someone else holds this file" into `CaseLocked`.
+/// The zone DuckDB renders and reads a `TIMESTAMPTZ` in on every
+/// connection the engine opens, the case's (`connect`) and the locked
+/// query instance's alike.
+///
+/// DuckDB 1.x without ICU had only UTC. DuckDB 2.0 compiles ICU in
+/// (`bundled-icu`), and ICU's `TimeZone` defaults to the machine's own
+/// zone, so the same case would read differently on another machine:
+/// `CAST(TIMESTAMPTZ '2024-01-15 12:00:00+00' AS VARCHAR)` was
+/// `2024-01-15 08:00:00-04` on a machine in La Paz. The engine's times
+/// are UTC text, rendered in the display zone by `triage_core`, never by
+/// DuckDB.
+pub(crate) const DUCKDB_TIME_ZONE: &str = "UTC";
+
+/// Open the database with `INSTANCE_SETTINGS` and `RESOURCE_BOUNDS`, in
+/// `DUCKDB_TIME_ZONE`, turning DuckDB's "someone else holds this file" into `CaseLocked`.
 /// DuckDB shares a file between processes that open it read-only and gives
 /// it whole to one that opens it read-write.
 fn connect(path: &Path, mode: AccessMode) -> Result<Connection> {
@@ -1151,6 +1203,8 @@ fn connect(path: &Path, mode: AccessMode) -> Result<Connection> {
         }
     })?;
     bound_resources(&conn)?;
+    // GLOBAL, so that a clone of the connection (`Case::try_clone`) has it.
+    conn.execute_batch(&format!("SET GLOBAL TimeZone = '{DUCKDB_TIME_ZONE}'"))?;
     if writable {
         set_temp_directory(&conn, path)?;
     }
