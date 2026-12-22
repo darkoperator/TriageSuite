@@ -89,7 +89,7 @@ fn config_check_exit_codes() {
     assert_eq!(finding["key"], "bin", "{report}");
     assert!(finding["message"].is_string(), "{report}");
     let tools = report["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 2, "{report}");
+    assert_eq!(tools.len(), 3, "{report}");
     assert_eq!(tools[0]["tool"], "hayabusa", "{report}");
     assert_eq!(tools[0]["enabled"], true, "{report}");
     assert!(tools[0]["bin"].is_null(), "{report}");
@@ -98,6 +98,8 @@ fn config_check_exit_codes() {
     }
     assert_eq!(tools[1]["tool"], "takajo", "{report}");
     assert_eq!(tools[1]["enabled"], false, "{report}");
+    assert_eq!(tools[2]["tool"], "iis", "{report}");
+    assert_eq!(tools[2]["enabled"], true, "{report}");
 }
 
 #[test]

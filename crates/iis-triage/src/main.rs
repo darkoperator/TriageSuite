@@ -89,12 +89,7 @@ fn report_rule_changes(skipped: &[String], replaced: &[ReplacedRule]) {
         eprintln!("IISTriage: skipped {line}");
     }
     for r in replaced {
-        eprintln!(
-            "IISTriage: {} replaces built-in rule {} ({})",
-            r.by.display(),
-            r.id,
-            r.builtin_title
-        );
+        eprintln!("IISTriage: {r}");
     }
 }
 

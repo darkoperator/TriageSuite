@@ -29,6 +29,7 @@ wxt-triage = { path = "../wxt-triage" }
 iis-triage = { path = "../iis-triage" }
 evtx-triage = { path = "../evtx-triage" }
 triage-evtx = { path = "../triage-evtx" }
+triage-sigma = { path = "../triage-sigma" }
 mft-triage = { path = "../mft-triage" }
 amc-triage = { path = "../amc-triage" }
 acc-triage = { path = "../acc-triage" }

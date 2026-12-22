@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use triage_core::timestamp::TimeRange;
 use triage_core::tool::Tool;
+use triage_sigma::RuleSet;
 
 pub struct ToolEntry {
     pub key: &'static str,
@@ -51,7 +54,7 @@ fn to_time_offset(dt: chrono::DateTime<chrono::Utc>) -> time::OffsetDateTime {
 /// A struct rather than positional booleans: there are two of these now, they
 /// are both `bool`, and a third would make the call sites unreadable and easy
 /// to transpose.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default)]
 pub struct ToolOptions {
     /// `--hunt`: SQLETriage inspects every file by content rather than by
     /// known filename.
@@ -69,6 +72,12 @@ pub struct ToolOptions {
     pub start: Option<chrono::DateTime<chrono::Utc>>,
     /// `--end`: paired with `start` above.
     pub end: Option<chrono::DateTime<chrono::Utc>>,
+    /// The rules IISTriage detects with, loaded once and shared by every host;
+    /// `None` when detection is off.
+    pub iis_detect: Option<Arc<RuleSet>>,
+    /// `--detections-only`: IISTriage writes its detections and their summary
+    /// but not the requests.
+    pub detections_only: bool,
 }
 
 impl ToolOptions {
@@ -86,7 +95,7 @@ impl ToolOptions {
 /// one fresh tool inside a worker thread, because `Tool` has no `Sync` bound
 /// and a `Box<dyn Tool>` cannot be shared across threads). One mapping means
 /// the two callers cannot disagree about what a key or an option means.
-fn build(key: &str, opts: ToolOptions) -> Option<Box<dyn Tool>> {
+fn build(key: &str, opts: &ToolOptions) -> Option<Box<dyn Tool>> {
     Some(match key {
         "pe" => Box::new(pe_triage::PeTool::default()),
         "jle" => Box::new(jle_triage::JleTool::default()),
@@ -116,7 +125,11 @@ fn build(key: &str, opts: ToolOptions) -> Option<Box<dyn Tool>> {
         "amc" => Box::new(amc_triage::AmcacheTool::default()),
         "acc" => Box::new(acc_triage::AppCompatTool::default()),
         "browser" => Box::new(browser_triage::BrowserTool::new(opts.no_timeline)),
-        "iis" => Box::new(iis_triage::IisTool::with_range(opts.range())),
+        "iis" => Box::new(iis_triage::IisTool::new(
+            opts.range(),
+            opts.iis_detect.clone(),
+            opts.detections_only,
+        )),
         _ => return None,
     })
 }
@@ -124,7 +137,7 @@ fn build(key: &str, opts: ToolOptions) -> Option<Box<dyn Tool>> {
 /// Build a single tool by its `--only`/`--skip` key. Used by
 /// `run_tools_bounded` to construct a fresh `ToolEntry` inside a worker
 /// thread.
-pub fn tool_for_key_with(key: &str, opts: ToolOptions) -> Option<ToolEntry> {
+pub fn tool_for_key_with(key: &str, opts: &ToolOptions) -> Option<ToolEntry> {
     let key = *ALL_KEYS.iter().find(|&&k| k == key)?;
     Some(ToolEntry {
         key,
@@ -143,7 +156,7 @@ pub fn all_keys() -> &'static [&'static str] {
 /// only need the tool's static metadata (`binary_name`, `datasets`) rather
 /// than a runnable `ToolEntry`.
 pub fn tool_for_key(key: &str) -> Option<Box<dyn Tool>> {
-    build(key, ToolOptions::default())
+    build(key, &ToolOptions::default())
 }
 
 /// Every production parser with a stable short key for --only/--skip.
@@ -151,7 +164,7 @@ pub fn tool_for_key(key: &str) -> Option<Box<dyn Tool>> {
 pub fn all_tools() -> Vec<ToolEntry> {
     ALL_KEYS
         .iter()
-        .map(|&key| tool_for_key_with(key, ToolOptions::default()))
+        .map(|&key| tool_for_key_with(key, &ToolOptions::default()))
         .collect::<Option<Vec<_>>>()
         .expect("ALL_KEYS entries must all have a builder")
 }
@@ -161,7 +174,7 @@ pub fn all_tools() -> Vec<ToolEntry> {
 pub fn select_with(
     only: &[String],
     skip: &[String],
-    opts: ToolOptions,
+    opts: &ToolOptions,
 ) -> Result<Vec<ToolEntry>, String> {
     if let Some(unknown) = only
         .iter()
@@ -194,7 +207,7 @@ pub fn select_with(
 pub fn select_for_run(
     only: &[String],
     skip: &[String],
-    opts: ToolOptions,
+    opts: &ToolOptions,
 ) -> Result<Vec<ToolEntry>, String> {
     let external_keys = crate::external::registry::keys();
     let registry_skip: Vec<String> = skip
@@ -211,7 +224,7 @@ mod tests {
 
     fn select(only: &[&str], skip: &[&str]) -> Result<Vec<ToolEntry>, String> {
         let owned = |keys: &[&str]| keys.iter().map(|k| k.to_string()).collect::<Vec<_>>();
-        select_with(&owned(only), &owned(skip), ToolOptions::default())
+        select_with(&owned(only), &owned(skip), &ToolOptions::default())
     }
 
     #[test]
@@ -245,7 +258,7 @@ mod tests {
         let hunt = select_with(
             &["sqle".into()],
             &[],
-            ToolOptions {
+            &ToolOptions {
                 hunt: true,
                 ..Default::default()
             },
@@ -265,7 +278,7 @@ mod tests {
             ..Default::default()
         };
 
-        let selected = select_with(&["browser".into()], &[], opts).unwrap();
+        let selected = select_with(&["browser".into()], &[], &opts).unwrap();
         assert_eq!(selected.len(), 1);
 
         // The flag is not observable through the `Tool` trait, so assert on the
@@ -277,25 +290,26 @@ mod tests {
             "the default must keep emitting the timeline"
         );
 
-        assert!(tool_for_key_with("browser", opts).is_some());
-        assert!(tool_for_key_with("browser", ToolOptions::default()).is_some());
-        assert!(tool_for_key_with("nope", opts).is_none());
+        assert!(tool_for_key_with("browser", &opts).is_some());
+        assert!(tool_for_key_with("browser", &ToolOptions::default()).is_some());
+        assert!(tool_for_key_with("nope", &opts).is_none());
     }
 
     /// The default is unchanged: every tool builds as it did before options
     /// existed.
     #[test]
     fn default_options_change_nothing() {
-        assert_eq!(
-            ToolOptions::default(),
-            ToolOptions {
-                hunt: false,
-                no_timeline: false,
-                no_individual: false,
-                start: None,
-                end: None,
-            }
-        );
+        let ToolOptions {
+            hunt,
+            no_timeline,
+            no_individual,
+            start,
+            end,
+            iis_detect,
+            detections_only,
+        } = ToolOptions::default();
+        assert!(!hunt && !no_timeline && !no_individual && !detections_only);
+        assert!(start.is_none() && end.is_none() && iis_detect.is_none());
         assert_eq!(
             select(&[], &[]).unwrap().len(),
             ALL_KEYS.len() - OPT_IN_KEYS.len()
@@ -335,5 +349,22 @@ mod tests {
         assert_eq!(opts.range().start, Some(start));
         assert_eq!(opts.range().end, None);
         assert!(ToolOptions::default().range().is_unbounded());
+    }
+
+    #[test]
+    fn the_detection_options_reach_iis_through_build() {
+        let detections = |opts: &ToolOptions| build("iis", opts).unwrap().manifest_extension();
+        assert_eq!(detections(&ToolOptions::default()), None);
+        let rules = triage_sigma::load(&triage_sigma::RuleSetOptions::default()).unwrap();
+        let count = rules.rules.len();
+        let (name, value) = detections(&ToolOptions {
+            iis_detect: Some(Arc::new(rules)),
+            detections_only: true,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(name, "detections");
+        assert_eq!(value["rules_loaded"].as_array().unwrap().len(), count);
+        assert_eq!(value["detections_only"], true);
     }
 }

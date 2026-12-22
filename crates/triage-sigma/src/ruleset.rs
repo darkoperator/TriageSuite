@@ -2,6 +2,7 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::fs;
 use std::path::PathBuf;
 
@@ -54,6 +55,18 @@ pub struct ReplacedRule {
     pub builtin_title: String,
     /// The file the replacing rule is in.
     pub by: PathBuf,
+}
+
+impl fmt::Display for ReplacedRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} replaces built-in rule {} ({})",
+            self.by.display(),
+            self.id,
+            self.builtin_title
+        )
+    }
 }
 
 /// What [`check`] found: the rules that load and what is wrong with the rest.

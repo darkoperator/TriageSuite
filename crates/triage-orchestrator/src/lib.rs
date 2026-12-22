@@ -8,6 +8,7 @@ pub mod config_check;
 pub mod duckdb;
 pub mod execute;
 pub mod external;
+pub mod iis_detections;
 pub mod input;
 pub mod manifest;
 pub mod progress_json;

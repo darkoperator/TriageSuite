@@ -1,5 +1,6 @@
 use clap::{Args, Parser, Subcommand};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use triage_core::error::RunExit;
 use triage_core::output::duckdb::build::{ExternalOutputs, HostOutputs, ToolOutputs};
 use triage_orchestrator::archive::ExtractOptions;
@@ -10,6 +11,7 @@ use triage_orchestrator::duckdb;
 use triage_orchestrator::execute::{self, ExitTally, OutputOpts};
 use triage_orchestrator::external::{self, ExternalConfig, OutputTarget, ResolvedConfig};
 use triage_orchestrator::file_name_lossy;
+use triage_orchestrator::iis_detections;
 use triage_orchestrator::input::{self, PrepareOptions, EXTRACTED_DIR};
 use triage_orchestrator::manifest::{self, HostEntry, Manifest};
 use triage_orchestrator::progress_json::{self, Event, HostStatus, ProgressJson};
@@ -49,7 +51,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Check a hayabusa/takajo TOML before a run
+    /// Check a run's TOML config (hayabusa, takajo, IIS detections) before a run
     Config {
         #[command(subcommand)]
         action: ConfigAction,
@@ -146,7 +148,14 @@ struct RunArgs {
     /// which are written by default
     #[arg(long)]
     no_individual: bool,
-    /// Optional TOML config for hayabusa/takajo (see docs/tools/TriageSuite.md, "Config and profiles")
+    /// Write only IISTriage's detections and their summary, not the access and
+    /// HTTPERR rows: a quick re-scan with new rules. IISTriage must be selected
+    #[arg(long, conflicts_with = "no_detect")]
+    detections_only: bool,
+    /// Skip IISTriage's Sigma detections, whatever the config says
+    #[arg(long)]
+    no_detect: bool,
+    /// Optional TOML config for hayabusa, takajo and IIS detections (see docs/tools/TriageSuite.md, "Config and profiles")
     #[arg(long)]
     config: Option<PathBuf>,
     /// Named profile to apply from --config (must exist under [profiles.<name>])
@@ -423,16 +432,33 @@ fn run(args: RunArgs) -> RunExit {
     // inverted --start/--end must fail in milliseconds, not after extracting
     // hundreds of gigabytes.
     let (start, end) = parse_time_range(args.start.as_deref(), args.end.as_deref());
-    let tool_options = ToolOptions {
+    let mut tool_options = ToolOptions {
         hunt: args.hunt,
         no_timeline: args.no_timeline,
         no_individual: args.no_individual,
         start,
         end,
+        ..Default::default()
     };
-    let tools = select_tools(&args.only, &args.skip, tool_options);
+    let iis_selected = select_tools(&args.only, &args.skip, &tool_options)
+        .iter()
+        .any(|t| t.key == iis_detections::TOOL_KEY);
+    if args.detections_only && !iis_selected {
+        die(
+            "--detections-only needs IISTriage: iis is not among the selected tools",
+            RunExit::Usage,
+        );
+    }
     let mut external =
         load_external_config(args.config.as_deref(), args.profile.as_deref(), &args.skip);
+    // The flags win over the config file, as --skip does.
+    external.iis_detections.enabled &= !args.no_detect;
+    external.iis_detections.detections_only |= args.detections_only;
+    if iis_selected {
+        tool_options.iis_detect = load_detection_rules(&external, args.config.as_deref());
+        tool_options.detections_only = external.iis_detections.detections_only;
+    }
+    let tools = select_tools(&args.only, &args.skip, &tool_options);
     // CLI --start/--end take precedence over whatever the config file or
     // selected profile set for Hayabusa's own timeline bounds -- an
     // unconditional overwrite, not a merge, matching how --skip already wins
@@ -494,7 +520,7 @@ fn run(args: RunArgs) -> RunExit {
             json_root: want_json.then(|| args.out.clone()),
             overwrite: args.overwrite,
             run_id: run_id.clone(),
-            tools: tool_options,
+            tools: tool_options.clone(),
             layout: args.layout,
             velo_stamp: triage_core::output::router::velo_run_stamp(),
             skip_hashes: args.skip_hashes,
@@ -780,7 +806,7 @@ fn reject_input(
 /// Validate `--only`/`--skip` against the in-process registry and build the
 /// selected tools (`registry::select_for_run` says how external keys are
 /// treated).
-fn select_tools(only: &[String], skip: &[String], opts: ToolOptions) -> Vec<ToolEntry> {
+fn select_tools(only: &[String], skip: &[String], opts: &ToolOptions) -> Vec<ToolEntry> {
     registry::select_for_run(only, skip, opts).unwrap_or_else(|e| die(e, RunExit::Usage))
 }
 
@@ -810,6 +836,35 @@ fn load_external_config(
         }
     }
     resolved
+}
+
+/// The rules IISTriage detects with, or `None` when detection is off. Exits
+/// with every problem listed if a run could not detect as configured.
+fn load_detection_rules(
+    resolved: &ResolvedConfig,
+    config: Option<&Path>,
+) -> Option<Arc<triage_sigma::RuleSet>> {
+    let config_dir = config.and_then(Path::parent).unwrap_or(Path::new(""));
+    let rules = match iis_detections::load(&resolved.iis_detections, config_dir) {
+        Ok(rules) => rules?,
+        Err(refusal) => {
+            for line in &refusal.skipped {
+                eprintln!("IIS detections: skipped {line}");
+            }
+            for problem in refusal.problems {
+                eprintln!("Error: IIS detections: {}", problem.message);
+            }
+            std::process::exit(RunExit::Usage.code());
+        }
+    };
+    // Rules left out or replaced would otherwise go unnoticed.
+    for line in &rules.skipped {
+        eprintln!("IIS detections: skipped {line}");
+    }
+    for r in &rules.replaced {
+        eprintln!("IIS detections: {r}");
+    }
+    Some(Arc::new(rules))
 }
 
 /// Discover, run every in-process tool, then every external tool, over one

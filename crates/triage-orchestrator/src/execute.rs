@@ -824,7 +824,7 @@ pub fn run_tools_bounded(
                 }
                 let t0 = Instant::now();
                 let mut started = t0;
-                let result = match crate::registry::tool_for_key_with(&keys[i], out.tools) {
+                let result = match crate::registry::tool_for_key_with(&keys[i], &out.tools) {
                     Some(entry) if cancel.is_cancelled() => {
                         ToolRunResult::cancelled(&keys[i], entry.tool.binary_name())
                     }
@@ -1179,7 +1179,7 @@ mod tests {
         let sequential: Vec<ToolRunResult> = keys
             .iter()
             .map(|k| {
-                let entry = crate::registry::tool_for_key_with(k, ToolOptions::default()).unwrap();
+                let entry = crate::registry::tool_for_key_with(k, &ToolOptions::default()).unwrap();
                 run_tool_on_host(&entry, &host, &idx, &out)
             })
             .collect();
@@ -1232,7 +1232,7 @@ mod tests {
         let keys: Vec<String> = vec!["pe".into(), "mft".into(), "evtx".into()];
         let tools: Vec<ToolEntry> = keys
             .iter()
-            .map(|k| crate::registry::tool_for_key_with(k, ToolOptions::default()).unwrap())
+            .map(|k| crate::registry::tool_for_key_with(k, &ToolOptions::default()).unwrap())
             .collect();
         let idx = build_index(&root, &tools, &[]);
         assert!(!idx.candidates.is_empty(), "pe has a file it would read");
