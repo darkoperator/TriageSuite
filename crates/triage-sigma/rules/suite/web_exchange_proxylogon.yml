@@ -1,0 +1,33 @@
+title: Exchange ProxyLogon Request
+id: 14834c84-d2d6-4fd3-8768-a52a1f8b2350
+status: experimental
+description: Detects requests of the ProxyLogon chain, which are for made-up scripts directly under /owa/auth/ or /ecp/, or carry a cookie naming the backend to forward to
+references:
+    - https://nvd.nist.gov/vuln/detail/CVE-2021-26855
+    - https://www.volexity.com/blog/2021/03/02/active-exploitation-of-microsoft-exchange-zero-day-vulnerabilities/
+    - https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2021/CVE-2021-26855.yaml
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - cve.2021-26855
+    - attack.initial-access
+    - attack.t1190
+logsource:
+    category: webserver
+detection:
+    # The scripts Exchange serves are in a directory named after its version
+    selection_script:
+        cs-uri-stem|startswith:
+            - '/owa/auth/'
+            - '/ecp/'
+        cs-uri-stem|re: '(?i)^/(owa/auth|ecp)/[^/]+\.js$'
+    selection_ecp_cookie:
+        cs-uri-stem|startswith: '/ecp/'
+        cs-cookie|contains: 'X-BEResource='
+    selection_anonymous_cookie:
+        cs-cookie|contains: 'X-AnonResource-Backend='
+    condition: 1 of selection_*
+falsepositives:
+    - Vulnerability scanners
+    - Customized Exchange sign-in pages with their own scripts
+level: high

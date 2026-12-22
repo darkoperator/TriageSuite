@@ -1,0 +1,22 @@
+title: Spring4Shell Class Loader Parameter
+id: 8ff15488-d333-467f-828d-ed4b391014df
+status: experimental
+description: Detects request parameters that reach the class loader through Spring data binding
+references:
+    - https://nvd.nist.gov/vuln/detail/CVE-2022-22965
+    - https://www.rapid7.com/blog/post/2022/03/30/spring4shell-zero-day-vulnerability-in-spring-framework/
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - cve.2022-22965
+    - attack.initial-access
+    - attack.t1190
+logsource:
+    category: webserver
+detection:
+    selection:
+        cs-uri-query|contains: 'class.module.classLoader'
+    condition: selection
+falsepositives:
+    - Vulnerability scanners
+level: high

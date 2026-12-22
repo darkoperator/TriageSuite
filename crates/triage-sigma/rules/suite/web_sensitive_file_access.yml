@@ -1,0 +1,41 @@
+title: Sensitive File Served
+id: b4d9c126-6309-46c2-acfb-a623e6c8f787
+status: experimental
+description: Detects successful requests for configuration, secret and source control files, asked for directly or through a file parameter
+references:
+    - https://learn.microsoft.com/en-us/iis/configuration/system.webserver/security/requestfiltering/hiddensegments/
+    - https://owasp.org/www-community/attacks/Path_Traversal
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - attack.credential-access
+    - attack.t1552.001
+    - attack.discovery
+    - attack.t1083
+logsource:
+    category: webserver
+detection:
+    selection_status:
+        sc-status: 200
+    selection_file_stem:
+        cs-uri-stem|endswith:
+            - '/web.config'
+            - '/machine.config'
+            - '/appsettings.json'
+            - '/global.asax'
+            - '/.env'
+    selection_file_git:
+        cs-uri-stem|contains: '/.git/'
+    selection_file_query:
+        cs-uri-query|contains:
+            - 'web.config'
+            - 'machine.config'
+            - 'appsettings.json'
+            - 'global.asax'
+            - '/.env'
+            - '/.git/'
+    condition: selection_status and 1 of selection_file_*
+falsepositives:
+    - Single-page applications that answer 200 for any path
+    - Client-side applications that serve a public appsettings.json, such as Blazor WebAssembly
+level: high

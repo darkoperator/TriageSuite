@@ -1,0 +1,23 @@
+title: F5 BIG-IP iControl Rest API Command Execution - URI Stem
+id: 1b4facfd-d5c4-424e-8f00-74d666fb5e3c
+status: experimental
+description: Detects POST requests to the F5 BIG-IP iControl Rest API "bash" endpoint where the log keeps the path in cs-uri-stem, as IIS does
+references:
+    - https://nvd.nist.gov/vuln/detail/CVE-2022-1388
+    - https://f5-sdk.readthedocs.io/en/latest/apidoc/f5.bigip.tm.util.html#module-f5.bigip.tm.util.bash
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - attack.execution
+    - attack.initial-access
+    - attack.t1190
+logsource:
+    category: webserver
+detection:
+    selection:
+        cs-method: 'POST'
+        cs-uri-stem|endswith: '/mgmt/tm/util/bash'
+    condition: selection
+falsepositives:
+    - Administration of a BIG-IP through a reverse proxy
+level: medium
