@@ -1128,6 +1128,17 @@ fn finish_step(conn: &Connection, from: u32, to: u32, by: &str) -> Result<()> {
 /// DuckDB would be. 8 GiB holds a load of the largest runs seen and a busy
 /// grid; what needs more spills to disk (`CASE_SPILL_MAX`) or, for a query,
 /// fails `invalid` asking for less.
+///
+/// Re-tested on DuckDB 2.0.1 (2026-12-21) on a Parquet-backed copy of the
+/// largest run, to see whether the cap could become an analyst setting with
+/// a 2 GiB floor. With the default Windows heap the 2 GiB load crashed the
+/// process (access violation, no error) as 1.5 did. With the Segment Heap
+/// manifest the 2 GiB load finished, but a page sorted at row 1,000,000
+/// failed with DuckDB's raw "Out of Memory Error" (code `engine`), not this
+/// crate's out-of-memory message, which only the SQL path gives. 4 GiB
+/// finished every step. The cap stays a constant: a setting needs every
+/// path to fail with the message first. The process's peak working set
+/// passed the cap at both values (2.3 GB at 2 GiB, 4.4 GB at 4 GiB).
 pub const CASE_MEMORY_LIMIT: u64 = 8 << 30;
 
 /// The most a case's instance may write to its temporary directory, in
