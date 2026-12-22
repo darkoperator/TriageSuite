@@ -3,8 +3,12 @@
 //! Rules are analyst-supplied or vendored text, so loading them never panics:
 //! every problem is a [`LoadError`] value.
 
+pub mod event;
 pub mod level;
 pub mod rule;
+pub mod value;
 
+pub use event::FieldValue;
 pub use level::{Level, UnknownLevel};
 pub use rule::{parse_documents, LoadError, Parsed, Rule, RuleMeta, RuleOrigin};
+pub use value::{compile_value, Needle, ValueMatcher};
