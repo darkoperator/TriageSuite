@@ -1,0 +1,6 @@
+#Software: Microsoft HTTP API 2.0
+#Version: 1.0
+#Date: 2026-12-09 12:00:00
+#Fields: date time c-ip c-port s-ip s-port cs-version cs-method cs-uri streamid streamid_ex sc-status s-siteid s-reason s-queuename transport
+2026-12-09 12:00:01 203.0.113.7 51234 10.0.0.5 443 HTTP/1.1 GET /bad?q=../../etc/passwd - - 400 1 BadRequest DefaultAppPool -
+2026-12-09 12:00:02 203.0.113.7 51235 10.0.0.5 443 - - - - - - - Timer_ConnectionIdle - -

@@ -221,7 +221,7 @@ fn resolve(expr: &Expr, names: &[String]) -> Result<Node, String> {
 impl CompiledRule {
     /// Matches the rule against an event: as logged and, if that fails and a
     /// tested value holds an escape, again with values percent-decoded. An
-    /// escape is a `%`, or in the query and `cs-uri` also a `+`.
+    /// escape is a `%`, or also a `+` in a field where that stands for a space.
     ///
     /// The second time each value is tested both ways, so a filter that
     /// matches the value as logged keeps filtering.
@@ -369,9 +369,13 @@ fn matches_decoded<'e>(
         .is_some_and(|decoded| matcher.matches(Some(&FieldValue::Str(decoded))))
 }
 
-/// Whether a `+` in the field stands for a space.
+/// Whether a `+` in the field stands for a space: in a query by URL encoding,
+/// in the user agent and referer because IIS logs their spaces that way.
 fn plus_is_space(key: &FieldKey) -> bool {
-    matches!(key, FieldKey::CsUriQuery | FieldKey::CsUri)
+    matches!(
+        key,
+        FieldKey::CsUriQuery | FieldKey::CsUri | FieldKey::CsUserAgent | FieldKey::CsReferer
+    )
 }
 
 #[cfg(test)]
@@ -513,12 +517,14 @@ condition: selection and keywords and not 1 of filter_main_*";
     }
 
     #[test]
-    fn plus_is_a_space_only_in_the_query_and_uri() {
+    fn plus_is_a_space_only_where_it_is_logged_for_one() {
         for (field, key, matches) in [
             ("cs-uri-query", FieldKey::CsUriQuery, true),
             ("cs-uri", FieldKey::CsUri, true),
             ("cs-uri-stem", FieldKey::CsUriStem, false),
-            ("cs-user-agent", FieldKey::CsUserAgent, false),
+            ("cs-user-agent", FieldKey::CsUserAgent, true),
+            ("cs-referer", FieldKey::CsReferer, true),
+            ("cs-cookie", FieldKey::CsCookie, false),
         ] {
             let rule = rule(&format!(
                 "selection:\n    {field}|contains: \"' or 1\"\ncondition: selection"
@@ -541,6 +547,26 @@ condition: selection and keywords and not 1 of filter_main_*";
         assert_eq!(keywords.evaluate(&TestEvent::raw("'+or+1")), None);
         assert_eq!(keywords.evaluate(&TestEvent::raw("%27+or+1")), None);
         assert!(keywords.evaluate(&TestEvent::raw("%27%20or%201")).is_some());
+    }
+
+    #[test]
+    fn user_agent_with_spaces_logged_as_plus_matches() {
+        let rule = rule(
+            "selection:\n    cs-user-agent|contains: 'Nmap Scripting Engine'\ncondition: selection",
+        );
+        let agent = |value| TestEvent::default().with(FieldKey::CsUserAgent, value);
+        assert_eq!(
+            rule.evaluate(&agent("Mozilla/5.0+(compatible;+Nmap+Scripting+Engine)")),
+            hit(&["selection:cs-user-agent"], true)
+        );
+        // A rule written for the `+` form matches as logged.
+        let plus = self::rule(
+            "selection:\n    cs-user-agent|contains: 'Nmap+Scripting'\ncondition: selection",
+        );
+        assert_eq!(
+            plus.evaluate(&agent("Nmap+Scripting+Engine")),
+            hit(&["selection:cs-user-agent"], false)
+        );
     }
 
     #[test]

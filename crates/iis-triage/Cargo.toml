@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 triage-core = { path = "../triage-core" }
 triage-cli = { path = "../triage-cli" }
+triage-sigma = { path = "../triage-sigma" }
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

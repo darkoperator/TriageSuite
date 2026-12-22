@@ -26,7 +26,7 @@ const OPT_IN_KEYS: &[&str] = &["sqle"];
 pub fn time_filtered_datasets(key: &str) -> &'static [&'static str] {
     match key {
         "evtx" => &["events"],
-        "iis" => &["access", "httperr"],
+        "iis" => &["access", "httperr", "detections", "detections_summary"],
         "mft" => &["usn"],
         _ => &[],
     }
@@ -305,7 +305,10 @@ mod tests {
     #[test]
     fn time_filtered_datasets_name_what_each_tool_filters() {
         assert_eq!(time_filtered_datasets("mft"), ["usn"]);
-        assert_eq!(time_filtered_datasets("iis"), ["access", "httperr"]);
+        assert_eq!(
+            time_filtered_datasets("iis"),
+            ["access", "httperr", "detections", "detections_summary"]
+        );
         assert!(time_filtered_datasets("pe").is_empty());
         // Every dataset id named must be one the tool really writes.
         for key in ALL_KEYS {

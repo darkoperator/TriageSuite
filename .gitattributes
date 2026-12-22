@@ -13,3 +13,7 @@ oxidelens/skills/**/*.md text eol=lf
 # vendored unmodified, so their bytes must not depend on the checkout's
 # line-ending settings.
 crates/triage-sigma/rules/**/*.yml text eol=lf
+
+# IISTriage's golden output is compared byte for byte with what the fixture
+# logs beside it produce, so neither may depend on the checkout's settings.
+crates/iis-triage/tests/golden/* -text

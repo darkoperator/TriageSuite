@@ -1,0 +1,3 @@
+Timestamp,ClientIp,ClientPort,ServerIp,ServerPort,ProtocolVersion,Method,Uri,StreamId,StreamIdEx,Status,SiteId,Reason,QueueName,Transport,ExtraFields,Anomaly,RawLine,SourceFile,LineNumber
+2026-12-09T12:00:01.0000000Z,203.0.113.7,51234,10.0.0.5,443,HTTP/1.1,GET,/bad?q=../../etc/passwd,,,400,1,BadRequest,DefaultAppPool,,,,,tests/golden/httperr1.log,5
+2026-12-09T12:00:02.0000000Z,203.0.113.7,51235,10.0.0.5,443,,,,,,,,Timer_ConnectionIdle,,,,,,tests/golden/httperr1.log,6
