@@ -1,0 +1,12 @@
+[package]
+name = "triage-tools"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Installs and locates the external tools the suite runs (Hayabusa, Takajo)"
+
+[dependencies]
+
+[lints]
+workspace = true
