@@ -316,18 +316,19 @@ fn import_rules(
     sha256: &str,
     import: impl FnOnce(&Folder, &Path) -> Result<RulesOutcome, ToolsError>,
 ) -> RulesOutcome {
-    or_undo(folder, || {
+    let missing = folder.missing();
+    let copy_and_import = || {
         let lock = folder.lock()?;
         let (_copied, copy) = verified_copy(folder, Tool::Hayabusa, zip, sha256)?;
         // The importer takes it itself.
         drop(lock);
         import(folder, &copy)
-    })
-    .unwrap_or_else(|e| RulesOutcome {
-        status: RulesStatus::Failed,
-        newest_utc: None,
-        message: Some(e.to_string()),
-    })
+    };
+    let outcome = copy_and_import().unwrap_or_else(|e| rules::failed(folder, &e));
+    if outcome.status != RulesStatus::Updated {
+        folder.remove_new(&missing);
+    }
+    outcome
 }
 
 /// Does `work`, and when it fails removes the folders and the lock file that
@@ -701,7 +702,11 @@ mod tests {
             BOTH.map(|tool| (tool, OutcomeStatus::Installed)),
             "{report:#?}"
         );
-        assert!(report.rules.is_some(), "a new Hayabusa needs its rules");
+        let rules = report
+            .rules
+            .as_ref()
+            .expect("a new Hayabusa needs its rules");
+        assert_eq!(rules.status, RulesStatus::Updated, "{rules:?}");
         assert_eq!(report.refused, []);
 
         for (outcome, version) in report.tools.iter().zip(["4.5.2", "2.17.0"]) {
@@ -1163,10 +1168,16 @@ mod tests {
     #[test]
     fn a_rules_archive_goes_to_the_rules() {
         let setup = Setup::new();
+        let hayabusa = release_zip("hayabusa", "4.5.2", "win-x64");
+        let hayabusa = setup.save("hayabusa.zip", &hayabusa);
         let zip = setup.save("rules.zip", &rules_archive(b"x"));
-        let report = setup.offline(&from(&[&zip]));
-        assert_eq!((report.tools, report.refused), (vec![], vec![]));
-        assert!(report.rules.is_some());
+        // Given first, it still goes to the Hayabusa installed with it.
+        let report = setup.offline(&from(&[&zip, &hayabusa]));
+        assert_eq!(report.refused, vec![]);
+        assert_eq!(report.rules.unwrap().status, RulesStatus::Updated);
+        let rules = setup.folder.dir().join("hayabusa/4.5.2/rules");
+        assert_eq!(fs::read(rules.join("sigma/a.yml")).unwrap(), b"x");
+        assert!(!rules.join(".git").exists());
     }
 
     #[test]

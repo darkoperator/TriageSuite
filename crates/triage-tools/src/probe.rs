@@ -2,7 +2,7 @@
 
 use std::io::{ErrorKind, Read};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -35,20 +35,37 @@ enum Answer {
     Nothing(String),
 }
 
-/// An error when `bin` does not start or does not finish in time.
 fn ask(bin: &Path, arg: &str, timeout: Duration) -> Result<Answer, ToolsError> {
+    let ran = run(bin, arg, timeout)?;
+    if !ran.status.success() {
+        return Ok(Answer::Nothing(format!("failed ({})", ran.status)));
+    }
+    Ok(ran
+        .stdout
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map_or_else(
+            || Answer::Nothing("printed nothing".to_string()),
+            |line| Answer::Line(line.to_string()),
+        ))
+}
+
+/// What a tool printed, and how it ended.
+pub(crate) struct Ran {
+    pub status: ExitStatus,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Runs `bin arg` in the binary's own folder. An error when it does not start
+/// or does not finish in time.
+pub(crate) fn run(bin: &Path, arg: &str, timeout: Duration) -> Result<Ran, ToolsError> {
     let deadline = Instant::now() + timeout;
     let mut child =
         start(bin, arg, deadline).map_err(|e| failed(bin, &format!("does not start: {e}")))?;
-    let (tx, rx) = mpsc::channel();
-    if let Some(mut stdout) = child.stdout.take() {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            // A read error leaves whatever arrived; the exit status decides.
-            let _ = stdout.read_to_end(&mut bytes);
-            let _ = tx.send(bytes);
-        });
-    }
+    let stdout = child.stdout.take().map(collect);
+    let stderr = child.stderr.take().map(collect);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -66,23 +83,35 @@ fn ask(bin: &Path, arg: &str, timeout: Duration) -> Result<Answer, ToolsError> {
             }
         }
     };
-    if !status.success() {
-        return Ok(Answer::Nothing(format!("failed ({status})")));
-    }
-    // The child has exited; a grandchild still holding the pipe open must
-    // not hold this up past the deadline.
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    let bytes = rx
-        .recv_timeout(remaining.max(Duration::from_millis(100)))
-        .unwrap_or_default();
-    Ok(String::from_utf8_lossy(&bytes)
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map_or_else(
-            || Answer::Nothing("printed nothing".to_string()),
-            |line| Answer::Line(line.to_string()),
-        ))
+    // The child has exited; a grandchild still holding a pipe open must not
+    // hold this up past the deadline.
+    let text = |output: Option<mpsc::Receiver<Vec<u8>>>| {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let bytes = output
+            .and_then(|rx| {
+                rx.recv_timeout(remaining.max(Duration::from_millis(100)))
+                    .ok()
+            })
+            .unwrap_or_default();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    Ok(Ran {
+        status,
+        stdout: text(stdout),
+        stderr: text(stderr),
+    })
+}
+
+/// Reads all of `pipe` on another thread, so that it never fills up.
+fn collect(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        // A read error leaves whatever arrived; the exit status decides.
+        let _ = pipe.read_to_end(&mut bytes);
+        let _ = tx.send(bytes);
+    });
+    rx
 }
 
 fn start(bin: &Path, arg: &str, deadline: Instant) -> std::io::Result<Child> {
@@ -91,7 +120,7 @@ fn start(bin: &Path, arg: &str, deadline: Instant) -> std::io::Result<Child> {
         .arg(arg)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     if let Some(dir) = bin.parent() {
         command.current_dir(dir);
     }

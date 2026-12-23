@@ -20,11 +20,17 @@ const UNPUBLISHED: &str = "installed.json.tmp";
 const JOURNAL: &str = "replacing.json";
 const LOCK: &str = ".lock";
 const STAGING: &str = ".staging-";
-/// A version set aside while a reinstall of the same version takes its place.
+/// A version set aside while a reinstall of the same version takes its place,
+/// or a version's rules while others do.
 const REPLACED: &str = ".replaced-";
+/// A complete copy of a version's rules while a tool changes them. As long as
+/// it is there, the change has not succeeded.
+const BACKUP: &str = ".backup-";
 
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 const LOCK_POLL: Duration = Duration::from_millis(50);
+/// How long another process may take to remove the folder.
+const REMOVAL_WAIT: Duration = Duration::from_secs(1);
 const STALE_STAGING: Duration = Duration::from_secs(60 * 60);
 
 /// Where the tools live: `TRIAGE_TOOLS_DIR`, or the user's data folder.
@@ -131,11 +137,14 @@ impl Folder {
         let path = self.dir.join(LOCK);
         let started = Instant::now();
         loop {
-            match self.try_lock(&path)? {
-                Some(lock) => return Ok(lock),
-                None if started.elapsed() < timeout => std::thread::sleep(LOCK_POLL),
-                None => return Err(ToolsError::Busy),
+            match self.try_lock(&path) {
+                Ok(Some(lock)) => return Ok(lock),
+                Ok(None) if started.elapsed() < timeout => {}
+                Ok(None) => return Err(ToolsError::Busy),
+                Err(e) if may_be_removal(&e) && started.elapsed() < timeout.min(REMOVAL_WAIT) => {}
+                Err(e) => return Err(e),
             }
+            std::thread::sleep(LOCK_POLL);
         }
     }
 
@@ -228,15 +237,20 @@ impl Folder {
         })
     }
 
-    /// Finishes what a killed install left: an incomplete reinstall is undone,
-    /// and staging folders older than `stale_after` go. Best effort, and never
+    /// Finishes what a killed install left: an incomplete reinstall or change
+    /// of the rules is undone, and staging folders older than `stale_after` go. Best effort, and never
     /// during an install.
     fn clear_leftovers(&self, stale_after: Duration) {
         let leftovers: Vec<PathBuf> = [Tool::Hayabusa, Tool::Takajo]
             .iter()
             .flat_map(|tool| subfolders(&self.dir.join(tool.key())))
+            .flat_map(|(name, path)| {
+                let within = subfolders(&path);
+                std::iter::once((name, path)).chain(within)
+            })
             .filter(|(name, path)| {
                 name.starts_with(REPLACED)
+                    || name.starts_with(BACKUP)
                     || (name.starts_with(STAGING) && older_than(path, stale_after))
             })
             .map(|(_, path)| path)
@@ -253,18 +267,14 @@ impl Folder {
             return;
         }
         for path in leftovers {
-            let set_aside = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .and_then(|n| n.strip_prefix(REPLACED));
-            match set_aside.map(|version| path.with_file_name(version)) {
-                Some(target) if !target.exists() => {
-                    let _ = fs::rename(&path, target);
-                }
-                _ => {
-                    let _ = fs::remove_dir_all(&path);
-                }
-            }
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let _ = if let Some(target) = name.strip_prefix(REPLACED) {
+                settle_aside(&path, &path.with_file_name(target))
+            } else if let Some(target) = name.strip_prefix(BACKUP) {
+                restore_backup(&path.with_file_name(target))
+            } else {
+                fs::remove_dir_all(&path).map_err(ToolsError::io(&path))
+            };
         }
     }
 
@@ -307,6 +317,122 @@ impl Folder {
         }
         let journal = self.dir.join(JOURNAL);
         fs::remove_file(&journal).map_err(ToolsError::io(journal))
+    }
+}
+
+/// Moves the folder `from` to `to`, in place of what is there. On an error
+/// `to` is as it was, and [`Folder::open`] undoes this if it is killed
+/// halfway. `to` is in a version's folder, and the caller holds the lock.
+pub(crate) fn replace_folder(from: &Path, to: &Path) -> Result<(), ToolsError> {
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let aside = to.with_file_name(format!("{REPLACED}{name}"));
+    settle_aside(&aside, to)?;
+    let replacing = to.exists();
+    if replacing {
+        rename(to, &aside)?;
+    }
+    if let Err(e) = rename(from, to) {
+        if replacing {
+            // If this fails too, the next open does it.
+            let _ = rename(&aside, to);
+        }
+        return Err(e);
+    }
+    // What cannot be removed now goes with the next open.
+    let _ = fs::remove_dir_all(&aside);
+    Ok(())
+}
+
+/// Lets `change` work on the folder `dir`, and puts it back as it was when
+/// that fails. [`Folder::open`] and [`restore_backup`] do so when it is
+/// killed. `staging` is an empty one for the copy; `dir` is in a version's
+/// folder, and the caller holds the lock and has called [`restore_backup`].
+pub(crate) fn change_or_restore(
+    staging: &Staging,
+    dir: &Path,
+    change: impl FnOnce() -> Result<(), ToolsError>,
+) -> Result<(), ToolsError> {
+    let copy = staging.dir().join("backup");
+    copy_folder(dir, &copy)?;
+    let backup = backup_of(dir);
+    // Renamed once complete, so that a partial copy is never restored; and
+    // renamed away before it is deleted, for the same reason.
+    rename(&copy, &backup)?;
+    change()
+        .and_then(|()| rename(&backup, &copy))
+        .map_err(|failed| match restore_backup(dir) {
+            Ok(()) => failed,
+            Err(e) => ToolsError::NotRecognised(format!(
+                "{failed}; what was there before could not be put back yet ({e}), which is tried again next time"
+            )),
+        })
+}
+
+/// Puts back the copy of `dir` that a change which did not succeed left, if
+/// there is one. Safe to repeat after an interruption.
+pub(crate) fn restore_backup(dir: &Path) -> Result<(), ToolsError> {
+    let backup = backup_of(dir);
+    if backup.exists() {
+        replace_folder(&backup, dir)?;
+    }
+    Ok(())
+}
+
+fn backup_of(dir: &Path) -> PathBuf {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    dir.with_file_name(format!("{BACKUP}{name}"))
+}
+
+/// Copies the folder `from` to the new folder `to`, with times and
+/// permissions. A link in it is an error: a copy of what it leads to would
+/// not be the same.
+fn copy_folder(from: &Path, to: &Path) -> Result<(), ToolsError> {
+    fs::create_dir(to).map_err(ToolsError::io(to))?;
+    for entry in fs::read_dir(from).map_err(ToolsError::io(from))? {
+        let entry = entry.map_err(ToolsError::io(from))?;
+        let path = entry.path();
+        let target = to.join(entry.file_name());
+        let meta = entry.metadata().map_err(ToolsError::io(&path))?;
+        if meta.is_dir() {
+            copy_folder(&path, &target)?;
+        } else if meta.is_file() {
+            fs::copy(&path, &target).map_err(ToolsError::io(&path))?;
+            // On Windows the copy has it already.
+            #[cfg(unix)]
+            File::open(&target)
+                .and_then(|file| file.set_modified(meta.modified()?))
+                .map_err(ToolsError::io(&target))?;
+        } else {
+            return Err(ToolsError::NotRecognised(format!(
+                "{} is a link, so the folder cannot be backed up and was not changed",
+                path.display()
+            )));
+        }
+    }
+    // Last, so that it cannot get in the way; and always open to its owner,
+    // as in `extract`.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(from)
+            .map_err(ToolsError::io(from))?
+            .permissions()
+            .mode();
+        fs::set_permissions(to, fs::Permissions::from_mode(mode & 0o777 | 0o700))
+            .map_err(ToolsError::io(to))?;
+    }
+    Ok(())
+}
+
+/// Ends a replacement of `target` that was interrupted: `aside` is the old
+/// folder, which goes back unless the new one made it.
+fn settle_aside(aside: &Path, target: &Path) -> Result<(), ToolsError> {
+    if !aside.exists() {
+        Ok(())
+    } else if target.exists() {
+        fs::remove_dir_all(aside).map_err(ToolsError::io(aside))
+    } else {
+        rename(aside, target)
     }
 }
 
@@ -514,6 +640,15 @@ fn older_than(path: &Path, age: Duration) -> bool {
         .is_ok_and(|modified| modified.elapsed().is_ok_and(|elapsed| elapsed >= age))
 }
 
+/// Whether `error` can come from the folder being removed at this moment
+/// ([`Folder::remove_new`]): on Windows what is being deleted cannot be
+/// opened, nor made again, until it is gone.
+fn may_be_removal(error: &ToolsError) -> bool {
+    use io::ErrorKind::{AlreadyExists, NotFound, PermissionDenied};
+    matches!(error, ToolsError::Io { error, .. }
+        if matches!(error.kind(), AlreadyExists | NotFound | PermissionDenied))
+}
+
 /// `fs::rename`, waiting out a virus scanner: on Windows one holds freshly
 /// written files open for a moment, and that refuses the rename.
 fn rename(from: &Path, to: &Path) -> Result<(), ToolsError> {
@@ -603,6 +738,32 @@ mod tests {
             tools["takajo"]["source"]["zip"]["file_name"],
             "takajo (1).zip"
         );
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_replaced_stays() {
+        let tmp = tempfile::tempdir().unwrap();
+        let to = tmp.path().join("rules");
+        fs::create_dir(&to).unwrap();
+        fs::write(to.join("old.yml"), "").unwrap();
+        let result = replace_folder(&tmp.path().join("absent"), &to);
+        assert!(matches!(result, Err(ToolsError::Io { .. })), "{result:?}");
+        assert!(to.join("old.yml").is_file());
+        assert_eq!(subfolders(tmp.path()).len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_a_link_is_not_changed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = Folder::open(tmp.path()).unwrap();
+        let dir = tmp.path().join("rules");
+        fs::create_dir(&dir).unwrap();
+        std::os::unix::fs::symlink("elsewhere", dir.join("link")).unwrap();
+        let staging = folder.stage(Tool::Hayabusa).unwrap();
+        let result = change_or_restore(&staging, &dir, || panic!("must not run"));
+        assert!(matches!(result, Err(ToolsError::NotRecognised(_))));
+        assert!(!backup_of(&dir).exists());
     }
 
     #[test]
@@ -957,11 +1118,12 @@ mod tests {
             std::thread::spawn(move || second.lock_with_timeout(Duration::from_secs(30)).unwrap())
         };
         std::thread::sleep(Duration::from_millis(200));
-        // As `remove_new` does while it holds the lock.
+        // As `remove_new` does while it holds the lock. The folders may stay:
+        // the waiting one can already have made a new file in them.
+        fs::remove_file(dir.join(LOCK)).unwrap();
         for path in &missing {
-            let _ = fs::remove_file(path).or_else(|_| fs::remove_dir(path));
+            let _ = fs::remove_dir(path);
         }
-        assert!(!tmp.path().join("new").exists());
         drop(held);
 
         // The waiting one must hold the file that others will find.
@@ -970,6 +1132,17 @@ mod tests {
             first.lock_with_timeout(Duration::ZERO),
             Err(ToolsError::Busy)
         ));
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_made_is_an_error_not_a_wait() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("a file");
+        fs::write(&file, "").unwrap();
+        let started = Instant::now();
+        let result = Folder::open(&file).unwrap().lock();
+        assert!(matches!(result, Err(ToolsError::Io { .. })), "{result:?}");
+        assert!(started.elapsed() < LOCK_WAIT);
     }
 
     #[test]

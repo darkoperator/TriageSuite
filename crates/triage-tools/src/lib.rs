@@ -20,7 +20,7 @@ pub use install::{
 };
 pub use platform::{asset_suffix, pick_asset, Arch, Os, Platform, Tool};
 pub use probe::probe_version;
-pub use rules::{RulesOutcome, RulesStatus};
+pub use rules::{newest_mtime, RulesOutcome, RulesStatus};
 pub use unzip::extract;
 
 /// Why a tool could not be installed, found or updated.

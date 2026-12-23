@@ -5,7 +5,10 @@
 //! Like the real ones (checked with 4.5.2 and 2.17.0), Hayabusa refuses
 //! `--version` and names its version in `help`, while Takajo prints the bare
 //! number for `--version`. A file named `hang` beside the binary keeps it from
-//! ever answering.
+//! ever answering. With one named `no-network`, `update-rules` fails like the
+//! real one: an error on stderr, and exit code 0 all the same. With one named
+//! `break-rules`, it fails after changing the rules, or never ends if that file
+//! says `hang`.
 
 use std::process::ExitCode;
 
@@ -37,6 +40,22 @@ fn main() -> ExitCode {
         ("Takajo", Some("--version")) => {
             println!("{version}");
             ExitCode::SUCCESS
+        }
+        ("Hayabusa", Some("update-rules")) if exe.with_file_name("no-network").exists() => {
+            eprintln!("\x1b[0m[ERROR] Failed git fetch to rules folder. no network");
+            eprintln!("\x1b[0m[ERROR] Failed to update rules.");
+            ExitCode::SUCCESS
+        }
+        ("Hayabusa", Some("update-rules")) if exe.with_file_name("break-rules").exists() => {
+            std::fs::write("rules/hayabusa/example.yml", "half").expect("an existing rule");
+            std::fs::write("rules/.git/HEAD", "").expect("the repository");
+            std::fs::write("rules/added.yml", "").expect("a new rule");
+            let mode = std::fs::read_to_string(exe.with_file_name("break-rules"));
+            if mode.is_ok_and(|mode| mode == "hang") {
+                std::thread::sleep(std::time::Duration::from_secs(600));
+            }
+            eprintln!("\x1b[0m[ERROR] Failed to update rules.");
+            ExitCode::FAILURE
         }
         ("Hayabusa", Some("update-rules")) => match std::fs::write("rules/.updated", "") {
             Ok(()) => ExitCode::SUCCESS,

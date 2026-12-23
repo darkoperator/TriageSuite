@@ -3,7 +3,9 @@
 use std::fs::{self, File};
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
+use zip::extra_fields::ExtraField;
 use zip::result::ZipError;
 use zip::ZipArchive;
 
@@ -17,6 +19,9 @@ use crate::ToolsError;
 /// Every entry is checked before anything is written: one that climbs out,
 /// is absolute or is a symlink refuses the whole zip. `strip_top` names a
 /// folder that holds everything in the zip and is left out of the result.
+///
+/// Files keep the time of their last change when the zip has it in UTC, which
+/// is how old the rules are. The other time in a zip has no time zone.
 pub fn extract(
     zip: &Path,
     into: &Path,
@@ -67,6 +72,9 @@ pub fn extract(
         }
         let mut out = File::create_new(&target).map_err(ToolsError::io(&target))?;
         io::copy(&mut entry, &mut out).map_err(ToolsError::io(&target))?;
+        if let Some(time) = modified(&entry) {
+            out.set_modified(time).map_err(ToolsError::io(&target))?;
+        }
         #[cfg(unix)]
         if let Some(mode) = permissions(&entry, 0) {
             out.set_permissions(mode).map_err(ToolsError::io(&target))?;
@@ -79,6 +87,15 @@ pub fn extract(
         fs::set_permissions(&path, mode).map_err(ToolsError::io(&path))?;
     }
     Ok(files)
+}
+
+/// When an entry was last changed, if the zip says so in UTC.
+fn modified(entry: &zip::read::ZipFile<'_, impl io::Read>) -> Option<SystemTime> {
+    let seconds = entry.extra_data_fields().find_map(|field| match field {
+        ExtraField::ExtendedTimestamp(times) => times.mod_time(),
+        _ => None,
+    })?;
+    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds.into()))
 }
 
 /// Creates `dir`, or checks that it is an empty folder and not a link.
@@ -181,6 +198,43 @@ mod tests {
         }
         // An empty folder of a git repository has to survive.
         assert!(into.join("rules/.git/refs").is_dir());
+    }
+
+    /// GitHub's archives give every file the time of the commit.
+    #[test]
+    fn a_recorded_time_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let zip = tmp.path().join("rules.zip");
+        // The writer refuses to add this field, so it goes in under another
+        // ID: its flags, then the seconds since 1970.
+        let field = [&[1], &1_100_000_000_u32.to_le_bytes()[..]].concat();
+        zip_with(&zip, |w| {
+            let mut options = zip::write::FileOptions::<zip::write::ExtendedFileOptions>::default();
+            options
+                .add_extra_data(0x7a7a, field.clone().into_boxed_slice(), false)
+                .unwrap();
+            w.start_file("a.yml", options).unwrap();
+            add(w, "no time.yml", 0o644);
+        });
+        let mut bytes = std::fs::read(&zip).unwrap();
+        let written = [b"zz\x05\0", &field[..]].concat();
+        let mut patched = 0;
+        for at in 0..bytes.len() - written.len() {
+            if bytes[at..].starts_with(&written) {
+                bytes[at..at + 2].copy_from_slice(b"UT");
+                patched += 1;
+            }
+        }
+        assert_eq!(patched, 2, "in the entry and in the central directory");
+        std::fs::write(&zip, bytes).unwrap();
+
+        let started = SystemTime::now() - Duration::from_secs(60);
+        let into = tmp.path().join("out");
+        extract(&zip, &into, None).unwrap();
+        let modified = |name| into.join(name).metadata().unwrap().modified().unwrap();
+        let recorded = SystemTime::UNIX_EPOCH + Duration::from_secs(1_100_000_000);
+        assert_eq!(modified("a.yml"), recorded);
+        assert!(modified("no time.yml") > started);
     }
 
     #[test]
