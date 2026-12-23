@@ -9,7 +9,7 @@ use crate::error::{EngineError, Result};
 
 /// Every starter file, by stem, in file-name order: the order the notebook
 /// lists them.
-const FILES: [(&str, &str); 24] = [
+const FILES: [(&str, &str); 25] = [
     ("01-inventory", include_str!("starter/01-inventory.sql")),
     (
         "02-row_counts_and_spans",
@@ -42,6 +42,10 @@ const FILES: [(&str, &str); 24] = [
     (
         "12-inventory_notes",
         include_str!("starter/12-inventory_notes.sql"),
+    ),
+    (
+        "12-web_detections",
+        include_str!("starter/12-web_detections.sql"),
     ),
     (
         "13-event_id_map",
@@ -188,10 +192,12 @@ const MANIFEST_TOOLS_FILE: &str = include_str!("starter/09-tool_failed.sql");
 /// whose CTEs are `m` (each loaded run's manifest, `source_id`, `run_id`,
 /// `doc`), `h` (one row per host entry, `host_doc`), `t` (one per tool of a
 /// host) and `tools` (`source_id`, `run_id`, `host`, `tool`, `error`,
-/// `records`, `parsed`, `failed`, `reason_samples`, each entry only until a
-/// later run lists the same tool for the same host). A caller appends its
-/// own `SELECT`, so the Overview decodes a manifest exactly as the checks
-/// do. `Internal` if the file lost its markers, which a test rules out.
+/// `records`, `parsed`, `failed`, `reason_samples`, `detections`,
+/// `detections_only`, each entry only until a later run lists the same tool
+/// for the same host, a detections-only run replacing only its like). A
+/// caller appends its own `SELECT`, so the Overview decodes a manifest
+/// exactly as the checks do. `Internal` if the file lost its markers, which
+/// a test rules out.
 pub(crate) fn manifest_tools() -> Result<&'static str> {
     const BEGIN: &str = "-- begin shared: manifest tools";
     const END: &str = "-- end shared: manifest tools";

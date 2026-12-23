@@ -2390,7 +2390,8 @@ fn check_focus_walk(fs: &FocusSeen) {
             ("SrumETriage".to_string(), vec![NotRun, HostCell::None]),
         ]
     );
-    // Every Q3 check ran; only `undeclared_zone` found nothing (no loose
+    // Every Q3 check ran, and the web detections did not (no web server
+    // log); of those that ran, only `undeclared_zone` found nothing (no loose
     // file). Ten findings, as `attention_run`'s doc comment gives them.
     let ran = |id: &str, n: usize| (id.to_string(), Ok(n));
     assert_eq!(
@@ -2405,6 +2406,10 @@ fn check_focus_walk(fs: &FocusSeen) {
             ran("tool_empty", 1),
             ran("undeclared_zone", 0),
             ran("inventory_notes", 2),
+            (
+                "web_detections".to_string(),
+                Err("the case has no iistriage_detections_summary".to_string())
+            ),
         ]
     );
     use Severity::{Amber, Info, Red};

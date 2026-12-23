@@ -163,7 +163,14 @@ fn attention_json_shape_with_not_run() {
         .sum();
     assert!(findings > 0);
     assert_eq!(v["data"]["findings"], findings);
-    assert_eq!(v["data"]["ran"], runs.len());
+    // All but the web detections: the run has no web server log.
+    let not_run: Vec<&Value> = runs
+        .iter()
+        .filter(|r| r["state"]["kind"] == "not_run")
+        .map(|r| &r["check"])
+        .collect();
+    assert_eq!(not_run, ["web_detections"]);
+    assert_eq!(v["data"]["ran"], runs.len() - 1);
     assert_eq!(v["truncated"], runs.iter().any(|r| r["truncated"] == true));
     let raw = ox_raw(&["--case", &q, "attention"]).1;
     assert!(!raw

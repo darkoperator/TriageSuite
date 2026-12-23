@@ -159,6 +159,50 @@ fn load_run_reports_what_it_loaded() {
     assert_eq!(events.names(), [JOB_STARTED, JOB_FINISHED, CASE_CHANGED]);
 }
 
+/// A `--detections-only` re-scan that matched nothing writes no CSV, and the
+/// window loads it all the same: it replaces the host's earlier detections.
+#[test]
+fn load_run_takes_a_rescan_that_matched_nothing() {
+    use oxl_fixtures::{IisHit, IisHost, IisRules};
+    let d = tempfile::tempdir().unwrap();
+    let (events, state) = state();
+    case::case_new(&state, &d.path().join("case.duckdb"), "c").unwrap();
+    let hits = [IisHit {
+        rule_id: "r-high",
+        title: "SQL injection",
+        level: "high",
+        hits: 2,
+    }];
+    let load = |run_id: &str, access, rules| {
+        let host = IisHost {
+            host: "WS01",
+            access,
+            rules,
+        };
+        load::load_run(&state, &oxl_fixtures::iis_run(d.path(), run_id, &[host])).unwrap()
+    };
+    load("20260201000000-iiss", Some(3), IisRules::Hits(&hits));
+    events.clear();
+    let report = load("20260202000000-iiss", None, IisRules::NoHits);
+    assert!(report.relations.is_empty());
+    assert_eq!(report.superseded.len(), 2);
+    assert_eq!(events.names(), [JOB_STARTED, JOB_FINISHED, CASE_CHANGED]);
+    let s = case::case_summary(&state, at("summary")).unwrap();
+    let rows: Vec<(&str, u64)> = s
+        .relations
+        .iter()
+        .map(|r| (r.name.as_str(), r.rows))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("iistriage_access", 3),
+            ("iistriage_detections", 0),
+            ("iistriage_detections_summary", 0)
+        ]
+    );
+}
+
 #[test]
 fn load_file_takes_its_options() {
     let l = loaded();

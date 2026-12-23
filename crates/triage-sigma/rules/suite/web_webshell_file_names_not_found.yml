@@ -1,0 +1,54 @@
+title: Known Webshell File Requested But Not Found
+id: 44a0995e-c4d2-4b9a-af7a-193c4ee2f065
+status: experimental
+description: Detects requests answered 404 for the file names and pages that "Known Webshell File Request" looks for. Mostly scanners, but also attackers returning to a webshell that was removed
+references:
+    - https://github.com/tennc/webshell
+    - https://www.volexity.com/blog/2021/03/02/active-exploitation-of-microsoft-exchange-zero-day-vulnerabilities/
+    - https://research.eye.security/sharepoint-under-siege/
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - attack.persistence
+    - attack.t1505.003
+logsource:
+    category: webserver
+detection:
+    selection_name:
+        cs-uri-stem|endswith:
+            - '/aspxspy.aspx'
+            - '/aspxspy2.aspx'
+            - '/cmd.asp'
+            - '/cmd.aspx'
+            - '/cmdasp.asp'
+            - '/cmdasp.aspx'
+            - '/cmdexec.aspx'
+            - '/filesystembrowser.aspx'
+            - '/ntdaddy.asp'
+            - '/remexp.asp'
+            - '/shell.asp'
+            - '/shell.aspx'
+            - '/spexec.aspx'
+            - '/spinstall.aspx'
+            - '/spinstall0.aspx'
+            - '/spinstall1.aspx'
+            - '/spinstall2.aspx'
+            - '/tunnel.aspx'
+            - '/webshell.asp'
+            - '/webshell.aspx'
+            - '/wso.aspx'
+            - '/zehir.asp'
+            - '/zehir4.asp'
+    selection_aspnet_client:
+        cs-uri-stem|contains: '/aspnet_client/'
+        cs-uri-stem|endswith:
+            - '.asp'
+            - '.aspx'
+            - '.ashx'
+            - '.asmx'
+    selection_missing:
+        sc-status: 404
+    condition: selection_missing and (selection_name or selection_aspnet_client)
+falsepositives:
+    - Vulnerability scanners
+level: low

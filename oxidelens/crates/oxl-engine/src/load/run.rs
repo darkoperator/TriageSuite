@@ -8,6 +8,7 @@
 //! collection that moved since it was written loads without regenerating.
 
 use super::conversion::{count_tables, keeps_counts};
+use super::detections::{found_nothing, record_zero_hits};
 use super::parquet::record_data_dir;
 use super::sessions::{read_sessions, store_sessions, RunSessions};
 use super::stage::{
@@ -49,12 +50,16 @@ thread_local! {
 /// `raw_` view would take a name another relation uses (see
 /// `check_relation_names`, which comes before every other check of a
 /// dataset); `Invalid` when the
-/// inventory's status is not `ok`, when the inventory
+/// inventory's status is not `ok` (but a run that wrote nothing because its
+/// detection rules read a log and matched nothing loads, with no relation of
+/// its own: see `found_nothing`), when the inventory
 /// declares a SQL type the suite never writes, types a column differently
 /// from the case's catalog, or names a relation's metadata columns
 /// differently from the live sources already feeding it. For each relation and host the run has rows for,
-/// an earlier run's rows are superseded (see `supersede`). Any failure leaves
-/// the case exactly as it was. EvtxTriage's per-channel copies are left out
+/// an earlier run's rows are superseded (see `supersede`); a host whose
+/// detection rules read a log and matched nothing supersedes its earlier
+/// detections too, though the run has no file of them (`record_zero_hits`).
+/// Any failure leaves the case exactly as it was. EvtxTriage's per-channel copies are left out
 /// (see `RunOptions`).
 ///
 /// The run's Timeline Explorer sessions (`Sessions/*.tle_sess` in each
@@ -323,20 +328,13 @@ fn read_inventory(root: &Path) -> Result<Inventory> {
 
 /// The checks that need nothing but the inventory itself.
 fn check_inventory(inventory: &Inventory) -> Result<()> {
-    if inventory.status != Status::Ok {
-        let status = serde_json::to_value(inventory.status)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_else(|| format!("{:?}", inventory.status));
-        let mut message = format!(
-            "run {} has status {status}: it produced nothing to load",
-            inventory.run_id
-        );
-        if !inventory.warnings.is_empty() {
-            message.push_str(&format!(" ({})", inventory.warnings.join("; ")));
-        }
-        // A property of the run named, not of the actor or the case.
-        return Err(EngineError::Invalid(message));
+    // A run that wrote no file at all may be a detection result, which its
+    // manifest says once it is in the case (`load_in`). One whose output is
+    // in another form (`--json`) holds what a load would leave out.
+    let wrote_nothing =
+        inventory.status == Status::NoCsvOutput && inventory.inventory_only.is_empty();
+    if inventory.status != Status::Ok && !wrote_nothing {
+        return Err(nothing_to_load(inventory));
     }
     // A type spelling is pasted into a TRY_CAST, so a tampered inventory is
     // untrusted SQL text: only the spellings the suite writes get through.
@@ -346,6 +344,23 @@ fn check_inventory(inventory: &Inventory) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The refusal of a run without CSV output, with its status and warnings.
+fn nothing_to_load(inventory: &Inventory) -> EngineError {
+    let status = serde_json::to_value(inventory.status)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_else(|| format!("{:?}", inventory.status));
+    let mut message = format!(
+        "run {} has status {status}: it produced nothing to load",
+        inventory.run_id
+    );
+    if !inventory.warnings.is_empty() {
+        message.push_str(&format!(" ({})", inventory.warnings.join("; ")));
+    }
+    // A property of the run named, not of the actor or the case.
+    EngineError::Invalid(message)
 }
 
 /// What a load with `options` leaves out of `inventory`: EvtxTriage's
@@ -508,6 +523,10 @@ fn load_in(
         ],
     )?;
 
+    if full.status != Status::Ok && !found_nothing(conn, id)? {
+        return Err(nothing_to_load(full));
+    }
+
     // The whole inventory: the case says what the run held, loaded or not.
     // Before the datasets: a Parquet source's view hashes its rows over the
     // columns its record names.
@@ -574,6 +593,7 @@ fn load_in(
         params![loaded_at, loaded_by, id.to_string(), after.to_string()],
     )?;
 
+    record_zero_hits(conn, id)?;
     let superseded = supersede(conn, id, &loaded_at, actor)?;
     #[cfg(test)]
     if FAIL_AFTER_SUPERSEDE.with(std::cell::Cell::get) {

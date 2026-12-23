@@ -1,0 +1,32 @@
+title: Exchange Autodiscover Path Confusion
+id: 4e243ea0-3c46-42fc-8cd3-daf2775b364f
+status: experimental
+description: Detects the autodiscover.json requests of ProxyShell and ProxyNotShell, where an "@" in the query makes Exchange forward the request to a backend path. An "@" alone is not enough, because Outlook sends "Email=user@domain" in its normal requests, so it has to start the query or be followed by a backend path
+references:
+    - https://nvd.nist.gov/vuln/detail/CVE-2021-34473
+    - https://www.mandiant.com/resources/blog/pst-want-shell-proxyshell-exploiting-microsoft-exchange-servers
+    - https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2021/CVE-2021-34473.yaml
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - cve.2021-34473
+    - attack.initial-access
+    - attack.t1190
+logsource:
+    category: webserver
+detection:
+    selection_stem:
+        cs-uri-stem|contains: '/autodiscover/autodiscover.json'
+    selection_query_start:
+        cs-uri-query|startswith: '@'
+    selection_query_backend:
+        cs-uri-query|contains:
+            - '@*/mapi/'
+            - '@*/powershell'
+            - '@*/ews/'
+            - '@*/ecp/'
+            - '@*/owa/'
+    condition: selection_stem and 1 of selection_query_*
+falsepositives:
+    - Vulnerability scanners
+level: high

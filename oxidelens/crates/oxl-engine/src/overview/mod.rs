@@ -30,6 +30,17 @@
 //!   dataset of the relation with no rows: the tool ran and wrote nothing;
 //! - `not_run` (shown `—`) otherwise: the host's runs did not run the tool.
 //!
+//! An IISTriage `--detections-only` run writes the detections and none of
+//! the requests, so its entry answers for the detection relations alone: a
+//! host with no other IISTriage entry is `not_run` in `iistriage_access` and
+//! `iistriage_httperr`. It does not replace a full run's entry, which goes
+//! on answering for the requests.
+//!
+//! The detection relations are answered by the host's last run whose rules
+//! read a log (`load::detections::last_outcomes`), as the `web_detections`
+//! check is: a host run with `--no-detect`, or without IIS logs, is
+//! `not_run` there although IISTriage ran.
+//!
 //! A tool the manifests list that no relation of the case comes from (it
 //! wrote nothing, or failed, or its dataset was not loaded) is a row of
 //! `Coverage::tools`, so a failed tool is never left out for having no
@@ -69,9 +80,10 @@
 //! statement there, cancels, and hears that DuckDB's interrupt ended it.
 
 use crate::case::Case;
-use crate::catalog::{self, RelationKind, TimeSemantics};
+use crate::catalog::{self, RelationInfo, RelationKind, TimeSemantics};
 use crate::error::{EngineError, Result};
 use crate::load::conversion_counts;
+use crate::load::detections::{last_outcomes, Outcome, DETECTIONS, DETECTIONS_SUMMARY};
 use crate::notebook::manifest_tools;
 use crate::query::{
     as_count, check_zone, in_order, interruptible, is_interrupt, read_mark, scope_of,
@@ -657,6 +669,9 @@ struct ToolEntry {
     tool: String,
     failed: bool,
     records: Option<i64>,
+    /// An IISTriage `--detections-only` run's: it says nothing of the
+    /// requests (`Facts::ended`).
+    detections_only: bool,
 }
 
 /// What both calls read about the case besides the relations' rows, for
@@ -670,6 +685,9 @@ struct Facts {
     datasets: Vec<Dataset>,
     manifest_hosts: Vec<ManifestHost>,
     tools: Vec<ToolEntry>,
+    /// How the detection rules ended on each kept host an IISTriage run says
+    /// so of.
+    detections: Vec<(String, Outcome)>,
     /// The external tools that failed on a kept host in a run the suite
     /// judged partial (ruling P17), as (host, tool key), sorted.
     external_failed: Vec<(String, String)>,
@@ -699,6 +717,11 @@ impl Facts {
             e.host = spelled(&hosts, &e.host);
         }
         let external_failed = external_failures(&external);
+        let detections = last_outcomes(conn, None)?
+            .into_iter()
+            .map(|(host, outcome)| (spelled(&hosts, &host), outcome))
+            .filter(|(host, _)| hosts.contains(host))
+            .collect();
         for d in &mut datasets {
             if let Some(h) = &d.host {
                 d.host = Some(spelled(&hosts, h));
@@ -711,6 +734,7 @@ impl Facts {
             datasets,
             manifest_hosts,
             tools,
+            detections,
             external_failed,
         })
     }
@@ -721,6 +745,26 @@ impl Facts {
         self.tools
             .iter()
             .filter(move |t| t.host == host && t.tool.eq_ignore_ascii_case(tool))
+    }
+
+    /// How `relation`'s tool ended on `host`: whether it failed, `None` when
+    /// nothing says it ran. A detection relation is answered by the last run
+    /// whose rules read a log, as the `web_detections` check is; any other
+    /// by the entries still reporting, less a detections-only run's, which
+    /// wrote nothing else.
+    fn ended(&self, relation: &RelationInfo, host: &str) -> Option<bool> {
+        if [DETECTIONS, DETECTIONS_SUMMARY].contains(&relation.name.as_str()) {
+            let (_, outcome) = self.detections.iter().find(|(h, _)| h == host)?;
+            return match outcome {
+                Outcome::NoLogs => None,
+                Outcome::NoHits | Outcome::Hits => Some(false),
+                Outcome::Failed => Some(true),
+            };
+        }
+        self.entries(host, relation.tool.as_deref()?)
+            .filter(|e| !e.detections_only)
+            .map(|e| e.failed)
+            .reduce(|a, b| a || b)
     }
 
     /// Whether `host` (`None`: no host) has an active dataset of `relation`.
@@ -860,7 +904,8 @@ fn read_tools(conn: &Connection, block: &str, hosts: &[String]) -> Result<Vec<To
     let (kept, params) = host_in("host", hosts);
     let sql = format!(
         "{block}\nSELECT host, tool, \
-                coalesce(error IS NOT NULL OR (failed > 0 AND records = 0), false), records \
+                coalesce(error IS NOT NULL OR (failed > 0 AND records = 0), false), records, \
+                detections_only \
          FROM tools WHERE host IS NOT NULL AND tool IS NOT NULL AND {kept} \
          ORDER BY host, tool, source_id"
     );
@@ -871,6 +916,7 @@ fn read_tools(conn: &Connection, block: &str, hosts: &[String]) -> Result<Vec<To
             tool: r.get(1)?,
             failed: r.get(2)?,
             records: r.get(3)?,
+            detections_only: r.get(4)?,
         })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -1093,16 +1139,11 @@ fn coverage_row(
             if n > 0 {
                 return HostCell::Rows { rows: n };
             }
-            let entries: Vec<&ToolEntry> = match &relation.tool {
-                Some(tool) => facts.entries(host, tool).collect(),
-                None => Vec::new(),
-            };
-            if entries.iter().any(|e| e.failed) {
-                HostCell::Failed
-            } else if !entries.is_empty() || facts.has_dataset(&relation.name, Some(host)) {
-                HostCell::None
-            } else {
-                HostCell::NotRun
+            match facts.ended(relation, host) {
+                Some(true) => HostCell::Failed,
+                Some(false) => HostCell::None,
+                None if facts.has_dataset(&relation.name, Some(host)) => HostCell::None,
+                None => HostCell::NotRun,
             }
         })
         .collect();

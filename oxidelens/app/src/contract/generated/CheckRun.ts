@@ -17,13 +17,15 @@ title: string, state: CheckState, findings: Array<Finding>,
 /**
  * Some rows the check returned are not a finding each: folded into one
  * line that counts them (over 20 log-clearing events, the record gaps
- * past the 20 largest), or past the page the check reads.
+ * past the 20 largest, a host's low and informational web detections),
+ * or past the page the check reads.
  */
 truncated: boolean, 
 /**
  * What a check that ran could not cover, one line each (ruling R-6a):
  * for the manifest checks, each loaded run with no `run_manifest.json`,
- * whose tools are unknown. Empty for every other check. A check that
+ * whose tools are unknown; for the web detections, each host whose last
+ * IISTriage run failed. Empty for every other check. A check that
  * could cover nothing is `not_run` instead.
  */
 unchecked: Array<string>, };

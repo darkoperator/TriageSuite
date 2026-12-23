@@ -1,0 +1,26 @@
+title: Log4j JNDI Lookup String
+id: 34a9b594-c222-491a-84c4-0187f1846847
+status: experimental
+description: Detects Log4j lookups that load a remote object, plain or obfuscated with nested lookups, in any logged field
+references:
+    - https://nvd.nist.gov/vuln/detail/CVE-2021-44228
+    - https://logging.apache.org/security.html
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - cve.2021-44228
+    - attack.initial-access
+    - attack.t1190
+logsource:
+    category: webserver
+detection:
+    keywords:
+        - '${jndi:'
+        - '${${lower:'
+        - '${${upper:'
+        - '${${env:'
+        - '${${::-'
+    condition: keywords
+falsepositives:
+    - Vulnerability scanners
+level: high

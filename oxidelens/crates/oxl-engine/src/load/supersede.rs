@@ -12,6 +12,10 @@
 //! Removing the newer run undoes it: the run it superseded is reinstated
 //! and the annotations move back the same way.
 //!
+//! A run whose detection rules read a log and matched nothing has an empty
+//! dataset of each detection relation (`detections::record_zero_hits`), and
+//! so replaces the host's older detections by the same rule.
+//!
 //! Only runs supersede and are superseded. A loose file feeds a relation of
 //! its own and is left alone.
 

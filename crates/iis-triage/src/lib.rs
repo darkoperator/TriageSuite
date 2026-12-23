@@ -28,11 +28,18 @@
 //! latter matters: the NemesIIS exploit's request line carries U+2028, which
 //! DuckDB's CSV reader treats as a line break, splitting the very rows an
 //! analyst is looking for.
+//!
+//! With a rule set, each request in range is also tested against Sigma rules
+//! as its line is read (see [`detect`]), which adds two datasets: one row per
+//! rule matched (`detections`) and one row per rule (`detections_summary`).
 
+pub mod detect;
 pub mod names;
 
+use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
+use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::Serialize;
@@ -42,6 +49,9 @@ use triage_core::output::duckdb::types::{ColumnType, DatasetColumnTypes, SqlType
 use triage_core::output::router::OutputRouter;
 use triage_core::timestamp::{TimeRange, WinTimestamp};
 use triage_core::tool::{Scope, Tool};
+use triage_sigma::RuleSet;
+
+use detect::{Columns, Logged, LoggedEvent, Summary};
 
 pub const DATASETS: &[DatasetSpec] = &[
     DatasetSpec {
@@ -58,6 +68,20 @@ pub const DATASETS: &[DatasetSpec] = &[
         csv_only: false,
         override_suffix: Some("_HttpErr"),
     },
+    DatasetSpec {
+        id: "detections",
+        default_basename: "IISTriage_Detections",
+        framing: JsonFraming::Ndjson,
+        csv_only: false,
+        override_suffix: Some("_Detections"),
+    },
+    DatasetSpec {
+        id: "detections_summary",
+        default_basename: "IISTriage_Detections_Summary",
+        framing: JsonFraming::Ndjson,
+        csv_only: false,
+        override_suffix: Some("_Detections_Summary"),
+    },
 ];
 
 const fn bigint(column: &'static str) -> ColumnType {
@@ -68,11 +92,15 @@ const fn bigint(column: &'static str) -> ColumnType {
     }
 }
 
-const TIMESTAMP_UTC: ColumnType = ColumnType {
-    column: "Timestamp",
-    sql_type: SqlType::Timestamp,
-    time_semantics: Some(TimeSemantics::Utc),
-};
+const fn utc(column: &'static str) -> ColumnType {
+    ColumnType {
+        column,
+        sql_type: SqlType::Timestamp,
+        time_semantics: Some(TimeSemantics::Utc),
+    }
+}
+
+const TIMESTAMP_UTC: ColumnType = utc("Timestamp");
 
 /// Declared SQL types for the DuckDB view layer. Everything else is free text.
 pub const COLUMN_TYPES: &[DatasetColumnTypes] = &[
@@ -98,6 +126,29 @@ pub const COLUMN_TYPES: &[DatasetColumnTypes] = &[
             bigint("ServerPort"),
             bigint("Status"),
             bigint("LineNumber"),
+        ],
+    },
+    DatasetColumnTypes {
+        dataset_id: "detections",
+        columns: &[
+            TIMESTAMP_UTC,
+            ColumnType {
+                column: "Decoded",
+                sql_type: SqlType::Boolean,
+                time_semantics: None,
+            },
+            bigint("Status"),
+            bigint("ServerPort"),
+            bigint("LineNumber"),
+        ],
+    },
+    DatasetColumnTypes {
+        dataset_id: "detections_summary",
+        columns: &[
+            bigint("Hits"),
+            utc("FirstSeen"),
+            utc("LastSeen"),
+            bigint("DistinctClientIps"),
         ],
     },
 ];
@@ -483,15 +534,51 @@ fn field_names(directive: &str) -> Vec<String> {
 
 /// The IIS parser. `range` limits a run to a time window: access-log files
 /// whose names cannot fall in it are skipped, and rows outside it are not
-/// written. The default range is unbounded.
+/// written or tested against the rules. The default range is unbounded.
 #[derive(Debug, Default)]
 pub struct IisTool {
     pub range: TimeRange,
+    /// The rules to test each request against; `None` turns detection off.
+    pub detect: Option<Arc<RuleSet>>,
+    /// Leave out the `access` and `httperr` datasets. With detection off
+    /// there is then nothing to write.
+    pub detections_only: bool,
+    /// What `finish` and the manifest report about the hits so far.
+    summary: RefCell<Summary>,
 }
 
 impl IisTool {
+    /// A tool that only parses, with detection off.
     pub fn with_range(range: TimeRange) -> Self {
-        Self { range }
+        Self::new(range, None, false)
+    }
+
+    pub fn new(range: TimeRange, detect: Option<Arc<RuleSet>>, detections_only: bool) -> Self {
+        Self {
+            range,
+            detect,
+            detections_only,
+            summary: RefCell::default(),
+        }
+    }
+
+    /// Writes a detection for each rule the request matches; returns how many.
+    fn detect(
+        &self,
+        event: &LoggedEvent,
+        logged: Logged,
+        out: &mut OutputRouter,
+    ) -> Result<u64, TriageError> {
+        let Some(rules) = &self.detect else {
+            return Ok(0);
+        };
+        let mut written = 0;
+        for (rule, hit) in rules.evaluate(event) {
+            out.write("detections", &logged.detection(rule, &hit, event))?;
+            self.summary.borrow_mut().add(rule, logged);
+            written += 1;
+        }
+        Ok(written)
     }
 }
 
@@ -561,6 +648,7 @@ impl Tool for IisTool {
             .unwrap_or_default();
 
         let mut fields: Vec<String> = Vec::new();
+        let mut columns = Columns::default();
         let mut buf = Vec::new();
         let mut line_number = 0u64;
         let mut written = 0u64;
@@ -579,6 +667,9 @@ impl Tool for IisTool {
             }
             if let Some(directive) = line.strip_prefix("#Fields:") {
                 fields = field_names(directive);
+                if self.detect.is_some() {
+                    columns = Columns::new(&fields);
+                }
                 continue;
             }
             // Only a line *starting* with `#` is a directive; `#` inside a
@@ -588,6 +679,7 @@ impl Tool for IisTool {
             }
             let values: Vec<&str> = line.split_ascii_whitespace().collect();
             let no_fields = fields.is_empty();
+            let event = LoggedEvent::new(&columns, &values, line);
             match kind {
                 LogKind::Access => {
                     let mut r = access_record(&fields, &values);
@@ -603,7 +695,11 @@ impl Tool for IisTool {
                     if !self.range.keeps(r.when) {
                         continue;
                     }
-                    out.write("access", &r)?;
+                    if !self.detections_only {
+                        out.write("access", &r)?;
+                        written += 1;
+                    }
+                    written += self.detect(&event, Logged::Access(&r), out)?;
                 }
                 LogKind::HttpErr => {
                     let mut r = httperr_record(&fields, &values);
@@ -618,12 +714,30 @@ impl Tool for IisTool {
                     if !self.range.keeps(r.when) {
                         continue;
                     }
-                    out.write("httperr", &r)?;
+                    if !self.detections_only {
+                        out.write("httperr", &r)?;
+                        written += 1;
+                    }
+                    written += self.detect(&event, Logged::HttpErr(&r), out)?;
                 }
             }
-            written += 1;
         }
         Ok(written)
+    }
+
+    fn finish(&self, out: &mut OutputRouter) -> Result<(), TriageError> {
+        if let Some(rules) = &self.detect {
+            for row in self.summary.borrow().rows(rules) {
+                out.write("detections_summary", &row)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn manifest_extension(&self) -> Option<(&'static str, serde_json::Value)> {
+        let rules = self.detect.as_ref()?;
+        let summary = self.summary.borrow();
+        Some(("detections", summary.manifest(rules, self.detections_only)))
     }
 }
 

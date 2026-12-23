@@ -1,0 +1,25 @@
+title: SharePoint ToolPane Exploitation Attempt
+id: ac021687-7111-40c3-bfd7-4567ee2e0aa2
+status: experimental
+description: Detects requests for the SharePoint ToolPane.aspx page in edit mode, the entry point of the ToolShell chain
+references:
+    - https://nvd.nist.gov/vuln/detail/CVE-2025-53770
+    - https://research.eye.security/sharepoint-under-siege/
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - cve.2025-53770
+    - attack.initial-access
+    - attack.t1190
+logsource:
+    category: webserver
+detection:
+    selection:
+        cs-uri-stem|contains:
+            - '/_layouts/15/ToolPane.aspx'
+            - '/_layouts/16/ToolPane.aspx'
+        cs-uri-query|contains: 'DisplayMode=Edit'
+    condition: selection
+falsepositives:
+    - Site owners editing web part pages; exploitation has the referer /_layouts/SignOut.aspx
+level: high

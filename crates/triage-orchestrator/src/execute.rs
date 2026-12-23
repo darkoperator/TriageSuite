@@ -2,7 +2,7 @@ use crate::capture::HostCapture;
 use crate::registry::{ToolEntry, ToolOptions};
 use crate::MAX_REASON_SAMPLES;
 use globset::{Glob, GlobSet, GlobSetBuilder};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -141,6 +141,9 @@ pub struct ToolRunResult {
     /// because a merged file and its sources hold the same rows.
     pub merged: Vec<triage_core::output::duckdb::build::MergedFile>,
     pub error: Option<String>,
+    /// `Tool::manifest_extension`, by field name: the manifest writes each
+    /// one into this tool's entry.
+    pub extensions: BTreeMap<String, serde_json::Value>,
     pub exit: Option<RunExit>,
     /// Never started because the run was cancelled (`ToolRunResult::cancelled`).
     /// Every count is zero and `error` is `None`, so it adds nothing to the
@@ -171,6 +174,7 @@ impl ToolRunResult {
             dynamic_column_types: &[],
             merged: Vec::new(),
             error: None,
+            extensions: BTreeMap::new(),
             exit: None,
             cancelled: false,
         }
@@ -296,9 +300,9 @@ impl ExitTally {
 /// `OutputLayoutMode::Velo` rooted at `Processed-<HOST>-<stamp>/<Category>`
 /// (`crate::velo`), matching VeloProcessor's output tree.
 ///
-/// Early-returns (no router built, no output directory created — no process
-/// log either, for the same reason) when no files matched — this keeps a
-/// no-op tool from creating an empty output tree for every host.
+/// When no files matched, `Tool::finish` still runs but no process log is
+/// opened, and the router creates directories only once a row is written — so
+/// a no-op tool does not leave an empty output tree for every host.
 pub fn run_tool_on_host(
     entry: &ToolEntry,
     host: &HostCapture,
@@ -440,26 +444,15 @@ pub fn run_tool_on_host(
         Some(log)
     };
 
-    if files.is_empty() {
-        // `candidates` was non-empty but every one failed validation (or was
-        // deduplicated away) -- unlike the true zero-candidate case, this
-        // one still gets a log: see the comment on `no_candidates_at_all`
-        // above.
-        if !no_candidates_at_all {
-            if let Some(log) = open_and_flush_log() {
-                log.finish_with_counts(
-                    result.files_matched,
-                    result.parsed,
-                    result.failed,
-                    result.records,
-                    start.elapsed(),
-                );
-            }
-        }
-        return result;
-    }
-
-    let mut proc_log = open_and_flush_log();
+    // An empty `files` still goes through the steps below, so `Tool::finish`
+    // runs and anything it writes is published; the router creates nothing on
+    // disk until a row is written. The process log is the one thing a true
+    // no-op tool must not open -- see `no_candidates_at_all` above.
+    let mut proc_log = if no_candidates_at_all {
+        None
+    } else {
+        open_and_flush_log()
+    };
 
     let (csv_root, json_root, layout_mode) = match out.layout {
         crate::velo::Layout::Velo => {
@@ -541,6 +534,18 @@ pub fn run_tool_on_host(
         }
         result.note(&failure.path, &failure.reason);
     }
+    if let Err(e) = triage_cli::runner::finish_tool(tool, &mut router) {
+        if let Some(log) = proc_log.as_mut() {
+            log.line(&format!("finish failed: {e}"));
+        }
+        result.exit = Some(e.run_exit());
+        result.error = Some(e.to_string());
+    }
+    result.extensions = tool
+        .manifest_extension()
+        .map(|(name, value)| (name.to_string(), value))
+        .into_iter()
+        .collect();
     // `finish()` reports the destinations it actually published, which is
     // what the merge post-pass below has to know: a destination this run
     // never published can still hold a *previous* run's file.
@@ -557,8 +562,9 @@ pub fn run_tool_on_host(
             if let Some(log) = proc_log.as_mut() {
                 log.line(&format!("router failed to close: {e}"));
             }
-            result.exit = Some(e.run_exit());
-            result.error = Some(e.to_string());
+            // A failed `Tool::finish` above is the cause; keep it.
+            result.exit.get_or_insert(e.run_exit());
+            result.error.get_or_insert(e.to_string());
         }
     }
     if let Some(e) = outcome.abort {
@@ -818,7 +824,7 @@ pub fn run_tools_bounded(
                 }
                 let t0 = Instant::now();
                 let mut started = t0;
-                let result = match crate::registry::tool_for_key_with(&keys[i], out.tools) {
+                let result = match crate::registry::tool_for_key_with(&keys[i], &out.tools) {
                     Some(entry) if cancel.is_cancelled() => {
                         ToolRunResult::cancelled(&keys[i], entry.tool.binary_name())
                     }
@@ -919,6 +925,123 @@ mod tests {
         csv_only: false,
         override_suffix: None,
     }];
+
+    /// A tool with a run-level `finish` row and a manifest extension.
+    #[derive(Default)]
+    struct FinishTool {
+        parses: std::cell::Cell<u32>,
+        /// How many parses had run at each `finish` call.
+        finishes: std::cell::RefCell<Vec<u32>>,
+        fail: bool,
+    }
+
+    #[derive(serde::Serialize)]
+    struct FinishRow {
+        parses: u32,
+    }
+
+    impl Tool for FinishTool {
+        fn binary_name(&self) -> &'static str {
+            "FinishTool"
+        }
+        fn patterns(&self) -> &[&'static str] {
+            &["*.fin"]
+        }
+        fn validate_legacy(&self, _path: &Path) -> bool {
+            true
+        }
+        fn datasets(&self) -> &'static [DatasetSpec] {
+            ONE_DATASET
+        }
+        fn scope(&self) -> Scope {
+            Scope::SystemWide
+        }
+        fn parse(
+            &self,
+            _path: &Path,
+            _out: &mut OutputRouter,
+        ) -> Result<u64, triage_core::error::TriageError> {
+            self.parses.set(self.parses.get() + 1);
+            Ok(0)
+        }
+        fn finish(&self, out: &mut OutputRouter) -> Result<(), triage_core::error::TriageError> {
+            let parses = self.parses.get();
+            self.finishes.borrow_mut().push(parses);
+            out.write("main", &FinishRow { parses })?;
+            if self.fail {
+                // Not an `Output` variant, to prove the caller maps it.
+                return Err(triage_core::error::TriageError::Fatal(
+                    "summary failed".into(),
+                ));
+            }
+            Ok(())
+        }
+        fn manifest_extension(&self) -> Option<(&'static str, serde_json::Value)> {
+            // Depends on `finish` having run, so reading it early shows.
+            Some((
+                "detections",
+                serde_json::json!({ "x": self.finishes.borrow().len() }),
+            ))
+        }
+    }
+
+    fn run_finish_tool(td: &TempDir, files: &[&str], fail: bool) -> ToolRunResult {
+        let root = td.path().join("root");
+        fs::create_dir_all(&root).unwrap();
+        for name in files {
+            fs::write(root.join(name), name).unwrap();
+        }
+        let entry = ToolEntry {
+            key: "mft", // borrowed only so `velo::category_for_key` resolves.
+            tool: Box::new(FinishTool {
+                fail,
+                ..Default::default()
+            }),
+        };
+        let idx = build_index(&root, std::slice::from_ref(&entry), &[]);
+        let mut out = csv_opts(td.path().join("out"));
+        out.layout = crate::velo::Layout::Velo;
+        out.velo_stamp = "20260101000000".into();
+        run_tool_on_host(&entry, &host_at(&root), &idx, &out)
+    }
+
+    /// With and without files: the extension is read after exactly one
+    /// `finish`, whose row is published, and it lands beside the entry's own
+    /// fields.
+    #[test]
+    fn tool_extension_lands_in_the_manifest_entry() {
+        for files in [&["a.fin", "b.fin"][..], &[]] {
+            let td = TempDir::new().unwrap();
+            let res = run_finish_tool(&td, files, false);
+            assert_eq!(res.error, None);
+            assert_eq!(res.records, 1, "{files:?}: the finish row is counted");
+            assert_eq!(res.output_paths.len(), 1, "{files:?}");
+            let csv = fs::read_to_string(&res.output_paths[0]).unwrap();
+            assert!(csv.contains(&files.len().to_string()), "{files:?}: {csv}");
+
+            let entry: crate::manifest::ToolEntryReport = res.into();
+            let json = serde_json::to_value(&entry).unwrap();
+            assert_eq!(json["detections"], serde_json::json!({"x": 1}), "{files:?}");
+            assert_eq!(json["key"], "mft");
+            assert!(json.get("extensions").is_none(), "flattened: {json}");
+        }
+    }
+
+    #[test]
+    fn finish_error_is_an_output_failure() {
+        for files in [&["a.fin"][..], &[]] {
+            let td = TempDir::new().unwrap();
+            let res = run_finish_tool(&td, files, true);
+            assert_eq!(res.exit, Some(RunExit::OutputFailure), "{files:?}");
+            let error = res.error.as_deref().unwrap_or_default();
+            assert!(error.contains("summary failed"), "{files:?}: {error}");
+            assert_eq!(res.output_paths.len(), 1, "written rows are kept");
+            assert!(res.extensions.contains_key("detections"));
+            let mut tally = ExitTally::default();
+            tally.absorb(&res);
+            assert_eq!(tally.exit().code(), 4, "{files:?}");
+        }
+    }
 
     /// The one place a tool result is counted towards an exit code: the
     /// run's exit (`main.rs`) and each host's progress status both use it.
@@ -1056,7 +1179,7 @@ mod tests {
         let sequential: Vec<ToolRunResult> = keys
             .iter()
             .map(|k| {
-                let entry = crate::registry::tool_for_key_with(k, ToolOptions::default()).unwrap();
+                let entry = crate::registry::tool_for_key_with(k, &ToolOptions::default()).unwrap();
                 run_tool_on_host(&entry, &host, &idx, &out)
             })
             .collect();
@@ -1109,7 +1232,7 @@ mod tests {
         let keys: Vec<String> = vec!["pe".into(), "mft".into(), "evtx".into()];
         let tools: Vec<ToolEntry> = keys
             .iter()
-            .map(|k| crate::registry::tool_for_key_with(k, ToolOptions::default()).unwrap())
+            .map(|k| crate::registry::tool_for_key_with(k, &ToolOptions::default()).unwrap())
             .collect();
         let idx = build_index(&root, &tools, &[]);
         assert!(!idx.candidates.is_empty(), "pe has a file it would read");

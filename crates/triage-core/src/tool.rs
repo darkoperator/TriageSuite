@@ -138,6 +138,27 @@ pub trait Tool {
     /// Parse one validated artifact, writing records through the router.
     /// Returns the number of records emitted for this artifact.
     fn parse(&self, path: &Path, out: &mut OutputRouter) -> Result<u64, TriageError>;
+
+    /// Write what can only be known once every artifact has been read, such
+    /// as a run summary. Called exactly once per run (per host under the
+    /// orchestrator), after the last `parse` and before the router publishes,
+    /// including when there were no files to parse or an output failure
+    /// stopped parsing early.
+    ///
+    /// The router's identity is `Identity::System` on entry, because
+    /// run-level rows belong to no one user. Any `Err` counts as an output
+    /// failure (exit 4), whatever its variant; rows already written are still
+    /// published unless the router itself failed.
+    fn finish(&self, _out: &mut OutputRouter) -> Result<(), TriageError> {
+        Ok(())
+    }
+
+    /// A tool-specific `(field name, value)` for this tool's entry in the
+    /// orchestrator's run manifest. Read once, after `finish`. The name sits
+    /// beside the entry's own fields, so it must not repeat one of them.
+    fn manifest_extension(&self) -> Option<(&'static str, serde_json::Value)> {
+        None
+    }
 }
 
 #[cfg(test)]

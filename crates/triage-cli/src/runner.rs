@@ -169,6 +169,22 @@ pub fn parse_validated(
     out
 }
 
+/// Run `Tool::finish` once parsing is over, before `router.finish()`. Shared
+/// by the standalone runner and the orchestrator so both route run-level rows
+/// to the system identity and both see a failure as an output failure.
+pub fn finish_tool(tool: &dyn Tool, router: &mut OutputRouter) -> Result<(), TriageError> {
+    // Otherwise these rows would land under whoever owned the last file
+    // parsed, or under "unknown" when there was none.
+    router.set_identity(triage_core::attribution::Identity::System);
+    tool.finish(router).map_err(|e| match e {
+        TriageError::Output { .. } => e,
+        other => TriageError::Output {
+            path: PathBuf::from(format!("<{} finish>", tool.binary_name())),
+            message: other.to_string(),
+        },
+    })
+}
+
 fn run_inner(
     tool: &dyn Tool,
     args: &CommonArgs,
@@ -274,18 +290,12 @@ fn run_inner(
         valid = unique;
     }
 
-    if valid.is_empty() {
-        progress.begin(0);
-        progress.finish("Completed");
-        eprintln!("Warning: no supported artifacts found");
-        eprintln!("{summary}");
-        // Exit 0 per spec 3.6 when nothing was found. If files validated but
-        // then failed hashing during dedupe, summary.failed > 0 and exit()
-        // correctly reports those as artifact failures instead.
-        return Ok(summary.exit());
-    }
-
     // --- Parse ---
+    // An empty set goes through the same steps, so `Tool::finish` runs and
+    // its rows are published. Exit 0 per spec 3.6 when nothing was found; if
+    // files validated but then failed hashing during dedupe, summary.failed
+    // > 0 and exit() reports those as artifact failures instead.
+    let nothing_to_parse = valid.is_empty();
     progress.begin(valid.len() as u64);
     let outcome = parse_validated(
         tool,
@@ -298,6 +308,9 @@ fn run_inner(
     summary.parsed += outcome.parsed;
     summary.failed += outcome.failed;
     let mut abort = outcome.abort;
+    if let Err(e) = finish_tool(tool, &mut router) {
+        let _ = abort.get_or_insert(e);
+    }
 
     // --- Epilogue: always close sinks, finish progress, print summary ---
     // Only the record count matters here: this runner has no merge post-pass,
@@ -313,10 +326,14 @@ fn run_inner(
         None => summary.exit(),
     };
     progress.finish(match exit {
+        _ if nothing_to_parse && abort.is_none() => "Completed",
         RunExit::Success => "Completed",
         RunExit::Partial => "Partial",
         _ => "Failed",
     });
+    if nothing_to_parse {
+        eprintln!("Warning: no supported artifacts found");
+    }
     eprintln!("{summary}");
     match abort {
         Some(e) => Err(e),
@@ -387,6 +404,95 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    /// Records how many parses had run at each `finish` call.
+    #[derive(Default)]
+    struct FinishTool {
+        parses: std::cell::Cell<u32>,
+        finishes: std::cell::RefCell<Vec<u32>>,
+        fail: bool,
+    }
+
+    impl Tool for FinishTool {
+        fn binary_name(&self) -> &'static str {
+            "FinishTool"
+        }
+        fn patterns(&self) -> &[&'static str] {
+            &["*.fin"]
+        }
+        fn validate_legacy(&self, _path: &Path) -> bool {
+            true
+        }
+        fn datasets(&self) -> &'static [DatasetSpec] {
+            &[]
+        }
+        fn scope(&self) -> Scope {
+            Scope::SystemWide
+        }
+        fn parse(&self, _path: &Path, _out: &mut OutputRouter) -> Result<u64, TriageError> {
+            self.parses.set(self.parses.get() + 1);
+            Ok(0)
+        }
+        fn finish(&self, out: &mut OutputRouter) -> Result<(), TriageError> {
+            self.finishes.borrow_mut().push(self.parses.get());
+            assert_eq!(out.current_identity(), &Identity::System);
+            out.write_dynamic_csv_row("Summary", &["n".into()], &["1".into()])?;
+            if self.fail {
+                // Not an `Output` variant, to prove the runner maps it.
+                return Err(TriageError::Fatal("summary failed".into()));
+            }
+            Ok(())
+        }
+    }
+
+    /// Run `tool` over a directory holding `files`; the exit code, and
+    /// whether the row `finish` wrote was published.
+    fn run_over(tool: &FinishTool, files: &[&str]) -> (i32, bool) {
+        let tmp = tempfile::tempdir().unwrap();
+        let input = tmp.path().join("in");
+        std::fs::create_dir_all(&input).unwrap();
+        for name in files {
+            std::fs::write(input.join(name), b"x").unwrap();
+        }
+        let out = tmp.path().join("out");
+        let args = CommonArgs {
+            directory: Some(input),
+            files: Vec::new(),
+            csv: Some(out.clone()),
+            json: None,
+            csvf: None,
+            jsonf: None,
+            pretty: false,
+            overwrite: false,
+            nested_output: false,
+            debug: false,
+            trace: false,
+            quiet: true,
+        };
+        let code = run(tool, &args, "0");
+        let written = discovery::discover(&out, &["*summary*"], &[], &mut |_| {});
+        (code, !written.files.is_empty())
+    }
+
+    #[test]
+    fn finish_runs_once_after_parse_even_with_no_files() {
+        for (files, parses) in [(&["a.fin", "b.fin"][..], 2), (&[], 0)] {
+            let tool = FinishTool::default();
+            assert_eq!(run_over(&tool, files), (0, true), "{files:?}");
+            assert_eq!(*tool.finishes.borrow(), [parses], "{files:?}");
+        }
+    }
+
+    #[test]
+    fn finish_error_is_an_output_failure() {
+        for files in [&["a.fin"][..], &[]] {
+            let tool = FinishTool {
+                fail: true,
+                ..Default::default()
+            };
+            assert_eq!(run_over(&tool, files), (4, true), "{files:?}");
+        }
     }
 
     #[test]

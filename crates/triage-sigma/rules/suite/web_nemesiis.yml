@@ -1,0 +1,38 @@
+title: NemesIIS ASP.NET Code Injection Attempt
+id: 5253f287-b803-4d2a-bcec-2247c8b45538
+status: experimental
+description: Detects a Unicode line separator in a request together with a typographic quotation mark or a Visual Basic directive, which breaks out of the file name ASP.NET writes into the source it compiles. A match is an attempt and does not show that the code ran
+references:
+    - https://nvd.nist.gov/vuln/detail/CVE-2026-142748
+    - https://www.huntress.com/blog/nemesiis-exploitation-iis-aspnet
+    - https://trustedsec.com/blog/nemesiis-detection-and-response
+    - https://securitylabs.datadoghq.com/articles/nemesiis-exploitation-and-detection/
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - cve.2026-142748
+    - attack.initial-access
+    - attack.t1190
+logsource:
+    category: webserver
+detection:
+    # cs-uri, because the path and query can be split anywhere in the payload
+    selection_separator:
+        cs-uri|contains:
+            - "\u2028"
+            - "\u2029"
+    selection_breakout_quote:
+        cs-uri|contains:
+            - "\u201C"
+            - "\u201D"
+            - "\uFF02"
+    selection_breakout_directive:
+        cs-uri|contains:
+            - '#If'
+            - '#Const'
+            - '#EndIf'
+            - '#ExternalSource'
+    condition: selection_separator and 1 of selection_breakout_*
+falsepositives:
+    - Vulnerability scanners
+level: critical

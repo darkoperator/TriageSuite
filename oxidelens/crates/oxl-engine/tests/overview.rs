@@ -13,6 +13,7 @@ use oxl_engine::{
     upsert_host, Case, Coverage, CoverageRow, FileOptions, GridState, HostCard, HostCell, HostSpec,
     RelationKind, RunState, ScanEvent, TimeSemantics,
 };
+use oxl_fixtures::{IisHit, IisHost, IisRules};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -925,4 +926,156 @@ fn final_status_5_with_failed_external_tool_reads_partial() {
     load_run(&mut case, &run, &analyst()).unwrap();
     let cards = cards_of(&case, "UTC");
     assert_eq!(card(&cards, "WS01").run_state, RunState::Complete);
+}
+
+const IIS_HIT: &[IisHit<'static>] = &[IisHit {
+    rule_id: "r-high",
+    title: "SQL injection",
+    level: "high",
+    hits: 2,
+}];
+
+fn iis_host(host: &str, access: Option<u32>) -> IisHost<'_> {
+    IisHost {
+        host,
+        access,
+        rules: IisRules::Hits(IIS_HIT),
+    }
+}
+
+/// A `--detections-only` run read the requests and wrote none of them, so
+/// a host with no other IIS run has no access rows because nobody asked for
+/// them, not because it had none. Any full run of the host answers for its
+/// requests, before or after the re-scan. Turns red if a detections-only
+/// entry counts for the access relation, or hides the full run's.
+#[test]
+fn detections_only_run_leaves_access_not_run() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    let load = |case: &mut Case, day: u32, hosts: &[IisHost<'_>], error: Option<&str>| {
+        let run = oxl_fixtures::iis_run(d.path(), &format!("202602{day:02}000000-iiss"), hosts);
+        if let Some(error) = error {
+            let path = run.join("run_manifest.json");
+            let mut manifest: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            manifest["hosts"][0]["tools"][0]["error"] = error.into();
+            std::fs::write(&path, manifest.to_string()).unwrap();
+        }
+        load_run(case, &run, &analyst()).unwrap();
+    };
+    // WEB01 has access rows, WEB02 ran in full and logged no request.
+    load(
+        &mut case,
+        1,
+        &[iis_host("WEB01", Some(3)), iis_host("WEB02", Some(0))],
+        None,
+    );
+    // WEB04's full run failed.
+    let failed = IisHost {
+        rules: IisRules::Off,
+        ..iis_host("WEB04", Some(0))
+    };
+    load(&mut case, 2, &[failed], Some("exit 5"));
+    // Every host is re-scanned; WEB03 for the first time. WEB04 has no hit.
+    let quiet = IisHost {
+        rules: IisRules::NoHits,
+        ..iis_host("WEB04", None)
+    };
+    load(
+        &mut case,
+        3,
+        &[
+            iis_host("WEB01", None),
+            iis_host("WEB02", None),
+            iis_host("WEB03", None),
+            quiet,
+        ],
+        None,
+    );
+    let cov = coverage(&case, "UTC", &go()).unwrap();
+    assert_eq!(cov.hosts, ["WEB01", "WEB02", "WEB03", "WEB04"]);
+    assert_eq!(
+        row(&cov, "iistriage_access").cells,
+        [rows(3), HostCell::None, HostCell::NotRun, HostCell::Failed]
+    );
+    // The re-scan is what answers for the detections: WEB04's worked.
+    assert_eq!(
+        row(&cov, "iistriage_detections").cells,
+        [rows(2), rows(2), rows(2), HostCell::None]
+    );
+    // The full run's failure still stands on the card: its requests are
+    // still missing.
+    assert_eq!(
+        card(&cards_of(&case, "UTC"), "WEB04").run_state,
+        RunState::Partial {
+            failed: vec!["IISTriage".into()]
+        }
+    );
+
+    // A later full run replaces both entries.
+    load(&mut case, 4, &[iis_host("WEB04", Some(0))], None);
+    let cov = coverage(&case, "UTC", &go()).unwrap();
+    let access = row(&cov, "iistriage_access");
+    assert_eq!(cell(&cov, access, "WEB04"), HostCell::None);
+    assert_eq!(
+        card(&cards_of(&case, "UTC"), "WEB04").run_state,
+        RunState::Complete
+    );
+}
+
+/// A cell of a detection relation says "none" only where the rules read a
+/// log: a `--no-detect` host and one without IIS logs are not run, and
+/// neither kind of run takes back an earlier one's result.
+#[test]
+fn detections_are_not_run_where_no_rule_read_a_log() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    let host = |host, access, rules| IisHost {
+        host,
+        access: Some(access),
+        rules,
+    };
+    for (day, hosts) in [
+        (
+            1,
+            vec![
+                iis_host("WEB01", Some(3)),
+                host("WEB02", 2, IisRules::Off),
+                host("WEB03", 2, IisRules::NoHits),
+                host("WEB04", 2, IisRules::NoHits),
+                host("WS01", 0, IisRules::NoLogs),
+            ],
+        ),
+        (
+            2,
+            vec![
+                host("WEB03", 2, IisRules::Off),
+                host("WEB04", 0, IisRules::NoLogs),
+            ],
+        ),
+    ] {
+        let run = oxl_fixtures::iis_run(d.path(), &format!("202602{day:02}000000-iiss"), &hosts);
+        load_run(&mut case, &run, &analyst()).unwrap();
+    }
+    let cov = coverage(&case, "UTC", &go()).unwrap();
+    assert_eq!(cov.hosts, ["WEB01", "WEB02", "WEB03", "WEB04", "WS01"]);
+    for (relation, found) in [
+        ("iistriage_detections", 2),
+        ("iistriage_detections_summary", 1),
+    ] {
+        assert_eq!(
+            row(&cov, relation).cells,
+            [
+                rows(found),
+                HostCell::NotRun,
+                HostCell::None,
+                HostCell::None,
+                HostCell::NotRun
+            ],
+            "{relation}"
+        );
+    }
+    // IISTriage itself ran on WS01, and found no request.
+    let access = row(&cov, "iistriage_access");
+    assert_eq!(cell(&cov, access, "WS01"), HostCell::None);
 }

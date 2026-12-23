@@ -195,5 +195,16 @@
     "findings": [],
     "truncated": false,
     "unchecked": []
+  },
+  {
+    "check": "web_detections",
+    "title": "Web attacks the detection rules matched",
+    "state": {
+      "kind": "not_run",
+      "reason": "the case has no iistriage_detections_summary"
+    },
+    "findings": [],
+    "truncated": false,
+    "unchecked": []
   }
 ]

@@ -31,7 +31,7 @@ anything:
 | `status` | Meaning | `views.sql` |
 |---|---|---|
 | `ok` | the run published CSV | real views |
-| `no-csv-output` | a `--json`-only run | comment-only, names the reason |
+| `no-csv-output` | a `--json`-only run, or one that found nothing to write | comment-only, names the reason |
 | `run-rejected` | the input was rejected, nothing ran | comment-only, names the reason |
 | `generation-failed` | the inventory could not be serialized (a path that is not valid UTF-8) | comment-only; the error is in the top-level `warnings` |
 

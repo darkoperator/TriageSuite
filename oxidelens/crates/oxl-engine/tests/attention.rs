@@ -9,10 +9,11 @@ use oxl_engine::{
     attention, attention_over, attention_paused, count_view, load_file, load_run, starter, Case,
     CheckRun, CheckState, Chip, FileOptions, Finding, FindingOpen, GridState, Severity,
 };
+use oxl_fixtures::{IisHit, IisHost, IisRules};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The checks of Q3, in the order the starter set lists them.
-const CHECKS: [&str; 9] = [
+const CHECKS: [&str; 10] = [
     "log_cleared",
     "channel_window",
     "blackout_gap",
@@ -22,7 +23,11 @@ const CHECKS: [&str; 9] = [
     "tool_empty",
     "undeclared_zone",
     "inventory_notes",
+    "web_detections",
 ];
+
+/// What `web_detections` says of a case no detection file was loaded into.
+const NO_DETECTIONS: &str = "the case has no iistriage_detections_summary";
 
 fn go() -> AtomicBool {
     AtomicBool::new(false)
@@ -402,6 +407,11 @@ fn srv01_has_no_findings_and_no_sysmon_is_not_an_error() {
         CHECKS
     );
     for run in &runs {
+        // The run has no web server log, which the last check says.
+        if run.check == "web_detections" {
+            assert_eq!(reason(run), NO_DETECTIONS);
+            continue;
+        }
         assert_eq!(run.state, CheckState::Ran, "{}", run.check);
         for f in &run.findings {
             assert_ne!(f.host.as_deref(), Some("SRV01"), "{f:?}");
@@ -805,4 +815,297 @@ fn rename_run(root: &std::path::Path, from: &str, to: &str) {
             std::fs::write(&path, text.replace(from, to)).unwrap();
         }
     }
+}
+
+/// A new case with `iis_run`s of `runs` loaded in order, sources 1, 2, ….
+fn iis_case(runs: &[&[IisHost<'_>]]) -> (tempfile::TempDir, Case) {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    for (hosts, day) in runs.iter().zip(1..) {
+        let run = oxl_fixtures::iis_run(d.path(), &format!("202602{day:02}000000-iiss"), hosts);
+        load_run(&mut case, &run, &analyst()).unwrap();
+    }
+    (d, case)
+}
+
+const fn hit(
+    rule_id: &'static str,
+    title: &'static str,
+    level: &'static str,
+    hits: u32,
+) -> IisHit<'static> {
+    IisHit {
+        rule_id,
+        title,
+        level,
+        hits,
+    }
+}
+
+/// Turns red if a level maps to another severity, a rule's link opens
+/// another rule's or host's rows, or a low rule is dropped or listed alone.
+#[test]
+fn web_detections_maps_levels_to_severity() {
+    let web01 = [
+        hit("r-low", "Scanner", "low", 5),
+        hit("r-med", "Odd verb", "medium", 9),
+        hit("r-high", "SQL injection", "high", 2),
+        hit("r-info", "Robots", "informational", 4),
+        hit("r-crit", "Web shell", "critical", 1),
+    ];
+    let web02 = [
+        hit("r-high", "SQL injection", "high", 3),
+        hit("r-low", "Scanner", "low", 1),
+        hit("r-none", "Never hit", "critical", 0),
+    ];
+    let host = |host, hits| IisHost {
+        host,
+        access: Some(3),
+        rules: IisRules::Hits(hits),
+    };
+    let (_d, case) = iis_case(&[&[host("WEB01", &web01), host("WEB02", &web02)]]);
+    let runs = run_all(&case, "Europe/Madrid");
+    let found = findings(&runs, "web_detections");
+    let listed: Vec<(Severity, &str, &str, u64)> = found
+        .iter()
+        .map(|f| {
+            let (relation, host, chips, group_by, date_range) = dataset(f);
+            assert_eq!(relation, "iistriage_detections");
+            assert_eq!(*host, f.host);
+            assert!(group_by.is_empty() && date_range.is_none());
+            let rows = rows_opened(&case, relation, host, chips);
+            (f.severity, host.as_deref().unwrap(), f.text.as_str(), rows)
+        })
+        .collect();
+    use Severity::{Amber, Info, Red};
+    // Times on Madrid's clock, an hour ahead of the log's UTC.
+    assert_eq!(
+        listed,
+        [
+            (
+                Red,
+                "WEB01",
+                "Web shell (critical) on WEB01: 1 hit, 2026-01-05 11:00:00",
+                1
+            ),
+            (
+                Red,
+                "WEB02",
+                "SQL injection (high) on WEB02: 3 hits, 2026-01-05 11:00:00 to 2026-01-05 11:00:02",
+                3
+            ),
+            (
+                Red,
+                "WEB01",
+                "SQL injection (high) on WEB01: 2 hits, 2026-01-05 11:00:00 to 2026-01-05 11:00:01",
+                2
+            ),
+            (
+                Amber,
+                "WEB01",
+                "Odd verb (medium) on WEB01: 9 hits, 2026-01-05 11:00:00 to 2026-01-05 11:00:08",
+                9
+            ),
+            // The link of a folded line is the host's whole dataset.
+            (
+                Info,
+                "WEB01",
+                "WEB01: 2 low/informational rules hit, 9 rows",
+                21
+            ),
+            (
+                Info,
+                "WEB02",
+                "WEB02: 1 low/informational rule hit, 1 row",
+                4
+            ),
+        ]
+    );
+    let (_, _, chips, ..) = dataset(&found[0]);
+    assert_eq!(labels(chips), ["RuleId = r-crit"]);
+    assert!(dataset(&found[4]).2.is_empty());
+    // Two rules became one line, which `truncated` says.
+    assert!(check(&runs, "web_detections").truncated);
+}
+
+#[test]
+fn web_detections_not_run_without_relation() {
+    // No IIS log at all, then a run with the rules off.
+    let (_d, case) = attention_case();
+    let runs = run_all(&case, "UTC");
+    assert_eq!(reason(check(&runs, "web_detections")), NO_DETECTIONS);
+
+    let off = IisHost {
+        host: "WEB01",
+        access: Some(3),
+        rules: IisRules::Off,
+    };
+    let (_d, case) = iis_case(&[&[off]]);
+    let runs = run_all(&case, "UTC");
+    assert_eq!(reason(check(&runs, "web_detections")), NO_DETECTIONS);
+
+    // Rules that hit, but whose detection files are not in the case.
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    let quiet = IisHost {
+        rules: IisRules::NoHits,
+        ..off
+    };
+    let run = oxl_fixtures::iis_run(d.path(), "20260201000000-iiss", &[quiet]);
+    let path = run.join("run_manifest.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let (from, to) = (r#""hits": {}"#, r#""hits": {"r-high": 2}"#);
+    assert!(text.contains(from), "{text}");
+    std::fs::write(&path, text.replace(from, to)).unwrap();
+    load_run(&mut case, &run, &analyst()).unwrap();
+    let runs = run_all(&case, "UTC");
+    assert_eq!(reason(check(&runs, "web_detections")), NO_DETECTIONS);
+}
+
+/// The last run of a host is what counts: one that failed did not finish
+/// looking, whatever an earlier one found, and is never a clean result.
+#[test]
+fn web_detections_follow_each_hosts_last_run() {
+    let quiet = |host, access| IisHost {
+        host,
+        access,
+        rules: IisRules::NoHits,
+    };
+    // `(hosts, whether the first of them failed)`, in load order. A run that
+    // failed on its only host wrote nothing and does not load, so each failed
+    // one also has a host that says nothing of the rules.
+    let other_output = IisHost {
+        host: "WEB09",
+        access: Some(1),
+        rules: IisRules::Off,
+    };
+    let case_of = |runs: &[(&[IisHost<'_>], bool)]| {
+        let d = tempfile::tempdir().unwrap();
+        let mut case = oxl_fixtures::new_case(d.path());
+        for ((hosts, failed), day) in runs.iter().zip(1..) {
+            let mut hosts = hosts.to_vec();
+            if *failed {
+                hosts.push(other_output);
+            }
+            let run =
+                oxl_fixtures::iis_run(d.path(), &format!("202602{day:02}000000-iiss"), &hosts);
+            if *failed {
+                oxl_fixtures::fail_iis_run(&run, hosts[0].host);
+            }
+            load_run(&mut case, &run, &analyst()).unwrap();
+        }
+        (d, case)
+    };
+    let full = [quiet("WEB01", Some(3))];
+    let rescan = [quiet("web01", None)];
+    let other = [quiet("WEB02", Some(3))];
+    let failed = "the last IISTriage run of web01 failed";
+
+    // Failed alone, or after a full run that matched nothing.
+    let (_d, case) = case_of(&[(&rescan, true)]);
+    let runs = run_all(&case, "UTC");
+    assert_eq!(reason(check(&runs, "web_detections")), failed);
+    let (_d, case) = case_of(&[(&full, false), (&rescan, true)]);
+    let runs = run_all(&case, "UTC");
+    assert_eq!(reason(check(&runs, "web_detections")), failed);
+
+    // After hits a clean re-scan had replaced, the relation is there, empty.
+    let hits = [hit("r-high", "SQL injection", "high", 2)];
+    let found = [IisHost {
+        rules: IisRules::Hits(&hits),
+        ..full[0]
+    }];
+    let (_d, case) = case_of(&[(&found, false), (&rescan, false), (&rescan, true)]);
+    let runs = run_all(&case, "UTC");
+    assert_eq!(reason(check(&runs, "web_detections")), failed);
+
+    // Another host's clean result stands, and the failed one is named.
+    let (_d, case) = case_of(&[(&full, false), (&other, false), (&rescan, true)]);
+    let runs = run_all(&case, "UTC");
+    assert!(findings(&runs, "web_detections").is_empty());
+    assert_eq!(
+        check(&runs, "web_detections").unchecked,
+        ["the last IISTriage run of web01 failed, so its web detections may be missing or old"]
+    );
+
+    // A failure that a later run made good is over.
+    let (_d, case) = case_of(&[(&rescan, true), (&rescan, false)]);
+    let runs = run_all(&case, "UTC");
+    assert!(findings(&runs, "web_detections").is_empty());
+    assert!(check(&runs, "web_detections").unchecked.is_empty());
+}
+
+/// The rules are on by default, so a workstation's entry carries them too.
+/// Where no log was read nothing was looked for: the check has not run, a
+/// host that was read still has its result, and a later run of a host that
+/// read nothing does not undo what an earlier one found.
+#[test]
+fn web_detections_need_a_log_to_have_been_read() {
+    let no_logs = |host| IisHost {
+        host,
+        access: Some(0),
+        rules: IisRules::NoLogs,
+    };
+    let off = IisHost {
+        host: "WEB09",
+        access: Some(1),
+        rules: IisRules::Off,
+    };
+    let quiet = IisHost {
+        host: "WEB01",
+        access: Some(3),
+        rules: IisRules::NoHits,
+    };
+    let (_d, case) = iis_case(&[&[no_logs("WS01"), off]]);
+    let runs = run_all(&case, "UTC");
+    assert_eq!(
+        reason(check(&runs, "web_detections")),
+        "no IIS log was read"
+    );
+
+    for hosts in [
+        &[&[no_logs("WS01"), quiet][..]][..],
+        &[&[quiet], &[no_logs("WEB01"), off]],
+    ] {
+        let (_d, case) = iis_case(hosts);
+        let runs = run_all(&case, "UTC");
+        assert!(findings(&runs, "web_detections").is_empty());
+    }
+
+    let hits = [hit("r-high", "SQL injection", "high", 2)];
+    let found = IisHost {
+        rules: IisRules::Hits(&hits),
+        ..quiet
+    };
+    let (_d, case) = iis_case(&[&[found], &[no_logs("WEB01"), off]]);
+    let runs = run_all(&case, "UTC");
+    assert_eq!(findings(&runs, "web_detections").len(), 1);
+}
+
+/// Zero hits is a result. The suite then writes no detection file, so the
+/// manifest is what says the rules ran; an empty relation says it too.
+#[test]
+fn web_detections_runs_with_zero_hits() {
+    for rules in [IisRules::EmptyFiles, IisRules::NoHits] {
+        for access in [Some(3), None] {
+            let quiet = IisHost {
+                host: "WEB01",
+                access,
+                rules,
+            };
+            let (_d, case) = iis_case(&[&[quiet]]);
+            let runs = run_all(&case, "UTC");
+            assert!(findings(&runs, "web_detections").is_empty(), "{quiet:?}");
+            assert!(!check(&runs, "web_detections").truncated);
+        }
+    }
+    // Cancelled comes first.
+    let quiet = IisHost {
+        host: "WEB01",
+        access: Some(3),
+        rules: IisRules::NoHits,
+    };
+    let (_d, case) = iis_case(&[&[quiet]]);
+    let runs = attention(&case, "UTC", &AtomicBool::new(true)).unwrap();
+    assert_eq!(reason(check(&runs, "web_detections")), "cancelled");
 }

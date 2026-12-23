@@ -1,0 +1,55 @@
+title: Known Webshell File Request
+id: a3e805e0-e27d-4931-92bc-ba21cc01858d
+status: experimental
+description: Detects requests for file names used by public webshells and by webshells dropped in Exchange and SharePoint intrusions, and for any ASP.NET page under /aspnet_client/, which holds only static files
+references:
+    - https://github.com/tennc/webshell
+    - https://www.volexity.com/blog/2021/03/02/active-exploitation-of-microsoft-exchange-zero-day-vulnerabilities/
+    - https://research.eye.security/sharepoint-under-siege/
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - attack.persistence
+    - attack.t1505.003
+logsource:
+    category: webserver
+detection:
+    selection_name:
+        cs-uri-stem|endswith:
+            - '/aspxspy.aspx'
+            - '/aspxspy2.aspx'
+            - '/cmd.asp'
+            - '/cmd.aspx'
+            - '/cmdasp.asp'
+            - '/cmdasp.aspx'
+            - '/cmdexec.aspx'
+            - '/filesystembrowser.aspx'
+            - '/ntdaddy.asp'
+            - '/remexp.asp'
+            - '/shell.asp'
+            - '/shell.aspx'
+            - '/spexec.aspx'
+            - '/spinstall.aspx'
+            - '/spinstall0.aspx'
+            - '/spinstall1.aspx'
+            - '/spinstall2.aspx'
+            - '/tunnel.aspx'
+            - '/webshell.asp'
+            - '/webshell.aspx'
+            - '/wso.aspx'
+            - '/zehir.asp'
+            - '/zehir4.asp'
+    selection_aspnet_client:
+        cs-uri-stem|contains: '/aspnet_client/'
+        cs-uri-stem|endswith:
+            - '.asp'
+            - '.aspx'
+            - '.ashx'
+            - '.asmx'
+    # "Known Webshell File Requested But Not Found" reports these, at level low
+    filter_missing:
+        sc-status: 404
+    condition: 1 of selection_* and not filter_missing
+falsepositives:
+    - Legitimate pages with one of these names
+level: high

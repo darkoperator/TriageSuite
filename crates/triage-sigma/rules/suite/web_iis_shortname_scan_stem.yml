@@ -1,0 +1,22 @@
+title: IIS Shortname Scan - URI Stem
+id: 6d082940-c8a7-4c36-b48f-0e7bd52b31fe
+status: experimental
+description: Detects requests that guess 8.3 short file names with a wildcard. The scan learns from the difference between error answers, so any status counts
+references:
+    - https://github.com/irsdl/IIS-ShortName-Scanner
+    - https://www.exploit-db.com/exploits/19525
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - attack.reconnaissance
+    - attack.t1595.003
+logsource:
+    category: webserver
+detection:
+    selection:
+        # A literal asterisk
+        cs-uri-stem|contains: '\*~1'
+    condition: selection
+falsepositives:
+    - Vulnerability scanners
+level: medium

@@ -1,0 +1,27 @@
+title: Webshell Command Parameter
+id: 933880fb-10c2-4b8f-94bf-e235604648d3
+status: experimental
+description: Detects query parameters that webshells commonly take a command in. Low level because some applications use the same names for their own actions
+references:
+    - https://github.com/tennc/webshell
+    - https://attack.mitre.org/techniques/T1505/003/
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - attack.persistence
+    - attack.t1505.003
+logsource:
+    category: webserver
+detection:
+    selection_first:
+        cs-uri-query|startswith:
+            - 'cmd='
+            - 'exec='
+    selection_later:
+        cs-uri-query|contains:
+            - '&cmd='
+            - '&exec='
+    condition: selection_first or selection_later
+falsepositives:
+    - Applications that name an action parameter "cmd" or "exec"
+level: low

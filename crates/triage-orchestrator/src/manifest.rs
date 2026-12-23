@@ -1,6 +1,7 @@
 use crate::capture::CaptureType;
 use crate::file_name_lossy;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Manifest schema version. 2 added `archives[]` and `hosts[].source_archive`
@@ -217,6 +218,10 @@ pub struct ToolEntryReport {
     pub reason_samples: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Tool-specific fields (`Tool::manifest_extension`), written beside the
+    /// ones above. Most tools have none, and their entries are unchanged.
+    #[serde(flatten)]
+    pub extensions: BTreeMap<String, serde_json::Value>,
 }
 
 impl From<crate::execute::ToolRunResult> for ToolEntryReport {
@@ -261,6 +266,7 @@ impl From<crate::execute::ToolRunResult> for ToolEntryReport {
             output_paths,
             reason_samples: r.reason_samples,
             error: r.error,
+            extensions: r.extensions,
         }
     }
 }
@@ -466,6 +472,7 @@ mod tests {
                 output_paths: vec!["H/PETriage".into()],
                 reason_samples: vec![],
                 error: None,
+                extensions: BTreeMap::new(),
             }],
             external_tools: vec![crate::external::ExternalToolReport {
                 tool: "hayabusa-csv".into(),

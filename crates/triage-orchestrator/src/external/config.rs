@@ -126,11 +126,38 @@ tool_table! {
     }
 }
 
+// IISTriage runs in-process; its table is here because it shares the file and
+// the profiles. `crate::iis_detections` turns it into rules.
+tool_table! {
+    IisDetectionsConfig / IisDetectionsOverlay {
+        req enabled: bool = true;
+        req builtin: bool = true;
+        req rules: Vec<String> = Vec::new();
+        opt min_level: String;
+        req detections_only: bool = false;
+    }
+}
+
+/// `[iis]`, which holds only the `[iis.detections]` table.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct IisTable {
+    pub detections: IisDetectionsConfig,
+}
+
+/// `[profiles.<name>.iis]`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct IisTableOverlay {
+    pub detections: IisDetectionsOverlay,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ProfileOverlay {
     pub hayabusa: HayabusaOverlay,
     pub takajo: TakajoOverlay,
+    pub iis: IisTableOverlay,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -138,6 +165,7 @@ pub struct ProfileOverlay {
 pub struct ExternalConfig {
     pub hayabusa: HayabusaConfig,
     pub takajo: TakajoConfig,
+    pub iis: IisTable,
     pub profiles: HashMap<String, ProfileOverlay>,
 }
 
@@ -145,6 +173,7 @@ pub struct ExternalConfig {
 pub struct ResolvedConfig {
     pub hayabusa: HayabusaConfig,
     pub takajo: TakajoConfig,
+    pub iis_detections: IisDetectionsConfig,
 }
 
 #[derive(Debug, PartialEq)]
@@ -182,7 +211,7 @@ impl ExternalConfig {
     /// check` uses it to keep checking a config whose validation failed, and
     /// runs each tool's `validate` itself so it can say which tool objected.
     pub fn apply_profile(&self, profile: Option<&str>) -> Result<ResolvedConfig, ConfigError> {
-        let (hayabusa, takajo) = match profile {
+        let (hayabusa, takajo, iis_detections) = match profile {
             Some(name) => {
                 let overlay = self.profiles.get(name).ok_or_else(|| {
                     ConfigError(format!(
@@ -193,11 +222,20 @@ impl ExternalConfig {
                 (
                     self.hayabusa.merge_overlay(&overlay.hayabusa),
                     self.takajo.merge_overlay(&overlay.takajo),
+                    self.iis.detections.merge_overlay(&overlay.iis.detections),
                 )
             }
-            None => (self.hayabusa.clone(), self.takajo.clone()),
+            None => (
+                self.hayabusa.clone(),
+                self.takajo.clone(),
+                self.iis.detections.clone(),
+            ),
         };
-        Ok(ResolvedConfig { hayabusa, takajo })
+        Ok(ResolvedConfig {
+            hayabusa,
+            takajo,
+            iis_detections,
+        })
     }
 }
 
@@ -361,6 +399,49 @@ enabled = true
         let err = cfg.resolve(None).unwrap_err();
         assert!(err.0.contains("takajo"), "got: {}", err.0);
         assert!(err.0.contains("hayabusa.json"), "got: {}", err.0);
+    }
+
+    #[test]
+    fn config_parses_iis_detections_and_profile_overlay() {
+        let cfg = ExternalConfig::parse(
+            r#"
+[iis.detections]
+rules = ["./sigma", "extra.yml"]
+min_level = "low"
+
+[profiles.rescan.iis.detections]
+builtin = false
+detections_only = true
+rules = ["new.yml"]
+"#,
+        )
+        .unwrap();
+        let base = IisDetectionsConfig {
+            enabled: true,
+            builtin: true,
+            rules: vec!["./sigma".into(), "extra.yml".into()],
+            min_level: Some("low".into()),
+            detections_only: false,
+        };
+        assert_eq!(cfg.resolve(None).unwrap().iis_detections, base);
+        assert_eq!(
+            cfg.resolve(Some("rescan")).unwrap().iis_detections,
+            IisDetectionsConfig {
+                builtin: false,
+                detections_only: true,
+                // A profile's list takes the place of the base one.
+                rules: vec!["new.yml".into()],
+                ..base
+            }
+        );
+
+        let default = ExternalConfig::parse("").unwrap().resolve(None).unwrap();
+        assert_eq!(default.iis_detections, IisDetectionsConfig::default());
+        assert!(default.iis_detections.enabled && default.iis_detections.builtin);
+        for unknown in ["[iis]\nrules = []\n", "[iis.detections]\nrule = []\n"] {
+            let err = ExternalConfig::parse(unknown).unwrap_err();
+            assert!(err.0.contains("unknown field"), "{}", err.0);
+        }
     }
 
     #[test]

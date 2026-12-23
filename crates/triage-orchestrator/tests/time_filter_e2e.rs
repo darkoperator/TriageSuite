@@ -249,7 +249,7 @@ fn the_range_reaches_iis() {
     assert_eq!(iis["time_filter"], "applied");
     assert_eq!(
         iis["time_filtered_datasets"],
-        serde_json::json!(["access", "httperr"])
+        serde_json::json!(["access", "httperr", "detections", "detections_summary"])
     );
     assert_eq!(iis["files_outside_range"], 1);
 

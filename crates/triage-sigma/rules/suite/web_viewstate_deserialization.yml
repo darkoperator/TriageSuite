@@ -1,0 +1,37 @@
+title: ViewState Deserialization Payload In Query String
+id: b4eccd74-7455-4285-ab29-be0bb7cb3a84
+status: experimental
+description: Detects names of ysoserial.net gadgets in a __VIEWSTATE query parameter, in clear text or inside its base64 data. An encrypted ViewState, or one sent in a request body, does not show them
+references:
+    - https://github.com/pwntester/ysoserial.net
+    - https://soroush.me/blog/2019/04/exploiting-deserialisation-in-asp-net-via-viewstate/
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - attack.initial-access
+    - attack.t1190
+logsource:
+    category: webserver
+detection:
+    selection_viewstate:
+        cs-uri-query|contains: '__VIEWSTATE='
+    selection_marker_text:
+        cs-uri-query|contains:
+            - 'ysoserial'
+            - 'TypeConfuseDelegate'
+            - 'ObjectDataProvider'
+            - 'TextFormattingRunProperties'
+    selection_marker_base64:
+        cs-uri-query|contains|cased:
+            # "ObjectDataProvider" at each of the three base64 alignments
+            - 'T2JqZWN0RGF0YVByb3ZpZGVy'
+            - '9iamVjdERhdGFQcm92aWRlc'
+            - 'PYmplY3REYXRhUHJvdmlkZX'
+            # "TextFormattingRunProperties", the same
+            - 'VGV4dEZvcm1hdHRpbmdSdW5Qcm9wZXJ0aWVz'
+            - 'RleHRGb3JtYXR0aW5nUnVuUHJvcGVydGllc'
+            - 'UZXh0Rm9ybWF0dGluZ1J1blByb3BlcnRpZX'
+    condition: selection_viewstate and 1 of selection_marker_*
+falsepositives:
+    - Authorized security testing
+level: high

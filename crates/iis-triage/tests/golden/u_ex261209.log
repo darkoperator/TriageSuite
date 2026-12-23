@@ -1,0 +1,12 @@
+#Software: Microsoft Internet Information Services 10.0
+#Version: 1.0
+#Date: 2026-12-09 00:00:00
+#Fields: date time s-sitename s-computername s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs-version cs(User-Agent) cs(Cookie) cs(Referer) cs-host sc-status sc-substatus sc-win32-status sc-bytes cs-bytes time-taken
+2026-12-09 11:02:34 W3SVC1 WEB01 10.0.0.5 GET /default.aspx a=1 443 - 203.0.113.7 HTTP/1.1 Mozilla/5.0+(X11) - - www.example.com 200 0 0 1234 567 15
+2026-12-09 11:02:35 W3SVC1 WEB01 10.0.0.5 GET /item.aspx id=1%20UNION%20SELECT%20name 443 acme\user 203.0.113.7 HTTP/1.1 curl/8.0 k=v https://www.example.com/,"q" www.example.com 200 0 0 1 2 3
+2026-12-09 11:02:36 W3SVC1 WEB01 10.0.0.5 GET /:”,1) /default.aspx a=#If+P=0 443 - 203.0.113.7 HTTP/1.1 - - - - 200 0 0 1 2 3
+2026-12-09 11:02:37 W3SVC1 WEB01 10.0.0.5 GET /short
+2026-12-09 11:02:38 W3SVC1 WEB01 10.0.0.5 GET /bad - 443 - 203.0.113.7 HTTP/1.1 - - - - 2OO 0 0 1 2 3
+garbage 11:02:39 W3SVC1 WEB01 10.0.0.5 GET /undated - 443 - 203.0.113.7 HTTP/1.1 - - - - 200 0 0 1 2 3
+#Fields: date time c-ip cs-method cs-uri-stem sc-status X-Forwarded-For cs(X-Real-IP)
+2026-12-09 17:00:01 198.51.100.4 POST /login 400 192.0.2.1 192.0.2.2

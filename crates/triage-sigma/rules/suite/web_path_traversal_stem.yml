@@ -1,0 +1,29 @@
+title: Path Traversal - URI Stem
+id: 3a1692bf-817a-4d65-b0fd-88bda82f7394
+status: experimental
+description: Detects repeated or doubly encoded parent directory sequences in the path of a request
+references:
+    - https://owasp.org/www-community/attacks/Path_Traversal
+    - https://book.hacktricks.xyz/pentesting-web/file-inclusion
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - attack.initial-access
+    - attack.t1190
+logsource:
+    category: webserver
+detection:
+    selection:
+        cs-uri-stem|contains:
+            # Also "%2e%2e%2f" and the like, once decoded
+            - '../../'
+            - '..\..\'
+            - '..%252f'
+            - '..%255c'
+            - '%252e%252e'
+            - '..%c0%af'
+            - '..%c1%9c'
+    condition: selection
+falsepositives:
+    - Vulnerability scanners
+level: medium

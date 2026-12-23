@@ -1,0 +1,35 @@
+title: Command Execution In Query String
+id: 171ae603-4012-449e-ae18-73733782cda8
+status: experimental
+description: Detects Windows command interpreters and common post-exploitation commands anywhere in the query string, for any method
+references:
+    - https://attack.mitre.org/techniques/T1059/003/
+    - https://attack.mitre.org/techniques/T1505/003/
+author: TriageSuite
+date: 2026-12-22
+tags:
+    - attack.execution
+    - attack.t1059.001
+    - attack.t1059.003
+    - attack.persistence
+    - attack.t1505.003
+logsource:
+    category: webserver
+detection:
+    selection:
+        # Spaces logged as "+" or "%20" match once decoded
+        cs-uri-query|contains:
+            - 'cmd.exe'
+            - 'cmd /c'
+            - 'cmd /k'
+            - 'cmd /r'
+            - 'powershell'
+            - 'pwsh'
+            - '-enc '
+            - '-encodedcommand'
+            - 'whoami'
+            - 'certutil'
+    condition: selection
+falsepositives:
+    - Searches for these commands on sites with technical content
+level: high

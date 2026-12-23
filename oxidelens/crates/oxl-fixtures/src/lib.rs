@@ -2409,6 +2409,263 @@ pub fn attention_rerun(dir: &Path, host: &str) -> PathBuf {
     root
 }
 
+/// The header IISTriage writes for `access`: `AccessRecord`'s fields, cut to
+/// the ones the tests read.
+const IIS_ACCESS_HEADER: &str = "Timestamp,SiteName,Method,UriStem,ClientIp,Status,LineNumber";
+
+/// The header IISTriage writes for `detections`: `DetectionRecord`'s fields
+/// in order (`iis-triage/src/detect.rs`), cut to the ones the tests read.
+const IIS_DETECTIONS_HEADER: &str =
+    "Timestamp,RuleId,RuleTitle,Level,RuleSource,Decoded,Dataset,ClientIp,Method,Uri,Status,LineNumber";
+
+/// The header IISTriage writes for `detections_summary`: `SummaryRecord`'s
+/// fields in order (`iis-triage/src/detect.rs`).
+const IIS_SUMMARY_HEADER: &str = "RuleId,RuleTitle,Level,RuleSource,RuleAuthor,Hits,FirstSeen,LastSeen,DistinctClientIps,TopClientIps";
+
+/// One rule's hits on a host of an [`iis_run`].
+#[derive(Debug, Clone, Copy)]
+pub struct IisHit<'a> {
+    pub rule_id: &'a str,
+    pub title: &'a str,
+    /// As the suite writes it: `critical`, `high`, `medium`, `low` or
+    /// `informational`.
+    pub level: &'a str,
+    /// Its detection rows, one a second from 2026-01-05T10:00:00Z; under 60.
+    pub hits: u32,
+}
+
+/// What the rules did on a host of an [`iis_run`].
+#[derive(Debug, Clone, Copy)]
+pub enum IisRules<'a> {
+    /// `--no-detect`: no detection file, no `detections` in the manifest.
+    Off,
+    /// They were on, and the host had no IIS log to read: no file of any
+    /// dataset, and the manifest entry the suite writes all the same, with
+    /// nothing parsed and no hit.
+    NoLogs,
+    /// They ran and matched nothing: no detection file, as the suite writes
+    /// none, and a manifest that says so.
+    NoHits,
+    /// As `NoHits`, with both detection files written as a header alone.
+    EmptyFiles,
+    Hits(&'a [IisHit<'a>]),
+}
+
+/// One host of an [`iis_run`].
+#[derive(Debug, Clone, Copy)]
+pub struct IisHost<'a> {
+    pub host: &'a str,
+    /// Its `access` rows, under 60; `None` for a `--detections-only` run,
+    /// which writes no access file and says so in the manifest.
+    pub access: Option<u32>,
+    pub rules: IisRules<'a>,
+}
+
+/// One CSV file an [`iis_run`] writes.
+struct IisFile<'a> {
+    host: &'a str,
+    path: String,
+    rows: Vec<String>,
+}
+
+/// `files` as a dataset's, `rows` being theirs, borrowed.
+fn iis_files<'a>(
+    files: &'a [IisFile<'a>],
+    rows: &'a [Vec<&'a str>],
+    header: &'a str,
+) -> Vec<FileSpec<'a>> {
+    files
+        .iter()
+        .zip(rows)
+        .map(|(file, rows)| FileSpec {
+            host: file.host,
+            path: &file.path,
+            header,
+            rows,
+        })
+        .collect()
+}
+
+/// A run of IISTriage alone over `hosts`: `iistriage_access`,
+/// `iistriage_detections` and `iistriage_detections_summary`, each only when
+/// a host has a file of it, typed as IISTriage types them, with the
+/// `run_manifest.json` the orchestrator writes. `records` counts the access
+/// and detection rows, as the tool's own count does.
+pub fn iis_run(dir: &Path, run_id: &str, hosts: &[IisHost<'_>]) -> PathBuf {
+    let root = dir.join(format!("run-{run_id}"));
+    let time = |second: u32| format!("2026-01-05T10:00:{second:02}.0000000Z");
+    let mut access = Vec::new();
+    let mut detections = Vec::new();
+    let mut summary = Vec::new();
+    let mut entries = Vec::new();
+    for h in hosts {
+        let base = format!(
+            "Processed-{}-{}/WebServer/{run_id}_IISTriage_results",
+            h.host,
+            &run_id[..14]
+        );
+        let hits = match h.rules {
+            IisRules::Hits(hits) => hits,
+            _ => &[],
+        };
+        let requests: Vec<String> = (0..h.access.unwrap_or(0))
+            .map(|n| {
+                let at = time(n);
+                format!("{at},W3SVC1,GET,/index.htm,192.0.2.10,200,{}", n + 1)
+            })
+            .collect();
+        let matched: Vec<String> = hits
+            .iter()
+            .flat_map(|r| {
+                (0..r.hits).map(move |n| {
+                    format!(
+                        "{},{},{},{},builtin:suite,False,access,192.0.2.10,GET,/x,200,{}",
+                        time(n),
+                        r.rule_id,
+                        r.title,
+                        r.level,
+                        n + 1
+                    )
+                })
+            })
+            .collect();
+        let rules: Vec<String> = hits
+            .iter()
+            .map(|r| {
+                format!(
+                    "{},{},{},builtin:suite,,{},{},{},1,192.0.2.10 ({})",
+                    r.rule_id,
+                    r.title,
+                    r.level,
+                    r.hits,
+                    time(0),
+                    time(r.hits.saturating_sub(1)),
+                    r.hits
+                )
+            })
+            .collect();
+        let logs = u32::from(!matches!(h.rules, IisRules::NoLogs));
+        let mut tool = serde_json::json!({
+            "tool": "IISTriage", "key": "iis", "time_filter": null,
+            "time_filtered_datasets": [],
+            "files_matched": logs, "discovered_candidates": logs, "supported": logs,
+            "unsupported": 0, "corrupt": 0, "unreadable": 0,
+            "files_outside_range": 0, "parsed": logs, "failed": 0,
+            "deduplicated": 0, "records": requests.len() + matched.len(),
+            "output_paths": [], "reason_samples": [],
+        });
+        if !matches!(h.rules, IisRules::Off) {
+            let by_rule: BTreeMap<&str, u32> = hits.iter().map(|r| (r.rule_id, r.hits)).collect();
+            tool["detections"] = serde_json::json!({
+                "rules_loaded": [{
+                    "id": "rule-loaded", "title": "A loaded rule", "level": "high",
+                    "source": "builtin:suite",
+                }],
+                "rules_skipped": [],
+                "replaced": [],
+                "min_level": "informational",
+                "detections_only": h.access.is_none(),
+                "hits": by_rule,
+            });
+        }
+        entries.push(serde_json::json!({
+            "host": h.host,
+            "output_id": format!("Processed-{}-{}", h.host, &run_id[..14]),
+            "os": "Windows Server 2022",
+            "collection": format!("Collection-{}", h.host),
+            "inaccessible_entries": 0,
+            "tools": [tool],
+            "external_tools": [],
+        }));
+        if h.access.is_some() && logs > 0 {
+            access.push(IisFile {
+                host: h.host,
+                path: format!("{base}.csv"),
+                rows: requests,
+            });
+        }
+        if matches!(h.rules, IisRules::EmptyFiles | IisRules::Hits(_)) {
+            detections.push(IisFile {
+                host: h.host,
+                path: format!("{base}_Detections.csv"),
+                rows: matched,
+            });
+            summary.push(IisFile {
+                host: h.host,
+                path: format!("{base}_Detections_Summary.csv"),
+                rows: rules,
+            });
+        }
+    }
+    const UTC: Option<TimeSemantics> = Some(TimeSemantics::Utc);
+    let [access_rows, detection_rows, summary_rows] = [&access, &detections, &summary]
+        .map(|files| files.iter().map(|f| refs(&f.rows)).collect::<Vec<_>>());
+    let mut specs = vec![
+        DatasetSpec {
+            tool: "IISTriage",
+            dataset_id: "access",
+            view: "iistriage_access",
+            source: "internal",
+            evidence_path_column: None,
+            typed: &[
+                ("Timestamp", SqlType::Timestamp, UTC),
+                ("Status", SqlType::BigInt, None),
+                ("LineNumber", SqlType::BigInt, None),
+            ],
+            files: iis_files(&access, &access_rows, IIS_ACCESS_HEADER),
+        },
+        DatasetSpec {
+            tool: "IISTriage",
+            dataset_id: "detections",
+            view: "iistriage_detections",
+            source: "internal",
+            evidence_path_column: None,
+            typed: &[
+                ("Timestamp", SqlType::Timestamp, UTC),
+                ("Decoded", SqlType::Boolean, None),
+                ("Status", SqlType::BigInt, None),
+                ("LineNumber", SqlType::BigInt, None),
+            ],
+            files: iis_files(&detections, &detection_rows, IIS_DETECTIONS_HEADER),
+        },
+        DatasetSpec {
+            tool: "IISTriage",
+            dataset_id: "detections_summary",
+            view: "iistriage_detections_summary",
+            source: "internal",
+            evidence_path_column: None,
+            typed: &[
+                ("Hits", SqlType::BigInt, None),
+                ("FirstSeen", SqlType::Timestamp, UTC),
+                ("LastSeen", SqlType::Timestamp, UTC),
+                ("DistinctClientIps", SqlType::BigInt, None),
+            ],
+            files: iis_files(&summary, &summary_rows, IIS_SUMMARY_HEADER),
+        },
+    ];
+    specs.retain(|s| !s.files.is_empty());
+    write_run(&root, run_id, specs);
+    write_manifest_hosts(&root, run_id, entries);
+    root
+}
+
+/// Make `host`'s IISTriage entry in `run` (an [`iis_run`]) one that failed.
+pub fn fail_iis_run(run: &Path, host: &str) {
+    let path = run.join("run_manifest.json");
+    let text = std::fs::read_to_string(&path).expect("read the manifest");
+    let mut doc: serde_json::Value = serde_json::from_str(&text).expect("a JSON manifest");
+    let entry = doc["hosts"]
+        .as_array_mut()
+        .expect("hosts")
+        .iter_mut()
+        .find(|h| h["host"] == host)
+        .expect("the host is in the run");
+    for tool in entry["tools"].as_array_mut().expect("tools") {
+        tool["error"] = "exit 5".into();
+    }
+    std::fs::write(&path, doc.to_string()).expect("write the manifest");
+}
+
 /// Hayabusa's `ext_hayabusa_csv_timeline` on WS01 and SRV01 (header
 /// `Timestamp,Computer,Channel,EventID,Level,RuleTitle,Details`, untyped
 /// but for the app's `Timestamp`, every one in the Z form), with a row for
@@ -2717,10 +2974,16 @@ fn write_run_with_notes(
     warnings: Vec<String>,
     dropped_overrides: Vec<DroppedOverride>,
 ) -> PathBuf {
-    let datasets = specs
+    let datasets: Vec<Dataset> = specs
         .into_iter()
         .map(|spec| write_dataset(root, spec))
         .collect();
+    // As the suite's own `build_inventory` ends.
+    let status = if datasets.is_empty() {
+        Status::NoCsvOutput
+    } else {
+        Status::Ok
+    };
     let inventory = Inventory {
         schema_version: SCHEMA_VERSION,
         generation: format!("{run_id}-g1"),
@@ -2732,7 +2995,7 @@ fn write_run_with_notes(
             &run_id[6..8]
         ),
         out_root: root.to_path_buf(),
-        status: Status::Ok,
+        status,
         reader_options: ReaderOptions::default(),
         datasets,
         inventory_only: Vec::new(),

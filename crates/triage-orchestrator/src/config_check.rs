@@ -1,11 +1,12 @@
 //! `TriageSuite config check`: the problems a `--config` TOML would cause a
 //! run, reported before the run instead of during it.
 
-use crate::external::config::{HayabusaConfig, TakajoConfig};
+use crate::external::config::{HayabusaConfig, IisDetectionsConfig, TakajoConfig};
 use crate::external::tool::ExternalTool;
 use crate::external::{
     registry, resolve_bin, resolve_hayabusa_relative, ExternalConfig, ResolvedConfig,
 };
+use crate::iis_detections;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -51,7 +52,7 @@ pub struct CheckReport {
 
 /// Error codes that mean the TOML (or a value in it) is wrong: a run would
 /// exit 2, or Hayabusa would refuse or panic on the value.
-const INVALID_CLASS: [&str; 7] = [
+const INVALID_CLASS: [&str; 10] = [
     "invalid_config",
     "unknown_profile",
     "threads_zero",
@@ -59,14 +60,18 @@ const INVALID_CLASS: [&str; 7] = [
     "unknown_level",
     "takajo_needs_json",
     "unknown_tool_key",
+    "detection_rule_invalid",
+    "detections_only_disabled",
+    "no_detection_rules",
 ];
 
 /// Error codes that mean something the TOML names is not there.
-const MISSING_CLASS: [&str; 4] = [
+const MISSING_CLASS: [&str; 5] = [
     "config_missing",
     "bin_not_found",
     "rules_missing",
     "rules_config_missing",
+    "detection_rules_missing",
 ];
 
 /// How long a tool gets to answer `--version`.
@@ -183,11 +188,15 @@ pub fn check(
         findings: Vec::new(),
         tools: Vec::new(),
     };
-    if let Err(e) = crate::registry::select_for_run(only, skip, Default::default()) {
-        report
-            .findings
-            .push(finding(Severity::Error, "unknown_tool_key", None, None, e));
-    }
+    let iis_selected = match crate::registry::select_for_run(only, skip, &Default::default()) {
+        Ok(tools) => tools.iter().any(|t| t.key == iis_detections::TOOL_KEY),
+        Err(e) => {
+            report
+                .findings
+                .push(finding(Severity::Error, "unknown_tool_key", None, None, e));
+            false
+        }
+    };
     let text = match std::fs::read_to_string(toml) {
         Ok(text) => text,
         Err(e) => {
@@ -273,7 +282,67 @@ pub fn check(
         }
         report.tools.push(checked);
     }
+    let config_dir = toml.parent().unwrap_or(Path::new(""));
+    report.tools.push(check_iis_detections(
+        &resolved.iis_detections,
+        iis_selected,
+        config_dir,
+        &mut report.findings,
+    ));
     report
+}
+
+/// How many skipped rules a finding names. A whole Sigma checkout has thousands.
+const SKIPPED_NAMED: usize = 3;
+
+fn skipped_message(skipped: &[String]) -> String {
+    let count = skipped.len();
+    let rules = if count == 1 { "rule" } else { "rules" };
+    let named = skipped[..count.min(SKIPPED_NAMED)].join("; ");
+    let more = match count.saturating_sub(SKIPPED_NAMED) {
+        0 => String::new(),
+        more => format!("; and {more} more"),
+    };
+    format!("{count} {rules} skipped: {named}{more}")
+}
+
+/// The rules IISTriage would detect with load. It is built in, so there is no
+/// binary or version to report, and `enabled` is about its detections.
+fn check_iis_detections(
+    cfg: &IisDetectionsConfig,
+    selected: bool,
+    config_dir: &Path,
+    findings: &mut Vec<Finding>,
+) -> ToolCheck {
+    const TOOL: &str = iis_detections::TOOL_KEY;
+    if selected {
+        let (problems, skipped) = match iis_detections::load(cfg, config_dir) {
+            Ok(rules) => (Vec::new(), rules.map(|r| r.skipped).unwrap_or_default()),
+            Err(refusal) => (refusal.problems, refusal.skipped),
+        };
+        findings.extend(
+            problems
+                .into_iter()
+                .map(|p| finding(Severity::Error, p.code, Some(TOOL), Some(p.key), p.message)),
+        );
+        if !skipped.is_empty() {
+            findings.push(finding(
+                Severity::Warning,
+                "detection_rules_skipped",
+                Some(TOOL),
+                Some("detections.rules"),
+                skipped_message(&skipped),
+            ));
+        }
+    }
+    ToolCheck {
+        tool: TOOL.to_string(),
+        enabled: selected && cfg.enabled,
+        bin: None,
+        version: None,
+        rules: None,
+        rules_newest_utc: None,
+    }
 }
 
 /// The binary resolves, as a run resolves it, and answers `--version`.
@@ -1174,6 +1243,110 @@ mod tests {
         let report = check(&toml, Some("fast"), &[], &[], t0());
         assert!(has(&report, "threads_zero"));
         assert_eq!(report.profiles, ["fast"]);
+    }
+
+    #[test]
+    fn config_check_reports_invalid_rule() {
+        const OFF: &str = "[hayabusa]\nenabled = false\n[takajo]\nenabled = false\n";
+        let td = TempDir::new().unwrap();
+        fs::write(td.path().join("a.yml"), "title: Not a rule\n").unwrap();
+        fs::write(td.path().join("b.yml"), "title: Nor this\n").unwrap();
+        let toml = write_toml(
+            td.path(),
+            &format!("{OFF}[iis.detections]\nrules = [\"a.yml\", \"b.yml\", \"absent\"]\n"),
+        );
+        let report = check(&toml, None, &[], &[], t0());
+        let found: Vec<_> = report
+            .findings
+            .iter()
+            .map(|f| (f.severity, f.code, f.tool.as_deref(), f.key.as_deref()))
+            .collect();
+        let at = (Some("iis"), Some("detections.rules"));
+        assert_eq!(
+            found,
+            [
+                (Severity::Error, "detection_rules_missing", at.0, at.1),
+                (Severity::Error, "detection_rule_invalid", at.0, at.1),
+                (Severity::Error, "detection_rule_invalid", at.0, at.1),
+            ]
+        );
+        assert!(report.findings[1].message.contains("Not a rule"));
+        assert!(tool(&report, "iis").enabled);
+        assert_eq!(report.exit(), RunExit::Usage);
+
+        // A run without IISTriage never loads the rules.
+        for (only, skip) in [(vec!["evtx".into()], vec![]), (vec![], vec!["iis".into()])] {
+            let report = check(&toml, None, &only, &skip, t0());
+            assert!(report.findings.is_empty(), "{:#?}", report.findings);
+            assert!(!tool(&report, "iis").enabled);
+        }
+
+        for (settings, code, exit) in [
+            (
+                "rules = [\"absent\"]",
+                "detection_rules_missing",
+                RunExit::InputMissing,
+            ),
+            ("min_level = \"severe\"", "unknown_level", RunExit::Usage),
+            ("builtin = false", "no_detection_rules", RunExit::Usage),
+            (
+                "enabled = false\ndetections_only = true",
+                "detections_only_disabled",
+                RunExit::Usage,
+            ),
+        ] {
+            let toml = write_toml(td.path(), &format!("{OFF}[iis.detections]\n{settings}\n"));
+            let report = check(&toml, None, &[], &[], t0());
+            assert_eq!(finding(&report, code).severity, Severity::Error);
+            assert_eq!(report.findings.len(), 1, "{:#?}", report.findings);
+            assert_eq!(report.exit(), exit, "{settings}");
+        }
+    }
+
+    #[test]
+    fn skipped_detection_rules_are_a_warning() {
+        const OFF: &str = "[hayabusa]\nenabled = false\n[takajo]\nenabled = false\n";
+        let td = TempDir::new().unwrap();
+        let rules = td.path().join("rules");
+        fs::create_dir(&rules).unwrap();
+        for n in 1..=5 {
+            fs::write(
+                rules.join(format!("r{n}.yml")),
+                format!(
+                    "title: Windows rule {n}\nid: r{n}\nlevel: low\n\
+                     logsource:\n  product: windows\n\
+                     detection:\n  sel:\n    Image: x\n  condition: sel\n"
+                ),
+            )
+            .unwrap();
+        }
+        let run = |settings: &str| {
+            let toml = write_toml(
+                td.path(),
+                &format!("{OFF}[iis.detections]\nrules = [\"rules\"]\n{settings}\n"),
+            );
+            check(&toml, None, &[], &[], t0())
+        };
+
+        let report = run("");
+        assert_eq!(report.findings.len(), 1, "{:#?}", report.findings);
+        let f = finding(&report, "detection_rules_skipped");
+        assert_eq!(f.severity, Severity::Warning);
+        assert_eq!(f.tool.as_deref(), Some("iis"));
+        assert_eq!(f.key.as_deref(), Some("detections.rules"));
+        assert!(f.message.starts_with("5 rules skipped"), "{}", f.message);
+        assert!(f.message.contains("Windows rule 3"), "{}", f.message);
+        assert!(!f.message.contains("Windows rule 4"), "{}", f.message);
+        assert!(f.message.ends_with("and 2 more"), "{}", f.message);
+        // A finding is one line of the report.
+        assert!(!f.message.contains('\n'), "{}", f.message);
+        assert_eq!(report.exit(), RunExit::Success);
+
+        // It explains why there is nothing left to run.
+        let report = run("builtin = false");
+        assert!(has(&report, "no_detection_rules"));
+        assert!(has(&report, "detection_rules_skipped"));
+        assert_eq!(report.exit(), RunExit::Usage);
     }
 
     #[test]
