@@ -9,11 +9,17 @@ description = "Installs and locates the external tools the suite runs (Hayabusa,
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 tempfile = { workspace = true }
+ureq = { workspace = true }
+url = { workspace = true }
 zip = { workspace = true }
 # Not used directly: supplies zip's deflate backend. See the note in the
 # workspace Cargo.toml — zip alone does not compile without it.
 flate2 = { workspace = true }
+
+[dev-dependencies]
+triage-testkit = { path = "../triage-testkit" }
 
 [lints]
 workspace = true

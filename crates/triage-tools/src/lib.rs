@@ -4,10 +4,12 @@ use std::fmt;
 use std::path::PathBuf;
 
 pub mod folder;
+pub mod github;
 pub mod platform;
 pub mod unzip;
 
 pub use folder::{tools_dir, Folder, FolderLock, Installed, InstalledTool, Source, Staging};
+pub use github::{Asset, Github, Release};
 pub use platform::{asset_suffix, pick_asset, Arch, Os, Platform, Tool};
 pub use unzip::extract;
 
@@ -81,6 +83,9 @@ impl fmt::Display for ToolsError {
             ToolsError::NoHome => f.write_str(
                 "cannot tell where your data folder is (LOCALAPPDATA on Windows, HOME elsewhere, is not set); set TRIAGE_TOOLS_DIR to a folder for the tools",
             ),
+            ToolsError::Digest { expected, .. } if expected == "none" => {
+                f.write_str("GitHub gives no SHA-256 for the download, so it cannot be checked and was refused")
+            }
             ToolsError::Digest { expected, actual } => write!(
                 f,
                 "the download does not match GitHub's SHA-256 (expected {expected}, got {actual})"

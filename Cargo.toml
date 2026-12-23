@@ -77,6 +77,8 @@ nom = "7"
 rusqlite = { version = "0.32", features = ["bundled"] }
 include_dir = "0.7"
 ureq = "2"
+# The version ureq already brings in; triage-tools follows redirects itself.
+url = "2"
 # Pure-Rust zip stack. default-features would pull bzip2/zstd/lzma/aes C code,
 # which the 5-target cargo-zigbuild release cannot afford. `zip`'s
 # deflate-flate2 feature enables flate2 with default-features = false, which

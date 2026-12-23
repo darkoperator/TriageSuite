@@ -12,6 +12,8 @@ sample_files/
 # .NET build artifacts (scripts/guid_extractor)
 **/obj/
 **/bin/
+# Rust source, not build output: the fake Hayabusa/Takajo that tests install.
+!crates/triage-testkit/src/bin/
 
 # Local tool output
 /output/

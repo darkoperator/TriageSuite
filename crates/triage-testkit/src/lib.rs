@@ -11,6 +11,7 @@
 
 pub mod boundary;
 pub mod captures;
+pub mod fake_github;
 
 use std::collections::BTreeMap;
 use std::path::Path;

@@ -3480,6 +3480,7 @@ dependencies = [
  "csv",
  "flate2",
  "serde_json",
+ "sha2",
  "tempfile",
  "zip",
 ]
@@ -3491,7 +3492,11 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
+ "triage-testkit",
+ "ureq",
+ "url",
  "zip",
 ]
 
