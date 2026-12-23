@@ -3487,6 +3487,13 @@ dependencies = [
 [[package]]
 name = "triage-tools"
 version = "0.3.0"
+dependencies = [
+ "flate2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zip",
+]
 
 [[package]]
 name = "typenum"
