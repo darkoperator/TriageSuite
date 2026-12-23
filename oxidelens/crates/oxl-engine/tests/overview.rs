@@ -1022,3 +1022,60 @@ fn detections_only_run_leaves_access_not_run() {
         RunState::Complete
     );
 }
+
+/// A cell of a detection relation says "none" only where the rules read a
+/// log: a `--no-detect` host and one without IIS logs are not run, and
+/// neither kind of run takes back an earlier one's result.
+#[test]
+fn detections_are_not_run_where_no_rule_read_a_log() {
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    let host = |host, access, rules| IisHost {
+        host,
+        access: Some(access),
+        rules,
+    };
+    for (day, hosts) in [
+        (
+            1,
+            vec![
+                iis_host("WEB01", Some(3)),
+                host("WEB02", 2, IisRules::Off),
+                host("WEB03", 2, IisRules::NoHits),
+                host("WEB04", 2, IisRules::NoHits),
+                host("WS01", 0, IisRules::NoLogs),
+            ],
+        ),
+        (
+            2,
+            vec![
+                host("WEB03", 2, IisRules::Off),
+                host("WEB04", 0, IisRules::NoLogs),
+            ],
+        ),
+    ] {
+        let run = oxl_fixtures::iis_run(d.path(), &format!("202602{day:02}000000-iiss"), &hosts);
+        load_run(&mut case, &run, &analyst()).unwrap();
+    }
+    let cov = coverage(&case, "UTC", &go()).unwrap();
+    assert_eq!(cov.hosts, ["WEB01", "WEB02", "WEB03", "WEB04", "WS01"]);
+    for (relation, found) in [
+        ("iistriage_detections", 2),
+        ("iistriage_detections_summary", 1),
+    ] {
+        assert_eq!(
+            row(&cov, relation).cells,
+            [
+                rows(found),
+                HostCell::NotRun,
+                HostCell::None,
+                HostCell::None,
+                HostCell::NotRun
+            ],
+            "{relation}"
+        );
+    }
+    // IISTriage itself ran on WS01, and found no request.
+    let access = row(&cov, "iistriage_access");
+    assert_eq!(cell(&cov, access, "WS01"), HostCell::None);
+}

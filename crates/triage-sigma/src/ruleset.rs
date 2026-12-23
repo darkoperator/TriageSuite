@@ -146,7 +146,16 @@ struct Loader {
 impl Loader {
     /// Adds the rules of one file.
     fn add(&mut self, text: &str, origin: RuleOrigin, file: &str) {
-        for parsed in parse_documents(text, origin, file) {
+        let documents = parse_documents(text, origin, file);
+        if documents.is_empty() {
+            // Empty or only comments: a save that failed, more likely than not.
+            self.errors.push(LoadError {
+                file: file.to_string(),
+                rule: None,
+                message: "no rule in this file".into(),
+            });
+        }
+        for parsed in documents {
             match parsed {
                 Ok(Parsed::Rule(rule)) => self.add_rule(rule, file),
                 Ok(Parsed::Skipped {
@@ -528,6 +537,27 @@ mod tests {
         assert_eq!(errors[0].file, missing.to_str().unwrap());
         assert!(errors[0].message.starts_with("cannot read rules: "));
         assert_eq!(errors[3].file, binary.to_str().unwrap());
+    }
+
+    #[test]
+    fn a_file_without_a_rule_is_an_error() {
+        let good = rule("test-1", "Good", "low");
+        let dir = dir(&[
+            ("a.yml", ""),
+            ("b.yml", "# title: Not saved yet\n\n# level: low\n"),
+            ("c.yml", "---\n---\n"),
+            // An empty document beside a rule is only a stray separator.
+            ("d.yml", &format!("---\n{good}---\n")),
+        ]);
+        let report = check(&analyst_only(&[dir.path()]));
+        let found: Vec<_> = report
+            .errors
+            .iter()
+            .map(|e| (PathBuf::from(&e.file), e.rule.clone(), e.message.as_str()))
+            .collect();
+        let empty = |name| (dir.path().join(name), None, "no rule in this file");
+        assert_eq!(found, [empty("a.yml"), empty("b.yml"), empty("c.yml")]);
+        assert_eq!(report.rules.len(), 1);
     }
 
     #[test]

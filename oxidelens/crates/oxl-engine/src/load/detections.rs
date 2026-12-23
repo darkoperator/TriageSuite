@@ -6,7 +6,11 @@
 //! newest detection result of a host is the one that counts, whatever it
 //! found, so a load gives such a run an empty table for each detection
 //! relation (`record_zero_hits`) and supersession, the views and a removal
-//! treat it as any other dataset.
+//! treat it as any other dataset. Such a run may have written no file at
+//! all, and is then the one empty run a load accepts (`found_nothing`).
+//!
+//! The rules are on by default, so the entry of a host without IIS logs
+//! carries them too. A run counts for a host only when it read a log there.
 
 use super::stage::source_schema;
 use crate::catalog::physical_columns;
@@ -25,7 +29,10 @@ pub(crate) const DETECTIONS_SUMMARY: &str = "iistriage_detections_summary";
 /// How a host's last detection run ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Outcome {
-    /// The rules ran and matched nothing.
+    /// The rules were on and no log was read (`parsed` is 0): nothing was
+    /// looked for. Never a host's outcome when any run of it has another.
+    NoLogs,
+    /// The rules read a log and matched nothing.
     NoHits,
     Hits,
     /// IISTriage failed, by the `tool_failed` check's rule. An entry that
@@ -37,10 +44,10 @@ pub(crate) enum Outcome {
 
 /// Each host's last detection outcome, as the manifest that gave it spells
 /// the host, sorted: from every run not removed, or `source` alone. A run
-/// with the rules off says nothing about them and leaves the outcome before
-/// it standing. Host names are the same when they differ only in ASCII
-/// case; of several entries for a host in one run, a failed one decides,
-/// then one with hits.
+/// with the rules off, or that read no log, says nothing of what they would
+/// find and leaves the outcome before it standing. Host names are the same
+/// when they differ only in ASCII case; of several entries for a host in one
+/// run, a failed one decides, then one with hits.
 ///
 /// Read from every entry (`t`), not those the manifest checks still report
 /// on (`tools`): they keep a full run's entry beside a later
@@ -50,10 +57,11 @@ pub(crate) fn last_outcomes(
     source: Option<i64>,
 ) -> Result<Vec<(String, Outcome)>> {
     let sql = format!(
-        "{}\nSELECT source_id, host, hits, failed FROM ( \
+        "{}\nSELECT source_id, host, hits, failed, parsed FROM ( \
              SELECT source_id, host, \
                     coalesce(json_type(tool_doc, '$.detections') = 'OBJECT', false) AS ran, \
                     coalesce(len(json_keys(tool_doc, '$.detections.hits')), 0) AS hits, \
+                    coalesce(TRY_CAST(tool_doc ->> 'parsed' AS BIGINT), 0) AS parsed, \
                     coalesce(tool_doc ->> 'error' IS NOT NULL \
                              OR (TRY_CAST(tool_doc ->> 'failed' AS BIGINT) > 0 \
                                  AND TRY_CAST(tool_doc ->> 'records' AS BIGINT) = 0), \
@@ -66,30 +74,45 @@ pub(crate) fn last_outcomes(
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![source, source], |r| {
-        let outcome = match (r.get(3)?, r.get::<_, i64>(2)?) {
-            (true, _) => Outcome::Failed,
-            (false, 0) => Outcome::NoHits,
-            (false, _) => Outcome::Hits,
+        let (hits, failed, parsed): (i64, bool, i64) = (r.get(2)?, r.get(3)?, r.get(4)?);
+        let outcome = if failed {
+            Outcome::Failed
+        } else if parsed <= 0 {
+            Outcome::NoLogs
+        } else if hits == 0 {
+            Outcome::NoHits
+        } else {
+            Outcome::Hits
         };
         Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, outcome))
     })?;
     let rank = |o: Outcome| match o {
-        Outcome::NoHits => 0,
-        Outcome::Hits => 1,
-        Outcome::Failed => 2,
+        Outcome::NoLogs => 0,
+        Outcome::NoHits => 1,
+        Outcome::Hits => 2,
+        Outcome::Failed => 3,
     };
     let mut last: BTreeMap<String, (i64, String, Outcome)> = BTreeMap::new();
     for row in rows {
         let (source, host, outcome) = row?;
         let key = host_key(&host);
-        let stands = last
-            .get(&key)
-            .is_some_and(|(s, _, o)| *s == source && rank(*o) >= rank(outcome));
+        let stands = last.get(&key).is_some_and(|(s, _, o)| {
+            outcome == Outcome::NoLogs || (*s == source && rank(*o) >= rank(outcome))
+        });
         if !stands {
             last.insert(key, (source, host, outcome));
         }
     }
     Ok(last.into_values().map(|(_, h, o)| (h, o)).collect())
+}
+
+/// Whether `source`, a run that wrote no CSV, is a detection result all the
+/// same: on some host its rules read a log and matched nothing, and on none
+/// did they match, since those rows would be missing.
+pub(super) fn found_nothing(conn: &Connection, source: i64) -> Result<bool> {
+    let outcomes = last_outcomes(conn, Some(source))?;
+    let any = |outcome| outcomes.iter().any(|(_, o)| *o == outcome);
+    Ok(any(Outcome::NoHits) && !any(Outcome::Hits))
 }
 
 /// Give `new_source` (a run just loaded, inside the load's transaction) an

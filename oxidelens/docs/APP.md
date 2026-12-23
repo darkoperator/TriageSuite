@@ -568,14 +568,18 @@ answer staying drawn meanwhile:
   `iistriage_detections` for that rule, and one info line per host counting
   its low and informational rules. The suite writes no detection file when no
   rule matched, so without the relation the check has run, and found nothing,
-  when a run manifest says the rules ran. A host's newest detection run is
+  when a run manifest says the rules read a log. The rules are on by default,
+  so a host without IIS logs has them in its manifest too: a run that read no
+  log on a host is no detection run of it, and where no host has one the
+  check is not run ("no IIS log was read"). A host's newest detection run is
   the one that counts, whatever it found: it replaces the host's earlier
   detections and their summary, and the load report names the relations and
   the source it replaced. So a re-scan with fewer rules
   (`--no-builtin-rules`) hides what only the earlier rules matched, and one
   that matches nothing leaves the host with none; removing the re-scan brings
-  the earlier ones back. A run in which IISTriage failed and wrote nothing
-  replaces nothing, and is never a clean result: the check names each host
+  the earlier ones back. Such a re-scan may have written no CSV at all, and is
+  the one kind of empty run that loads; any other is refused. A run in which
+  IISTriage failed and wrote nothing replaces nothing, and is never a clean result: the check names each host
   whose last IISTriage run failed as not covered, and is not run when that is
   every host and there is nothing to show.
 - **Coverage** (`coverage`): a row per relation, a cell per host (rows, none,
@@ -585,7 +589,9 @@ answer staying drawn meanwhile:
   that wrote no relation. An IISTriage `--detections-only` run answers for
   the detection relations alone: a host with no other IIS run is not run in
   `iistriage_access` and `iistriage_httperr`, and a full run's rows and
-  outcome there stand after a re-scan. A relation's primary time is set from
+  outcome there stand after a re-scan. The detection relations are answered by
+  a host's last detection run, as the check is: a host run with `--no-detect`,
+  or without IIS logs, is not run there. A relation's primary time is set from
   its row (`primary_time_set`).
 - **Loaded sources** (from the case summary's `sources`): each run and file
   loaded and not removed, with its hosts and who loaded it when, and

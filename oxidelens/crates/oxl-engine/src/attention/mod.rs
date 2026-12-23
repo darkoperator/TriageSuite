@@ -259,7 +259,7 @@ fn run(
                 pause(id);
                 continue;
             }
-            match nothing_found.and_then(WebRuns::all_failed) {
+            match nothing_found.and_then(|runs| runs.all_failed().or_else(|| runs.nothing_read())) {
                 Some(reason) => Some(reason),
                 None => unmet(case, &query.needs, check, &present)?,
             }
@@ -443,10 +443,12 @@ fn runs(case: &Case) -> Result<(i64, i64)> {
 /// What the loaded manifests say of the detection rules, over each host's
 /// last run of them (`last_outcomes`).
 struct WebRuns {
-    /// On some host they ran and matched nothing.
+    /// On some host they read a log and matched nothing.
     clean: bool,
     /// On some host they matched, so the case should hold the rows.
     hits: bool,
+    /// On some host they were on and no run read a log.
+    unread: bool,
     /// The hosts whose last run failed.
     failed: Vec<String>,
 }
@@ -458,6 +460,7 @@ impl WebRuns {
         Ok(WebRuns {
             clean: any(Outcome::NoHits),
             hits: any(Outcome::Hits),
+            unread: any(Outcome::NoLogs),
             failed: last
                 .iter()
                 .filter(|(_, o)| *o == Outcome::Failed)
@@ -481,6 +484,12 @@ impl WebRuns {
             "the last IISTriage run of {}{rest} failed",
             self.failed[..listed].join(", ")
         ))
+    }
+
+    /// Why a check that found nothing checked nothing: the rules were on,
+    /// and no host had a log for them.
+    fn nothing_read(&self) -> Option<String> {
+        (self.unread && !self.clean && !self.hits).then(|| "no IIS log was read".to_string())
     }
 
     /// The failed hosts as `unchecked` lines, at most `UNCHECKED_LISTED` of

@@ -971,14 +971,26 @@ fn web_detections_follow_each_hosts_last_run() {
         access,
         rules: IisRules::NoHits,
     };
-    // `(hosts, whether the run failed)`, in load order.
+    // `(hosts, whether the first of them failed)`, in load order. A run that
+    // failed on its only host wrote nothing and does not load, so each failed
+    // one also has a host that says nothing of the rules.
+    let other_output = IisHost {
+        host: "WEB09",
+        access: Some(1),
+        rules: IisRules::Off,
+    };
     let case_of = |runs: &[(&[IisHost<'_>], bool)]| {
         let d = tempfile::tempdir().unwrap();
         let mut case = oxl_fixtures::new_case(d.path());
         for ((hosts, failed), day) in runs.iter().zip(1..) {
-            let run = oxl_fixtures::iis_run(d.path(), &format!("202602{day:02}000000-iiss"), hosts);
+            let mut hosts = hosts.to_vec();
             if *failed {
-                oxl_fixtures::fail_iis_run(&run);
+                hosts.push(other_output);
+            }
+            let run =
+                oxl_fixtures::iis_run(d.path(), &format!("202602{day:02}000000-iiss"), &hosts);
+            if *failed {
+                oxl_fixtures::fail_iis_run(&run, hosts[0].host);
             }
             load_run(&mut case, &run, &analyst()).unwrap();
         }
@@ -1021,6 +1033,53 @@ fn web_detections_follow_each_hosts_last_run() {
     let runs = run_all(&case, "UTC");
     assert!(findings(&runs, "web_detections").is_empty());
     assert!(check(&runs, "web_detections").unchecked.is_empty());
+}
+
+/// The rules are on by default, so a workstation's entry carries them too.
+/// Where no log was read nothing was looked for: the check has not run, a
+/// host that was read still has its result, and a later run of a host that
+/// read nothing does not undo what an earlier one found.
+#[test]
+fn web_detections_need_a_log_to_have_been_read() {
+    let no_logs = |host| IisHost {
+        host,
+        access: Some(0),
+        rules: IisRules::NoLogs,
+    };
+    let off = IisHost {
+        host: "WEB09",
+        access: Some(1),
+        rules: IisRules::Off,
+    };
+    let quiet = IisHost {
+        host: "WEB01",
+        access: Some(3),
+        rules: IisRules::NoHits,
+    };
+    let (_d, case) = iis_case(&[&[no_logs("WS01"), off]]);
+    let runs = run_all(&case, "UTC");
+    assert_eq!(
+        reason(check(&runs, "web_detections")),
+        "no IIS log was read"
+    );
+
+    for hosts in [
+        &[&[no_logs("WS01"), quiet][..]][..],
+        &[&[quiet], &[no_logs("WEB01"), off]],
+    ] {
+        let (_d, case) = iis_case(hosts);
+        let runs = run_all(&case, "UTC");
+        assert!(findings(&runs, "web_detections").is_empty());
+    }
+
+    let hits = [hit("r-high", "SQL injection", "high", 2)];
+    let found = IisHost {
+        rules: IisRules::Hits(&hits),
+        ..quiet
+    };
+    let (_d, case) = iis_case(&[&[found], &[no_logs("WEB01"), off]]);
+    let runs = run_all(&case, "UTC");
+    assert_eq!(findings(&runs, "web_detections").len(), 1);
 }
 
 /// Zero hits is a result. The suite then writes no detection file, so the

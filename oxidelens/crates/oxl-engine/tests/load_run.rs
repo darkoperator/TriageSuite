@@ -614,6 +614,98 @@ fn a_status_other_than_ok_is_invalid_with_the_reason() {
     assert!(sources(&case).unwrap().is_empty());
 }
 
+/// A run that wrote no CSV loads only as a detection result: its rules read a
+/// log and matched nothing. Every other empty run is refused, and leaves
+/// nothing behind.
+#[test]
+fn an_empty_run_loads_only_as_a_zero_hit_detection_run() {
+    use oxl_fixtures::{IisHost, IisRules};
+    let host = |access, rules| IisHost {
+        host: "WS01",
+        access,
+        rules,
+    };
+    let quiet = host(None, IisRules::NoHits);
+    let edit = |run: &std::path::Path, file: &str, change: &dyn Fn(&mut serde_json::Value)| {
+        let path = run.join(file);
+        let mut json = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        change(&mut json);
+        std::fs::write(&path, json.to_string()).unwrap();
+    };
+    type Prepare<'a> = Box<dyn Fn(&std::path::Path) + 'a>;
+    let refused: Vec<(&str, IisHost<'_>, Prepare<'_>)> = vec![
+        (
+            "no log was read",
+            host(Some(0), IisRules::NoLogs),
+            Box::new(|_| {}),
+        ),
+        (
+            "the tool failed",
+            quiet,
+            Box::new(|run| oxl_fixtures::fail_iis_run(run, "WS01")),
+        ),
+        (
+            "no manifest",
+            quiet,
+            Box::new(|run| {
+                std::fs::remove_file(run.join("run_manifest.json")).unwrap();
+            }),
+        ),
+        (
+            "the hits are not in the output",
+            quiet,
+            Box::new(|run| {
+                edit(run, "run_manifest.json", &|json| {
+                    json["hosts"][0]["tools"][0]["detections"]["hits"] =
+                        serde_json::json!({"r": 2});
+                });
+            }),
+        ),
+        (
+            "a --json run",
+            quiet,
+            Box::new(|run| {
+                edit(run, "duckdb/datasets.json", &|json| {
+                    json["inventory_only"] = serde_json::json!([{
+                        "tool": "IISTriage", "dataset_id": "access", "format": "json",
+                        "path": "access.json", "reason": "json-not-viewed",
+                    }]);
+                });
+            }),
+        ),
+        (
+            "another status",
+            quiet,
+            Box::new(|run| {
+                edit(run, "duckdb/datasets.json", &|json| {
+                    json["status"] = "generation-failed".into();
+                });
+            }),
+        ),
+    ];
+    for (what, host, prepare) in refused {
+        let d = tempfile::tempdir().unwrap();
+        let mut case = oxl_fixtures::new_case(d.path());
+        let run = oxl_fixtures::iis_run(d.path(), "20260201000000-iiss", &[host]);
+        prepare(&run);
+        let (c, message) = code(load_run(&mut case, &run, &analyst()));
+        assert_eq!(c, "invalid", "{what}: {message}");
+        assert!(message.contains("nothing to load"), "{what}: {message}");
+        assert!(sources(&case).unwrap().is_empty(), "{what}");
+    }
+
+    let d = tempfile::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    let run = oxl_fixtures::iis_run(d.path(), "20260201000000-iiss", &[quiet]);
+    let report = load_run(&mut case, &run, &analyst()).unwrap();
+    assert!(report.relations.is_empty() && report.superseded.is_empty());
+    assert_eq!(sources(&case).unwrap().len(), 1);
+    // It is in the case as any run is: not twice, and removable.
+    let (c, message) = code(load_run(&mut case, &run, &analyst()));
+    assert_eq!(c, "refused", "{message}");
+    oxl_engine::remove_source(&mut case, report.source_id, false, &analyst()).unwrap();
+}
+
 #[test]
 fn an_unknown_sql_type_in_the_inventory_is_refused() {
     let d = tempfile::tempdir().unwrap();

@@ -25,7 +25,8 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
   or replaced, hits per rule). The addition is optional; `schema_version` stays `4`.
 - OxideLens: a *Needs attention* check for web detections, and a newer detection run of a host
   replaces its earlier detections, even when it matched nothing. A re-scan with
-  `--no-builtin-rules` therefore hides earlier built-in hits.
+  `--no-builtin-rules` therefore hides earlier built-in hits. A run that read no IIS log on a
+  host replaces nothing there and is not reported as clean.
 
 ## [0.3.0] — 2026-09-20
 

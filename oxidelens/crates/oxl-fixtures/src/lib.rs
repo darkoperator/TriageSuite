@@ -2439,6 +2439,10 @@ pub struct IisHit<'a> {
 pub enum IisRules<'a> {
     /// `--no-detect`: no detection file, no `detections` in the manifest.
     Off,
+    /// They were on, and the host had no IIS log to read: no file of any
+    /// dataset, and the manifest entry the suite writes all the same, with
+    /// nothing parsed and no hit.
+    NoLogs,
     /// They ran and matched nothing: no detection file, as the suite writes
     /// none, and a manifest that says so.
     NoHits,
@@ -2540,12 +2544,13 @@ pub fn iis_run(dir: &Path, run_id: &str, hosts: &[IisHost<'_>]) -> PathBuf {
                 )
             })
             .collect();
+        let logs = u32::from(!matches!(h.rules, IisRules::NoLogs));
         let mut tool = serde_json::json!({
             "tool": "IISTriage", "key": "iis", "time_filter": null,
             "time_filtered_datasets": [],
-            "files_matched": 1, "discovered_candidates": 1, "supported": 1,
+            "files_matched": logs, "discovered_candidates": logs, "supported": logs,
             "unsupported": 0, "corrupt": 0, "unreadable": 0,
-            "files_outside_range": 0, "parsed": 1, "failed": 0,
+            "files_outside_range": 0, "parsed": logs, "failed": 0,
             "deduplicated": 0, "records": requests.len() + matched.len(),
             "output_paths": [], "reason_samples": [],
         });
@@ -2572,7 +2577,7 @@ pub fn iis_run(dir: &Path, run_id: &str, hosts: &[IisHost<'_>]) -> PathBuf {
             "tools": [tool],
             "external_tools": [],
         }));
-        if h.access.is_some() {
+        if h.access.is_some() && logs > 0 {
             access.push(IisFile {
                 host: h.host,
                 path: format!("{base}.csv"),
@@ -2644,15 +2649,19 @@ pub fn iis_run(dir: &Path, run_id: &str, hosts: &[IisHost<'_>]) -> PathBuf {
     root
 }
 
-/// Make every IISTriage entry of `run` (an [`iis_run`]) one that failed.
-pub fn fail_iis_run(run: &Path) {
+/// Make `host`'s IISTriage entry in `run` (an [`iis_run`]) one that failed.
+pub fn fail_iis_run(run: &Path, host: &str) {
     let path = run.join("run_manifest.json");
     let text = std::fs::read_to_string(&path).expect("read the manifest");
     let mut doc: serde_json::Value = serde_json::from_str(&text).expect("a JSON manifest");
-    for host in doc["hosts"].as_array_mut().expect("hosts") {
-        for tool in host["tools"].as_array_mut().expect("tools") {
-            tool["error"] = "exit 5".into();
-        }
+    let entry = doc["hosts"]
+        .as_array_mut()
+        .expect("hosts")
+        .iter_mut()
+        .find(|h| h["host"] == host)
+        .expect("the host is in the run");
+    for tool in entry["tools"].as_array_mut().expect("tools") {
+        tool["error"] = "exit 5".into();
     }
     std::fs::write(&path, doc.to_string()).expect("write the manifest");
 }
@@ -2965,10 +2974,16 @@ fn write_run_with_notes(
     warnings: Vec<String>,
     dropped_overrides: Vec<DroppedOverride>,
 ) -> PathBuf {
-    let datasets = specs
+    let datasets: Vec<Dataset> = specs
         .into_iter()
         .map(|spec| write_dataset(root, spec))
         .collect();
+    // As the suite's own `build_inventory` ends.
+    let status = if datasets.is_empty() {
+        Status::NoCsvOutput
+    } else {
+        Status::Ok
+    };
     let inventory = Inventory {
         schema_version: SCHEMA_VERSION,
         generation: format!("{run_id}-g1"),
@@ -2980,7 +2995,7 @@ fn write_run_with_notes(
             &run_id[6..8]
         ),
         out_root: root.to_path_buf(),
-        status: Status::Ok,
+        status,
         reader_options: ReaderOptions::default(),
         datasets,
         inventory_only: Vec::new(),

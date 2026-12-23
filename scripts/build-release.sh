@@ -152,6 +152,8 @@ for target in "${TARGETS[@]}"; do
   cp "$REPO_ROOT/README.md" "$stage/"
   cp "$REPO_ROOT/triage.example.toml" "$stage/"
   cp -r "$REPO_ROOT/docs/tools" "$stage/docs"
+  # The license notice of the Sigma rules built into the binaries.
+  cp "$REPO_ROOT/crates/triage-sigma/NOTICE" "$stage/NOTICE"
 
   if is_windows "$target"; then
     archive="$name.zip"

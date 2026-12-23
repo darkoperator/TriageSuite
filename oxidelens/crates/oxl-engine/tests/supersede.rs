@@ -2623,6 +2623,50 @@ fn zero_hit_run_leaves_the_relations_readable() {
     );
 }
 
+/// A later run of a host that had no IIS log (a targeted re-collection, say)
+/// looked for nothing, so the host's detections stay in the view.
+#[test]
+fn a_run_that_read_no_iis_log_supersedes_no_detections() {
+    let (d, mut case) = setup();
+    let hits = [IisHit {
+        rule_id: "builtin",
+        title: "SQL injection",
+        level: "high",
+        hits: 2,
+    }];
+    let full = IisHost {
+        host: "WS01",
+        access: Some(3),
+        rules: IisRules::Hits(&hits),
+    };
+    let run = oxl_fixtures::iis_run(d.path(), "20260201000000-iiss", &[full]);
+    load_run(&mut case, &run, &analyst()).unwrap();
+    let later = [
+        IisHost {
+            access: Some(0),
+            rules: IisRules::NoLogs,
+            ..full
+        },
+        IisHost {
+            host: "WEB02",
+            ..full
+        },
+    ];
+    let run = oxl_fixtures::iis_run(d.path(), "20260202000000-iiss", &later);
+    let report = load_run(&mut case, &run, &analyst()).unwrap();
+    assert!(report.superseded.is_empty(), "{:?}", report.superseded);
+    assert_eq!(
+        n(
+            &case,
+            "SELECT count(*) FROM iistriage_detections WHERE _triage_host = 'WS01'"
+        ),
+        2
+    );
+    let (_, texts, unchecked) = web_check(&case);
+    assert!(texts.iter().any(|t| t.contains("WS01")), "{texts:?}");
+    assert!(unchecked.is_empty(), "{unchecked:?}");
+}
+
 /// A re-scan that failed, wrote nothing and matched nothing did not finish
 /// looking: the older detections stay, and the check says they are old.
 #[test]
@@ -2646,8 +2690,14 @@ fn failed_zero_hit_run_supersedes_nothing() {
         rules: IisRules::NoHits,
         ..full
     };
-    let run = oxl_fixtures::iis_run(d.path(), "20260202000000-iiss", &[quiet]);
-    oxl_fixtures::fail_iis_run(&run);
+    // Another host's output, without which the run is refused as empty.
+    let other = IisHost {
+        host: "WEB02",
+        access: Some(1),
+        rules: IisRules::Off,
+    };
+    let run = oxl_fixtures::iis_run(d.path(), "20260202000000-iiss", &[quiet, other]);
+    oxl_fixtures::fail_iis_run(&run, "WEB01");
     let report = load_run(&mut case, &run, &analyst()).unwrap();
     assert!(report.superseded.is_empty(), "{:?}", report.superseded);
     assert_eq!(n(&case, "SELECT count(*) FROM iistriage_detections"), 2);

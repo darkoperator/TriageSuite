@@ -240,8 +240,8 @@ A match means a request looked like the attack. It does not show that the attack
 
 The SigmaHQ rules are licensed under the
 [Detection Rule License 1.1](https://github.com/SigmaHQ/Detection-Rule-License). Their authors
-are named in the `RuleAuthor` column of every match; keep it when you pass matches on. See
-`crates/triage-sigma/NOTICE`.
+are named in the `RuleAuthor` column of every match; keep it when you pass matches on. The full
+notice is `NOTICE` in a release archive, `crates/triage-sigma/NOTICE` in the source.
 
 ### Output
 
@@ -340,11 +340,17 @@ the second is written, with `Matched` `selection:cs-method; selection:cs-uri-ste
 selection:cs-uri-query` and `Decoded` `True`: the rule says `src=http://`, the log holds it
 percent-encoded.
 
+**Give a rule some text to look for.** Lines are first searched for the text the rules need, and a
+rule is evaluated only on lines that hold its text. A rule that can match by `re` alone, by `not`
+alone, or by values shorter than three bytes alone has no such text: it is evaluated on every line
+and costs more. Over large logs, add a plain value the request must also hold, such as
+`cs-uri-stem|contains: '/portal/'` beside a `re`.
+
 ### Loading rules
 
 - `--rules` takes a file (read whatever its extension) or a directory, searched recursively for
   `*.yml` and `*.yaml`. A file may hold several YAML documents. A path that yields no rule file
-  is an error.
+  is an error, and so is a file with no rule in it (empty, or only comments).
 - A Sigma rule for another log source is skipped with a message, so you can point at a mixed
   rules folder. A YAML file that is not a Sigma rule (no `detection`) is an error.
 - A rule that cannot be loaded stops the run before any log is read: every problem is listed and
@@ -454,15 +460,16 @@ with your rules listed under `[iis.detections]` (see
 OxideLens case like any other.
 
 **A re-scan replaces a host's earlier detections in OxideLens.** The newest detection run of a
-host is the one that counts, for both detection datasets, even when it matched nothing. So a
-re-scan with `--no-builtin-rules` (or a narrower rule set, or a higher `--min-level`) hides what
-only the earlier rules matched. Keep the built-in rules on when you want both, or remove the
+host is the one that counts, for both detection datasets, even when it matched nothing and so
+wrote no file. A re-scan with `--no-builtin-rules` (or a narrower rule set, or a higher
+`--min-level`) therefore hides what only the earlier rules matched. Keep the built-in rules on when you want both, or remove the
 re-scan from the case to bring the earlier detections back. A detections-only re-scan does not
-touch the `access` and `httperr` rows. A run with `--no-detect`, or one where IISTriage failed and
-wrote nothing, replaces no detections.
+touch the `access` and `httperr` rows. A run with `--no-detect`, one that read no IIS log on the
+host, or one where IISTriage failed and wrote nothing, replaces no detections.
 
 In OxideLens, *Needs attention* lists each rule that matched a host at `medium` or above and
-counts the `low` and `informational` ones in one line per host.
+counts the `low` and `informational` ones in one line per host. When no run in the case read an IIS
+log, the check is listed as not run, not as clean.
 
 ## Examples
 
