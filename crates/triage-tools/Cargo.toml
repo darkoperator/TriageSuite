@@ -7,10 +7,12 @@ license.workspace = true
 description = "Installs and locates the external tools the suite runs (Hayabusa, Takajo)"
 
 [dependencies]
+same-file = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 tempfile = { workspace = true }
+triage-core = { path = "../triage-core" }
 ureq = { workspace = true }
 url = { workspace = true }
 zip = { workspace = true }

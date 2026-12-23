@@ -116,7 +116,7 @@ fn permissions(
 ///
 /// Not `enclosed_name()`: that lets `a/../b` through, and judges backslashes
 /// and drive letters by the OS it runs on.
-fn safe_parts(name: &str) -> Option<Vec<&str>> {
+pub(crate) fn safe_parts(name: &str) -> Option<Vec<&str>> {
     // A colon is a drive letter or an NTFS alternate stream.
     if name.starts_with(['/', '\\']) || name.contains(['\0', ':']) {
         return None;
@@ -130,7 +130,7 @@ fn safe_parts(name: &str) -> Option<Vec<&str>> {
         .collect()
 }
 
-fn zip_error(zip: &Path, e: ZipError) -> ToolsError {
+pub(crate) fn zip_error(zip: &Path, e: ZipError) -> ToolsError {
     match e {
         ZipError::Io(e) => ToolsError::io(zip)(e),
         e => ToolsError::NotRecognised(format!("{} cannot be unpacked: {e}", zip.display())),

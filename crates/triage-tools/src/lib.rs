@@ -5,12 +5,22 @@ use std::path::PathBuf;
 
 pub mod folder;
 pub mod github;
+pub mod identify;
+pub mod install;
 pub mod platform;
+pub mod probe;
+pub mod rules;
 pub mod unzip;
 
 pub use folder::{tools_dir, Folder, FolderLock, Installed, InstalledTool, Source, Staging};
 pub use github::{Asset, Github, Release};
+pub use identify::{identify, identify_for, Identified};
+pub use install::{
+    install, InstallOptions, InstallReport, OutcomeStatus, Progress, RefusedZip, ToolOutcome,
+};
 pub use platform::{asset_suffix, pick_asset, Arch, Os, Platform, Tool};
+pub use probe::probe_version;
+pub use rules::{RulesOutcome, RulesStatus};
 pub use unzip::extract;
 
 /// Why a tool could not be installed, found or updated.
@@ -49,7 +59,7 @@ pub enum ToolsError {
         file: String,
         suffix: String,
     },
-    /// The installed binary did not start or did not answer.
+    /// The binary did not start or did not answer.
     ProbeFailed(String),
     /// A zip that does not match the SHA-256 the user gave for it.
     Sha256Mismatch {

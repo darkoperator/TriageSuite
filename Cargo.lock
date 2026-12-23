@@ -3490,10 +3490,12 @@ name = "triage-tools"
 version = "0.3.0"
 dependencies = [
  "flate2",
+ "same-file",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "triage-core",
  "triage-testkit",
  "ureq",
  "url",

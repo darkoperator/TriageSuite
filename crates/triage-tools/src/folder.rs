@@ -128,24 +128,80 @@ impl Folder {
     }
 
     fn lock_with_timeout(&self, timeout: Duration) -> Result<FolderLock, ToolsError> {
-        fs::create_dir_all(&self.dir).map_err(ToolsError::io(&self.dir))?;
         let path = self.dir.join(LOCK);
-        let file = File::options()
+        let started = Instant::now();
+        loop {
+            match self.try_lock(&path)? {
+                Some(lock) => return Ok(lock),
+                None if started.elapsed() < timeout => std::thread::sleep(LOCK_POLL),
+                None => return Err(ToolsError::Busy),
+            }
+        }
+    }
+
+    /// `None` when another process has the lock, or has just removed the
+    /// folder again ([`Folder::remove_new`]).
+    fn try_lock(&self, path: &Path) -> Result<Option<FolderLock>, ToolsError> {
+        fs::create_dir_all(&self.dir).map_err(ToolsError::io(&self.dir))?;
+        let file = match File::options()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(&path)
-            .map_err(ToolsError::io(&path))?;
-        let started = Instant::now();
-        loop {
-            match file.try_lock() {
-                Ok(()) => return Ok(FolderLock { _file: file }),
-                Err(TryLockError::WouldBlock) if started.elapsed() < timeout => {
-                    std::thread::sleep(LOCK_POLL);
-                }
-                Err(TryLockError::WouldBlock) => return Err(ToolsError::Busy),
-                Err(TryLockError::Error(e)) => return Err(ToolsError::io(path)(e)),
-            }
+            .open(path)
+        {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(ToolsError::io(path)(e)),
+        };
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Error(e)) => return Err(ToolsError::io(path)(e)),
+        }
+        // A lock on a file that was removed meanwhile keeps nobody out: others
+        // would lock the new one.
+        let locked = file
+            .try_clone()
+            .and_then(same_file::Handle::from_file)
+            .map_err(ToolsError::io(path))?;
+        match same_file::Handle::from_path(path) {
+            Ok(there) if there == locked => Ok(Some(FolderLock { file })),
+            Ok(_) => Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(ToolsError::io(path)(e)),
+        }
+    }
+
+    /// What an install would add that is not there yet, besides versions: the
+    /// tools' folders, the lock file, this folder and its parents. Innermost
+    /// first.
+    pub(crate) fn missing(&self) -> Vec<PathBuf> {
+        [Tool::Hayabusa, Tool::Takajo]
+            .iter()
+            .map(|tool| self.dir.join(tool.key()))
+            .chain([self.dir.join(LOCK)])
+            .chain(self.dir.ancestors().map(Path::to_path_buf))
+            .filter(|path| !path.exists())
+            .collect()
+    }
+
+    /// Removes what is there now of `missing`, after an install that failed.
+    /// Folders that hold something stay. Best effort, and never during an
+    /// install; the caller must have let go of its own lock.
+    pub(crate) fn remove_new(&self, missing: &[PathBuf]) {
+        // Taking the lock would create the folder.
+        if missing.is_empty() || !self.dir.exists() {
+            return;
+        }
+        let Ok(_lock) = self.lock_with_timeout(Duration::ZERO) else {
+            return;
+        };
+        for path in missing {
+            let _ = if path.ends_with(LOCK) {
+                fs::remove_file(path)
+            } else {
+                fs::remove_dir(path)
+            };
         }
     }
 
@@ -298,7 +354,15 @@ fn write_json(path: &Path, value: &impl Serialize) -> Result<(), ToolsError> {
 /// Holds the tools folder; dropping it, or the process ending, releases it.
 #[derive(Debug)]
 pub struct FolderLock {
-    _file: File,
+    file: File,
+}
+
+impl Drop for FolderLock {
+    fn drop(&mut self) {
+        // Closing the file is not enough: on Unix a process that another
+        // thread is just starting still has it open.
+        let _ = self.file.unlock();
+    }
 }
 
 /// The points in a commit where an interruption leaves a different state.
@@ -867,6 +931,61 @@ mod tests {
         });
         second.lock_with_timeout(Duration::from_secs(30)).unwrap();
         release.join().unwrap();
+    }
+
+    /// On Unix a process that another thread is starting has a copy of every
+    /// open file for a moment, the lock's too.
+    #[test]
+    fn a_dropped_lock_is_free_even_while_its_file_is_open_elsewhere() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = Folder::open(tmp.path()).unwrap();
+        let lock = folder.lock().unwrap();
+        let _inherited = lock.file.try_clone().unwrap();
+        drop(lock);
+        folder.lock_with_timeout(Duration::ZERO).unwrap();
+    }
+
+    #[test]
+    fn a_lock_whose_file_was_removed_is_taken_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("new").join("tools");
+        let first = Folder::open(&dir).unwrap();
+        let missing = first.missing();
+        let held = first.lock().unwrap();
+        let waiting = {
+            let second = Folder::open(&dir).unwrap();
+            std::thread::spawn(move || second.lock_with_timeout(Duration::from_secs(30)).unwrap())
+        };
+        std::thread::sleep(Duration::from_millis(200));
+        // As `remove_new` does while it holds the lock.
+        for path in &missing {
+            let _ = fs::remove_file(path).or_else(|_| fs::remove_dir(path));
+        }
+        assert!(!tmp.path().join("new").exists());
+        drop(held);
+
+        // The waiting one must hold the file that others will find.
+        let _second = waiting.join().unwrap();
+        assert!(matches!(
+            first.lock_with_timeout(Duration::ZERO),
+            Err(ToolsError::Busy)
+        ));
+    }
+
+    #[test]
+    fn nothing_new_is_removed_during_another_install() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = Folder::open(tmp.path().join("tools")).unwrap();
+        let missing = folder.missing();
+        let held = folder.lock().unwrap();
+        folder.remove_new(&missing);
+        assert!(folder.dir().join(LOCK).exists());
+        drop(held);
+        folder.remove_new(&missing);
+        assert!(!folder.dir().exists());
+
+        folder.remove_new(&missing);
+        assert!(!folder.dir().exists(), "tidying must not create it");
     }
 
     #[test]

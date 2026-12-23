@@ -1,7 +1,10 @@
 //! Which tool, on which platform, and which release asset that means.
 
+use serde::Serialize;
+
 /// An external tool TriageSuite can install.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Tool {
     Hayabusa,
     Takajo,
@@ -69,6 +72,12 @@ impl Platform {
     }
 }
 
+impl Default for Platform {
+    fn default() -> Self {
+        Platform::current()
+    }
+}
+
 /// The `<os>-<arch>[-<variant>]` part of the asset to download, or `None` when
 /// the tool has no build for the platform.
 pub fn asset_suffix(tool: Tool, p: Platform) -> Option<&'static str> {
@@ -94,15 +103,38 @@ pub fn asset_suffix(tool: Tool, p: Platform) -> Option<&'static str> {
 pub fn pick_asset(tool: Tool, p: Platform, names: &[String]) -> Option<&str> {
     let suffix = asset_suffix(tool, p)?;
     names.iter().map(String::as_str).find(|name| {
-        name.strip_prefix(tool.key())
-            .and_then(|rest| rest.strip_prefix('-'))
-            .and_then(|rest| rest.strip_suffix(".zip"))
-            .and_then(|rest| rest.strip_suffix(suffix))
-            .and_then(|rest| rest.strip_suffix('-'))
-            .is_some_and(|version| {
-                !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-            })
+        name.strip_suffix(".zip")
+            .and_then(parse_build)
+            .is_some_and(|(t, _, s)| (t, s) == (tool, suffix))
     })
+}
+
+/// The tool, version and suffix in `<tool>-<version>-<suffix>`, the name that
+/// a release's zip and the binary in it share.
+pub(crate) fn parse_build(name: &str) -> Option<(Tool, &str, &str)> {
+    let (tool, rest) = name.split_once('-')?;
+    let tool = [Tool::Hayabusa, Tool::Takajo]
+        .into_iter()
+        .find(|t| t.key() == tool)?;
+    let (version, suffix) = rest.split_once('-')?;
+    let numbered = !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    let built_for = ["win-", "mac-", "lin-"]
+        .iter()
+        .any(|os| suffix.starts_with(os))
+        && suffix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    (numbered && built_for).then_some((tool, version, suffix))
+}
+
+/// The binary's file name in the release zip for `suffix`.
+pub(crate) fn binary_name(tool: Tool, version: &str, suffix: &str) -> String {
+    let exe = if suffix.starts_with("win-") {
+        ".exe"
+    } else {
+        ""
+    };
+    format!("{}-{version}-{suffix}{exe}", tool.key())
 }
 
 #[cfg(test)]

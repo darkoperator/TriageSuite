@@ -22,6 +22,8 @@ pub enum Fault {
     RateLimited,
     /// The connection closes halfway through a downloaded file.
     DropMidBody,
+    /// Files cannot be downloaded, although the API lists them.
+    NoDownloads,
 }
 
 /// A request the fake received.
@@ -214,6 +216,9 @@ impl State {
     }
 
     fn file(&self, path: &str) -> Response {
+        if self.fault == Some(Fault::NoDownloads) {
+            return Response::json("503 Service Unavailable", &json!({}));
+        }
         let Some(contents) = self.files.get(path) else {
             return Response::not_found();
         };
@@ -440,14 +445,23 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         std::fs::create_dir(dir.join("rules")).unwrap();
-        for (tool, version, suffix, answer) in [
-            ("hayabusa", "4.5.2", "win-x64", "Hayabusa v4.5.2"),
-            ("takajo", "2.17.0", "win-x64", "Takajo v2.17.0"),
+        for (tool, version, asked, answer) in [
+            (
+                "hayabusa",
+                "4.5.2",
+                "help",
+                "Hayabusa v4.5.2 - Test Release",
+            ),
+            ("takajo", "2.17.0", "--version", "2.17.0"),
         ] {
-            let bin = unpack_binary(&release_zip(tool, version, suffix), dir);
-            let output = Command::new(&bin).arg("--version").output().unwrap();
+            let bin = unpack_binary(&release_zip(tool, version, "win-x64"), dir);
+            let output = Command::new(&bin).arg(asked).output().unwrap();
             assert!(output.status.success());
-            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), answer);
+            let output = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(output.lines().next(), Some(answer));
+
+            let version_flag = Command::new(&bin).arg("--version").output().unwrap();
+            assert_eq!(version_flag.status.success(), tool == "takajo");
 
             let updated = Command::new(&bin)
                 .arg("update-rules")

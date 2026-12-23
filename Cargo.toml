@@ -55,6 +55,8 @@ chrono = "0.4"
 # feature uses it (OxideLens's display zone); no suite tool enables it.
 chrono-tz = "0.10.4"
 walkdir = "2"
+# The version walkdir already brings in.
+same-file = "1"
 globset = "0.4"
 percent-encoding = "2"
 sha2 = "0.10"
