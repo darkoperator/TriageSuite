@@ -60,7 +60,11 @@ Execution:
                          "Cancelling a run" below
 
 External tools (optional):
-  --config <PATH>        TOML config for Hayabusa/Takajo (see External tools section below)
+  --detections-only      IISTriage writes only its detections and their summary, not the access
+                         and HTTPERR rows; iis must be selected (see "IIS detections")
+  --no-detect            Skip IISTriage's Sigma detections, whatever the config says
+  --config <PATH>        TOML config for Hayabusa, Takajo and IIS detections (see "External
+                         tools" and "IIS detections" below)
   --profile <NAME>       Named profile to apply from --config's [profiles.<name>] tables;
                          requires --config
 ```
@@ -324,9 +328,14 @@ warning  takajo.bin  takajo binary not found: takajo (a run would skip it)
 | `unknown_tool_key` | error | an `--only`/`--skip` key `run` would reject (`run`'s text); `--only` takes in-process keys only, as in `run` |
 | `threads_zero` | error | `hayabusa.threads = 0`, which Hayabusa 4 panics on |
 | `profile_drops_details` | error | `hayabusa.profile` is `all-field-info` or `all-field-info-verbose`, which replace the timeline's `Details` column, so the Takajo stack queries in `docs/DuckDB.md` have nothing to read (no `duckdb/stacks.sql`) |
-| `unknown_level` | error | `hayabusa.min_level` is not a level Hayabusa accepts (case-insensitive: `informational`/`info`, `low`, `medium`/`med`, `high`, `critical`/`crit`, `emergency`/`emer`, `undefined`/`undef`), or `takajo.level` is not one Takajo accepts (exactly `critical`, `high`, `medium`, `low`, `informational`). An empty value is unset, as in a run |
+| `unknown_level` | error | `hayabusa.min_level` is not a level Hayabusa accepts (case-insensitive: `informational`/`info`, `low`, `medium`/`med`, `high`, `critical`/`crit`, `emergency`/`emer`, `undefined`/`undef`), or `takajo.level` is not one Takajo accepts (exactly `critical`, `high`, `medium`, `low`, `informational`). An empty value is unset, as in a run. Also `iis.detections.min_level` that is not `informational`, `low`, `medium`, `high` or `critical` (case-insensitive) |
 | `bin_not_found` | error for Hayabusa, warning for Takajo | the tool's `bin` does not resolve, by the same path-or-`PATH` lookup a run uses. A run without Takajo still goes ahead |
 | `version_unreadable` | warning | `<bin> --version` did not exit successfully with output within 10 seconds. The version is otherwise the first non-empty line it prints. It runs from the tool's own directory with an argument vector, never a shell |
+| `detection_rules_missing` | error | a path in `iis.detections.rules` does not exist, resolved against the config file's directory |
+| `detection_rule_invalid` | error | a rule file or rule cannot be loaded (the message names file, rule and reason), a path holds no `.yml`/`.yaml` file or cannot be read, or `rules` has an empty path |
+| `detections_only_disabled` | error | `iis.detections.detections_only = true` with `enabled = false` |
+| `no_detection_rules` | error | the settings leave no rule to run (`builtin = false` with no `rules`, or `min_level` above every rule) |
+| `detection_rules_skipped` | warning | rule files hold Sigma rules for other log sources, which are not run (the first three are named) |
 | `rules_missing` / `rules_config_missing` | error | `hayabusa.rules` / `hayabusa.rules_config` does not exist, resolved against Hayabusa's install directory exactly as a run resolves it (see "Path resolution" below) |
 | `rules_age` | warning past 30 days, else info | `rules last updated N days ago`: the newest file modification time under the rules directory, or under Hayabusa's default `rules/` beside its binary when `rules` is unset |
 | `timeline_bounds` | info | `hayabusa.timeline_start`/`timeline_end` is set; a run's `--start`/`--end` overrides it |
@@ -342,8 +351,10 @@ cannot be read, parsed or resolved stops there, so it reports no tool findings.
 
 Exit codes mirror `run`'s: `2` when any error is in the invalid class (`invalid_config`,
 `unknown_profile`, `threads_zero`, `profile_drops_details`, `unknown_level`,
-`takajo_needs_json`, `unknown_tool_key`), otherwise `3` when any error is in the missing class
-(`config_missing`, `bin_not_found`, `rules_missing`, `rules_config_missing`), otherwise `0`.
+`takajo_needs_json`, `unknown_tool_key`, `detection_rule_invalid`, `detections_only_disabled`,
+`no_detection_rules`), otherwise `3` when any error is in the missing class (`config_missing`,
+`bin_not_found`, `rules_missing`, `rules_config_missing`, `detection_rules_missing`), otherwise
+`0`.
 Warnings and info findings never change it.
 
 `--json` prints one object instead, with the same exit code:
@@ -353,11 +364,14 @@ Warnings and info findings never change it.
  "findings":[{"severity":"error","code":"bin_not_found","tool":"hayabusa","key":"bin","message":"hayabusa binary not found: <path> (a run would produce no Hayabusa timeline)"}],
  "tools":[
   {"tool":"hayabusa","enabled":true,"bin":null,"version":null,"rules":null,"rules_newest_utc":null},
-  {"tool":"takajo","enabled":false,"bin":null,"version":null,"rules":null,"rules_newest_utc":null}]}
+  {"tool":"takajo","enabled":false,"bin":null,"version":null,"rules":null,"rules_newest_utc":null},
+  {"tool":"iis","enabled":true,"bin":null,"version":null,"rules":null,"rules_newest_utc":null}]}
 ```
 
 (Printed on one line; wrapped here for reading.) `profiles` lists the TOML's profile names,
-sorted. `tools` has one entry per external tool in run order; `bin` is the resolved path,
+sorted. `tools` has one entry per external tool in run order, then one for `iis`, whose
+`enabled` says whether IISTriage is selected with detection on (its other fields are always
+`null`; its rules are loaded and checked only when `iis` is selected); `bin` is the resolved path,
 `rules` the rules directory whose age was measured, and `rules_newest_utc` its newest file
 time in the suite's ISO 8601 form. A disabled tool is listed with `enabled: false` and
 nothing resolved.
@@ -560,6 +574,52 @@ with transaction logs, `Amcache.hve`, several hundred `.evtx`, `.lnk` and jump l
 the full `Sum\` directory, and `ActivitiesCache.db` — i.e. input for every parser in the table
 above. Add other artifacts (process/network/service collectors) freely; TriageSuite ignores
 anything that doesn't match a parser's patterns.
+
+## IIS detections (`[iis.detections]`)
+
+IISTriage tests every IIS and HTTPERR line against Sigma web server rules, by default with no
+config at all. The rules, what they match and the output are described in
+[IISTriage](IISTriage.md#detections). The orchestrator's settings:
+
+```toml
+[iis.detections]
+enabled = true
+builtin = true              # the rules built into the binary
+rules = ["./sigma"]         # your rule files and directories
+min_level = "informational"
+detections_only = false
+
+[profiles.rescan.iis.detections]
+detections_only = true
+rules = ["./new-rules"]     # replaces the list above
+```
+
+| Field | Default | Purpose |
+|---|---|---|
+| `enabled` | `true` | run detections |
+| `builtin` | `true` | include the built-in rules |
+| `rules` | `[]` | Sigma rule files or directories. A relative path is relative to the **config file's** directory |
+| `min_level` | unset (`informational`) | rules below this level are not run |
+| `detections_only` | `false` | write only the detections and their summary |
+
+Profiles overlay these field by field, as for `[hayabusa]`. `--no-detect` turns detection off and
+`--detections-only` turns detections-only on, whatever the config says; the two flags conflict.
+
+The rules are loaded once, before anything is extracted or parsed. The run exits `2`, listing
+every problem, when a rule path is missing or yields no rule file, a rule does not load, no rule
+is left to run, or only detections are asked for with detection off. It also exits `2` when
+`--detections-only` is given and `iis` is not among the selected tools. When `iis` is not
+selected, the rules are not loaded.
+
+A `--detections-only` run affects IISTriage only: the other selected tools, and Hayabusa and
+Takajo, run as usual. To re-scan for IIS detections alone:
+
+```bash
+TriageSuite run <capture> --out <dir> --only iis --skip hayabusa,takajo --detections-only
+```
+
+In OxideLens a newer detection run of a host replaces its earlier detections; see
+[Re-scanning with a new rule](IISTriage.md#re-scanning-with-a-new-rule).
 
 ## External tools (Hayabusa / Takajo)
 
@@ -1520,6 +1580,23 @@ Exit codes are: `0` success (including unsupported-only discovery), `2` usage,
 `3` missing input, `4` output/manifest failure, `5` mixed artifact success and failure,
 `6` when applicable artifacts existed but all failed, and `7` when a run was cancelled.
 
+### `detections` (the IISTriage entry)
+
+When detection ran, the `IISTriage` tool entry also has a `detections` object. The key is an
+addition that readers may ignore, so `schema_version` stays `4`. There is no key when detection
+was off (`--no-detect`, `enabled = false`), and rules that do not load stop the run, so no load
+errors appear here.
+
+| Field | Content |
+|---|---|
+| `rules_loaded` | each rule run: `id`, `title`, `level`, `source` (`builtin:sigmahq`, `builtin:suite` or the rule file) |
+| `rules_skipped` | one line per rule left out because its log source is not a web server |
+| `replaced` | built-in rules replaced by one of yours: `id`, `builtin_title`, `by` (the file) |
+| `min_level` | the level floor the run used |
+| `detections_only` | `true` when the `access`/`httperr` datasets were not written |
+| `hits` | rule id to number of rows matched, for the rules that matched; `{}` when none did |
+| `client_ips_capped` | only present when a rule passed 1,000,000 client addresses: the ids whose `DistinctClientIps` is that cap |
+
 ### A rejected input still gets a manifest
 
 An input that produced no host at all — a path that does not exist, a double-zipped archive,
@@ -1604,7 +1681,8 @@ written.
 
 - `0` success (including unsupported-only discovery)
 - `2` usage (invalid flags, unknown `--only`/`--skip` key, malformed `--config` TOML, unknown
-  `--profile` name, or the `takajo.enabled` / `hayabusa.json` validation conflict)
+  `--profile` name, the `takajo.enabled` / `hayabusa.json` validation conflict, or IIS detection
+  settings that cannot run; see "IIS detections")
 - `3` missing input (capture path not found or not detectable, including a `.zip` input where
   no archive yielded a usable capture and no other collection was present). A `run_manifest.json`
   recording the rejection is still written — see "A rejected input still gets a manifest" above

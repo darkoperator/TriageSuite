@@ -7,6 +7,26 @@ after 1.0: a `0.y` bump may break compatibility.
 `run_manifest.json` carries its own `schema_version`, versioned against what
 consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
+## [Unreleased]
+
+### Added
+
+- **Sigma detections for IIS logs.** IISTriage tests every `access` and `httperr` line against
+  `category: webserver` Sigma rules as it parses, and writes `IISTriage_Detections` (one row per
+  line and rule) and `IISTriage_Detections_Summary` (one row per rule). Detection is on by
+  default. The pack built into the binary holds the 13 SigmaHQ `webserver_generic` rules
+  (Detection Rule License 1.1, authors kept in a `RuleAuthor` column) and the suite's own. See
+  [docs/tools/IISTriage.md](docs/tools/IISTriage.md#detections).
+- IISTriage flags `--rules`, `--no-builtin-rules`, `--min-level`, `--detections-only`,
+  `--no-detect` and `--check-rules`.
+- `TriageSuite run --detections-only` / `--no-detect` and the `[iis.detections]` config table,
+  checked by `config check`. A rule that does not load stops the run before anything is parsed.
+- The IISTriage entry of `run_manifest.json` has a `detections` object (rules run, rules skipped
+  or replaced, hits per rule). The addition is optional; `schema_version` stays `4`.
+- OxideLens: a *Needs attention* check for web detections, and a newer detection run of a host
+  replaces its earlier detections, even when it matched nothing. A re-scan with
+  `--no-builtin-rules` therefore hides earlier built-in hits.
+
 ## [0.3.0] — 2026-09-20
 
 Two features dominate: `run` writes a VeloProcessor-compatible output tree **by

@@ -28,7 +28,20 @@ enabled = true
 level = ""
 display_table = false
 
-# Named profiles apply on top of the base [hayabusa]/[takajo] tables above via
+# IISTriage's Sigma detections (on by default, with the rules built into the
+# binary). See docs/tools/IISTriage.md ("Detections").
+[iis.detections]
+enabled = true
+builtin = true
+# Your own rule files and directories. A relative path is relative to the
+# directory this file is in.
+rules = []
+# informational, low, medium, high or critical
+min_level = "informational"
+# Write only the detections and their summary, not the access/HTTPERR rows.
+detections_only = false
+
+# Named profiles apply on top of the base tables above via
 # --profile <name>; a profile only needs to state the fields it changes.
 [profiles.quick.hayabusa]
 min_level = "high"
@@ -37,3 +50,8 @@ proven_rules = true
 
 [profiles.quick.takajo]
 enabled = false   # skip takajo for a quick pass
+
+# `--profile rescan`: parse the IIS logs again for detections alone. Add
+# --only iis --skip hayabusa,takajo on the command line.
+[profiles.rescan.iis.detections]
+detections_only = true
