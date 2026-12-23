@@ -18,7 +18,7 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
 /// The checks of Q3, each of which is exactly one starter file.
-const CHECKS: [&str; 9] = [
+const CHECKS: [&str; 10] = [
     "log_cleared",
     "channel_window",
     "blackout_gap",
@@ -28,6 +28,7 @@ const CHECKS: [&str; 9] = [
     "conversion_failures",
     "undeclared_zone",
     "inventory_notes",
+    "web_detections",
 ];
 
 /// The guard of an export whose case's sources cannot change meanwhile: no

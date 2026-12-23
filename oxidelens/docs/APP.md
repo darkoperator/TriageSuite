@@ -562,13 +562,31 @@ answer staying drawn meanwhile:
   out. The checks and their thresholds are the plan's Q3: `log_cleared`,
   `channel_window`, `blackout_gap` (aligned and single-channel),
   `record_gap`, `conversion_failures`, `tool_failed`, `tool_empty`,
-  `undeclared_zone` and `inventory_notes`.
+  `undeclared_zone` and `inventory_notes`; and `web_detections`, the Sigma
+  rules IISTriage matched in a host's web logs: a finding per rule, red for
+  critical and high, amber for medium, opening the host's rows of
+  `iistriage_detections` for that rule, and one info line per host counting
+  its low and informational rules. The suite writes no detection file when no
+  rule matched, so without the relation the check has run, and found nothing,
+  when a run manifest says the rules ran. A host's newest detection run is
+  the one that counts, whatever it found: it replaces the host's earlier
+  detections and their summary, and the load report names the relations and
+  the source it replaced. So a re-scan with fewer rules
+  (`--no-builtin-rules`) hides what only the earlier rules matched, and one
+  that matches nothing leaves the host with none; removing the re-scan brings
+  the earlier ones back. A run in which IISTriage failed and wrote nothing
+  replaces nothing, and is never a clean result: the check names each host
+  whose last IISTriage run failed as not covered, and is not run when that is
+  every host and there is nothing to show.
 - **Coverage** (`coverage`): a row per relation, a cell per host (rows, none,
   failed, not run) plus the loose-file column, the earliest and latest time
   on the relation's primary time with a span bar on one shared axis, and the
   typed columns with their conversion failures; then the manifest's tools
-  that wrote no relation. A relation's primary time is set from its row
-  (`primary_time_set`).
+  that wrote no relation. An IISTriage `--detections-only` run answers for
+  the detection relations alone: a host with no other IIS run is not run in
+  `iistriage_access` and `iistriage_httperr`, and a full run's rows and
+  outcome there stand after a re-scan. A relation's primary time is set from
+  its row (`primary_time_set`).
 - **Loaded sources** (from the case summary's `sources`): each run and file
   loaded and not removed, with its hosts and who loaded it when, and
   *Remove…*. Coverage is per dataset; this list is per load, where an analyst

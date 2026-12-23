@@ -9,9 +9,11 @@
 use super::{Finding, FindingOpen, Severity};
 use crate::error::{EngineError, Result};
 use crate::filter::{FilterNode, Leaf, Op};
+use crate::load::detections::{DETECTIONS, DETECTIONS_SUMMARY};
 use crate::query::{SqlResult, ENGINE_CELL_MAX, MAX_LIMIT};
 use crate::view::{instant_range_chip, instant_shown, Chip, ChipOrigin, MAX_CHIP_LABEL};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// The relation the event-log checks read.
 pub(super) const EVTX: &str = "evtxtriage_events";
@@ -38,6 +40,10 @@ pub(super) enum Also {
     Run,
     /// A case of format 4 or later, which keeps conversion counts.
     ConversionCounts,
+    /// The manifests, when its relation is missing: the suite writes the
+    /// detections only when a rule matched, so they tell a run whose rules
+    /// matched nothing from a case no rule was run on.
+    Detections,
 }
 
 /// How a column a check reads must be typed.
@@ -58,6 +64,14 @@ pub(super) struct Reads {
 const fn evtx(column: &'static str, kind: Kind) -> Reads {
     Reads {
         relation: EVTX,
+        column,
+        kind,
+    }
+}
+
+const fn summary(column: &'static str, kind: Kind) -> Reads {
+    Reads {
+        relation: DETECTIONS_SUMMARY,
         column,
         kind,
     }
@@ -100,7 +114,7 @@ const CHANNEL: Reads = evtx("Channel", Kind::Any);
 const TIMED: Reads = evtx(TIME, Kind::Timestamp);
 
 /// Every check, by id.
-static CHECKS: [Check; 9] = [
+static CHECKS: [Check; 10] = [
     Check {
         id: "log_cleared",
         columns: &[
@@ -231,6 +245,31 @@ static CHECKS: [Check; 9] = [
         map: inventory_notes,
         folds: false,
     },
+    Check {
+        id: "web_detections",
+        columns: &[
+            "host",
+            "rule_id",
+            "rule_title",
+            "level",
+            "hits",
+            "first_seen",
+            "last_seen",
+        ],
+        reads: &[
+            summary("_triage_host", Kind::Any),
+            summary("RuleId", Kind::Any),
+            summary("RuleTitle", Kind::Any),
+            summary("Level", Kind::Any),
+            summary("Hits", Kind::Integer),
+            summary("FirstSeen", Kind::Timestamp),
+            summary("LastSeen", Kind::Timestamp),
+        ],
+        also: Also::Detections,
+        limit: MAX_LIMIT,
+        map: web_detections,
+        folds: false,
+    },
 ];
 
 /// The result columns both manifest checks return.
@@ -287,8 +326,9 @@ pub(super) fn map(check: &Check, ctx: &Ctx<'_>, result: &SqlResult) -> Result<Ma
     let listed = u64::try_from(listed).unwrap_or(u64::MAX);
     if total <= listed {
         return Ok(Mapped {
+            // Fewer findings than rows: the check's function folded some.
+            truncated: result.truncated || findings.len() < rows.len(),
             findings,
-            truncated: result.truncated,
         });
     }
     Ok(Mapped {
@@ -858,6 +898,77 @@ fn inventory_notes(ctx: &Ctx<'_>, rows: &[Row<'_>]) -> Result<Vec<Finding>> {
             ))
         })
         .collect()
+}
+
+/// `web_detections`: a rule that matched a host's web logs, red for a
+/// critical or high one and amber for a medium one, opening the host's rows
+/// of that rule; then per host one line (info) that counts its low and
+/// informational rules, opening all its detections. A level the suite does
+/// not write is amber, never folded away. Columns: host, rule_id,
+/// rule_title, level, hits, first_seen, last_seen.
+fn web_detections(ctx: &Ctx<'_>, rows: &[Row<'_>]) -> Result<Vec<Finding>> {
+    let opens = |host: &str, chips: Vec<Chip>| FindingOpen::Dataset {
+        relation: DETECTIONS.to_string(),
+        host: Some(host.to_string()),
+        chips,
+        group_by: Vec::new(),
+        date_range: None,
+        date_range_shown: None,
+    };
+    let mut findings = Vec::new();
+    // Each host's low and informational rules and their rows.
+    let mut minor: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+    for r in rows {
+        let host = r.text("host")?;
+        let level = r.text("level")?;
+        let hits = r.count("hits")?;
+        let severity = match level {
+            "critical" | "high" => Severity::Red,
+            "low" | "informational" => {
+                let (rules, total) = minor.entry(host).or_default();
+                *rules += 1;
+                *total = total.saturating_add(hits);
+                continue;
+            }
+            _ => Severity::Amber,
+        };
+        let rule_id = r.text("rule_id")?;
+        let mut text = format!(
+            "{} ({}) on {host}: {hits} {}",
+            quote(r.text("rule_title")?),
+            quote(level),
+            plural(hits, "hit", "hits")
+        );
+        // IISTriage's times are UTC whatever the event log's are.
+        let at = |name: &str| r.get(name).map(|t| instant_shown(t, ctx.zone, true));
+        if let (Some(first), Some(last)) = (at("first_seen"), at("last_seen")) {
+            text.push_str(&format!(", {first}"));
+            if last != first {
+                text.push_str(&format!(" to {last}"));
+            }
+        }
+        findings.push(finding(
+            ctx,
+            severity,
+            Some(host),
+            text,
+            opens(host, vec![equals("attention-rule", "RuleId", rule_id)]),
+        ));
+    }
+    findings.extend(minor.into_iter().map(|(host, (rules, total))| {
+        finding(
+            ctx,
+            Severity::Info,
+            Some(host),
+            format!(
+                "{host}: {rules} low/informational {} hit, {total} {}",
+                plural(rules, "rule", "rules"),
+                plural(total, "row", "rows")
+            ),
+            opens(host, Vec::new()),
+        )
+    }));
+    Ok(findings)
 }
 
 #[cfg(test)]

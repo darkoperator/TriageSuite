@@ -30,6 +30,12 @@
 //!   dataset of the relation with no rows: the tool ran and wrote nothing;
 //! - `not_run` (shown `—`) otherwise: the host's runs did not run the tool.
 //!
+//! An IISTriage `--detections-only` run writes the detections and none of
+//! the requests, so its entry answers for the detection relations alone: a
+//! host with no other IISTriage entry is `not_run` in `iistriage_access` and
+//! `iistriage_httperr`. It does not replace a full run's entry, which goes
+//! on answering for the requests.
+//!
 //! A tool the manifests list that no relation of the case comes from (it
 //! wrote nothing, or failed, or its dataset was not loaded) is a row of
 //! `Coverage::tools`, so a failed tool is never left out for having no
@@ -657,7 +663,13 @@ struct ToolEntry {
     tool: String,
     failed: bool,
     records: Option<i64>,
+    /// An IISTriage `--detections-only` run's: it says nothing of the
+    /// requests (`REQUEST_RELATIONS`).
+    detections_only: bool,
 }
+
+/// The relations an IISTriage `--detections-only` run does not write.
+const REQUEST_RELATIONS: [&str; 2] = ["iistriage_access", "iistriage_httperr"];
 
 /// What both calls read about the case besides the relations' rows, for
 /// the kept hosts.
@@ -721,6 +733,18 @@ impl Facts {
         self.tools
             .iter()
             .filter(move |t| t.host == host && t.tool.eq_ignore_ascii_case(tool))
+    }
+
+    /// The entries for `tool` on `host` that answer for `relation`: for the
+    /// web requests, those of full runs; for any other, the detections-only
+    /// entry when there is one, since it still reports only when it is later
+    /// than the full run's.
+    fn answering<'a>(&'a self, host: &'a str, tool: &'a str, relation: &str) -> Vec<&'a ToolEntry> {
+        let rescan = !REQUEST_RELATIONS.contains(&relation)
+            && self.entries(host, tool).any(|e| e.detections_only);
+        self.entries(host, tool)
+            .filter(|e| e.detections_only == rescan)
+            .collect()
     }
 
     /// Whether `host` (`None`: no host) has an active dataset of `relation`.
@@ -860,7 +884,8 @@ fn read_tools(conn: &Connection, block: &str, hosts: &[String]) -> Result<Vec<To
     let (kept, params) = host_in("host", hosts);
     let sql = format!(
         "{block}\nSELECT host, tool, \
-                coalesce(error IS NOT NULL OR (failed > 0 AND records = 0), false), records \
+                coalesce(error IS NOT NULL OR (failed > 0 AND records = 0), false), records, \
+                detections_only \
          FROM tools WHERE host IS NOT NULL AND tool IS NOT NULL AND {kept} \
          ORDER BY host, tool, source_id"
     );
@@ -871,6 +896,7 @@ fn read_tools(conn: &Connection, block: &str, hosts: &[String]) -> Result<Vec<To
             tool: r.get(1)?,
             failed: r.get(2)?,
             records: r.get(3)?,
+            detections_only: r.get(4)?,
         })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -1094,7 +1120,7 @@ fn coverage_row(
                 return HostCell::Rows { rows: n };
             }
             let entries: Vec<&ToolEntry> = match &relation.tool {
-                Some(tool) => facts.entries(host, tool).collect(),
+                Some(tool) => facts.answering(host, tool, &relation.name),
                 None => Vec::new(),
             };
             if entries.iter().any(|e| e.failed) {

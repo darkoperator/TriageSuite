@@ -4,6 +4,7 @@
 //! inventory and its history row together, or leaves the case as it was.
 
 mod conversion;
+pub(crate) mod detections;
 mod file;
 pub(crate) mod occurrence;
 pub(crate) mod parquet;

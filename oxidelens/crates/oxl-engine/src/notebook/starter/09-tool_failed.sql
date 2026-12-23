@@ -31,7 +31,10 @@ tools AS (
          TRY_CAST(tool_doc ->> 'records' AS BIGINT) AS records,
          TRY_CAST(tool_doc ->> 'parsed' AS BIGINT) AS parsed,
          TRY_CAST(tool_doc ->> 'failed' AS BIGINT) AS failed,
-         CAST(json_extract(tool_doc, '$.reason_samples') AS VARCHAR) AS reason_samples
+         CAST(json_extract(tool_doc, '$.reason_samples') AS VARCHAR) AS reason_samples,
+         json_extract(tool_doc, '$.detections') AS detections,
+         coalesce(TRY_CAST(json_extract_string(tool_doc, '$.detections.detections_only')
+                           AS BOOLEAN), false) AS detections_only
   FROM t
   -- A run's entry for a tool on a host reports until a later run (a higher
   -- source id, the load order supersession follows; not removed) lists the
@@ -39,9 +42,13 @@ tools AS (
   -- whatever its outcome. Host and tool names are the same when they differ
   -- only in ASCII case (WS01 and ws01), as the engine compares host names.
   -- A later run without that tool for the host, or with no manifest, leaves
-  -- it reporting.
+  -- it reporting. So does a later --detections-only run after a full one: it
+  -- wrote none of the tool's other output, so the full run still answers for
+  -- that, and both entries report.
   WHERE NOT EXISTS (SELECT 1 FROM t later
                      WHERE later.source_id > t.source_id
+                       AND (coalesce(TRY_CAST(json_extract_string(t.tool_doc, '$.detections.detections_only') AS BOOLEAN), false)
+                            OR NOT coalesce(TRY_CAST(json_extract_string(later.tool_doc, '$.detections.detections_only') AS BOOLEAN), false))
                        AND translate(later.host, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')
                          = translate(t.host, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')
                        AND translate(later.tool_doc ->> 'tool', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')

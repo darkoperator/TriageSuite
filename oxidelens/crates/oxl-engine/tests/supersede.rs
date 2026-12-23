@@ -11,6 +11,7 @@ use oxl_engine::{
     merged_rows, relation, relations, removal_preview, remove_source, set_primary_time, sources,
     Case, FileOptions, FindMode, FindRequest, LoadReport, MergedSource,
 };
+use oxl_fixtures::{IisHit, IisHost, IisRules};
 use std::path::{Path, PathBuf};
 
 fn code<T>(result: oxl_engine::Result<T>) -> (&'static str, String) {
@@ -2339,5 +2340,321 @@ fn removing_a_source_with_a_deleted_entrys_evidence_needs_confirmation() {
     assert_eq!(
         [failed, rclone].map(|row| snapshot_of(&case, entry, row)),
         before
+    );
+}
+
+/// Review focus 1: supersession is per relation and host, so a
+/// `--detections-only` run of a host replaces its detections and their
+/// summary, and nothing else: not its access rows, not another host's
+/// detections. The load report names what it replaced.
+#[test]
+fn detections_only_run_supersedes_only_detection_relations() {
+    let (d, mut case) = setup();
+    let builtin = [IisHit {
+        rule_id: "builtin",
+        title: "SQL injection",
+        level: "high",
+        hits: 2,
+    }];
+    let own = [IisHit {
+        rule_id: "own",
+        title: "Marker page",
+        level: "medium",
+        hits: 5,
+    }];
+    let host = |host, access, hits| IisHost {
+        host,
+        access,
+        rules: IisRules::Hits(hits),
+    };
+    let full = [
+        host("WEB01", Some(3), &builtin[..]),
+        host("WEB02", Some(4), &builtin[..]),
+    ];
+    let first = load_run(
+        &mut case,
+        &oxl_fixtures::iis_run(d.path(), "20260201000000-iiss", &full),
+        &analyst(),
+    )
+    .unwrap()
+    .source_id;
+    let report = load_run(
+        &mut case,
+        &oxl_fixtures::iis_run(
+            d.path(),
+            "20260202000000-iiss",
+            &[host("WEB01", None, &own[..])],
+        ),
+        &analyst(),
+    )
+    .unwrap();
+    let mut replaced = superseded_pairs(&report);
+    replaced.sort();
+    assert_eq!(
+        replaced,
+        [
+            ("iistriage_detections".to_string(), "WEB01".to_string()),
+            (
+                "iistriage_detections_summary".to_string(),
+                "WEB01".to_string()
+            ),
+        ]
+    );
+    // Each names the run it replaced.
+    assert!(
+        report.superseded.iter().all(|s| s.old_source == first),
+        "{:?}",
+        report.superseded
+    );
+
+    // Active datasets by relation, host and source.
+    let active = |relation: &str, host: &str| {
+        n(
+            &case,
+            &format!(
+                "SELECT source_id FROM ox.source_dataset \
+                 WHERE active AND relation = '{relation}' AND host = '{host}'"
+            ),
+        )
+    };
+    for (relation, host, source) in [
+        ("iistriage_access", "WEB01", first),
+        ("iistriage_detections", "WEB01", report.source_id),
+        ("iistriage_detections_summary", "WEB01", report.source_id),
+        ("iistriage_access", "WEB02", first),
+        ("iistriage_detections", "WEB02", first),
+        ("iistriage_detections_summary", "WEB02", first),
+    ] {
+        assert_eq!(active(relation, host), source, "{relation} on {host}");
+    }
+    // And the views hold those rows.
+    let count = |from: &str| n(&case, &format!("SELECT count(*) FROM {from}"));
+    let on =
+        |relation: &str, host: &str| count(&format!("{relation} WHERE _triage_host = '{host}'"));
+    assert_eq!(on("iistriage_access", "WEB01"), 3);
+    assert_eq!(on("iistriage_detections", "WEB01"), 5);
+    assert_eq!(on("iistriage_detections", "WEB02"), 2);
+    assert_eq!(
+        count("iistriage_detections WHERE _triage_host = 'WEB01' AND RuleId = 'builtin'"),
+        0
+    );
+}
+
+/// What the attention check says of a case's web detections: its state, the
+/// text of each finding and each line it could not cover.
+fn web_check(case: &Case) -> (oxl_engine::attention::CheckState, Vec<String>, Vec<String>) {
+    let run =
+        oxl_engine::attention::attention(case, "UTC", &std::sync::atomic::AtomicBool::new(false))
+            .unwrap()
+            .into_iter()
+            .find(|r| r.check == "web_detections")
+            .unwrap();
+    let texts = run.findings.into_iter().map(|f| f.text).collect();
+    (run.state, texts, run.unchecked)
+}
+
+/// A full run with hits, then a re-scan of WEB01 that matches nothing. The
+/// suite writes no detection file for it, so its manifest is what says so:
+/// the re-scan replaces the host's detections and their summary, not its
+/// access rows and not another host's detections, and the load report names
+/// what it replaced. Removing it brings the older detections back; a re-scan
+/// that failed replaces nothing.
+#[test]
+fn zero_hit_run_supersedes_the_hosts_older_detections() {
+    use oxl_engine::attention::CheckState;
+    let hits = [IisHit {
+        rule_id: "builtin",
+        title: "SQL injection",
+        level: "high",
+        hits: 2,
+    }];
+    let host = |host, access, rules| IisHost {
+        host,
+        access,
+        rules,
+    };
+    let full = [
+        host("WEB01", Some(3), IisRules::Hits(&hits)),
+        host("WEB02", Some(4), IisRules::Hits(&hits)),
+    ];
+    // The same host in another case, as the engine compares host names. One
+    // re-scan also covers a host with hits, so it has a detection table of
+    // its own.
+    let new_host = host("WEB03", None, IisRules::Hits(&hits));
+    let rescans = [
+        vec![host("WEB01", None, IisRules::NoHits)],
+        vec![host("web01", None, IisRules::NoHits)],
+        vec![host("WEB01", None, IisRules::NoHits), new_host],
+    ];
+    for as_tables in [false, true] {
+        for rescan in &rescans {
+            let (d, mut case) = setup();
+            let run = oxl_fixtures::iis_run(d.path(), "20260201000000-iiss", &full);
+            let first = if as_tables {
+                oxl_engine::load::load_run_as_tables(&mut case, &run, &analyst())
+            } else {
+                load_run(&mut case, &run, &analyst())
+            }
+            .unwrap()
+            .source_id;
+            let on = |case: &Case, relation: &str, host: &str| {
+                n(
+                    case,
+                    &format!("SELECT count(*) FROM {relation} WHERE _triage_host = '{host}'"),
+                )
+            };
+            let marked = n(
+                &case,
+                "SELECT min(_ox_row) FROM iistriage_detections WHERE _triage_host = 'WEB01'",
+            );
+            assert!(add_tag(&mut case, &[marked], "seen", &analyst()).unwrap()[0].done);
+
+            let run = oxl_fixtures::iis_run(d.path(), "20260202000000-iiss", rescan);
+            let report = load_run(&mut case, &run, &analyst()).unwrap();
+            let mut replaced: Vec<(&str, &str, i64, u64, u64)> = report
+                .superseded
+                .iter()
+                .map(|s| {
+                    (
+                        s.relation.as_str(),
+                        s.host.as_str(),
+                        s.old_source,
+                        s.moved,
+                        s.left_behind,
+                    )
+                })
+                .collect();
+            replaced.sort_unstable();
+            assert_eq!(
+                replaced,
+                [
+                    ("iistriage_detections", "WEB01", first, 0, 1),
+                    ("iistriage_detections_summary", "WEB01", first, 0, 0),
+                ]
+            );
+            for (relation, host, rows) in [
+                ("iistriage_access", "WEB01", 3),
+                ("iistriage_access", "WEB02", 4),
+                ("iistriage_detections", "WEB01", 0),
+                ("iistriage_detections_summary", "WEB01", 0),
+                ("iistriage_detections", "WEB02", 2),
+                ("iistriage_detections_summary", "WEB02", 1),
+            ] {
+                assert_eq!(on(&case, relation, host), rows, "{relation} on {host}");
+            }
+            let (state, texts, unchecked) = web_check(&case);
+            assert_eq!(state, CheckState::Ran);
+            assert!(texts.iter().any(|t| t.contains("WEB02")), "{texts:?}");
+            assert!(!texts.iter().any(|t| t.contains("WEB01")), "{texts:?}");
+            assert!(unchecked.is_empty(), "{unchecked:?}");
+
+            // Undone with the re-scan.
+            remove_source(&mut case, report.source_id, true, &analyst()).unwrap();
+            assert_eq!(on(&case, "iistriage_detections", "WEB01"), 2);
+            assert_eq!(on(&case, "iistriage_detections_summary", "WEB01"), 1);
+            let (_, texts, _) = web_check(&case);
+            assert!(texts.iter().any(|t| t.contains("WEB01")), "{texts:?}");
+        }
+    }
+}
+
+/// When the re-scanned host had the case's only detections, the relations
+/// stay, empty, and can still be read; a third run with hits fills them.
+#[test]
+fn zero_hit_run_leaves_the_relations_readable() {
+    use oxl_engine::attention::CheckState;
+    let (d, mut case) = setup();
+    let hits = [IisHit {
+        rule_id: "builtin",
+        title: "SQL injection",
+        level: "high",
+        hits: 2,
+    }];
+    let web01 = |rules| {
+        [IisHost {
+            host: "WEB01",
+            access: None,
+            rules,
+        }]
+    };
+    let mut ids = Vec::new();
+    for (day, rules) in [
+        (1, IisRules::Hits(&hits)),
+        (2, IisRules::NoHits),
+        (3, IisRules::NoHits),
+        (4, IisRules::Hits(&hits)),
+    ] {
+        let run = oxl_fixtures::iis_run(
+            d.path(),
+            &format!("202602{day:02}000000-iiss"),
+            &web01(rules),
+        );
+        let report = load_run(&mut case, &run, &analyst()).unwrap();
+        let old: Vec<i64> = report.superseded.iter().map(|s| s.old_source).collect();
+        let before: Vec<i64> = ids.last().map_or_else(Vec::new, |id| vec![*id; 2]);
+        assert_eq!(old, before, "day {day}");
+        ids.push(report.source_id);
+        let rows = if matches!(rules, IisRules::NoHits) {
+            0
+        } else {
+            2
+        };
+        for view in ["iistriage_detections", "raw_iistriage_detections"] {
+            assert_eq!(n(&case, &format!("SELECT count(*) FROM {view}")), rows);
+        }
+        let (state, texts, unchecked) = web_check(&case);
+        assert_eq!(state, CheckState::Ran);
+        assert_eq!(texts.is_empty(), rows == 0, "{texts:?}");
+        assert!(unchecked.is_empty());
+    }
+    // Removed newest first, each brings back the one it replaced; the
+    // relation goes with its last source.
+    for (id, rows) in ids.iter().skip(1).rev().zip([0, 0, 2]) {
+        remove_source(&mut case, *id, true, &analyst()).unwrap();
+        assert_eq!(n(&case, "SELECT count(*) FROM iistriage_detections"), rows);
+    }
+    remove_source(&mut case, ids[0], true, &analyst()).unwrap();
+    assert_eq!(
+        n(
+            &case,
+            "SELECT count(*) FROM ox.relation WHERE name LIKE 'iistriage_detections%'"
+        ),
+        0
+    );
+}
+
+/// A re-scan that failed, wrote nothing and matched nothing did not finish
+/// looking: the older detections stay, and the check says they are old.
+#[test]
+fn failed_zero_hit_run_supersedes_nothing() {
+    let (d, mut case) = setup();
+    let hits = [IisHit {
+        rule_id: "builtin",
+        title: "SQL injection",
+        level: "high",
+        hits: 2,
+    }];
+    let full = IisHost {
+        host: "WEB01",
+        access: Some(3),
+        rules: IisRules::Hits(&hits),
+    };
+    let run = oxl_fixtures::iis_run(d.path(), "20260201000000-iiss", &[full]);
+    load_run(&mut case, &run, &analyst()).unwrap();
+    let quiet = IisHost {
+        access: None,
+        rules: IisRules::NoHits,
+        ..full
+    };
+    let run = oxl_fixtures::iis_run(d.path(), "20260202000000-iiss", &[quiet]);
+    oxl_fixtures::fail_iis_run(&run);
+    let report = load_run(&mut case, &run, &analyst()).unwrap();
+    assert!(report.superseded.is_empty(), "{:?}", report.superseded);
+    assert_eq!(n(&case, "SELECT count(*) FROM iistriage_detections"), 2);
+    let (_, texts, unchecked) = web_check(&case);
+    assert_eq!(texts.len(), 1);
+    assert_eq!(
+        unchecked,
+        ["the last IISTriage run of WEB01 failed, so its web detections may be missing or old"]
     );
 }

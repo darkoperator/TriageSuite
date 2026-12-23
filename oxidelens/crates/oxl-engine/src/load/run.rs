@@ -8,6 +8,7 @@
 //! collection that moved since it was written loads without regenerating.
 
 use super::conversion::{count_tables, keeps_counts};
+use super::detections::record_zero_hits;
 use super::parquet::record_data_dir;
 use super::sessions::{read_sessions, store_sessions, RunSessions};
 use super::stage::{
@@ -53,7 +54,9 @@ thread_local! {
 /// declares a SQL type the suite never writes, types a column differently
 /// from the case's catalog, or names a relation's metadata columns
 /// differently from the live sources already feeding it. For each relation and host the run has rows for,
-/// an earlier run's rows are superseded (see `supersede`). Any failure leaves
+/// an earlier run's rows are superseded (see `supersede`); a host whose
+/// detection rules ran and matched nothing supersedes its earlier detections
+/// too, though the run has no file of them (`record_zero_hits`). Any failure leaves
 /// the case exactly as it was. EvtxTriage's per-channel copies are left out
 /// (see `RunOptions`).
 ///
@@ -574,6 +577,7 @@ fn load_in(
         params![loaded_at, loaded_by, id.to_string(), after.to_string()],
     )?;
 
+    record_zero_hits(conn, id)?;
     let superseded = supersede(conn, id, &loaded_at, actor)?;
     #[cfg(test)]
     if FAIL_AFTER_SUPERSEDE.with(std::cell::Cell::get) {

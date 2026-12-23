@@ -13,7 +13,12 @@
 //! `not_run` with the reason. A check is not run when:
 //!
 //! - a relation of its `-- needs:` line is missing: "the case has no
-//!   evtxtriage_events";
+//!   evtxtriage_events". The web detections' relation is the exception: the
+//!   suite writes it only when a rule matched, so without it the check has
+//!   run, and found nothing, when the manifest of some host's last detection
+//!   run says the rules ran, and none says that one matched;
+//! - the web detections found nothing and every host's last IISTriage run
+//!   failed: "the last IISTriage run of WEB01 failed";
 //! - a column it reads is missing or not typed as it must be:
 //!   "evtxtriage_events has no EventRecordId";
 //! - the manifest checks find no loaded run with a `run_manifest.json`;
@@ -31,7 +36,9 @@
 //! `detail_json` is exact, not cut at the grid's cell cap.
 //!
 //! A manifest check that ran lists in `unchecked` each loaded run it could
-//! not cover, having no `run_manifest.json` (ruling R-6a).
+//! not cover, having no `run_manifest.json` (ruling R-6a). The web detections
+//! list there each host whose last IISTriage run failed: what it shows of
+//! that host, if anything, is an earlier run's.
 //!
 //! **Times follow the display zone.** Every time a finding's text shows is
 //! on `zone`'s clock (`triage_core::timestamp::zone`, through
@@ -43,6 +50,7 @@ mod checks;
 use crate::case::{Case, FORMAT_4};
 use crate::catalog::{self, ColumnInfo, TimeSemantics};
 use crate::error::{EngineError, Result};
+use crate::load::detections::{last_outcomes, Outcome};
 use crate::notebook::{starter, NotebookQuery};
 use crate::query::{check_zone, query_sql_engine, SqlStop, SQL_TIME_LIMIT};
 use crate::view::Chip;
@@ -147,11 +155,13 @@ pub struct CheckRun {
     pub findings: Vec<Finding>,
     /// Some rows the check returned are not a finding each: folded into one
     /// line that counts them (over 20 log-clearing events, the record gaps
-    /// past the 20 largest), or past the page the check reads.
+    /// past the 20 largest, a host's low and informational web detections),
+    /// or past the page the check reads.
     pub truncated: bool,
     /// What a check that ran could not cover, one line each (ruling R-6a):
     /// for the manifest checks, each loaded run with no `run_manifest.json`,
-    /// whose tools are unknown. Empty for every other check. A check that
+    /// whose tools are unknown; for the web detections, each host whose last
+    /// IISTriage run failed. Empty for every other check. A check that
     /// could cover nothing is `not_run` instead.
     pub unchecked: Vec<String>,
 }
@@ -231,10 +241,28 @@ fn run(
             truncated: false,
             unchecked: Vec::new(),
         };
+        let mut web = None;
         let unmet = if cancel.load(Ordering::SeqCst) {
             Some(CANCELLED.to_string())
         } else {
-            unmet(case, &query.needs, check, &present)?
+            if check.also == Also::Detections {
+                web = Some(WebRuns::read(case)?);
+            }
+            // No run in the case wrote a detection, and none says it did.
+            let nothing_found = web
+                .as_ref()
+                .filter(|runs| !runs.hits && !query.needs.iter().any(|n| present.contains(n)));
+            if let Some(runs) = nothing_found.filter(|runs| runs.clean) {
+                // Ran, with nothing to query and nothing found.
+                done.unchecked = runs.unchecked();
+                out.push(done);
+                pause(id);
+                continue;
+            }
+            match nothing_found.and_then(WebRuns::all_failed) {
+                Some(reason) => Some(reason),
+                None => unmet(case, &query.needs, check, &present)?,
+            }
         };
         match unmet {
             Some(reason) => done.state = CheckState::NotRun { reason },
@@ -254,6 +282,15 @@ fn run(
                             unchecked = Some(without_manifest(case)?);
                         }
                         done.unchecked = unchecked.clone().unwrap_or_default();
+                    }
+                    if let Some(runs) = &web {
+                        match runs.all_failed() {
+                            // An empty relation no run now stands behind.
+                            Some(reason) if done.findings.is_empty() => {
+                                done.state = CheckState::NotRun { reason };
+                            }
+                            _ => done.unchecked = runs.unchecked(),
+                        }
                     }
                 }
                 Ok(Err(SqlStop::Cancelled)) => {
@@ -321,7 +358,7 @@ fn unmet(
         }
     }
     Ok(match check.also {
-        Also::Nothing => None,
+        Also::Nothing | Also::Detections => None,
         Also::Manifest => match runs(case)? {
             (0, _) => Some("the case has no loaded run, so no run_manifest.json to read".into()),
             (_, 0) => Some("no loaded run has a run_manifest.json".into()),
@@ -401,6 +438,74 @@ fn runs(case: &Case) -> Result<(i64, i64)> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?)
+}
+
+/// What the loaded manifests say of the detection rules, over each host's
+/// last run of them (`last_outcomes`).
+struct WebRuns {
+    /// On some host they ran and matched nothing.
+    clean: bool,
+    /// On some host they matched, so the case should hold the rows.
+    hits: bool,
+    /// The hosts whose last run failed.
+    failed: Vec<String>,
+}
+
+impl WebRuns {
+    fn read(case: &Case) -> Result<WebRuns> {
+        let last = last_outcomes(case.conn(), None)?;
+        let any = |outcome| last.iter().any(|(_, o)| *o == outcome);
+        Ok(WebRuns {
+            clean: any(Outcome::NoHits),
+            hits: any(Outcome::Hits),
+            failed: last
+                .iter()
+                .filter(|(_, o)| *o == Outcome::Failed)
+                .map(|(host, _)| host.clone())
+                .collect(),
+        })
+    }
+
+    /// Why a check that found nothing checked nothing: every host's last
+    /// run failed. `None` when some host's did not.
+    fn all_failed(&self) -> Option<String> {
+        if self.failed.is_empty() || self.clean || self.hits {
+            return None;
+        }
+        let listed = self.failed.len().min(UNCHECKED_LISTED);
+        let rest = match self.failed.len() - listed {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        Some(format!(
+            "the last IISTriage run of {}{rest} failed",
+            self.failed[..listed].join(", ")
+        ))
+    }
+
+    /// The failed hosts as `unchecked` lines, at most `UNCHECKED_LISTED` of
+    /// them, then one line that counts the rest.
+    fn unchecked(&self) -> Vec<String> {
+        let mut lines: Vec<String> = self
+            .failed
+            .iter()
+            .take(UNCHECKED_LISTED)
+            .map(|host| {
+                format!(
+                    "the last IISTriage run of {host} failed, so its web detections may be \
+                     missing or old"
+                )
+            })
+            .collect();
+        match self.failed.len() - lines.len() {
+            0 => {}
+            1 => lines.push("and the last IISTriage run of 1 more host failed".into()),
+            n => lines.push(format!(
+                "and the last IISTriage run of {n} more hosts failed"
+            )),
+        }
+        lines
+    }
 }
 
 /// The runs an `unchecked` list names one by one; past them, one line
