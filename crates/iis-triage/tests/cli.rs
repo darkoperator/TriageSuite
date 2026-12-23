@@ -198,8 +198,8 @@ fn check_rules_lists_rules_and_exits_0() {
     let assert = iis().arg("--check-rules").assert().code(0);
     let stdout = String::from_utf8_lossy(&assert.get_output().stdout).into_owned();
     let builtin = triage_sigma::load(&triage_sigma::RuleSetOptions::default()).unwrap();
-    assert!(!builtin.rules.is_empty());
-    for rule in &builtin.rules {
+    assert!(!builtin.rules().is_empty());
+    for rule in builtin.rules() {
         let line = stdout
             .lines()
             .find(|l| l.contains(&rule.meta.id))

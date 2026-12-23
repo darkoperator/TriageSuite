@@ -6,6 +6,7 @@ use aho_corasick::{AhoCorasick, Anchored, Input, MatchKind, StartKind};
 use regex::{Regex, RegexBuilder};
 use serde_yaml::Value;
 
+use crate::prefilter::{rarity, PIECE};
 use crate::FieldValue;
 
 /// Compiled size allowed for one regular expression, rule-written or built
@@ -91,6 +92,8 @@ pub struct ValueMatcher {
     automaton: Option<AhoCorasick>,
     /// The automaton's literals must be the whole value, not a part of it.
     whole: bool,
+    /// See [`ValueMatcher::required`].
+    required: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -149,6 +152,9 @@ pub fn compile_value(modifiers: &[&str], needles: Vec<Needle>) -> Result<ValueMa
     let whole = !m.contains;
     let mut tests = Vec::new();
     let mut literals = Vec::new();
+    // For each value, text that has to occur where it matches; empty when
+    // none is known.
+    let mut required = Vec::new();
     for needle in needles {
         let text =
             match needle {
@@ -160,11 +166,12 @@ pub fn compile_value(modifiers: &[&str], needles: Vec<Needle>) -> Result<ValueMa
                 ),
                 Needle::Null => {
                     tests.push(Test::Null);
+                    required.push(String::new());
                     continue;
                 }
             };
-        let test = if m.re {
-            Test::Pattern(regex(&text, &m)?)
+        let (test, part) = if m.re {
+            (Test::Pattern(regex(&text, &m)?), String::new())
         } else {
             let text = if cased {
                 Cow::Borrowed(text.as_str())
@@ -173,6 +180,7 @@ pub fn compile_value(modifiers: &[&str], needles: Vec<Needle>) -> Result<ValueMa
             };
             wildcard(&text, m.contains || m.endswith, m.contains || m.startswith)?
         };
+        required.push(fold(&part).into_owned());
         match test {
             Test::Literal {
                 text,
@@ -205,10 +213,29 @@ pub fn compile_value(modifiers: &[&str], needles: Vec<Needle>) -> Result<ValueMa
         tests,
         automaton,
         whole,
+        required: if m.all {
+            required
+                .into_iter()
+                .max_by_key(|text| rarity(text.as_bytes()))
+                .filter(|text| text.len() >= PIECE)
+                .map(|text| vec![text])
+        } else {
+            required
+                .iter()
+                .all(|text| text.len() >= PIECE)
+                .then_some(required)
+        },
     })
 }
 
 impl ValueMatcher {
+    /// Lowercased texts of which at least one occurs in every value that
+    /// matches, once that is lowercased too; `None` when a value has none, or
+    /// one shorter than `PIECE`.
+    pub(crate) fn required(&self) -> Option<&[String]> {
+        self.required.as_deref()
+    }
+
     /// Whether the field's value, `None` when the event has no such field,
     /// satisfies the list.
     pub fn matches(&self, v: Option<&FieldValue<'_>>) -> bool {
@@ -270,7 +297,7 @@ fn found_each(automaton: &AhoCorasick, value: &str, whole: bool) -> bool {
 
 /// Lowercases character by character, so that a letter folds the same wherever
 /// it stands in a word.
-fn fold(text: &str) -> Cow<'_, str> {
+pub(crate) fn fold(text: &str) -> Cow<'_, str> {
     if text.is_ascii() {
         if text.bytes().any(|b| b.is_ascii_uppercase()) {
             Cow::Owned(text.to_ascii_lowercase())
@@ -298,8 +325,13 @@ fn automaton(literals: &[String], cased: bool, anchored: bool) -> Result<AhoCora
 }
 
 /// A Sigma value: `*` is any run of characters, `?` any one, and a backslash
-/// makes a following `*`, `?` or backslash literal.
-fn wildcard(value: &str, mut open_start: bool, mut open_end: bool) -> Result<Test, String> {
+/// makes a following `*`, `?` or backslash literal. Comes with the rarest text
+/// between wildcards, which every matching value contains.
+fn wildcard(
+    value: &str,
+    mut open_start: bool,
+    mut open_end: bool,
+) -> Result<(Test, String), String> {
     enum Token {
         Char(char),
         One,
@@ -340,12 +372,26 @@ fn wildcard(value: &str, mut open_start: bool, mut open_end: bool) -> Result<Tes
         })
         .collect();
     if let Some(text) = literal {
-        return Ok(Test::Literal {
+        let part = text.clone();
+        let test = Test::Literal {
             text,
             open_start,
             open_end,
-        });
+        };
+        return Ok((test, part));
     }
+    let part = body
+        .split(|token| !matches!(token, Token::Char(_)))
+        .map(|run| {
+            run.iter()
+                .filter_map(|token| match token {
+                    Token::Char(c) => Some(*c),
+                    Token::One | Token::Many => None,
+                })
+                .collect::<String>()
+        })
+        .max_by_key(|text| rarity(text.as_bytes()))
+        .unwrap_or_default();
 
     let mut pattern = String::from(if open_start { "" } else { "^" });
     for token in body {
@@ -362,7 +408,7 @@ fn wildcard(value: &str, mut open_start: bool, mut open_end: bool) -> Result<Tes
         .size_limit(REGEX_SIZE_LIMIT)
         .dot_matches_new_line(true)
         .build()
-        .map(Test::Pattern)
+        .map(|regex| (Test::Pattern(regex), part))
         .map_err(|err| format!("wildcard value is too large: {err}"))
 }
 

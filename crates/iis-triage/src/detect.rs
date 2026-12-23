@@ -122,6 +122,11 @@ impl Event for LoggedEvent<'_> {
     fn raw_line(&self) -> &str {
         self.line
     }
+
+    /// They are pieces of it, split at whitespace, or `joined_uri`.
+    fn values_in_raw_line(&self) -> bool {
+        true
+    }
 }
 
 /// A request, or connection-level entry, already read into its record.
@@ -415,7 +420,7 @@ impl Summary {
     /// hits.
     pub(crate) fn rows(&self, rules: &RuleSet) -> Vec<SummaryRecord> {
         let mut rows: Vec<SummaryRecord> = rules
-            .rules
+            .rules()
             .iter()
             .filter_map(|rule| {
                 let entry = self.0.get(&rule.meta.id)?;
@@ -447,7 +452,7 @@ impl Summary {
     /// of each that had any.
     pub(crate) fn manifest(&self, rules: &RuleSet, detections_only: bool) -> serde_json::Value {
         let loaded: Vec<_> = rules
-            .rules
+            .rules()
             .iter()
             .map(|rule| {
                 json!({
@@ -896,7 +901,7 @@ mod tests {
         let tool = IisTool::new(TimeRange::default(), Some(set.clone()), true);
         let (_, value) = tool.manifest_extension().unwrap();
         let loaded = value["rules_loaded"].as_array().unwrap();
-        assert_eq!(loaded.len(), set.rules.len());
+        assert_eq!(loaded.len(), set.rules().len());
         let last = loaded.last().unwrap();
         assert_eq!(last["id"], SQLI);
         assert_eq!(last["title"], format!("Rule {SQLI}"));
@@ -1027,6 +1032,69 @@ mod tests {
         ] {
             assert_eq!(value(&event, name), Some(expected), "{name}");
         }
+    }
+
+    /// Evaluating a set looks for the rules' text in the raw line first, which
+    /// must not lose a rule that matches a value taken from it.
+    #[test]
+    fn a_rule_set_matches_what_its_rules_match_one_by_one() {
+        let texts = [
+            (
+                "cs-uri|contains: '.aspx?id='",
+                "0a1b2c3d-0000-4000-8000-000000000001",
+            ),
+            (
+                "cs-uri-stem|endswith: 'x.aspx'",
+                "0a1b2c3d-0000-4000-8000-000000000002",
+            ),
+            (
+                "cs-uri-query|startswith: 'id=1 union'",
+                "0a1b2c3d-0000-4000-8000-000000000003",
+            ),
+            (
+                "cs(X-Probe)|contains: 'Zap Zap'",
+                "0a1b2c3d-0000-4000-8000-000000000004",
+            ),
+            ("cs(X-Probe): null", "0a1b2c3d-0000-4000-8000-000000000005"),
+        ]
+        .map(|(detection, id)| rule_text(id, "low", detection));
+        let set = rules(&texts, true);
+        let access =
+            field_names(" cs-method cs-uri-stem cs-uri-query cs(User-Agent) X-Probe sc-status");
+        let httperr = field_names(" cs-method cs-uri sc-status s-reason");
+        let mut hits = 0;
+        for (fields, line) in [
+            (
+                &access,
+                "GET /x.aspx id=1+UNION+SELECT+2 Mozilla/5.0 zap+zap 200",
+            ),
+            (
+                &access,
+                "GET /x%2Easpx id=1%20union%20select%202 Mozilla/5.0 zap%20zap 200",
+            ),
+            (&access, "GET /x.aspx - sqlmap/1.0 - 404"),
+            (&access, "GET /a\u{2028}#If\u{201C} q - - 200"),
+            (&access, "GET /shell.aspx"),
+            (&httperr, "GET /x.aspx?id=1%20UNION%20SELECT 400 BadRequest"),
+            (&httperr, "GET /%2e%2e/%2e%2e/web.config 400 URL"),
+        ] {
+            let columns = Columns::new(fields);
+            let values: Vec<&str> = line.split_ascii_whitespace().collect();
+            let event = LoggedEvent::new(&columns, &values, line);
+            let together: Vec<&str> = set
+                .evaluate(&event)
+                .map(|(rule, _)| rule.meta.id.as_str())
+                .collect();
+            let each: Vec<&str> = set
+                .rules()
+                .iter()
+                .filter(|rule| rule.evaluate(&event).is_some())
+                .map(|rule| rule.meta.id.as_str())
+                .collect();
+            assert_eq!(together, each, "{line}");
+            hits += each.len();
+        }
+        assert!(hits >= 15, "{hits}");
     }
 
     #[test]

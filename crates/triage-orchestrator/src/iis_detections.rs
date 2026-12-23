@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use triage_sigma::{Level, RuleSet, RuleSetOptions};
+use triage_sigma::{Level, LoadError, RuleSet, RuleSetOptions};
 
 use crate::external::config::IisDetectionsConfig;
 
@@ -95,12 +95,9 @@ pub fn load(cfg: &IisDetectionsConfig, config_dir: &Path) -> Result<Option<RuleS
         }
     }
     let report = triage_sigma::check(&opts);
-    problems.extend(
-        report
-            .errors
-            .iter()
-            .map(|e| problem("detection_rule_invalid", "detections.rules", e.to_string())),
-    );
+    let invalid =
+        |e: &LoadError| problem("detection_rule_invalid", "detections.rules", e.to_string());
+    problems.extend(report.errors.iter().map(invalid));
     // A run that could detect nothing would pass for one that found nothing.
     if problems.is_empty() && report.rules.is_empty() {
         problems.push(problem(
@@ -115,12 +112,12 @@ pub fn load(cfg: &IisDetectionsConfig, config_dir: &Path) -> Result<Option<RuleS
             skipped: report.skipped,
         });
     }
-    Ok(Some(RuleSet {
-        rules: report.rules,
-        skipped: report.skipped,
-        replaced: report.replaced,
-        min_level: opts.min_level,
-    }))
+    RuleSet::new(report, opts.min_level)
+        .map(Some)
+        .map_err(|errors| Refusal {
+            problems: errors.iter().map(invalid).collect(),
+            skipped: Vec::new(),
+        })
 }
 
 #[cfg(test)]
@@ -165,7 +162,7 @@ mod tests {
             ..Default::default()
         };
         let set = load(&cfg, td.path()).unwrap().unwrap();
-        let ids: Vec<_> = set.rules.iter().map(|r| r.meta.id.as_str()).collect();
+        let ids: Vec<_> = set.rules().iter().map(|r| r.meta.id.as_str()).collect();
         assert_eq!(ids, ["marker", "other"]);
 
         let problems = load(&cfg, elsewhere.path()).unwrap_err().problems;

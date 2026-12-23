@@ -356,7 +356,7 @@ mod tests {
         let detections = |opts: &ToolOptions| build("iis", opts).unwrap().manifest_extension();
         assert_eq!(detections(&ToolOptions::default()), None);
         let rules = triage_sigma::load(&triage_sigma::RuleSetOptions::default()).unwrap();
-        let count = rules.rules.len();
+        let count = rules.rules().len();
         let (name, value) = detections(&ToolOptions {
             iis_detect: Some(Arc::new(rules)),
             detections_only: true,

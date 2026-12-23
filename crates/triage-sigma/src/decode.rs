@@ -13,6 +13,9 @@ pub fn percent_decode(s: &str, plus_as_space: bool) -> Option<Cow<'_, str>> {
     if plus_as_space && s.contains('+') {
         // Before the escapes, so that `%2B` stays a plus sign.
         let spaced = s.replace('+', " ");
+        if !spaced.contains('%') {
+            return Some(Cow::Owned(spaced));
+        }
         let decoded = percent_decode_str(&spaced).decode_utf8_lossy().into_owned();
         return Some(Cow::Owned(decoded));
     }

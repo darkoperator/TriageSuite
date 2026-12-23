@@ -151,7 +151,7 @@ fn main() {
             report_rule_changes(&rules.skipped, &rules.replaced);
         }
         // A run that could detect nothing would pass for one that found nothing.
-        if rules.rules.is_empty() {
+        if rules.rules().is_empty() {
             eprintln!("{NO_RULES}");
             std::process::exit(2);
         }
@@ -185,10 +185,9 @@ mod tests {
 
     #[test]
     fn only_a_closed_pipe_ends_the_listing_quietly() {
-        let rules = triage_sigma::load(&RuleSetOptions::default())
-            .unwrap()
-            .rules;
-        assert!(list_rules(&rules, &mut Failing(ErrorKind::BrokenPipe)).is_ok());
-        assert!(list_rules(&rules, &mut Failing(ErrorKind::StorageFull)).is_err());
+        let set = triage_sigma::load(&RuleSetOptions::default()).unwrap();
+        let rules = set.rules();
+        assert!(list_rules(rules, &mut Failing(ErrorKind::BrokenPipe)).is_ok());
+        assert!(list_rules(rules, &mut Failing(ErrorKind::StorageFull)).is_err());
     }
 }

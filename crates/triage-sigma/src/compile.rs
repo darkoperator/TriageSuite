@@ -5,6 +5,7 @@ use std::cell::OnceCell;
 
 use serde_yaml::{Mapping, Value};
 
+use crate::prefilter::{rarity, Gate, PIECE};
 use crate::{
     compile_value, parse_condition, percent_decode, resolve_field, Event, Expr, FieldKey,
     FieldValue, LoadError, Needle, Pattern, Rule, RuleMeta, RuleOrigin, ValueMatcher,
@@ -219,6 +220,49 @@ fn resolve(expr: &Expr, names: &[String]) -> Result<Node, String> {
 }
 
 impl CompiledRule {
+    /// Literals of which an event has to hold at least one for the rule to
+    /// match; `None` when there is no telling.
+    pub(crate) fn gate(&self) -> Option<Gate> {
+        self.node_gate(&self.condition)
+    }
+
+    fn node_gate(&self, node: &Node) -> Option<Gate> {
+        match node {
+            Node::Selection(index) => {
+                let selection = &self.selections[*index];
+                let keywords = selection
+                    .keywords
+                    .iter()
+                    .map(|matcher| matcher.required().map(<[String]>::to_vec));
+                let maps = selection
+                    .maps
+                    .iter()
+                    .map(|map| rarest(map.iter().map(|test| self.test_gate(test))));
+                any_of(keywords.chain(maps))
+            }
+            Node::Not(_) => None,
+            Node::And(terms) => rarest(terms.iter().map(|term| self.node_gate(term))),
+            Node::Or(terms) => any_of(terms.iter().map(|term| self.node_gate(term))),
+        }
+    }
+
+    fn test_gate(&self, test: &FieldTest) -> Option<Gate> {
+        let literals = test.matcher.required()?;
+        if self.fields[test.field] != FieldKey::CsUri {
+            return Some(literals.to_vec());
+        }
+        // The `?` of a URI joined from stem and query is not in the line.
+        literals
+            .iter()
+            .map(|text| {
+                text.split('?')
+                    .max_by_key(|part| rarity(part.as_bytes()))
+                    .filter(|part| part.len() >= PIECE)
+                    .map(str::to_string)
+            })
+            .collect()
+    }
+
     /// Matches the rule against an event: as logged and, if that fails and a
     /// tested value holds an escape, again with values percent-decoded. An
     /// escape is a `%`, or also a `+` in a field where that stands for a space.
@@ -254,6 +298,24 @@ impl CompiledRule {
         }) || (self.selections.iter().any(|s| s.keywords.is_some())
             && event.raw_line().contains('%'))
     }
+}
+
+/// The gate of terms that all have to match: any one of theirs will do, and
+/// the one least likely to let an event through is taken.
+fn rarest(gates: impl Iterator<Item = Option<Gate>>) -> Option<Gate> {
+    gates.flatten().max_by_key(|gate| {
+        gate.iter()
+            .map(|literal| rarity(literal.as_bytes()))
+            .min()
+            .unwrap_or(usize::MAX)
+    })
+}
+
+/// The gate of terms of which one has to match: all of theirs together, so
+/// each must have one.
+fn any_of(gates: impl Iterator<Item = Option<Gate>>) -> Option<Gate> {
+    let gates: Option<Vec<Gate>> = gates.collect();
+    gates.map(|gates| gates.concat())
 }
 
 /// Values decoded so far, each at most once per evaluation; `None` for one

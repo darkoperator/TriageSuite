@@ -10,6 +10,7 @@ pub mod decode;
 pub mod event;
 pub mod fields;
 pub mod level;
+mod prefilter;
 pub mod rule;
 pub mod ruleset;
 pub mod value;

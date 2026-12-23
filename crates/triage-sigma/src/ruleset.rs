@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use walkdir::{DirEntry, WalkDir};
 
 use crate::builtin::BUILTIN;
+use crate::prefilter::Prefilter;
 use crate::{
     compile, parse_documents, CompiledRule, Event, Hit, Level, LoadError, Parsed, Rule, RuleOrigin,
 };
@@ -38,7 +39,8 @@ impl Default for RuleSetOptions {
 /// The rules of a run, ready to be evaluated from any number of threads.
 #[derive(Debug, Clone)]
 pub struct RuleSet {
-    pub rules: Vec<CompiledRule>,
+    rules: Vec<CompiledRule>,
+    prefilter: Prefilter,
     /// One line for each rule left out because its log source is not a web
     /// server.
     pub skipped: Vec<String>,
@@ -81,16 +83,7 @@ pub struct CheckReport {
 /// Loads and compiles every rule asked for, or returns everything that is wrong
 /// with them: there is no partly loaded set.
 pub fn load(opts: &RuleSetOptions) -> Result<RuleSet, Vec<LoadError>> {
-    let report = check(opts);
-    if !report.errors.is_empty() {
-        return Err(report.errors);
-    }
-    Ok(RuleSet {
-        rules: report.rules,
-        skipped: report.skipped,
-        replaced: report.replaced,
-        min_level: opts.min_level,
-    })
+    RuleSet::new(check(opts), opts.min_level)
 }
 
 /// Like [`load`], but keeps the rules that are good when others are not, for
@@ -264,13 +257,35 @@ fn unreadable(file: String, err: &dyn std::error::Error) -> LoadError {
 }
 
 impl RuleSet {
+    /// The rules of a report, loaded with this minimum level, or the errors in
+    /// it: a rule that failed to load must not go missing quietly.
+    pub fn new(report: CheckReport, min_level: Level) -> Result<Self, Vec<LoadError>> {
+        if !report.errors.is_empty() {
+            return Err(report.errors);
+        }
+        Ok(RuleSet {
+            prefilter: Prefilter::new(&report.rules),
+            rules: report.rules,
+            skipped: report.skipped,
+            replaced: report.replaced,
+            min_level,
+        })
+    }
+
+    /// The loaded rules, in load order.
+    pub fn rules(&self) -> &[CompiledRule] {
+        &self.rules
+    }
+
     /// Every rule that matches the event, in load order.
     pub fn evaluate<'a, 'e>(
         &'a self,
         e: &'e dyn Event,
     ) -> impl Iterator<Item = (&'a CompiledRule, Hit)> + use<'a, 'e> {
-        self.rules
-            .iter()
+        self.prefilter
+            .candidates(e)
+            .into_iter()
+            .map(|index| &self.rules[index])
             .filter_map(move |rule| rule.evaluate(e).map(|hit| (rule, hit)))
     }
 }
@@ -314,21 +329,21 @@ mod tests {
     }
 
     fn titles(set: &RuleSet) -> Vec<&str> {
-        set.rules.iter().map(|r| r.meta.title.as_str()).collect()
+        set.rules().iter().map(|r| r.meta.title.as_str()).collect()
     }
 
     #[test]
     fn all_builtin_rules_load() {
         let set = load(&RuleSetOptions::default()).unwrap();
         assert!(!BUILTIN.is_empty());
-        assert_eq!(set.rules.len(), BUILTIN.len());
+        assert_eq!(set.rules().len(), BUILTIN.len());
         assert!(set.skipped.is_empty(), "{:?}", set.skipped);
         assert!(set.replaced.is_empty());
         assert_eq!(set.min_level, Level::Informational);
-        let ids: HashSet<_> = set.rules.iter().map(|r| &r.meta.id).collect();
-        assert_eq!(ids.len(), set.rules.len(), "ids are unique");
+        let ids: HashSet<_> = set.rules().iter().map(|r| &r.meta.id).collect();
+        assert_eq!(ids.len(), set.rules().len(), "ids are unique");
         // The license asks for the authors to be kept.
-        for rule in &set.rules {
+        for rule in set.rules() {
             if rule.origin == RuleOrigin::BuiltinSigmaHq {
                 assert!(rule.meta.author.is_some(), "{}", rule.meta.title);
             }
@@ -386,7 +401,7 @@ mod tests {
                 by: dir.path().join("mine.yml"),
             }];
             assert_eq!(set.replaced, replaced);
-            assert_eq!(set.rules.len(), BUILTIN.len());
+            assert_eq!(set.rules().len(), BUILTIN.len());
             let same_id: Vec<_> = set
                 .rules
                 .iter()
@@ -401,7 +416,7 @@ mod tests {
             let set = load(&opts).unwrap();
             assert_eq!(set.replaced, replaced);
             assert!(set
-                .rules
+                .rules()
                 .iter()
                 .all(|r| !r.meta.id.eq_ignore_ascii_case(&id)));
 
@@ -433,6 +448,13 @@ mod tests {
         assert!(!report.rules.iter().any(|r| r.meta.title == "Duplicate"));
         let failed: Vec<_> = report.errors.iter().map(|e| e.rule.as_deref()).collect();
         assert_eq!(failed, [Some("Bad"), Some("Duplicate")]);
+
+        // The good rules of such a report do not make a set.
+        let errors: Vec<String> = report.errors.iter().map(|e| e.to_string()).collect();
+        assert!(!errors.is_empty());
+        let refused = RuleSet::new(report, Level::Informational).unwrap_err();
+        let refused: Vec<String> = refused.iter().map(|e| e.to_string()).collect();
+        assert_eq!(refused, errors);
     }
 
     #[test]
@@ -595,7 +617,7 @@ mod tests {
         assert_eq!(set.min_level, Level::Medium);
         opts.builtin = true;
         let set = load(&opts).unwrap();
-        assert!(set.rules.iter().all(|r| r.meta.level >= Level::Medium));
+        assert!(set.rules().iter().all(|r| r.meta.level >= Level::Medium));
     }
 
     #[test]

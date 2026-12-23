@@ -20,4 +20,14 @@ pub trait Event {
 
     /// The whole line as read, which keywords are searched for in.
     fn raw_line(&self) -> &str;
+
+    /// Whether every field's value is a verbatim part of the raw line, between
+    /// characters that are not part of an escape. A `cs-uri` may also be a stem
+    /// and a query of the line joined by `?`.
+    ///
+    /// It lets one look at the line rule out most rules; without it each rule
+    /// is evaluated. Rules are missed if it is `true` and does not hold.
+    fn values_in_raw_line(&self) -> bool {
+        false
+    }
 }

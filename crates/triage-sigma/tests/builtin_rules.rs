@@ -126,7 +126,7 @@ impl Event for TestEvent {
 /// Whether the rule with this title reports the event.
 fn fires(title: &str, event: &TestEvent) -> bool {
     assert!(
-        RULES.rules.iter().any(|rule| rule.meta.title == title),
+        RULES.rules().iter().any(|rule| rule.meta.title == title),
         "no rule is titled `{title}`"
     );
     RULES
