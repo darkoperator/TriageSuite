@@ -453,7 +453,7 @@ fn unpack(
     let staged = staging.dir().join(&binary);
     #[cfg(unix)]
     make_executable(&staged).map_err(ToolsError::io(&staged))?;
-    probe_version(&staged, PROBE_TIMEOUT)?;
+    probe_version(&staged, PROBE_TIMEOUT, &|| false)?;
 
     let replaced = folder
         .installed()?
@@ -877,7 +877,7 @@ mod tests {
         assert_eq!(report.rules, None);
         assert!(setup.snapshot() == before, "nothing may be left behind");
         let current = setup.folder.dir().join(setup.installed(Tool::Hayabusa).bin);
-        probe_version(&current, PROBE_TIMEOUT).unwrap();
+        probe_version(&current, PROBE_TIMEOUT, &|| false).unwrap();
     }
 
     #[test]

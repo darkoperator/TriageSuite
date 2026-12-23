@@ -79,13 +79,17 @@ if [ "$tests" -eq 1 ]; then
   if [ "$duckdb" -eq 1 ]; then
     test_env+=(TRIAGE_REQUIRE_DUCKDB=1)
   fi
+  # Tests must not find the tools installed for this user. They see to that
+  # themselves (triage_testkit::suite); this is for one that forgets.
+  mkdir -p target/no-tools
+  test_env+=(TRIAGE_TOOLS_DIR="$PWD/target/no-tools")
   # `${test_env[@]+"${test_env[@]}"}` and not the obvious `"${test_env[@]}"`:
   # bash 3.2 -- which is macOS's /bin/bash, and what this script runs under on
   # a stock Mac -- treats an EMPTY array's `"${arr[@]}"` as an unset variable
-  # and aborts under `set -u`. The array really is empty in one supported
-  # case: captures present and duckdb skipped, i.e. `--no-duckdb`. The `+`
-  # form expands to nothing at all when the array is unset or empty, and
-  # expands each element quoted otherwise.
+  # and aborts under `set -u`. The array always has TRIAGE_TOOLS_DIR now, but
+  # this must not break when that changes. The `+` form expands to nothing at
+  # all when the array is unset or empty, and expands each element quoted
+  # otherwise.
   step "$test_label" env ${test_env[@]+"${test_env[@]}"} cargo test --workspace
 fi
 

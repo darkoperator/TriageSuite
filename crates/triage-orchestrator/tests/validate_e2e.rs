@@ -14,6 +14,7 @@
 
 use assert_cmd::Command;
 use std::path::{Path, PathBuf};
+use triage_testkit::suite;
 
 fn captures_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test captures")
@@ -27,8 +28,7 @@ fn validate_exits_zero_on_a_real_capture() {
         return;
     }
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(["validate", capture.to_str().unwrap()])
         .assert()
         .code(0);
@@ -42,8 +42,7 @@ fn validate_exits_three_on_a_capture_missing_event_logs_and_hives() {
     std::fs::create_dir_all(&capture).unwrap();
     std::fs::write(capture.join("readme.txt"), b"not a capture").unwrap();
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(["validate", capture.to_str().unwrap()])
         .assert()
         .code(3);
@@ -66,8 +65,7 @@ fn run_without_no_validate_skips_a_deficient_capture_and_records_why() {
     triage_testkit::synthetic::write_collection(&capture, "DEFICIENT");
     let out = td.path().join("out");
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             capture.to_str().unwrap(),
@@ -143,8 +141,7 @@ fn run_without_no_validate_processes_a_capture_that_passes() {
     std::fs::copy(&evtx_file, dest_logs.join(evtx_file.file_name().unwrap())).unwrap();
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             capture.to_str().unwrap(),
@@ -194,8 +191,7 @@ fn run_without_no_validate_processes_every_host_in_a_folder_of_zips() {
     );
     let out = td.path().join("out");
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             zips.to_str().unwrap(),
@@ -239,8 +235,7 @@ fn run_without_no_validate_skips_only_the_deficient_archive_in_a_folder() {
     triage_testkit::synthetic::write_collection_zip(&zips.join("Collection-BAD.zip"), "", "BAD");
     let out = td.path().join("out");
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             zips.to_str().unwrap(),
@@ -320,8 +315,7 @@ fn validate_expands_a_folder_of_zips_into_its_individual_archives() {
 
     // A single archive in the folder: the case the container check reported
     // as "double-zipped".
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(["validate", zips.to_str().unwrap()])
         .assert()
         .code(0);
@@ -329,8 +323,7 @@ fn validate_expands_a_folder_of_zips_into_its_individual_archives() {
     // A second, deficient archive alongside it makes the whole check fail,
     // and the failure has to name the archive rather than the folder.
     triage_testkit::synthetic::write_collection_zip(&zips.join("Collection-BAD.zip"), "", "BAD");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(["validate", zips.to_str().unwrap()])
         .assert()
         .code(3)
@@ -357,8 +350,7 @@ fn validate_json_reports_each_capture() {
     );
     std::fs::write(folder.join("Collection-EMPTY.zip"), b"").unwrap();
 
-    let output = Command::cargo_bin("TriageSuite")
-        .unwrap()
+    let output = Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(["validate", folder.to_str().unwrap(), "--json"])
         .output()
         .unwrap();
@@ -406,8 +398,7 @@ fn validate_json_names_the_host_inside_a_collector_zip() {
     let zip = td.path().join("Collection-WS01.zip");
     triage_testkit::synthetic::write_gate_passing_collection_zip(&zip, "", "WS01");
 
-    let output = Command::cargo_bin("TriageSuite")
-        .unwrap()
+    let output = Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(["validate", zip.to_str().unwrap(), "--json"])
         .output()
         .unwrap();

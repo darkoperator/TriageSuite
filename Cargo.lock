@@ -3406,6 +3406,7 @@ dependencies = [
  "triage-evtx",
  "triage-sigma",
  "triage-testkit",
+ "triage-tools",
  "wxt-triage",
  "zip",
 ]

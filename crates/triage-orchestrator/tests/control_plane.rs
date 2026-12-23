@@ -10,6 +10,7 @@
 use assert_cmd::Command;
 use serde_json::Value;
 use std::fs;
+use triage_testkit::suite;
 use triage_testkit::synthetic::write_gate_passing_collection;
 
 #[test]
@@ -20,8 +21,7 @@ fn corrupt_only_run_exits_six_and_audits_failure() {
     fs::write(capture.join("broken.pf"), b"not a prefetch file").unwrap();
     let out = temp.path().join("out");
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             capture.to_str().unwrap(),
@@ -52,8 +52,7 @@ fn manifest_preserves_host_and_uses_safe_output_id() {
     write_gate_passing_collection(&collection, "../CON");
     let out = temp.path().join("out");
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             collection.to_str().unwrap(),

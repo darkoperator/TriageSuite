@@ -118,7 +118,7 @@ impl Lab {
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(folder.join(name), bytes).unwrap();
         }
-        let output = Command::new(suite())
+        let output = triage_testkit::suite::command(suite())
             .current_dir(self.dir.path())
             .args(["run", "--no-validate", "--no-progress", "--csv"])
             .args(["--only", "iis,rb", "--skip", "hayabusa,takajo"])

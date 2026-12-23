@@ -1,7 +1,8 @@
+use super::invoke::BinSource;
 use serde::Serialize;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct ExternalToolReport {
     pub tool: String,
     pub found: bool,
@@ -10,6 +11,17 @@ pub struct ExternalToolReport {
     pub output_paths: Vec<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The binary that was run, absolute. This and `bin_source` are absent
+    /// when no process was attempted for this entry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bin: Option<PathBuf>,
+    /// Where `bin` was found.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bin_source: Option<BinSource>,
+    /// What the binary says its version is. Absent when it did not start or
+    /// does not say, or the run was cancelled before it was asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 pub(super) fn not_found(tool: &str) -> ExternalToolReport {
@@ -17,9 +29,7 @@ pub(super) fn not_found(tool: &str) -> ExternalToolReport {
         tool: tool.to_string(),
         found: false,
         invoked: false,
-        exit_code: None,
-        output_paths: Vec::new(),
-        error: None,
+        ..Default::default()
     }
 }
 
@@ -32,9 +42,8 @@ pub(super) fn skipped(tool: &str, reason: &str) -> ExternalToolReport {
         tool: tool.to_string(),
         found: true,
         invoked: false,
-        exit_code: None,
-        output_paths: Vec::new(),
         error: Some(reason.to_string()),
+        ..Default::default()
     }
 }
 
@@ -46,8 +55,7 @@ pub(super) fn cancelled(tool: &str) -> ExternalToolReport {
         tool: tool.to_string(),
         found: true,
         invoked: false,
-        exit_code: None,
-        output_paths: Vec::new(),
         error: Some(crate::cancel::NOT_STARTED.to_string()),
+        ..Default::default()
     }
 }

@@ -11,6 +11,7 @@ use triage_core::output::duckdb::build::{
 use triage_core::output::duckdb::render::render_sql;
 use triage_core::output::duckdb::types::{ColumnType, DatasetColumnTypes, SqlType, TimeSemantics};
 use triage_core::output::published::{DatasetKey, OutputFormat, PublishedFile};
+use triage_testkit::suite;
 
 /// Run `sql` then `query`, returning stdout as pipe-separated rows.
 ///
@@ -598,8 +599,7 @@ fn generation_ids_do_not_repeat() {
 }
 
 fn run_orchestrator(args: &[&str]) -> std::process::Output {
-    Command::cargo_bin("TriageSuite")
-        .expect("binary")
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(args)
         .output()
         .expect("run")
@@ -788,8 +788,7 @@ fn second_run_into_same_out_keeps_first_runs_other_host() {
     let out = td.path().join("out");
 
     let run = |input: &Path, stamp: &str| {
-        Command::cargo_bin("TriageSuite")
-            .expect("binary")
+        Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
             .env("TRIAGE_RUN_STAMP", stamp)
             .args([
                 "run",

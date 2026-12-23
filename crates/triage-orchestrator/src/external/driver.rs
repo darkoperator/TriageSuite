@@ -1,16 +1,20 @@
 use super::config::{HayabusaConfig, ResolvedConfig};
 use super::invoke::{
-    files_with_prefix, invoke, path_if_exists, resolve_bin, CapturedOutput, Invoked,
+    files_with_prefix, find_bin, invoke, path_if_exists, CapturedOutput, Invoked, ResolvedBin,
+    VERSION_TIMEOUT,
 };
 use super::registry;
 use super::report::{cancelled, not_found, skipped, ExternalToolReport};
-use super::tool::{Artifacts, HostContext, Invocation, OutputDirPolicy, OutputSpec};
+use super::tool::{Artifacts, ExternalTool, HostContext, Invocation, OutputDirPolicy, OutputSpec};
+use super::tools::hayabusa::Hayabusa;
 use crate::cancel::{CancelToken, NOT_STARTED};
 use crate::capture::HostCapture;
 use crate::progress_json::{self, Event, ProgressJson, ToolStatus};
 use crate::velo::proclog::ProcessLog;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Lexically collapse `.` and `..` components out of `path`, without
 /// touching the filesystem (so it works on a path that doesn't exist yet,
@@ -134,6 +138,58 @@ pub struct OutputTarget<'a> {
     pub overwrite: bool,
 }
 
+/// The external tools' binaries, looked up once for the whole run so that
+/// every host uses the same ones.
+#[derive(Debug, Default)]
+pub struct ToolBins(HashMap<&'static str, ToolBin>);
+
+#[derive(Debug)]
+struct ToolBin {
+    resolved: ResolvedBin,
+    /// `Some(None)` when the binary was asked and did not say.
+    version: OnceLock<Option<String>>,
+}
+
+impl ToolBins {
+    /// Look for the binary of every tool that `cfg` enables.
+    pub fn find(cfg: &ResolvedConfig) -> Self {
+        let enabled = registry::ALL.iter().filter(|tool| tool.enabled(cfg));
+        ToolBins(
+            enabled
+                .filter_map(|tool| {
+                    let bin = ToolBin {
+                        resolved: find_bin(*tool, cfg)?,
+                        version: OnceLock::new(),
+                    };
+                    Some((tool.key(), bin))
+                })
+                .collect(),
+        )
+    }
+
+    fn get(&self, key: &str) -> Option<&ToolBin> {
+        self.0.get(key)
+    }
+}
+
+impl ToolBin {
+    /// What the binary says its version is. It is asked once per run, and not
+    /// at all once the run is cancelled, when nothing more may start.
+    fn version(&self, cancel: &CancelToken) -> Option<String> {
+        if self.version.get().is_none() && cancel.is_cancelled() {
+            return None;
+        }
+        self.version
+            .get_or_init(|| {
+                triage_tools::probe_version(&self.resolved.path, VERSION_TIMEOUT, &|| {
+                    cancel.is_cancelled()
+                })
+                .ok()
+            })
+            .clone()
+    }
+}
+
 /// Walk the external-tool registry once for one host, after that host's
 /// in-process tools finish.
 ///
@@ -169,6 +225,11 @@ pub struct OutputTarget<'a> {
 /// invocation. A tool that never starts a process (`skipped`, `not_found`)
 /// reports only its `tool_finished`.
 ///
+/// `bins` is `ToolBins::find` of the same config. A report of a process that
+/// was launched, or failed to launch, names its binary. The version is asked
+/// for after the tool's first invocation, so that it delays neither that nor
+/// a cancel.
+///
 /// `cancel` is checked before every tool and every invocation: once the run
 /// is cancelled nothing more starts, and each tool still to come reports one
 /// `cancelled` result (a manifest entry carrying `NOT_STARTED` and
@@ -176,6 +237,7 @@ pub struct OutputTarget<'a> {
 /// when the run is cancelled is killed (`invoke`) and reports `cancelled` too.
 pub fn run_external_tools_for_host(
     resolved: &ResolvedConfig,
+    bins: &ToolBins,
     host: &HostCapture,
     target: &OutputTarget,
     progress: Option<&ProgressJson>,
@@ -200,19 +262,14 @@ pub fn run_external_tools_for_host(
     // Hayabusa's own install directory, for resolving its tool-relative
     // `rules`/`rules_config` config below -- see
     // `resolve_hayabusa_relative`'s doc comment for why these must NOT go
-    // through `absolutize`. Resolved once, cheaply (a `PATH` lookup or an
-    // `is_file` check), ahead of the per-tool loop's own `resolve_bin` call.
-    let hayabusa_dir = resolve_bin(&resolved.hayabusa.bin)
-        .as_deref()
-        .and_then(Path::parent)
-        .map(Path::to_path_buf);
+    // through `absolutize`.
+    let hayabusa_dir = bins
+        .get(Hayabusa.key())
+        .and_then(|bin| bin.resolved.path.parent());
     let resolved = ResolvedConfig {
         hayabusa: HayabusaConfig {
-            rules: resolve_hayabusa_relative(&resolved.hayabusa.rules, hayabusa_dir.as_deref()),
-            rules_config: resolve_hayabusa_relative(
-                &resolved.hayabusa.rules_config,
-                hayabusa_dir.as_deref(),
-            ),
+            rules: resolve_hayabusa_relative(&resolved.hayabusa.rules, hayabusa_dir),
+            rules_config: resolve_hayabusa_relative(&resolved.hayabusa.rules_config, hayabusa_dir),
             ..resolved.hayabusa.clone()
         },
         ..resolved.clone()
@@ -265,7 +322,7 @@ pub fn run_external_tools_for_host(
             }
         }
 
-        let Some(bin) = resolve_bin(tool.bin(resolved)) else {
+        let Some(bin) = bins.get(tool.key()) else {
             reports.push(not_found(tool.key()));
             progress_json::emit(progress, || {
                 finished(
@@ -294,12 +351,16 @@ pub fn run_external_tools_for_host(
             });
             let started = std::time::Instant::now();
             let Invoked {
-                report,
+                mut report,
                 captured,
                 cancelled,
-            } = invoke(&bin, &inv.args, inv.report_name, cancel, || {
-                discover(outputs)
-            });
+            } = invoke(
+                &bin.resolved.path,
+                &inv.args,
+                inv.report_name,
+                cancel,
+                || discover(outputs),
+            );
             progress_json::emit(progress, || {
                 let status = if cancelled {
                     ToolStatus::Cancelled
@@ -316,7 +377,7 @@ pub fn run_external_tools_for_host(
             });
             write_process_log(
                 collection_dir.as_deref(),
-                &bin,
+                &bin.resolved.path,
                 &inv.args,
                 &report,
                 &captured,
@@ -328,6 +389,11 @@ pub fn run_external_tools_for_host(
                 if publish.path.is_file() {
                     artifacts.publish(publish.slot, publish.path.clone());
                 }
+            }
+            report.bin = Some(bin.resolved.path.clone());
+            report.bin_source = Some(bin.resolved.source);
+            if report.invoked {
+                report.version = bin.version(cancel);
             }
             reports.push(report);
         }
@@ -473,6 +539,7 @@ mod tests {
 
         let reports = run_external_tools_for_host(
             &resolved,
+            &ToolBins::find(&resolved),
             &test_host(td.path()),
             &OutputTarget {
                 out_root: &out_root,
@@ -535,6 +602,7 @@ mod tests {
 
         let reports = run_external_tools_for_host(
             &resolved,
+            &ToolBins::find(&resolved),
             &test_host(td.path()),
             &OutputTarget {
                 out_root: &out_root,
@@ -580,6 +648,7 @@ mod tests {
 
         let reports = run_external_tools_for_host(
             &resolved,
+            &ToolBins::find(&resolved),
             &test_host(td.path()),
             &OutputTarget {
                 out_root: &td.path().join("out"),
@@ -639,6 +708,7 @@ mod tests {
 
         let reports = run_external_tools_for_host(
             &resolved,
+            &ToolBins::find(&resolved),
             &test_host(td.path()),
             &OutputTarget {
                 out_root: &td.path().join("out"),
@@ -681,6 +751,7 @@ mod tests {
 
         let reports = run_external_tools_for_host(
             &resolved,
+            &ToolBins::find(&resolved),
             &test_host(td.path()),
             &OutputTarget {
                 out_root: &td.path().join("out"),
@@ -714,6 +785,7 @@ mod tests {
 
         let reports = run_external_tools_for_host(
             &resolved,
+            &ToolBins::find(&resolved),
             &test_host(td.path()),
             &OutputTarget {
                 out_root: &td.path().join("out"),
@@ -751,6 +823,7 @@ mod tests {
 
         run_external_tools_for_host(
             &resolved,
+            &ToolBins::find(&resolved),
             &test_host(td.path()),
             &OutputTarget {
                 out_root: &td.path().join("out"),
@@ -789,6 +862,7 @@ mod tests {
 
         let reports = run_external_tools_for_host(
             &resolved,
+            &ToolBins::find(&resolved),
             &test_host(td.path()),
             &OutputTarget {
                 out_root: &td.path().join("out"),
@@ -837,6 +911,7 @@ mod tests {
 
         run_external_tools_for_host(
             &resolved,
+            &ToolBins::find(&resolved),
             &test_host(td.path()),
             &OutputTarget {
                 out_root: &td.path().join("out"),
@@ -874,6 +949,34 @@ mod tests {
         assert_eq!(pairs, expected);
     }
 
+    /// The version is asked for while the run goes on, so a tool that hangs
+    /// on the question must not hold up a cancel.
+    #[test]
+    fn a_cancel_stops_asking_for_the_version() {
+        let td = TempDir::new().unwrap();
+        let bin = td.path().join("hayabusa-4.5.2.exe");
+        fs::copy(triage_testkit::fake_github::fake_tool_path(), &bin).unwrap();
+        fs::write(td.path().join("hang"), "").unwrap();
+        let mut resolved = ResolvedConfig::default();
+        resolved.hayabusa.bin = bin.to_str().unwrap().to_string();
+        resolved.takajo.enabled = false;
+        let bins = ToolBins::find(&resolved);
+        let cancel = CancelToken::new();
+        let canceller = cancel.clone();
+        let trigger = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            canceller.cancel();
+        });
+        let started = std::time::Instant::now();
+        assert_eq!(bins.get("hayabusa").unwrap().version(&cancel), None);
+        assert!(
+            started.elapsed() < VERSION_TIMEOUT / 2,
+            "took {:?}",
+            started.elapsed()
+        );
+        trigger.join().unwrap();
+    }
+
     #[test]
     fn disabled_tools_produce_no_reports() {
         let td = TempDir::new().unwrap();
@@ -883,6 +986,7 @@ mod tests {
 
         let reports = run_external_tools_for_host(
             &resolved,
+            &ToolBins::find(&resolved),
             &test_host(td.path()),
             &OutputTarget {
                 out_root: &td.path().join("out"),
@@ -908,6 +1012,7 @@ mod tests {
 
         let reports = run_external_tools_for_host(
             &resolved,
+            &ToolBins::find(&resolved),
             &test_host(td.path()),
             &OutputTarget {
                 out_root: &td.path().join("out"),

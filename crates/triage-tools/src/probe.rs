@@ -17,13 +17,19 @@ const POLL: Duration = Duration::from_millis(20);
 /// line only counts if there is a version number in it.
 ///
 /// `timeout` is for each of the two. The binary runs in its own folder, as a
-/// run invokes it, with stdin closed and never through a shell.
-pub fn probe_version(bin: &Path, timeout: Duration) -> Result<String, ToolsError> {
-    let refused = match ask(bin, "--version", timeout)? {
+/// run invokes it, with stdin closed and never through a shell. Once
+/// `cancelled` says so, nothing more is asked and a binary that is running is
+/// killed.
+pub fn probe_version(
+    bin: &Path,
+    timeout: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<String, ToolsError> {
+    let refused = match ask(bin, "--version", timeout, cancelled)? {
         Answer::Line(line) => return Ok(line),
         Answer::Nothing(why) => why,
     };
-    match ask(bin, "help", timeout)? {
+    match ask(bin, "help", timeout, cancelled)? {
         Answer::Line(line) if holds_version(&line) => Ok(line),
         _ => Err(failed(bin, &format!("--version {refused}"))),
     }
@@ -35,8 +41,13 @@ enum Answer {
     Nothing(String),
 }
 
-fn ask(bin: &Path, arg: &str, timeout: Duration) -> Result<Answer, ToolsError> {
-    let ran = run(bin, arg, timeout)?;
+fn ask(
+    bin: &Path,
+    arg: &str,
+    timeout: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Answer, ToolsError> {
+    let ran = run(bin, arg, timeout, cancelled)?;
     if !ran.status.success() {
         return Ok(Answer::Nothing(format!("failed ({})", ran.status)));
     }
@@ -59,46 +70,63 @@ pub(crate) struct Ran {
 }
 
 /// Runs `bin arg` in the binary's own folder. An error when it does not start
-/// or does not finish in time.
-pub(crate) fn run(bin: &Path, arg: &str, timeout: Duration) -> Result<Ran, ToolsError> {
+/// or does not finish in time, or when it is `cancelled`, which also keeps it
+/// from starting.
+pub(crate) fn run(
+    bin: &Path,
+    arg: &str,
+    timeout: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Ran, ToolsError> {
+    if cancelled() {
+        return Err(failed(bin, &format!("was not asked for {arg}: cancelled")));
+    }
     let deadline = Instant::now() + timeout;
-    let mut child =
-        start(bin, arg, deadline).map_err(|e| failed(bin, &format!("does not start: {e}")))?;
+    let stopped = || {
+        failed(
+            bin,
+            &format!("was stopped before it answered {arg}: cancelled"),
+        )
+    };
+    let mut child = start(bin, arg, deadline, cancelled).map_err(|e| match e.kind() {
+        ErrorKind::ExecutableFileBusy if cancelled() => stopped(),
+        _ => failed(bin, &format!("does not start: {e}")),
+    })?;
     let stdout = child.stdout.take().map(collect);
     let stderr = child.stderr.take().map(collect);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(POLL),
+            Ok(None) if Instant::now() < deadline && !cancelled() => std::thread::sleep(POLL),
             waited => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(failed(
-                    bin,
-                    &match waited {
-                        Err(e) => format!("cannot be waited for: {e}"),
-                        Ok(_) => format!("did not answer {arg} within {timeout:?}"),
-                    },
-                ));
+                return Err(match waited {
+                    Err(e) => failed(bin, &format!("cannot be waited for: {e}")),
+                    Ok(_) if cancelled() => stopped(),
+                    Ok(_) => failed(bin, &format!("did not answer {arg} within {timeout:?}")),
+                });
             }
         }
     };
     // The child has exited; a grandchild still holding a pipe open must not
-    // hold this up past the deadline.
+    // hold this up past the deadline, or a cancel.
     let text = |output: Option<mpsc::Receiver<Vec<u8>>>| {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let bytes = output
-            .and_then(|rx| {
-                rx.recv_timeout(remaining.max(Duration::from_millis(100)))
-                    .ok()
-            })
-            .unwrap_or_default();
-        String::from_utf8_lossy(&bytes).into_owned()
+        let until = deadline.max(Instant::now() + Duration::from_millis(100));
+        let bytes = loop {
+            match output.as_ref().map(|rx| rx.recv_timeout(POLL)) {
+                Some(Ok(bytes)) => break bytes,
+                Some(Err(mpsc::RecvTimeoutError::Timeout)) if cancelled() => return Err(stopped()),
+                Some(Err(mpsc::RecvTimeoutError::Timeout)) if Instant::now() < until => {}
+                _ => break Vec::new(),
+            }
+        };
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     };
     Ok(Ran {
         status,
-        stdout: text(stdout),
-        stderr: text(stderr),
+        stdout: text(stdout)?,
+        stderr: text(stderr)?,
     })
 }
 
@@ -114,7 +142,12 @@ fn collect(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
     rx
 }
 
-fn start(bin: &Path, arg: &str, deadline: Instant) -> std::io::Result<Child> {
+fn start(
+    bin: &Path,
+    arg: &str,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+) -> std::io::Result<Child> {
     let mut command = Command::new(bin);
     command
         .arg(arg)
@@ -124,12 +157,25 @@ fn start(bin: &Path, arg: &str, deadline: Instant) -> std::io::Result<Child> {
     if let Some(dir) = bin.parent() {
         command.current_dir(dir);
     }
+    retry_while_busy(deadline, cancelled, || command.spawn())
+}
+
+/// What `spawn` returns, once that is not that the binary is busy. It is not
+/// tried again after the deadline or a cancel.
+fn retry_while_busy<T>(
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+    mut spawn: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
     loop {
-        match command.spawn() {
+        match spawn() {
             // On Linux, a process forked while the binary was being written
             // holds it open until its own exec, a moment later.
             Err(e) if e.kind() == ErrorKind::ExecutableFileBusy && Instant::now() < deadline => {
                 std::thread::sleep(POLL);
+                if cancelled() {
+                    return Err(e);
+                }
             }
             started => return started,
         }
@@ -155,6 +201,10 @@ mod tests {
 
     const TIMEOUT: Duration = Duration::from_secs(60);
 
+    fn never() -> bool {
+        false
+    }
+
     fn fake(dir: &Path, name: &str) -> PathBuf {
         std::fs::create_dir_all(dir).unwrap();
         let bin = dir.join(name);
@@ -163,7 +213,7 @@ mod tests {
     }
 
     fn failure(bin: &Path, timeout: Duration) -> String {
-        match probe_version(bin, timeout) {
+        match probe_version(bin, timeout, &never) {
             Err(ToolsError::ProbeFailed(message)) => message,
             other => panic!("{other:?}"),
         }
@@ -174,10 +224,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("Ana María");
         let takajo = fake(&dir, "takajo-2.17.0-win-x64.exe");
-        assert_eq!(probe_version(&takajo, TIMEOUT).unwrap(), "2.17.0");
+        assert_eq!(probe_version(&takajo, TIMEOUT, &never).unwrap(), "2.17.0");
         let hayabusa = fake(&dir, "hayabusa-4.5.2-win-x64.exe");
         assert_eq!(
-            probe_version(&hayabusa, TIMEOUT).unwrap(),
+            probe_version(&hayabusa, TIMEOUT, &never).unwrap(),
             "Hayabusa v4.5.2 - Test Release"
         );
     }
@@ -210,5 +260,77 @@ mod tests {
         let message = failure(&bin, Duration::from_millis(300));
         assert!(message.contains("did not answer"), "{message}");
         assert!(started.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    fn a_cancel_stops_a_binary_that_hangs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = fake(tmp.path(), "takajo-2.17.0-win-x64.exe");
+        std::fs::write(tmp.path().join("hang"), "").unwrap();
+        let started = Instant::now();
+        let cancelled = || started.elapsed() > Duration::from_millis(300);
+        let result = probe_version(&bin, Duration::from_secs(20), &cancelled);
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("cancelled"), "{message}");
+    }
+
+    #[test]
+    fn after_a_cancel_help_is_not_asked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = fake(tmp.path(), "hayabusa-4.5.2-win-x64.exe");
+        let log = tmp.path().join("calls.log");
+        std::fs::write(&log, "").unwrap();
+        let calls = || std::fs::read_to_string(&log).unwrap();
+        // Cancelled while `--version` runs, or just after.
+        let cancelled = || !calls().is_empty();
+        let message = probe_version(&bin, TIMEOUT, &cancelled)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("cancelled"), "{message}");
+        assert_eq!(calls().trim(), "--version");
+    }
+
+    /// The tool has exited, but a process it started keeps its pipes open.
+    #[test]
+    fn a_cancel_ends_the_wait_for_output() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = fake(tmp.path(), "takajo-2.17.0-win-x64.exe");
+        let hold_pipes = tmp.path().join("hold-pipes");
+        std::fs::write(&hold_pipes, "").unwrap();
+        let started = Instant::now();
+        let cancelled = || started.elapsed() > Duration::from_secs(1);
+        let result = probe_version(&bin, Duration::from_secs(20), &cancelled);
+        let took = started.elapsed();
+        std::fs::remove_file(hold_pipes).unwrap();
+        assert!(took < Duration::from_secs(10), "took {took:?}");
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("cancelled"), "{message}");
+    }
+
+    #[test]
+    fn a_cancel_ends_the_wait_for_a_busy_binary() {
+        let attempts = std::cell::Cell::new(0);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let result = retry_while_busy(deadline, &|| attempts.get() == 3, || {
+            attempts.set(attempts.get() + 1);
+            Err::<(), _>(ErrorKind::ExecutableFileBusy.into())
+        });
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::ExecutableFileBusy);
+        assert_eq!(attempts.get(), 3, "it must not be started after a cancel");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_cancel_while_the_binary_is_busy_says_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = fake(tmp.path(), "takajo-2.17.0-lin-x64-gnu");
+        let _writer = std::fs::File::options().append(true).open(&bin).unwrap();
+        let started = Instant::now();
+        let cancelled = || started.elapsed() > Duration::from_millis(300);
+        let result = probe_version(&bin, Duration::from_secs(20), &cancelled);
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("cancelled"), "{message}");
     }
 }

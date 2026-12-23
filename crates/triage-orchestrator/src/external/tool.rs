@@ -128,7 +128,7 @@ pub trait ExternalTool: Sync {
     /// Force-disable for this run, used by `--skip <key>`.
     fn disable(&self, cfg: &mut ResolvedConfig);
 
-    /// The configured binary name or path, handed to `resolve_bin`.
+    /// The configured binary name or path, handed to `resolve_tool_bin`.
     fn bin<'a>(&self, cfg: &'a ResolvedConfig) -> &'a str;
 
     /// Validate this tool's config against the fully-merged, post-profile

@@ -23,6 +23,7 @@
 
 use assert_cmd::Command;
 use tempfile::TempDir;
+use triage_testkit::suite;
 use triage_testkit::synthetic::write_gate_passing_collection;
 
 const PINNED_STAMP: &str = "2026-03-13T192553Z";
@@ -189,8 +190,7 @@ fn a_real_account_named_system_survives_the_reviewers_reproduction() {
             args.push("--overwrite");
         }
 
-        Command::cargo_bin("TriageSuite")
-            .unwrap()
+        Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
             .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
             .args(&args)
             .assert()
@@ -269,8 +269,7 @@ fn overwrite_merges_successfully_on_repeated_runs_of_the_same_scenario() {
     let merged_path = collection.join(format!("FileSystem/{stem}.csv"));
 
     for run_number in 1..=2 {
-        Command::cargo_bin("TriageSuite")
-            .unwrap()
+        Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
             .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
             .args(args)
             .assert()
@@ -317,8 +316,7 @@ fn without_overwrite_a_repeated_run_still_fails_on_the_second_attempt() {
     ];
 
     // First run succeeds and leaves the reclaimed system slice under PerUser/ behind.
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(args)
         .assert()
@@ -331,8 +329,7 @@ fn without_overwrite_a_repeated_run_still_fails_on_the_second_attempt() {
 
     // Second run, same command, still no --overwrite: every other output
     // collision in this tool fails here, and this must be no exception.
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(args)
         .assert()
@@ -358,8 +355,7 @@ fn user_else_system_tool_produces_a_merged_file_with_both_slices() {
     write_fixture_collection_with_system_scope_lnk(&coll);
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",
@@ -438,8 +434,7 @@ fn a_system_wide_sibling_is_unaffected_by_a_user_else_system_tools_per_user_tree
     write_fixture_collection(&coll);
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",
@@ -502,8 +497,7 @@ fn velo_layout_writes_the_category_tree() {
     write_fixture_collection(&coll);
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",
@@ -564,8 +558,7 @@ fn velo_is_the_default_without_an_explicit_layout_flag() {
     write_fixture_collection(&coll);
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",
@@ -611,8 +604,7 @@ fn native_layout_is_unchanged() {
     write_fixture_collection(&coll);
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             coll.to_str().unwrap(),
@@ -645,8 +637,7 @@ fn velo_run_writes_the_source_hash_log() {
     write_fixture_collection(&coll);
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",
@@ -689,8 +680,7 @@ fn velo_run_writes_process_logs_for_in_process_tools() {
     write_fixture_collection(&coll);
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",
@@ -744,8 +734,7 @@ fn native_layout_writes_no_process_logs() {
     write_fixture_collection(&coll);
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             coll.to_str().unwrap(),
@@ -825,8 +814,7 @@ fn a_previous_runs_merged_csv_is_not_reclaimed_on_a_rerun() {
         "le",
     ];
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(base)
         .assert()
@@ -834,8 +822,7 @@ fn a_previous_runs_merged_csv_is_not_reclaimed_on_a_rerun() {
 
     let mut second = base.to_vec();
     second.push("--overwrite");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(&second)
         .assert()
@@ -909,8 +896,7 @@ fn a_previous_runs_merged_ndjson_is_not_duplicated_or_relabelled_on_a_rerun() {
         "le",
     ];
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(base)
         .assert()
@@ -918,8 +904,7 @@ fn a_previous_runs_merged_ndjson_is_not_duplicated_or_relabelled_on_a_rerun() {
 
     let mut second = base.to_vec();
     second.push("--overwrite");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(&second)
         .assert()
@@ -989,8 +974,7 @@ fn a_failed_rerun_without_overwrite_leaves_the_previous_merged_csv_in_place() {
         "le",
     ];
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(base)
         .assert()
@@ -1001,8 +985,7 @@ fn a_failed_rerun_without_overwrite_leaves_the_previous_merged_csv_in_place() {
     let merged_path = collection.join(format!("FileSystem/{stem}.csv"));
     let first_merged = std::fs::read_to_string(&merged_path).unwrap();
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(base)
         .assert()
@@ -1035,8 +1018,7 @@ fn a_relative_out_path_still_reclaims_the_system_scope_slice() {
 
     // The capture path stays absolute on purpose: a relative one resolves
     // against each external tool's own install directory.
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .current_dir(td.path())
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
@@ -1101,8 +1083,7 @@ fn a_discriminated_datasets_per_user_slice_lands_under_its_own_directory_and_sti
     .unwrap();
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",
@@ -1188,8 +1169,7 @@ fn a_parse_failure_names_the_file_and_the_reason_in_the_process_log() {
     write_fixture_collection_with_unparsable_prefetch(&coll);
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",
@@ -1250,8 +1230,7 @@ fn an_unwritable_process_log_does_not_change_the_runs_outcome() {
     std::fs::create_dir_all(&collection).unwrap();
     std::fs::write(collection.join("process_logs"), b"not a directory").unwrap();
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",
@@ -1321,8 +1300,7 @@ fn a_merge_failure_names_the_dataset_and_the_reason_in_the_process_log() {
     // rename-onto-an-empty-directory semantics.
     std::fs::create_dir_all(merged_path.join("occupied")).unwrap();
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",
@@ -1507,8 +1485,7 @@ fn a_failed_finish_publishes_nothing_so_the_previous_merged_csv_survives() {
         "jle",
     ];
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(base)
         .assert()
@@ -1525,8 +1502,7 @@ fn a_failed_finish_publishes_nothing_so_the_previous_merged_csv_survives() {
     second.push("--overwrite");
     // The poisoned write is what makes `finish()` fail; a successful rerun
     // would mean the poison never took and the rest of this proves nothing.
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(&second)
         .assert()
@@ -1584,8 +1560,7 @@ fn a_failed_finish_publishes_nothing_so_the_previous_merged_ndjson_survives() {
         "jle",
     ];
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(base)
         .assert()
@@ -1600,8 +1575,7 @@ fn a_failed_finish_publishes_nothing_so_the_previous_merged_ndjson_survives() {
 
     let mut second = base.to_vec();
     second.push("--overwrite");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(&second)
         .assert()
@@ -1718,8 +1692,7 @@ fn run_le(coll: &std::path::Path, out: &std::path::Path, overwrite: bool) {
     if overwrite {
         args.push("--overwrite");
     }
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(&args)
         .assert()
@@ -1858,8 +1831,7 @@ fn a_failed_output_compat_write_still_replaces_the_previous_runs_manifest() {
         "pe,le",
     ];
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(args)
         .assert()
@@ -1876,8 +1848,7 @@ fn a_failed_output_compat_write_still_replaces_the_previous_runs_manifest() {
     std::fs::remove_file(&hashes).unwrap();
     std::fs::create_dir(&hashes).unwrap();
 
-    let o = Command::cargo_bin("TriageSuite")
-        .unwrap()
+    let o = Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args(args)
         .output()

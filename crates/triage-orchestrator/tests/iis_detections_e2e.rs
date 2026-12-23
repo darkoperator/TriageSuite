@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use triage_testkit::suite;
 
 use assert_cmd::Command;
 use tempfile::TempDir;
@@ -52,8 +53,7 @@ impl Case {
     }
 
     fn run_on(&self, input: &str, extra: &[&str]) -> Output {
-        Command::cargo_bin("TriageSuite")
-            .unwrap()
+        Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
             .env("TRIAGE_RUN_STAMP", STAMP)
             .args(["run", "--no-validate", "--no-progress", "--csv"])
             .args(["--skip", "hayabusa,takajo"])
@@ -250,8 +250,7 @@ fn a_run_names_the_rules_it_skipped() {
 }
 
 fn config_check(toml: &Path, extra: &[&str]) -> Output {
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(["config", "check"])
         .arg(toml)
         .args(["--skip", "hayabusa,takajo"])

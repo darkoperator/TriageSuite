@@ -1224,4 +1224,5 @@ mod tests {
     }
 }
 
+pub mod suite;
 pub mod synthetic;

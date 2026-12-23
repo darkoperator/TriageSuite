@@ -452,6 +452,7 @@ mod tests {
             exit_code: found.then_some(if error.is_some() { 1 } else { 0 }),
             output_paths,
             error: error.map(str::to_string),
+            ..Default::default()
         }
     }
 

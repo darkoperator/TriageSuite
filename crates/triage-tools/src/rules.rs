@@ -140,7 +140,7 @@ fn update_repository(
 
 /// Lets Hayabusa update its rules, and tells whether it did.
 fn run_update_rules(bin: &Path, timeout: Duration) -> Result<(), ToolsError> {
-    let ran = probe::run(bin, "update-rules", timeout)?;
+    let ran = probe::run(bin, "update-rules", timeout, &|| false)?;
     // Hayabusa (4.5.2) exits with 0 when this fails; only its error output,
     // empty otherwise, tells.
     let errors: Vec<&str> = ran

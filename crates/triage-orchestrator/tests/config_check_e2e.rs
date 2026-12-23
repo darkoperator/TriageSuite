@@ -5,10 +5,10 @@ use assert_cmd::Command;
 use std::fs;
 use std::path::Path;
 use tempfile::TempDir;
+use triage_testkit::suite;
 
 fn config_check(toml: &Path, extra: &[&str]) -> std::process::Output {
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(["config", "check"])
         .arg(toml)
         .args(extra)
@@ -104,8 +104,7 @@ fn config_check_exit_codes() {
 
 #[test]
 fn capabilities_lists_config_check() {
-    let output = Command::cargo_bin("TriageSuite")
-        .unwrap()
+    let output = Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(["capabilities", "--json"])
         .output()
         .unwrap();

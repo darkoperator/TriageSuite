@@ -480,7 +480,7 @@ mod tests {
                 invoked: true,
                 exit_code: Some(0),
                 output_paths: vec!["H/Hayabusa/timeline.csv".into()],
-                error: None,
+                ..Default::default()
             }],
         };
         let m = Manifest {

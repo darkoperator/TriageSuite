@@ -12,10 +12,11 @@
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessesToUpdate, System};
 use tempfile::TempDir;
+use triage_testkit::suite;
 use triage_testkit::synthetic::{write_collection, write_sleeping_stub};
 
 /// How long a cancelled run may take to exit.
@@ -82,7 +83,7 @@ impl Drop for Cleanup {
 }
 
 fn start(f: &Fixture, extra: &[&str]) -> Cleanup {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_TriageSuite"));
+    let mut cmd = suite::command(env!("CARGO_BIN_EXE_TriageSuite"));
     cmd.args([
         "run",
         "--no-validate",
@@ -226,7 +227,7 @@ fn sigterm_cancels() {
     assert!(alive(stub_pid), "the stub is running before the cancel");
 
     let sent = Instant::now();
-    let status = Command::new("kill")
+    let status = std::process::Command::new("kill")
         .arg("-TERM")
         .arg(run.run.id().to_string())
         .status()

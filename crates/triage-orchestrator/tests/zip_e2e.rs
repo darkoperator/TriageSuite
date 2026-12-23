@@ -14,6 +14,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 use tempfile::TempDir;
+use triage_testkit::suite;
 use triage_testkit::synthetic::{write_collection, COLLECTION_MARKER_FILE};
 use zip::write::SimpleFileOptions;
 use zip::CompressionMethod;
@@ -25,8 +26,7 @@ fn zip_collection(zip_path: &Path, host: &str) {
 }
 
 fn run(args: &[&str]) -> std::process::Output {
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(args)
         .output()
         .unwrap()
@@ -81,8 +81,7 @@ fn source_archive_is_hashed_in_the_manifest_and_the_hash_log() {
     zip_collection(&z, "H1");
     let out = td.path().join("out");
 
-    let o = Command::cargo_bin("TriageSuite")
-        .unwrap()
+    let o = Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", STAMP)
         .args([
             "run",
@@ -679,7 +678,7 @@ fn a_rejected_fifo_input_still_writes_a_rejection_manifest() {
 /// never returns, so the failure has to be bounded and reported.
 #[cfg(unix)]
 fn run_with_deadline(args: &[&str], limit: std::time::Duration) -> std::process::Output {
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_TriageSuite"))
+    let mut child = suite::command(env!("CARGO_BIN_EXE_TriageSuite"))
         .args(args)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

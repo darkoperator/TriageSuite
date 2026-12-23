@@ -3,11 +3,11 @@
 //! protocol instead of misreading its output.
 
 use assert_cmd::Command;
+use triage_testkit::suite;
 
 #[test]
 fn capabilities_json_lists_protocol_and_flags() {
-    let output = Command::cargo_bin("TriageSuite")
-        .unwrap()
+    let output = Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(["capabilities", "--json"])
         .output()
         .unwrap();
@@ -46,8 +46,7 @@ fn capabilities_json_lists_protocol_and_flags() {
 /// so a binary that has it says so.
 #[test]
 fn capabilities_json_lists_cancel_on_stdin_eof() {
-    let output = Command::cargo_bin("TriageSuite")
-        .unwrap()
+    let output = Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(["capabilities", "--json"])
         .output()
         .unwrap();
@@ -66,8 +65,7 @@ fn capabilities_json_lists_cancel_on_stdin_eof() {
 /// Without `--json` the same facts print as `key: value` lines.
 #[test]
 fn capabilities_without_json_prints_key_value_lines() {
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .arg("capabilities")
         .assert()
         .code(0)
