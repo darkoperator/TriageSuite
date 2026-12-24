@@ -1151,7 +1151,7 @@ fn preflight(job: &Job, inputs: Result<Inputs, String>) -> Preflight {
     if let Some(config) = &config {
         match suite::check_config(
             &suite,
-            config,
+            Some(config),
             options.profile.as_deref(),
             &only,
             &options.skip,

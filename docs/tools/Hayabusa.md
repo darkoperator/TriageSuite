@@ -7,8 +7,8 @@ Security. It scans a directory of `.evtx` files in a single pass against Sigma d
 (informational/low/medium/high/critical) plus a results summary of suspicious events.
 
 TriageSuite integrates Hayabusa as an **optional external tool stage**: the orchestrator can
-invoke the real `hayabusa` binary against a host's EVTX artifacts if it can find one (on `PATH`
-or at a configured path), and folds its output paths and exit status into the run manifest.
+invoke the real `hayabusa` binary against a host's EVTX artifacts if it can find one (installed by
+`TriageSuite tools install`, at a configured path, or on `PATH`), and folds its output paths and exit status into the run manifest.
 Hayabusa is not a TriageSuite-authored parser — it is a separate, independently maintained
 project that the orchestrator shells out to and chains into
 [Takajo](https://github.com/Yamato-Security/takajo) (Hayabusa's companion results analyzer),
@@ -34,18 +34,43 @@ it.** It is a category of tool (Sigma-rule EVTX threat hunting) that doesn't exi
 Zimmerman toolset, so there is nothing to be compatible with — Hayabusa's own output format is
 authoritative for its own output.
 
+## Installing it
+
+```bash
+TriageSuite tools install
+```
+
+This installs the latest Hayabusa and [Takajo](Takajo.md) for the current user and updates
+Hayabusa's rules; a run then uses them without a config. Run it again to update. TriageSuite does
+not include Hayabusa: the command downloads
+[Yamato Security's release](https://github.com/Yamato-Security/hayabusa/releases), checked against
+the SHA-256 GitHub publishes for it.
+
+- **Without a network:** `TriageSuite tools install --from <zip>`, with the release zip for the
+  machine's platform.
+- **Rules:** `TriageSuite tools update-rules`, or with `--from <zip>` an archive of
+  [hayabusa-rules](https://github.com/Yamato-Security/hayabusa-rules). `tools status` and
+  `config check` show how old the rules are, by the newest file time among them. Keep rules of your
+  own in another folder, named in `rules`: an update or a new version replaces the installed one. Do
+  not update them while a `run` is going, or its timelines could come from different rules.
+- **Licences:** Hayabusa is under the Reciprocal Public License 1.5 (RPL-1.5), and its rules are
+  under the Detection Rule License (DRL) 1.1.
+
+[`TriageSuite tools`](TriageSuite.md#triagesuite-tools) has the rest: where the tools are kept,
+which zip is for which platform, proxies, and the exit codes.
+
 ## Enabling it
 
-No configuration is required by default. If a `hayabusa` binary is discoverable on `PATH`,
-`TriageSuite run` auto-runs it for every host after that host's in-process tools finish. This
-matches the rest of the orchestrator's default-on philosophy: a bare
+No configuration is required by default. If Hayabusa is installed as above, or a `hayabusa` binary
+is on `PATH`, `TriageSuite run` auto-runs it for every host after that host's in-process tools
+finish. This matches the rest of the orchestrator's default-on philosophy: a bare
 `TriageSuite run <capture> --out <dir>` with no config file behaves exactly as if `[hayabusa]`
 were present with every field at its default.
 
 To customize behavior:
 
-- Point at an explicit install location with the `bin` field (see below) if the binary isn't on
-  `PATH`, or to pin a specific build.
+- Name a binary with the `bin` field (see below) to use a Hayabusa of your own, or to pin a
+  specific build.
 - Use the `enabled`, `csv`, `json`, and `logon_summary` boolean fields to turn Hayabusa off
   entirely, or to select which of its three invocation modes run.
 - Supply a TOML config file and, optionally, a named profile on the CLI:
@@ -71,7 +96,7 @@ against `crates/triage-orchestrator/src/external_config.rs::HayabusaConfig`.
 
 | Field | Type | Default | Maps to |
 |---|---|---|---|
-| `bin` | string | `"hayabusa"` | binary name/path (PATH lookup if bare, i.e. no path separator) |
+| `bin` | string | `"hayabusa"` | binary path or name; the default means the installed version, then `PATH` (see "Binary resolution" below) |
 | `enabled` | bool | `true` | auto-run if found; `false` disables even when present |
 | `csv` | bool | `true` | run `dfir-timeline --output-type csv` |
 | `json` | bool | `true` | run `dfir-timeline --output-type jsonl` — required if `[takajo]` is enabled |
@@ -175,11 +200,19 @@ The two `dfir-timeline` invocations share every rule-selection/filter flag (`rul
 only receives the small subset of flags it actually documents — see the Configuration fields
 table above for exactly which.
 
-**Binary resolution:** `bin` is resolved via `resolve_bin()` in
-`crates/triage-orchestrator/src/external_bin.rs` — an explicit path (containing a path
-separator) is checked directly as a file; a bare name (e.g. the default `"hayabusa"`) is looked
-up across every directory in `PATH`, first match wins. If nothing resolves, the tool is reported
-as not found and no invocation is attempted.
+**Binary resolution** (`resolve_tool_bin()` in
+`crates/triage-orchestrator/src/external/invoke.rs`):
+
+1. A `bin` other than the default `"hayabusa"` is used as given: a path (with a path separator) is
+   checked directly as a file, a bare name is looked up on `PATH`. If it is not there, nothing else
+   is tried.
+2. Otherwise the version installed by `TriageSuite tools install` is used.
+3. Otherwise `hayabusa` is looked up in every directory in `PATH`, first match wins. On Windows each
+   extension in `PATHEXT` is tried too, so `hayabusa.exe` is found. A release's binary is named
+   after its version and platform (`hayabusa-4.5.2-win-x64.exe`), so it has to be renamed to be
+   found this way.
+
+If nothing resolves, the tool is reported as not found and no invocation is attempted.
 
 **Working directory requirement:** every external-tool invocation, Hayabusa included, is run
 with its process working directory set to the resolved binary's own parent directory
@@ -232,13 +265,16 @@ from a run under the default `--layout velo`):
   "found": true,
   "invoked": true,
   "exit_code": 0,
-  "output_paths": ["<abs-out>/Processed-HOST-<stamp>/EventLogs/timeline.csv"]
+  "output_paths": ["<abs-out>/Processed-HOST-<stamp>/EventLogs/timeline.csv"],
+  "bin": "<tools>/hayabusa/4.5.2/hayabusa-4.5.2-win-x64.exe",
+  "bin_source": "managed",
+  "version": "Hayabusa v4.5.2 - December Release"
 }
 ```
 
 `error` is omitted from a successful entry rather than serialized as `null`, and the paths are
-absolute whatever `--out` was given -- `<abs-out>` above stands in for the absolute output
-root. Under `--layout native`, `output_paths` is
+absolute whatever `--out` was given -- `<abs-out>` and `<tools>` above stand in for the absolute
+output root and tools folder. Under `--layout native`, `output_paths` is
 `["<abs-out>/<output_id>/Hayabusa/timeline.csv"]` instead -- `output_id`, the filesystem-safe
 per-collection directory name the manifest records, never the raw hostname, so a machine
 collected twice keeps a stable directory per collection (`external::driver`).
@@ -246,8 +282,7 @@ collected twice keeps a stable directory per collection (`external::driver`).
 - `tool` — `"hayabusa-csv"`, `"hayabusa-json"`, and `"hayabusa-logon-summary"` for the three
   invocation modes (a bare `"hayabusa"` entry is used only for the not-found case, before any
   invocation is attempted).
-- `found` — whether `resolve_bin("hayabusa")`/the configured `bin` resolved to an executable at
-  all.
+- `found` — whether a binary was found at all (see "Binary resolution" above).
 - `invoked` — whether the subprocess was actually started (`false` if the OS failed to spawn it,
   e.g. permission denied).
 - `exit_code` — the process's raw exit code, if it ran to completion.
@@ -257,6 +292,10 @@ collected twice keeps a stable directory per collection (`external::driver`).
 - `error` — non-null only on failure: stderr (trimmed) if the process ran and failed, the exit
   status if stderr was empty, or the OS spawn error if the process never started. Omitted
   entirely from the JSON when null.
+- `bin`, `bin_source` — the binary's absolute path, and where it was found: `config`, `managed`
+  (installed by `tools install`) or `path`. Omitted when no process was attempted.
+- `version` — what the binary says its version is, asked once per run. Hayabusa 4.5.2 has no
+  `--version`, so this is the first line of its `help`. Omitted when it could not be read.
 
 Takajo's chained `automagic` step reports under `"takajo-automagic"` in the same shape,
 including the explicit `"skipped: hayabusa did not produce a JSONL timeline for this host"`
@@ -303,7 +342,7 @@ specific to external tools, since "not found on PATH" is a state in-process `Too
 # triage.toml — optional; a bare `TriageSuite run <capture> --out <dir>` works with none of this.
 
 [hayabusa]
-bin = "hayabusa"
+bin = "hayabusa"   # the default: the installed version, then PATH
 enabled = true
 csv = true
 json = true
@@ -344,9 +383,10 @@ enable_noisy_rules = true
 
 ## Examples
 
-Run a capture with Hayabusa auto-detected on `PATH`, no config file needed:
+Install Hayabusa and Takajo, then run a capture with both, no config file needed:
 
 ```bash
+TriageSuite tools install
 TriageSuite run /mnt/triage --out ./results
 ```
 

@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as dialogs from "../dialogs";
 import { mockCall } from "../mock/backend";
-import { callsOf, overrideCommand } from "../test/backend";
+import { callsOf, emitEvent, overrideCommand } from "../test/backend";
 import Shell from "../shell/Shell";
 import type { Settings as SettingsData } from "../contract/generated/Settings";
 
@@ -555,6 +555,66 @@ describe("settings: processing", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(status).toHaveTextContent("No problems found");
     expect(screen.queryByText("the first check's answer")).toBeNull();
+  });
+});
+
+describe("settings: an install outlives the dialog", () => {
+  const outcome = (tool: string, more: object) => ({ tool, status: "installed", version: null, previous: null, bin: null, sha256: null, message: null, ...more });
+  const installResult = () => screen.getByRole("status", { name: "Hayabusa and Takajo install" });
+  const installButton = () => screen.findByRole("button", { name: /^(Install|Update) Hayabusa and Takajo$/ });
+
+  /** Starts an install that waits for `finish`, and closes the dialog. */
+  async function installThenClose() {
+    let finish!: (report: object) => void;
+    const answer = new Promise<object>((r) => (finish = r));
+    overrideCommand("tools_install", () => answer);
+    await presetProcessing({ binary: "/tools/TriageSuite" });
+    const { user, gear } = await openSettings();
+    await user.click(await installButton());
+    await waitFor(() => expect(installResult()).toHaveTextContent("Installing…"));
+    await waitFor(() => expect(callsOf("tools_install")).toHaveLength(1));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    return { user, gear, finish };
+  }
+
+  it("reopening_during_an_install_shows_it_running_and_refreshes_when_it_ends", async () => {
+    const { user, gear, finish } = await installThenClose();
+    act(() => emitEvent("tools-progress", { line: "downloading hayabusa" })); // while closed
+
+    await user.click(gear);
+    expect(await installButton()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import zips…" })).toBeDisabled();
+    expect(installResult()).toHaveTextContent("Installing…");
+    expect(installResult()).toHaveTextContent("downloading hayabusa");
+    act(() => emitEvent("tools-progress", { line: "downloading takajo" }));
+    expect(installResult()).toHaveTextContent("downloading takajo");
+
+    const rows = screen.getByRole("list", { name: "Hayabusa and Takajo" });
+    await waitFor(() => expect(rows).toHaveTextContent("Hayabusanot installed"));
+    const checks = configArgs().length;
+    await mockCall("tools_install", { binary: "/tools/TriageSuite", from: null }); // the tools are there now
+    finish({ tools: [outcome("hayabusa", { version: "3.4.0" })], rules: null, refused: [], findings: [] });
+    await waitFor(() => expect(installResult()).toHaveTextContent("Hayabusa 3.4.0 installed"));
+    await waitFor(() => expect(rows).toHaveTextContent("3.4.0, managed install"));
+    expect(configArgs()).toHaveLength(checks + 1);
+    expect(await installButton()).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Import zips…" })).toBeEnabled();
+    expect(callsOf("tools_install")).toHaveLength(1);
+  });
+
+  it("an_install_that_fails_while_closed_is_reported_and_shown_once_on_reopening", async () => {
+    const { user, gear, finish } = await installThenClose();
+    finish({ tools: [outcome("hayabusa", { status: "failed", message: "the download stopped" })], rules: null, refused: [], findings: [] });
+    expect(await screen.findByText(/Hayabusa was not installed: the download stopped/)).toBeInTheDocument();
+
+    await user.click(gear);
+    expect(await installButton()).toBeEnabled();
+    expect(installResult()).toHaveTextContent("the download stopped");
+    await user.keyboard("{Escape}");
+    await user.click(gear);
+    await installButton();
+    expect(installResult()).toBeEmptyDOMElement();
   });
 });
 

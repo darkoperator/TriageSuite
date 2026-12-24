@@ -93,7 +93,7 @@ fn config_check_answers_the_report_whatever_it_finds() {
     let fake = scripted(d.path(), script(1));
     // The config path is one argument even with a space and a leading `-`.
     let config = d.path().join("-odd dir").join("triage.toml");
-    let report = suite::check_config(&fake, &config, Some("quick"), &[], &[]).unwrap();
+    let report = suite::check_config(&fake, Some(&config), Some("quick"), &[], &[]).unwrap();
     assert_eq!(report.profile.as_deref(), Some("quick"));
     let findings: Vec<(ConfigSeverity, &str)> = report
         .findings
@@ -113,7 +113,7 @@ fn config_check_answers_the_report_whatever_it_finds() {
     let mut broken = script(1);
     broken["config_check"] = json!({"exit": 1, "json": "boom"});
     let fake = scripted(d.path(), broken);
-    let e = suite::check_config(&fake, &config, None, &[], &[]).unwrap_err();
+    let e = suite::check_config(&fake, Some(&config), None, &[], &[]).unwrap_err();
     assert!(
         e.starts_with(&format!("TriageSuite at {}", fake.binary().display()))
             && e.contains("exit 1"),

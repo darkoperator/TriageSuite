@@ -10,6 +10,7 @@ import type { SettingsReply } from "../contract/generated/SettingsReply";
 import { trapTab, useDialogFocus } from "../grid/dialogFocus";
 import { displaySafe } from "../text";
 import ProcessingSettings from "./ProcessingSettings";
+import type { ToolsInstall } from "./toolsInstall";
 import "./settings.css";
 
 export const FONT_SIZE_CHOICES = [10, 11, 12, 13, 14, 15, 16];
@@ -21,11 +22,13 @@ export const FONT_SIZE_CHOICES = [10, 11, 12, 13, 14, 15, 16];
 export type SettingsPatch = Partial<Omit<SettingsData, "recent">>;
 
 export default function Settings({
-  settings, actor, update, save, onForgetRecent, onError, onClose, returnTo,
+  settings, actor, toolsInstall, update, save, onForgetRecent, onError, onClose, returnTo,
 }: {
   settings: SettingsData;
   /** The effective actor label the engine records changes under. */
   actor: string;
+  /** The shell's install of Hayabusa and Takajo, which outlives the dialog. */
+  toolsInstall: ToolsInstall;
   update(patch: SettingsPatch): void;
   save(patch: SettingsPatch): Promise<SettingsReply>;
   /** Empties the recent cases through the backend. */
@@ -117,7 +120,7 @@ export default function Settings({
           <button type="button" disabled={settings.recent.length === 0} onClick={onForgetRecent}>Forget recent cases</button>
         </div>
 
-        <ProcessingSettings processing={settings.processing} save={save} onError={onError} />
+        <ProcessingSettings processing={settings.processing} toolsInstall={toolsInstall} save={save} onError={onError} />
 
         <div className="settings-buttons">
           <button type="button" onClick={onClose}>Close</button>

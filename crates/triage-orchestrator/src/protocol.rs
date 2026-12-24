@@ -12,12 +12,16 @@
 pub const PROTOCOL: u32 = 1;
 
 /// Subcommands, multi-word ones space-separated as typed.
-pub const COMMANDS: [&str; 5] = [
+pub const COMMANDS: [&str; 9] = [
     "run",
     "validate",
     "config check",
     "capabilities",
     "duckdb regenerate",
+    "tools status",
+    "tools install",
+    "tools update-rules",
+    "tools use",
 ];
 
 /// Machine-protocol flags `run` accepts, without the leading `--`.
@@ -73,7 +77,7 @@ mod tests {
         assert_eq!(
             json,
             format!(
-                r#"{{"protocol":1,"version":"{}","commands":["run","validate","config check","capabilities","duckdb regenerate"],"run_flags":["progress-json","cancel-on-stdin-eof"],"validate_flags":["json"]}}"#,
+                r#"{{"protocol":1,"version":"{}","commands":["run","validate","config check","capabilities","duckdb regenerate","tools status","tools install","tools update-rules","tools use"],"run_flags":["progress-json","cancel-on-stdin-eof"],"validate_flags":["json"]}}"#,
                 env!("CARGO_PKG_VERSION")
             )
         );

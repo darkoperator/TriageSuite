@@ -4,15 +4,15 @@
 use crate::external::config::{HayabusaConfig, IisDetectionsConfig, TakajoConfig};
 use crate::external::tool::ExternalTool;
 use crate::external::{
-    registry, resolve_bin, resolve_hayabusa_relative, ExternalConfig, ResolvedConfig,
+    find_bin, registry, resolve_hayabusa_relative, unreadable_record, BinSource, ExternalConfig,
+    ResolvedConfig, VERSION_TIMEOUT,
 };
 use crate::iis_detections;
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 use triage_core::error::RunExit;
 use triage_core::timestamp;
+use triage_tools::{newest_mtime, probe_version};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -36,6 +36,7 @@ pub struct ToolCheck {
     pub tool: String,
     pub enabled: bool,
     pub bin: Option<PathBuf>,
+    pub bin_source: Option<BinSource>,
     pub version: Option<String>,
     pub rules: Option<PathBuf>,
     pub rules_newest_utc: Option<String>,
@@ -43,7 +44,8 @@ pub struct ToolCheck {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct CheckReport {
-    pub config: PathBuf,
+    /// `None` when the built-in defaults were checked.
+    pub config: Option<PathBuf>,
     pub profile: Option<String>,
     pub profiles: Vec<String>,
     pub findings: Vec<Finding>,
@@ -74,9 +76,6 @@ const MISSING_CLASS: [&str; 5] = [
     "detection_rules_missing",
 ];
 
-/// How long a tool gets to answer `--version`.
-const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
-
 /// Rules last updated more than this many whole days ago are a warning.
 const RULES_STALE_DAYS: i64 = 30;
 
@@ -106,6 +105,13 @@ const TAKAJO_LEVELS: [&str; 5] = ["critical", "high", "medium", "low", "informat
 /// `AllFieldInfo` (`all-field-info`, `all-field-info-verbose`).
 const ALL_FIELD_INFO_PREFIX: &str = "all-field-info";
 
+impl Finding {
+    /// An error in the TOML itself, or in a value in it.
+    pub(crate) fn is_invalid(&self) -> bool {
+        self.severity == Severity::Error && INVALID_CLASS.contains(&self.code)
+    }
+}
+
 impl CheckReport {
     /// 2 when any error is in the invalid class, otherwise 3 when any is in
     /// the missing class, otherwise 0. Warnings and info never count.
@@ -115,7 +121,7 @@ impl CheckReport {
                 .iter()
                 .filter(|f| f.severity == Severity::Error)
         };
-        if errors().any(|f| INVALID_CLASS.contains(&f.code)) {
+        if self.findings.iter().any(Finding::is_invalid) {
             RunExit::Usage
         } else if errors().any(|f| MISSING_CLASS.contains(&f.code)) {
             RunExit::InputMissing
@@ -166,7 +172,8 @@ fn finding(
 }
 
 /// Check `toml` the way `run --config <toml> [--profile] [--only] [--skip]`
-/// would read it, plus the traps a parse alone does not catch. `now` dates
+/// would read it (`None`: the defaults of a run without `--config`), plus the
+/// traps a parse alone does not catch. `now` dates
 /// the rules' age.
 ///
 /// What `run` itself rejects — an unreadable or unparsable file, an unknown
@@ -175,14 +182,14 @@ fn finding(
 /// since `run` would still exit on it. Everything else is per tool and only
 /// for a tool that is enabled once `--skip` is applied.
 pub fn check(
-    toml: &Path,
+    toml: Option<&Path>,
     profile: Option<&str>,
     only: &[String],
     skip: &[String],
     now: SystemTime,
 ) -> CheckReport {
     let mut report = CheckReport {
-        config: toml.to_path_buf(),
+        config: toml.map(Path::to_path_buf),
         profile: profile.map(str::to_string),
         profiles: Vec::new(),
         findings: Vec::new(),
@@ -197,16 +204,17 @@ pub fn check(
             false
         }
     };
-    let text = match std::fs::read_to_string(toml) {
-        Ok(text) => text,
-        Err(e) => {
+    let text = match toml.map(|path| (path, std::fs::read_to_string(path))) {
+        None => String::new(),
+        Some((_, Ok(text))) => text,
+        Some((path, Err(e))) => {
             // `run`'s wording for the same failure (`load_external_config`).
             report.findings.push(finding(
                 Severity::Error,
                 "config_missing",
                 None,
                 None,
-                format!("cannot read config {}: {e}", toml.display()),
+                format!("cannot read config {}: {e}", path.display()),
             ));
             return report;
         }
@@ -250,6 +258,16 @@ pub fn check(
             tool.disable(&mut resolved);
         }
     }
+    // Before the binaries, because it can be why one is not found.
+    if let Some(message) = unreadable_record(&resolved) {
+        report.findings.push(finding(
+            Severity::Warning,
+            "tools_record_unreadable",
+            None,
+            Some("installed.json"),
+            message,
+        ));
+    }
     // Slots published by tools that will run, in registry order: a tool whose
     // `requires()` slot no earlier running tool publishes is skipped by the
     // driver (Takajo without Hayabusa), so it is not checked either.
@@ -266,6 +284,7 @@ pub fn check(
             tool: tool.key().to_string(),
             enabled,
             bin: None,
+            bin_source: None,
             version: None,
             rules: None,
             rules_newest_utc: None,
@@ -282,7 +301,7 @@ pub fn check(
         }
         report.tools.push(checked);
     }
-    let config_dir = toml.parent().unwrap_or(Path::new(""));
+    let config_dir = toml.and_then(Path::parent).unwrap_or(Path::new(""));
     report.tools.push(check_iis_detections(
         &resolved.iis_detections,
         iis_selected,
@@ -339,13 +358,14 @@ fn check_iis_detections(
         tool: TOOL.to_string(),
         enabled: selected && cfg.enabled,
         bin: None,
+        bin_source: None,
         version: None,
         rules: None,
         rules_newest_utc: None,
     }
 }
 
-/// The binary resolves, as a run resolves it, and answers `--version`.
+/// The binary resolves, as a run resolves it, and says its version.
 fn check_bin(
     tool: &dyn ExternalTool,
     resolved: &ResolvedConfig,
@@ -353,8 +373,7 @@ fn check_bin(
     findings: &mut Vec<Finding>,
 ) {
     let key = tool.key();
-    let configured = tool.bin(resolved);
-    let Some(bin) = resolve_bin(configured) else {
+    let Some(bin) = find_bin(tool, resolved) else {
         // Hayabusa missing leaves a run with no Sigma detections and Takajo
         // with nothing to read; Takajo missing costs only its own report.
         let (severity, consequence) = match key {
@@ -366,21 +385,25 @@ fn check_bin(
             "bin_not_found",
             Some(key),
             Some("bin"),
-            format!("{key} binary not found: {configured} ({consequence})"),
+            format!(
+                "{key} binary not found: {} ({consequence})",
+                tool.bin(resolved)
+            ),
         ));
         return;
     };
-    checked.version = read_version(&bin, VERSION_TIMEOUT);
-    if checked.version.is_none() {
-        findings.push(finding(
+    match probe_version(&bin.path, VERSION_TIMEOUT, &|| false) {
+        Ok(version) => checked.version = Some(version),
+        Err(e) => findings.push(finding(
             Severity::Warning,
             "version_unreadable",
             Some(key),
             Some("bin"),
-            format!("could not read a version from {} --version", bin.display()),
-        ));
+            format!("could not read a version: {e}"),
+        )),
     }
-    checked.bin = Some(bin);
+    checked.bin = Some(bin.path);
+    checked.bin_source = Some(bin.source);
 }
 
 /// A set optional string, treating `""` as unset the way the argv builders
@@ -523,81 +546,6 @@ fn check_takajo(cfg: &TakajoConfig, findings: &mut Vec<Finding>) {
     }
 }
 
-/// The newest modification time of any file under `dir`, recursively.
-/// Symlinks are not followed, so a link cycle cannot loop.
-fn newest_mtime(dir: &Path) -> Option<SystemTime> {
-    let mut newest: Option<SystemTime> = None;
-    let mut pending = vec![dir.to_path_buf()];
-    while let Some(dir) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(meta) = entry.path().symlink_metadata() else {
-                continue;
-            };
-            if meta.is_dir() {
-                pending.push(entry.path());
-            } else if meta.is_file() {
-                if let Ok(modified) = meta.modified() {
-                    newest = Some(newest.map_or(modified, |n| n.max(modified)));
-                }
-            }
-        }
-    }
-    newest
-}
-
-/// The first non-empty line `bin --version` prints, if it exits successfully
-/// within `timeout`. Run from the binary's own directory, as a run invokes
-/// it, with stdin closed and an argument vector (never a shell).
-fn read_version(bin: &Path, timeout: Duration) -> Option<String> {
-    let mut cmd = Command::new(bin);
-    cmd.arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    if let Some(parent) = bin.parent() {
-        cmd.current_dir(parent);
-    }
-    let mut child = cmd.spawn().ok()?;
-    let mut stdout = child.stdout.take()?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut text = String::new();
-        // A read error leaves whatever arrived; the exit status decides.
-        let _ = stdout.read_to_string(&mut text);
-        let _ = tx.send(text);
-    });
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    };
-    if !status.success() {
-        return None;
-    }
-    // The child has exited; a grandchild still holding the pipe open must
-    // not hold this up past the deadline.
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    let text = rx
-        .recv_timeout(remaining.max(Duration::from_millis(100)))
-        .ok()?;
-    text.lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .map(str::to_string)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -620,7 +568,7 @@ mod tests {
         path
     }
 
-    /// An empty file standing in for a tool binary: enough for `resolve_bin`,
+    /// An empty file standing in for a tool binary: enough to be found,
     /// and its version cannot be read.
     fn fake_bin(dir: &Path, name: &str) -> PathBuf {
         fs::create_dir_all(dir).unwrap();
@@ -638,7 +586,7 @@ mod tests {
     fn run(text: &str) -> (TempDir, CheckReport) {
         let td = TempDir::new().unwrap();
         let toml = write_toml(td.path(), text);
-        let report = check(&toml, None, &[], &[], t0());
+        let report = check(Some(&toml), None, &[], &[], t0());
         (td, report)
     }
 
@@ -672,7 +620,7 @@ mod tests {
                 lit(&td.path().join("absent-hayabusa"))
             ),
         );
-        let report = check(&toml, None, &[], &[], t0());
+        let report = check(Some(&toml), None, &[], &[], t0());
         let f = finding(&report, "threads_zero");
         assert_eq!(f.severity, Severity::Error);
         assert_eq!(f.tool.as_deref(), Some("hayabusa"));
@@ -694,7 +642,7 @@ mod tests {
                     lit(&bin)
                 ),
             );
-            let report = check(&toml, None, &[], &[], t0());
+            let report = check(Some(&toml), None, &[], &[], t0());
             let f = finding(&report, "profile_drops_details");
             assert_eq!(f.severity, Severity::Error);
             assert_eq!(f.key.as_deref(), Some("profile"));
@@ -712,7 +660,7 @@ mod tests {
             ),
         );
         assert!(!has(
-            &check(&toml, None, &[], &[], t0()),
+            &check(Some(&toml), None, &[], &[], t0()),
             "profile_drops_details"
         ));
     }
@@ -723,7 +671,7 @@ mod tests {
                     [profiles.full-hunt.hayabusa]\nenable_all_rules = true\n";
         let td = TempDir::new().unwrap();
         let toml = write_toml(td.path(), text);
-        let report = check(&toml, Some("nope"), &[], &[], t0());
+        let report = check(Some(&toml), Some("nope"), &[], &[], t0());
         let f = finding(&report, "unknown_profile");
         assert_eq!(f.severity, Severity::Error);
         // `resolve`'s text, except that it lists the profiles in `HashMap`
@@ -767,7 +715,7 @@ mod tests {
                     lit(&tj)
                 ),
             );
-            check(&toml, None, &[], &[], t0())
+            check(Some(&toml), None, &[], &[], t0())
                 .findings
                 .into_iter()
                 .filter(|f| f.code == "unknown_level")
@@ -820,7 +768,7 @@ mod tests {
                 lit(&td.path().join("absent-takajo"))
             ),
         );
-        let report = check(&toml, None, &[], &[], t0());
+        let report = check(Some(&toml), None, &[], &[], t0());
         let missing: Vec<_> = report
             .findings
             .iter()
@@ -844,7 +792,7 @@ mod tests {
                 lit(&td.path().join("absent-takajo"))
             ),
         );
-        let report = check(&toml, None, &[], &[], t0());
+        let report = check(Some(&toml), None, &[], &[], t0());
         assert_eq!(
             tool(&report, "hayabusa").bin.as_deref(),
             Some(bin.as_path())
@@ -889,7 +837,7 @@ mod tests {
                 lit(&bin)
             ),
         );
-        let report = check(&toml, None, &[], &[], t0() + DAY);
+        let report = check(Some(&toml), None, &[], &[], t0() + DAY);
         let hayabusa = tool(&report, "hayabusa");
         assert_eq!(
             hayabusa.rules.as_deref(),
@@ -910,7 +858,7 @@ mod tests {
                 lit(&bin)
             ),
         );
-        let report = check(&toml, None, &[], &[], t0() + DAY);
+        let report = check(Some(&toml), None, &[], &[], t0() + DAY);
         assert_eq!(
             tool(&report, "hayabusa").rules.as_deref(),
             Some(td.path().join("bin").join("rules").as_path())
@@ -929,7 +877,7 @@ mod tests {
                 lit(&bin)
             ),
         );
-        let report = check(&toml, None, &[], &[], t0());
+        let report = check(Some(&toml), None, &[], &[], t0());
         let rules = finding(&report, "rules_missing");
         assert_eq!(rules.severity, Severity::Error);
         assert_eq!(rules.key.as_deref(), Some("rules"));
@@ -962,7 +910,7 @@ mod tests {
             ),
         );
         let age = |now: SystemTime| {
-            let report = check(&toml, None, &[], &[], now);
+            let report = check(Some(&toml), None, &[], &[], now);
             let f = finding(&report, "rules_age").clone();
             (f.severity, f.message, report.exit())
         };
@@ -1006,7 +954,7 @@ mod tests {
         ];
         for (text, skip) in cases {
             let toml = write_toml(td.path(), &text);
-            let report = check(&toml, None, &[], &skip, t0());
+            let report = check(Some(&toml), None, &[], &skip, t0());
             assert!(report.findings.is_empty(), "{text}\n{:#?}", report.findings);
             assert!(!tool(&report, "takajo").enabled);
             assert_eq!(report.exit(), RunExit::Success);
@@ -1018,7 +966,7 @@ mod tests {
             td.path(),
             "[hayabusa]\njson = false\n[takajo]\nenabled = true\n",
         );
-        let report = check(&toml, None, &[], &["hayabusa".to_string()], t0());
+        let report = check(Some(&toml), None, &[], &["hayabusa".to_string()], t0());
         assert!(has(&report, "takajo_needs_json"));
         assert_eq!(report.exit(), RunExit::Usage);
     }
@@ -1034,7 +982,7 @@ mod tests {
                 lit(&bin)
             ),
         );
-        let report = check(&toml, None, &[], &[], t0());
+        let report = check(Some(&toml), None, &[], &[], t0());
         let message = &finding(&report, "unknown_level").message;
         for level in HAYABUSA_LEVELS {
             assert!(message.contains(level), "{level} missing from {message}");
@@ -1053,7 +1001,7 @@ mod tests {
                 lit(&bin)
             ),
         );
-        let report = check(&toml, None, &[], &[], t0());
+        let report = check(Some(&toml), None, &[], &[], t0());
         let bounds: Vec<_> = report
             .findings
             .iter()
@@ -1083,7 +1031,7 @@ mod tests {
                 lit(&td.path().join("absent-hayabusa"))
             ),
         );
-        let report = check(&toml, None, &[], &["hayabusa".to_string()], t0());
+        let report = check(Some(&toml), None, &[], &["hayabusa".to_string()], t0());
         assert!(
             report
                 .findings
@@ -1125,7 +1073,7 @@ mod tests {
     #[test]
     fn a_missing_config_file_is_the_missing_class() {
         let td = TempDir::new().unwrap();
-        let report = check(&td.path().join("nope.toml"), None, &[], &[], t0());
+        let report = check(Some(&td.path().join("nope.toml")), None, &[], &[], t0());
         let f = finding(&report, "config_missing");
         assert!(
             f.message.starts_with("cannot read config "),
@@ -1143,14 +1091,14 @@ mod tests {
             (vec!["nope".to_string()], vec![]),
             (vec![], vec!["nope".to_string()]),
         ] {
-            let report = check(&toml, None, &only, &skip, t0());
+            let report = check(Some(&toml), None, &only, &skip, t0());
             let f = finding(&report, "unknown_tool_key");
             assert_eq!(f.message, "unknown tool key: nope");
             assert_eq!(report.exit(), RunExit::Usage);
         }
         // `--only` names in-process parsers; an external key there is
         // unknown, exactly as `run --only hayabusa` exits 2.
-        let report = check(&toml, None, &["hayabusa".to_string()], &[], t0());
+        let report = check(Some(&toml), None, &["hayabusa".to_string()], &[], t0());
         assert!(has(&report, "unknown_tool_key"));
     }
 
@@ -1165,7 +1113,7 @@ mod tests {
                 lit(&bin)
             ),
         );
-        let report = check(&toml, None, &[], &[], t0());
+        let report = check(Some(&toml), None, &[], &[], t0());
         assert_eq!(
             finding(&report, "version_unreadable").severity,
             Severity::Warning
@@ -1215,7 +1163,7 @@ mod tests {
                 lit(&bin)
             ),
         );
-        let report = check(&toml, None, &[], &[], t0());
+        let report = check(Some(&toml), None, &[], &[], t0());
         assert_eq!(
             tool(&report, "hayabusa").version.as_deref(),
             Some("Hayabusa v9.9.9")
@@ -1239,8 +1187,11 @@ mod tests {
                 lit(&bin)
             ),
         );
-        assert!(!has(&check(&toml, None, &[], &[], t0()), "threads_zero"));
-        let report = check(&toml, Some("fast"), &[], &[], t0());
+        assert!(!has(
+            &check(Some(&toml), None, &[], &[], t0()),
+            "threads_zero"
+        ));
+        let report = check(Some(&toml), Some("fast"), &[], &[], t0());
         assert!(has(&report, "threads_zero"));
         assert_eq!(report.profiles, ["fast"]);
     }
@@ -1255,7 +1206,7 @@ mod tests {
             td.path(),
             &format!("{OFF}[iis.detections]\nrules = [\"a.yml\", \"b.yml\", \"absent\"]\n"),
         );
-        let report = check(&toml, None, &[], &[], t0());
+        let report = check(Some(&toml), None, &[], &[], t0());
         let found: Vec<_> = report
             .findings
             .iter()
@@ -1276,7 +1227,7 @@ mod tests {
 
         // A run without IISTriage never loads the rules.
         for (only, skip) in [(vec!["evtx".into()], vec![]), (vec![], vec!["iis".into()])] {
-            let report = check(&toml, None, &only, &skip, t0());
+            let report = check(Some(&toml), None, &only, &skip, t0());
             assert!(report.findings.is_empty(), "{:#?}", report.findings);
             assert!(!tool(&report, "iis").enabled);
         }
@@ -1296,7 +1247,7 @@ mod tests {
             ),
         ] {
             let toml = write_toml(td.path(), &format!("{OFF}[iis.detections]\n{settings}\n"));
-            let report = check(&toml, None, &[], &[], t0());
+            let report = check(Some(&toml), None, &[], &[], t0());
             assert_eq!(finding(&report, code).severity, Severity::Error);
             assert_eq!(report.findings.len(), 1, "{:#?}", report.findings);
             assert_eq!(report.exit(), exit, "{settings}");
@@ -1325,7 +1276,7 @@ mod tests {
                 td.path(),
                 &format!("{OFF}[iis.detections]\nrules = [\"rules\"]\n{settings}\n"),
             );
-            check(&toml, None, &[], &[], t0())
+            check(Some(&toml), None, &[], &[], t0())
         };
 
         let report = run("");
@@ -1352,7 +1303,7 @@ mod tests {
     #[test]
     fn human_lines_are_severity_tool_key_message() {
         let report = CheckReport {
-            config: PathBuf::from("triage.toml"),
+            config: Some(PathBuf::from("triage.toml")),
             profile: None,
             profiles: Vec::new(),
             findings: vec![

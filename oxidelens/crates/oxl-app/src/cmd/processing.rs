@@ -40,7 +40,7 @@ pub enum OpenKind {
     ProcessLogs,
 }
 
-fn check_text(what: &str, text: &str, max: usize) -> Result<(), CmdError> {
+pub(super) fn check_text(what: &str, text: &str, max: usize) -> Result<(), CmdError> {
     if text.is_empty() || text.chars().count() > max {
         return Err(CmdError::invalid(format!(
             "the {what} is 1 to {max} characters"
@@ -57,20 +57,25 @@ pub fn processing_check_binary(path: &str) -> Result<BinaryCheck, CmdError> {
     Ok(suite::check_binary(&Suite::new(path)))
 }
 
-/// The suite at `binary`'s `config check` of `config` under `profile`.
+/// The suite at `binary`'s `config check` of `config` under `profile`, or of
+/// its defaults without a `config`, which only a suite with the `tools`
+/// commands can check (`BinaryCheck::tools`).
 /// `suite_failed` when the binary gave no report (it could not be started,
 /// did not answer in time, or printed something else).
 pub fn processing_check_config(
     binary: &str,
-    config: &str,
+    config: Option<&str>,
     profile: Option<&str>,
 ) -> Result<ConfigReport, CmdError> {
     check_text("TriageSuite binary path", binary, MAX_PATH_CHARS)?;
-    check_text("config path", config, MAX_PATH_CHARS)?;
+    if let Some(config) = config {
+        check_text("config path", config, MAX_PATH_CHARS)?;
+    }
     if let Some(profile) = profile {
         check_text("profile name", profile, MAX_KEY_CHARS)?;
     }
-    suite::check_config(&Suite::new(binary), Path::new(config), profile, &[], &[])
+    let suite = Suite::new(binary);
+    suite::check_config(&suite, config.map(Path::new), profile, &[], &[])
         .map_err(|m| CmdError::new(SUITE_FAILED, m))
 }
 
@@ -305,10 +310,10 @@ pub mod commands {
     #[tauri::command(async)]
     pub fn processing_check_config(
         binary: String,
-        config: String,
+        config: Option<String>,
         profile: Option<String>,
     ) -> Result<ConfigReport, CmdError> {
-        super::processing_check_config(&binary, &config, profile.as_deref())
+        super::processing_check_config(&binary, config.as_deref(), profile.as_deref())
     }
 
     /// Opens through `tauri-plugin-opener`'s Rust function, which checks no

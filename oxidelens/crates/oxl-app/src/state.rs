@@ -26,7 +26,7 @@
 
 use crate::activity::ActivityLog;
 use crate::bridge::{Bridge, BridgeConfig, BridgeStatus};
-use crate::error::CmdError;
+use crate::error::{CmdError, BUSY};
 use crate::events::{
     send, CaseChanged, EventSink, JobFinished, JobStarted, CASE_CHANGED, JOB_FINISHED, JOB_STARTED,
     SETTINGS_DAMAGED,
@@ -326,6 +326,8 @@ pub struct AppState {
     bridge: Mutex<Option<Bridge>>,
     /// The open case's processing queue.
     processing: ProcessingManager,
+    /// Held while the suite installs tools or updates their rules.
+    tools_gate: Mutex<()>,
     /// Pauses a read at a `Point`, so a unit test can interleave a close.
     #[cfg(test)]
     hooks: Mutex<Vec<(Point, Hook)>>,
@@ -384,6 +386,7 @@ impl AppState {
             bridge_config: Mutex::new(None),
             bridge: Mutex::new(None),
             processing,
+            tools_gate: Mutex::new(()),
             #[cfg(test)]
             hooks: Mutex::new(Vec::new()),
         }
@@ -392,6 +395,21 @@ impl AppState {
     /// The open case's processing queue.
     pub fn processing(&self) -> &ProcessingManager {
         &self.processing
+    }
+
+    /// Taken by an install of Hayabusa and Takajo or an update of the rules,
+    /// for as long as it runs; `busy` while another holds it. No case is
+    /// needed, and none is held up.
+    pub(crate) fn tools_gate(&self) -> Result<MutexGuard<'_, ()>, CmdError> {
+        match self.tools_gate.try_lock() {
+            Ok(guard) => Ok(guard),
+            Err(TryLockError::Poisoned(p)) => Ok(p.into_inner()),
+            Err(TryLockError::WouldBlock) => Err(CmdError::new(
+                BUSY,
+                "Hayabusa and Takajo are already being installed or updated; \
+                 try again when that finishes",
+            )),
+        }
     }
 
     /// Run the test hook set for `at`, once. Nothing outside tests.

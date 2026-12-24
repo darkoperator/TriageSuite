@@ -57,6 +57,28 @@ The orchestrator enforces this at two points:
   causes Takajo to be skipped for that host, with a reported reason (see Manifest reporting
   below).
 
+## Installing it
+
+```bash
+TriageSuite tools install
+```
+
+This installs the latest Takajo together with [Hayabusa](Hayabusa.md), which it needs, for the
+current user; a run then uses both without a config. Run it again to update. TriageSuite does not
+include Takajo: the command downloads
+[Yamato Security's release](https://github.com/Yamato-Security/takajo/releases), checked against the
+SHA-256 GitHub publishes for it. Takajo is under the GNU AGPL-3.0.
+
+- **Without a network:** `TriageSuite tools install --from <zip>`, with the release zip for the
+  machine's platform.
+- **Platforms:** there is no Takajo for Linux ARM64 or 32-bit Windows. There, `tools install` warns
+  and installs Hayabusa alone. On Windows ARM64 the x64 build is installed.
+- The DLLs and the `templates/` folder in the release have to stay beside the binary. `tools install`
+  keeps them there; do the same if you unpack a release yourself.
+
+[`TriageSuite tools`](TriageSuite.md#triagesuite-tools) has the rest: where the tools are kept,
+which zip is for which platform, proxies, and the exit codes.
+
 ## Enabling it
 
 Takajo needs no configuration to run: with no `[takajo]` table and no `--config` at all, the
@@ -64,13 +86,14 @@ orchestrator behaves as though `[takajo]` were present with every field at its d
 `enabled = true`. Concretely, per host, after Hayabusa's `json`-triggered `dfir-timeline`
 invocation:
 
-1. The orchestrator looks up the `takajo` binary — a bare name is resolved by scanning `PATH`
-   for the first matching executable file; an explicit path (anything containing a path
-   separator) is checked directly for existence (`crates/triage-orchestrator/src/external_bin.rs::resolve_bin`).
+1. The orchestrator looks up the binary: a `bin` other than the default `"takajo"` is used as given;
+   otherwise the version installed by `TriageSuite tools install`; otherwise `takajo` on `PATH`, on
+   Windows with each extension in `PATHEXT` too (`resolve_tool_bin()` in
+   `crates/triage-orchestrator/src/external/invoke.rs`). A release's binary is named after its
+   version and platform, so it has to be renamed to be found on `PATH`.
 2. If the binary resolves *and* Hayabusa produced a JSONL file for that host (see above), Takajo
    `automagic` runs automatically — no flag is needed to opt in.
-3. Set `bin` in the `[takajo]` table (or a profile overlay) to point at an explicit install
-   location if `takajo` isn't on `PATH`.
+3. Set `bin` in the `[takajo]` table (or a profile overlay) to use a Takajo of your own instead.
 4. Pass `--config <path.toml>` on `TriageSuite run` to supply the config file, and
    `--profile <name>` to select a named `[profiles.<name>.takajo]` overlay from it (`--profile`
    requires `--config` to also be given).
@@ -85,7 +108,7 @@ The `[takajo]` table has exactly 4 fields, verified against the actual
 
 | Field | Type | Default | Maps to |
 |---|---|---|---|
-| `bin` | string | `"takajo"` | binary name or path (bare name is looked up on `PATH`; a path containing a separator is checked directly) |
+| `bin` | string | `"takajo"` | binary path or name. The default means the installed version, then `PATH`; any other bare name is looked up on `PATH`, and a path containing a separator is checked directly |
 | `enabled` | bool | `true` | auto-run if the binary resolves **and** Hayabusa produced a JSONL timeline for the host; `false` disables even when both are true |
 | `level` | string (optional) | unset | `--level` (omitted entirely from argv when unset) |
 | `display_table` | bool | `false` | `--displayTable` (flag only appears in argv when `true`) |
@@ -167,13 +190,16 @@ Each Takajo invocation attempt produces one `ExternalToolReport` entry
   "found": true,
   "invoked": true,
   "exit_code": 0,
-  "output_paths": ["<abs-out>/Processed-HOST-<stamp>/ThreatHunting"]
+  "output_paths": ["<abs-out>/Processed-HOST-<stamp>/ThreatHunting"],
+  "bin": "<tools>/takajo/2.17.0/takajo-2.17.0-win-x64.exe",
+  "bin_source": "managed",
+  "version": "2.17.0"
 }
 ```
 
 `error` is omitted from a successful entry rather than serialized as `null`, and the paths are
-absolute whatever `--out` was given -- `<abs-out>` above stands in for the absolute output
-root. Under `--layout native`, `output_paths` is `["<abs-out>/<output_id>/Takajo"]` instead --
+absolute whatever `--out` was given -- `<abs-out>` and `<tools>` above stand in for the absolute
+output root and tools folder. Under `--layout native`, `output_paths` is `["<abs-out>/<output_id>/Takajo"]` instead --
 `output_id`, the filesystem-safe per-collection directory name the manifest records, never the
 raw hostname, so a machine collected twice keeps a stable directory per collection
 (`external::driver`).
@@ -181,7 +207,7 @@ raw hostname, so a machine collected twice keeps a stable directory per collecti
 Field semantics:
 
 - `tool` — always the literal `"takajo-automagic"`.
-- `found` — whether the configured `bin` resolved to an executable file.
+- `found` — whether a binary was found (see "Enabling it" above).
 - `invoked` — whether the subprocess was actually spawned (`false` only if spawning itself
   failed, e.g. permission denied).
 - `exit_code` — the process exit code, if the subprocess ran.
@@ -190,6 +216,10 @@ Field semantics:
   sufficient to claim the output.
 - `error` — populated on failure with the subprocess's trimmed stderr (or a fallback
   `"exited with status ..."` message if stderr was empty), or with a spawn error message.
+- `bin`, `bin_source` — the binary's absolute path, and where it was found: `config`, `managed`
+  (installed by `tools install`) or `path`. Omitted when no process was attempted.
+- `version` — what the binary answers `--version` with, asked once per run. Omitted when it could not
+  be read.
 
 If `takajo.enabled = true` but Hayabusa did not produce a JSONL timeline for that host (binary
 missing, `hayabusa.enabled = false`, `hayabusa.json = false` — which config validation normally
@@ -207,8 +237,7 @@ Hayabusa run), the reported entry looks like this instead:
 }
 ```
 
-If the `takajo` binary itself cannot be resolved (not on `PATH`, and `bin` isn't a valid
-explicit path), the entry instead reports `"tool": "takajo"`, `"found": false`,
+If the `takajo` binary itself cannot be resolved, the entry instead reports `"tool": "takajo"`, `"found": false`,
 `"invoked": false`, with no error message — the same `not_found()` shape used for Hayabusa.
 
 ## Example configuration
@@ -225,7 +254,7 @@ rules = "./rules"
 min_level = "informational"
 
 [takajo]
-bin = "takajo"
+bin = "takajo"        # the default: the installed version, then PATH
 enabled = true
 level = ""            # unset — defer to Takajo's own default
 display_table = false
@@ -246,7 +275,8 @@ per-field overlay merge.
 
 ```sh
 # Auto-run Hayabusa + Takajo automagic with no config file at all
-# (works if both `hayabusa` and `takajo` are on PATH)
+# (install them once first)
+TriageSuite tools install
 TriageSuite run /path/to/capture --out ./triage-results
 
 # Use a config file with explicit rule paths and Takajo settings

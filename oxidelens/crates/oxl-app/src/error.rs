@@ -3,7 +3,7 @@
 //! `code` is what the front end branches on and never changes for a given
 //! cause; `message` is for a person. The codes are every
 //! `EngineError::code()` plus the app's own: `no_case` (no case is open),
-//! `busy` (a write is already running), `superseded` (a newer query took the
+//! `busy` (a write, or an install of tools, is already running), `superseded` (a newer query took the
 //! slot), `interrupted` (the query was cancelled) and `suite_failed` (the
 //! TriageSuite binary gave no answer to a check).
 
@@ -11,7 +11,8 @@ use oxl_engine::EngineError;
 
 /// No case is open.
 pub const NO_CASE: &str = "no_case";
-/// A write is already running; the app runs one at a time.
+/// A write is already running, or an install of tools; the app runs one of
+/// each at a time.
 pub const BUSY: &str = "busy";
 /// A newer query on the same slot interrupted this one.
 pub const SUPERSEDED: &str = "superseded";

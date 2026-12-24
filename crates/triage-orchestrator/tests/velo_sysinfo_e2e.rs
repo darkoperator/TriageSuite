@@ -20,6 +20,7 @@
 use assert_cmd::Command;
 use std::path::Path;
 use tempfile::TempDir;
+use triage_testkit::suite;
 
 const PINNED_STAMP: &str = "2026-03-13T192553Z";
 
@@ -84,8 +85,7 @@ fn a_real_run_writes_a_sysinfo_report_with_real_content() {
     std::fs::copy(&software_hive, raw.path().join("SOFTWARE")).unwrap();
 
     let out = TempDir::new().unwrap();
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",

@@ -11,6 +11,18 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ### Added
 
+- **`TriageSuite tools install` installs Hayabusa and Takajo.** It takes the latest releases from
+  GitHub, checked against the SHA-256 published there, into a folder of the current user, and updates
+  Hayabusa's rules. A bare `run` then uses both, without a config. Release zips and a rules archive
+  can be given with `--from` on a machine without a network. `tools status`, `tools update-rules` and
+  `tools use` go with it. See
+  [docs/tools/TriageSuite.md](docs/tools/TriageSuite.md#triagesuite-tools).
+- The external tools' entries in `run_manifest.json` say which binary ran: `bin`, `bin_source`
+  (`config`, `managed` or `path`) and `version`. `config check --json` has `bin_source` too. The
+  additions are optional; `schema_version` stays `4`.
+- `config check` works without a TOML, and then checks the built-in defaults.
+- OxideLens: *Settings > Processing* shows which Hayabusa and Takajo a run would use, and installs or
+  updates them, from GitHub or from zips. *Update rules* updates an installed Hayabusa's rules.
 - **Sigma detections for IIS logs.** IISTriage tests every `access` and `httperr` line against
   `category: webserver` Sigma rules as it parses, and writes `IISTriage_Detections` (one row per
   line and rule) and `IISTriage_Detections_Summary` (one row per rule). Detection is on by
@@ -27,6 +39,18 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
   replaces its earlier detections, even when it matched nothing. A re-scan with
   `--no-builtin-rules` therefore hides earlier built-in hits. A run that read no IIS log on a
   host replaces nothing there and is not reported as clean.
+
+### Changed
+
+- A Hayabusa or Takajo installed with `tools install` is used before one on `PATH`. A `bin` in
+  the config still comes first if it is not the default (`"hayabusa"`, `"takajo"`).
+
+### Fixed
+
+- On Windows, `hayabusa.exe` and `takajo.exe` on `PATH` are found by their default names. Before, only
+  a file without an extension was.
+- `config check` reported `version_unreadable` for a working Hayabusa that has no `--version`, such as
+  4.5.2.
 
 ## [0.3.0] — 2026-09-20
 

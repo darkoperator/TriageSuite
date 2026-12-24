@@ -10,6 +10,7 @@ description = "Compatibility-test harness comparing TriageSuite output to Zimmer
 [dependencies]
 csv.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 # Synthetic Velociraptor collection zips. flate2 is declared for the same
 # reason as in the orchestrator: zip alone does not compile without it.
 zip.workspace = true

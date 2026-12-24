@@ -17,6 +17,7 @@ use assert_cmd::Command;
 use std::fs;
 use std::path::PathBuf;
 use tempfile::TempDir;
+use triage_testkit::suite;
 use triage_testkit::synthetic::{write_collection, write_executable, write_stub};
 
 /// A synthetic collection, the two stubs, and a config pointing at them with
@@ -60,8 +61,7 @@ fn config_and_profile_drive_stubbed_hayabusa_and_takajo() {
     let out = td.path().join("out");
     const STAMP: &str = "2026-03-13T192553Z";
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", STAMP)
         .args([
             "run",
@@ -124,8 +124,7 @@ fn native_layout_keeps_the_old_hayabusa_and_takajo_paths() {
     );
     let out = td.path().join("out");
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             "--no-validate",
@@ -157,8 +156,7 @@ fn skip_disables_an_external_tool_without_tripping_registry_validation() {
     let (td, coll, config_path) = stubbed_collection("");
     let out = td.path().join("out");
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             "--no-validate",
@@ -224,8 +222,7 @@ fn external_tool_process_log_carries_real_stdout_and_stderr() {
     .unwrap();
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", "2026-03-13T192553Z")
         .args([
             "run",
@@ -306,8 +303,7 @@ fn a_relative_capture_path_still_produces_external_tool_output() {
     // (`td.path()`, set below), which is a different directory from
     // Hayabusa's stub install dir (`bin/`) — reproducing the exact mismatch
     // the real bug depended on.
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .current_dir(td.path())
         .args([
             "run",
@@ -343,8 +339,7 @@ fn only_still_rejects_an_external_tool_key() {
     let (td, coll, _config_path) = stubbed_collection("");
     let out = td.path().join("out");
 
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             coll.to_str().unwrap(),

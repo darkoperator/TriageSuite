@@ -289,6 +289,18 @@ const PROCESSING_STEP_MS = 700;
 const newQueue = (stepMs: number | null) =>
   new MockQueue(() => mockEmit("processing-changed", { seq: ++processingSeq }), fail, stepMs);
 let processing = newQueue(PROCESSING_STEP_MS);
+/** The versions of Hayabusa and Takajo that `tools_install` installs, and those installed. */
+const TOOL_RELEASES = { hayabusa: "3.4.0", takajo: "2.9.0" } as const;
+let installedTools = new Map<string, string>();
+const toolBin = (tool: string) => {
+  const version = installedTools.get(tool);
+  return version === undefined
+    ? { bin: null, bin_source: null, rules_newest_utc: null }
+    : {
+        bin: `/mock/tools/${tool}/${version}/${tool}`, bin_source: "managed" as const,
+        rules_newest_utc: tool === "hayabusa" ? "2026-12-20T08:00:00.0000000Z" : null,
+      };
+};
 
 /** Back to a fresh app with no case open: tests call it before each test. */
 export function resetMock(): void {
@@ -303,6 +315,7 @@ export function resetMock(): void {
   listeners.clear();
   processing.dispose();
   processing = newQueue(null);
+  installedTools = new Map();
   processingSeq = 0;
   latencyMs = 25;
   findDelayMs = FIND_DELAY_MS;
@@ -1683,8 +1696,8 @@ const handlers: Handlers = {
   processing_check_binary: (a) => {
     if (a.path === "") fail("invalid", "the TriageSuite binary path is 1 to 4096 characters");
     if (/old/i.test(a.path))
-      return { ok: false, version: "0.1.0", protocol: 0, message: `TriageSuite at ${a.path} is too old for this OxideLens; rebuild it` };
-    return { ok: true, version: "0.3.0-mock", protocol: 1, message: null };
+      return { ok: false, version: "0.1.0", protocol: 0, tools: false, message: `TriageSuite at ${a.path} is too old for this OxideLens; rebuild it` };
+    return { ok: true, version: "0.3.0-mock", protocol: 1, tools: true, message: null };
   },
   processing_check_config: (a) => {
     if (a.binary === "") fail("invalid", "the TriageSuite binary path is 1 to 4096 characters");
@@ -1695,7 +1708,10 @@ const handlers: Handlers = {
       profile !== null && !profiles.includes(profile)
         ? [{ severity: "error", code: "unknown_profile", tool: null, key: "profile", message: `the config has no profile ${profile}` }]
         : [];
-    return { config: a.config, profile, profiles, findings, tools: [] };
+    const tools = Object.keys(TOOL_RELEASES).map((tool) => ({
+      tool, enabled: true, version: installedTools.get(tool) ?? null, rules: null, ...toolBin(tool),
+    }));
+    return { config: a.config ?? null, profile, profiles, findings, tools };
   },
   // The mock opens nothing; it refuses the config the backend would.
   processing_open: (a) => {
@@ -1753,6 +1769,31 @@ const handlers: Handlers = {
   processing_remove: (a) => (theCase(), processing.remove(a.id), null),
   processing_log_tail: (a) => (theCase(), processing.logTail(a.id)),
   processing_quit_confirmed: () => (processing.quit(), null),
+
+  // Hayabusa and Takajo (the mock has neither until it is asked to install them, and then both)
+  tools_status: () => ({
+    folder: "/mock/tools",
+    tools: Object.entries(TOOL_RELEASES).map(([tool, latest_version]) => ({
+      tool, installed_version: installedTools.get(tool) ?? null, latest_version, ...toolBin(tool),
+    })),
+    note: null,
+  }),
+  tools_install: (a) => {
+    if (a.from?.length === 0) fail("invalid", "choose 1 to 16 zips to install from");
+    const tools = Object.entries(TOOL_RELEASES).map(([tool, version]) => {
+      const status = installedTools.has(tool) ? ("current" as const) : ("installed" as const);
+      mockEmit("tools-progress", { line: `installing ${tool} ${version}` });
+      installedTools.set(tool, version);
+      return { tool, status, version, previous: null, bin: toolBin(tool).bin, sha256: null, message: null };
+    });
+    return { tools, rules: null, refused: [], findings: [] };
+  },
+  tools_update_rules: () => {
+    if (!installedTools.has("hayabusa"))
+      return { status: "skipped", newest_utc: null, sha256: null, message: "Hayabusa is not installed, so it has no rules to update" };
+    mockEmit("tools-progress", { line: "hayabusa: updating the rules" });
+    return { status: "updated", newest_utc: toolBin("hayabusa").rules_newest_utc, sha256: null, message: null };
+  },
 
   // cancelling
   query_cancel: (a) => {

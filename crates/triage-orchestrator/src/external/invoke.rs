@@ -1,4 +1,7 @@
+use super::config::ResolvedConfig;
+use super::registry;
 use super::report::ExternalToolReport;
+use super::tool::ExternalTool;
 use crate::cancel::CancelToken;
 use std::ffi::OsString;
 use std::io::Read;
@@ -8,18 +11,126 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Resolve a configured `bin` value to an executable path: an explicit path (containing a
-/// separator) is checked directly; a bare name is looked up on `PATH`, first match wins.
-/// Returns `None` if nothing resolves — the caller treats that as "tool not available."
-pub fn resolve_bin(configured: &str) -> Option<PathBuf> {
+/// How long a tool gets to answer each question about its version.
+pub(crate) const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Where a tool's binary was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BinSource {
+    /// The config names it.
+    Config,
+    /// It is installed in the tools folder (`triage_tools`).
+    Managed,
+    Path,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedBin {
+    /// Absolute: a tool runs in its own directory, where a relative path
+    /// would mean something else.
+    pub path: PathBuf,
+    pub source: BinSource,
+}
+
+/// Find the binary of the tool `key`. A `configured` value other than
+/// `default` is the user's choice, and nothing else is tried when it is not
+/// there. Otherwise the managed install is used, or else the first `default`
+/// on `PATH`. `None` means the tool is not available.
+pub fn resolve_tool_bin(key: &str, configured: &str, default: &str) -> Option<ResolvedBin> {
+    let (path, source) = if configured != default {
+        (resolve_bin(configured)?, BinSource::Config)
+    } else if let Some(path) = managed_bin(key) {
+        (path, BinSource::Managed)
+    } else {
+        (resolve_bin(default)?, BinSource::Path)
+    };
+    Some(ResolvedBin {
+        path: std::path::absolute(&path).unwrap_or(path),
+        source,
+    })
+}
+
+/// `resolve_tool_bin` for `tool` as `cfg` configures it. A run and `config
+/// check` both use this, so they cannot disagree.
+pub(crate) fn find_bin(tool: &dyn ExternalTool, cfg: &ResolvedConfig) -> Option<ResolvedBin> {
+    let defaults = ResolvedConfig::default();
+    resolve_tool_bin(tool.key(), tool.bin(cfg), tool.bin(&defaults))
+}
+
+/// Why a run with `cfg` cannot see what is installed, if the record of it
+/// cannot be read and an enabled tool is looked for there. The message names
+/// the file.
+pub fn unreadable_record(cfg: &ResolvedConfig) -> Option<String> {
+    let defaults = ResolvedConfig::default();
+    let matters = registry::ALL
+        .iter()
+        .any(|tool| tool.enabled(cfg) && tool.bin(cfg) == tool.bin(&defaults));
+    if !matters {
+        return None;
+    }
+    let folder = triage_tools::Folder::open(triage_tools::tools_dir().ok()?).ok()?;
+    let error = folder.installed().err()?;
+    Some(format!(
+        "the installed Hayabusa and Takajo are not used: {error}"
+    ))
+}
+
+/// The installed binary of the tool `key`. A tools folder that cannot be read
+/// counts as having nothing installed ([`unreadable_record`] says so).
+fn managed_bin(key: &str) -> Option<PathBuf> {
+    let folder = triage_tools::Folder::open(triage_tools::tools_dir().ok()?).ok()?;
+    let installed = folder.installed().ok()?;
+    let bin = folder.dir().join(&installed.tools.get(key)?.bin);
+    bin.is_file().then_some(bin)
+}
+
+/// An explicit path (containing a separator) is checked directly; a bare name
+/// is looked up on `PATH`, first match wins. On Windows the name may leave out
+/// the extension, as at a prompt.
+fn resolve_bin(configured: &str) -> Option<PathBuf> {
     let candidate = Path::new(configured);
     if candidate.components().count() > 1 {
         return candidate.is_file().then(|| candidate.to_path_buf());
     }
     let path_var = std::env::var_os("PATH")?;
+    let names = names_on_path(configured);
     std::env::split_paths(&path_var)
-        .map(|dir| dir.join(configured))
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|p| p.is_file())
+}
+
+#[cfg(not(windows))]
+fn names_on_path(name: &str) -> Vec<String> {
+    vec![name.to_string()]
+}
+
+#[cfg(windows)]
+fn names_on_path(name: &str) -> Vec<String> {
+    names_with_extensions(name, std::env::var("PATHEXT").ok().as_deref())
+}
+
+/// The file names that `name` can stand for, in the order they are tried in
+/// each folder: with each extension in `pathext`, and as it is. The latter is
+/// first only if it has an extension, since a file without one is rarely a
+/// program on Windows (npm, for one, puts a shell script beside its `.cmd`).
+#[cfg(windows)]
+fn names_with_extensions(name: &str, pathext: Option<&str>) -> Vec<String> {
+    let pathext = pathext
+        .filter(|list| !list.trim().is_empty())
+        .unwrap_or(".COM;.EXE;.BAT;.CMD");
+    let mut names: Vec<String> = pathext
+        .split(';')
+        .map(str::trim)
+        .filter(|extension| !extension.is_empty())
+        .map(|extension| format!("{name}{}", extension.to_lowercase()))
+        .collect();
+    let as_is = match Path::new(name).extension() {
+        Some(_) => 0,
+        None => names.len(),
+    };
+    names.insert(as_is, name.to_string());
+    names
 }
 
 /// The raw stdout/stderr an invocation produced, kept separate from
@@ -171,6 +282,7 @@ pub(super) fn invoke(
                     exit_code: None,
                     output_paths: Vec::new(),
                     error: Some(e.to_string()),
+                    ..Default::default()
                 },
                 captured: CapturedOutput::default(),
                 cancelled: false,
@@ -206,6 +318,7 @@ pub(super) fn invoke(
                         exit_code: None,
                         output_paths: Vec::new(),
                         error: Some(format!("cannot read the exit status: {e}")),
+                        ..Default::default()
                     },
                     captured,
                     cancelled: false,
@@ -225,6 +338,7 @@ pub(super) fn invoke(
                     exit_code,
                     output_paths: Vec::new(),
                     error: Some(CANCELLED_MESSAGE.to_string()),
+                    ..Default::default()
                 },
                 captured,
                 cancelled: true,
@@ -257,6 +371,7 @@ pub(super) fn invoke(
             exit_code: status.code(),
             output_paths,
             error,
+            ..Default::default()
         },
         captured: CapturedOutput {
             stdout,
@@ -327,6 +442,22 @@ mod tests {
     #[test]
     fn unknown_bare_name_resolves_to_none() {
         assert_eq!(resolve_bin("definitely-not-a-real-binary-xyz123"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_bare_name_may_leave_out_a_pathext_extension() {
+        assert_eq!(
+            names_with_extensions("hayabusa", Some(".EXE; .Cmd;;")),
+            ["hayabusa.exe", "hayabusa.cmd", "hayabusa"]
+        );
+        assert_eq!(
+            names_with_extensions("hayabusa.exe", Some(".EXE")),
+            ["hayabusa.exe", "hayabusa.exe.exe"]
+        );
+        let default = ["t.com", "t.exe", "t.bat", "t.cmd", "t"];
+        assert_eq!(names_with_extensions("t", None), default);
+        assert_eq!(names_with_extensions("t", Some("")), default);
     }
 
     /// A long-running native program that is one process for its whole

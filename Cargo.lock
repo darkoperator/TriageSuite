@@ -3401,11 +3401,13 @@ dependencies = [
  "tempfile",
  "time",
  "toml",
+ "toml_edit",
  "triage-cli",
  "triage-core",
  "triage-evtx",
  "triage-sigma",
  "triage-testkit",
+ "triage-tools",
  "wxt-triage",
  "zip",
 ]
@@ -3480,7 +3482,25 @@ dependencies = [
  "csv",
  "flate2",
  "serde_json",
+ "sha2",
  "tempfile",
+ "zip",
+]
+
+[[package]]
+name = "triage-tools"
+version = "0.3.0"
+dependencies = [
+ "flate2",
+ "same-file",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "triage-core",
+ "triage-testkit",
+ "ureq",
+ "url",
  "zip",
 ]
 

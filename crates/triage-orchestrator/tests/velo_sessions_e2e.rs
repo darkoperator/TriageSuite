@@ -16,6 +16,7 @@
 
 use assert_cmd::Command;
 use tempfile::TempDir;
+use triage_testkit::suite;
 use triage_testkit::synthetic::write_gate_passing_collection;
 
 const PINNED_STAMP: &str = "2026-03-13T192553Z";
@@ -75,8 +76,7 @@ fn a_real_run_writes_a_session_file_with_real_content() {
     write_fixture_collection(&coll);
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", PINNED_STAMP)
         .args([
             "run",

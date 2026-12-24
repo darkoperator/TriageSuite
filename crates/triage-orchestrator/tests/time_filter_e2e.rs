@@ -13,6 +13,7 @@
 use assert_cmd::Command;
 use std::fs;
 use tempfile::TempDir;
+use triage_testkit::suite;
 use triage_testkit::synthetic::write_collection;
 
 fn run_with(td: &TempDir, extra: &[&str]) -> (assert_cmd::assert::Assert, std::path::PathBuf) {
@@ -29,8 +30,7 @@ fn run_with(td: &TempDir, extra: &[&str]) -> (assert_cmd::assert::Assert, std::p
         "--overwrite",
     ];
     args.extend_from_slice(extra);
-    let assert = Command::cargo_bin("TriageSuite")
-        .unwrap()
+    let assert = Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args(&args)
         .assert();
     (assert, out)
@@ -116,8 +116,7 @@ fn the_honesty_statement_appears_in_stdout_and_the_process_log() {
     )
     .unwrap();
     let out = td.path().join("out");
-    let assert = Command::cargo_bin("TriageSuite")
-        .unwrap()
+    let assert = Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             "--no-validate",
@@ -218,8 +217,7 @@ fn the_range_reaches_iis() {
     )
     .unwrap();
     let out = td.path().join("out");
-    let assert = Command::cargo_bin("TriageSuite")
-        .unwrap()
+    let assert = Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             "--no-validate",

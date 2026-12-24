@@ -13,6 +13,7 @@ import type { CaseChanged } from "./contract/generated/CaseChanged";
 import type { DamagedSettings } from "./contract/generated/DamagedSettings";
 import type { ProcessingChanged } from "./contract/generated/ProcessingChanged";
 import type { QuitRequested } from "./contract/generated/QuitRequested";
+import type { ToolsProgress } from "./contract/generated/ToolsProgress";
 import type { EntryChanges } from "./contract/generated/EntryChanges";
 import type { SqlType } from "./contract/generated/SqlType";
 import type { TimeSemantics } from "./contract/generated/TimeSemantics";
@@ -147,6 +148,14 @@ export function onAgentActivity(f: (p: ActivityRow) => void): Promise<() => void
 /** The open case's processing queue changed: re-read it (`processingState`). Resolves to the function that stops listening. */
 export function onProcessingChanged(f: (p: ProcessingChanged) => void): Promise<() => void> {
   return on("processing-changed", f);
+}
+
+/**
+ * A `toolsInstall` or `toolsUpdateRules` got further: a line the suite printed, untrusted text. Resolves to the function
+ * that stops listening.
+ */
+export function onToolsProgress(f: (p: ToolsProgress) => void): Promise<() => void> {
+  return on("tools-progress", f);
 }
 
 /**
@@ -524,10 +533,11 @@ export const recentRemove = (path: string) =>
 export const processingCheckBinary = (path: string) =>
   call<CommandResult["processing_check_binary"]>("processing_check_binary", { path } satisfies Args<"processing_check_binary">);
 /**
- * The suite's `config check` of `config` under `profile`; rejects with `suite_failed` (in `CMD_ERROR_CODES`) when the
+ * The suite's `config check` of `config` under `profile`; with no config, of the suite's defaults, which only a binary
+ * whose `BinaryCheck.tools` is true can check. Rejects with `suite_failed` (in `CMD_ERROR_CODES`) when the
  * binary gave no report: it could not be started, did not answer in time, or printed something else.
  */
-export const processingCheckConfig = (binary: string, config: string, profile: string | null) =>
+export const processingCheckConfig = (binary: string, config: string | null, profile: string | null) =>
   call<CommandResult["processing_check_config"]>(
     "processing_check_config",
     { binary, config, profile } satisfies Args<"processing_check_config">,
@@ -574,6 +584,19 @@ export const processingLogTail = (id: number) =>
   call<CommandResult["processing_log_tail"]>("processing_log_tail", { id } satisfies Args<"processing_log_tail">);
 /** The analyst confirmed quitting while the queue works: the run is cancelled and the app exits once it has ended. */
 export const processingQuitConfirmed = () => call<CommandResult["processing_quit_confirmed"]>("processing_quit_confirmed");
+
+// Hayabusa and Takajo, for a binary whose `BinaryCheck.tools` is true; for another these reject with `suite_failed`, as
+// when the suite gave no report. A tool that failed and a zip that was refused are in the report, with the reason.
+// One install or rules update runs at a time: another is refused `busy`.
+/** Which tools a run without a config would use, and the latest versions. */
+export const toolsStatus = (binary: string) =>
+  call<CommandResult["tools_status"]>("tools_status", { binary } satisfies Args<"tools_status">);
+/** Installs or updates both tools: from GitHub when `from` is null, otherwise from those zips alone. An empty list is refused. */
+export const toolsInstall = (binary: string, from: string[] | null) =>
+  call<CommandResult["tools_install"]>("tools_install", { binary, from } satisfies Args<"tools_install">);
+/** Updates the installed Hayabusa's rules, from GitHub when `from` is null, otherwise from that archive. */
+export const toolsUpdateRules = (binary: string, from: string | null) =>
+  call<CommandResult["tools_update_rules"]>("tools_update_rules", { binary, from } satisfies Args<"tools_update_rules">);
 
 // cancelling
 export const queryCancel = (queryIds: string[]) =>

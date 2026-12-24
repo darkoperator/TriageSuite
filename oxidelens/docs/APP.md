@@ -870,18 +870,19 @@ walk in `tests/walkthrough.rs`.
 The Processing tab runs the suite's `TriageSuite run` on captures and loads
 what it wrote into the open case. The app asks the binary only through the
 contract in `docs/tools/TriageSuite.md` at the repository root: `capabilities
---json`, `validate --json`, `config check --json`, and `run` with
-`--progress-json` and `--cancel-on-stdin-eof`. A binary that does not list
-those commands and flags (protocol 1 or later) is refused with `TriageSuite at
-<path> is too old for this OxideLens; rebuild it`. The backend is
-`src/processing/` (`suite`, `events`, `runner`, `queue`, `manager`) and
-`src/cmd/processing.rs`; the screen is `app/src/processing/` and
+--json`, `validate --json`, `config check --json`, `tools install --json`, and
+`run` with `--progress-json` and `--cancel-on-stdin-eof`. A binary that does not
+list those commands and flags (protocol 1 or later) is refused with
+`TriageSuite at <path> is too old for this OxideLens; rebuild it`; only `tools
+install` may be missing (see "Hayabusa and Takajo" below). The backend is
+`src/processing/` (`suite`, `tools`, `events`, `runner`, `queue`, `manager`),
+`src/cmd/processing.rs` and `src/cmd/tools.rs`; the screen is `app/src/processing/` and
 `app/src/settings/ProcessingSettings.tsx`.
 
 **Window only.** Every processing command is a Tauri command. The agent
 bridge serves the `oxidelens` CLI's commands, and none of them reaches
-processing, so an agent cannot start, cancel or configure a run, or change
-the processing settings.
+processing, so an agent cannot start, cancel or configure a run, change
+the processing settings, or install a tool.
 
 ### The settings
 
@@ -892,7 +893,7 @@ settings file (`processing`, additive to settings version 1):
   dialog shows `TriageSuite <version>` or why not (too old, could not run).
 - **Config (TOML).** Optional; a run without one gets no `--config`. Checked
   by the binary's `config check` under the default profile (60 s, since it
-  runs each external tool's `--version`): the dialog counts errors and
+  asks each external tool for its version): the dialog counts errors and
   warnings and lists each finding with its tool and key.
 - **Default profile.** One of the `[profiles.<name>]` the config check
   reported, or none. An item takes the default profile when it is added; its
@@ -909,6 +910,51 @@ system's default for that type. The window holds no
 `opener:*` permission of its own. *Create from example* writes the public
 `triage.example.toml` (embedded in the build) to a new `.toml` path from the
 save dialog, refuses to overwrite a file, and makes it the configured TOML.
+
+### Hayabusa and Takajo
+
+Under the config, the *Processing* section has a row for each external tool: its
+version, where a run would find it (*managed install*, *from your config*,
+*found on PATH*, or, when there is none, *not installed*, and with a config *not
+found*, since the config may name it) and the age of Hayabusa's rules. The rows
+come from `config check`: the configured TOML's, or without one the check of the
+suite's defaults. That check uses no network, so the latest version upstream is
+not shown (`tools_status`, which asks GitHub for it, exists in the backend but
+the window does not call it).
+
+- **Install**, which reads **Update** once a tool is a managed install, runs
+  `tools install`: the latest releases from GitHub. Hayabusa's rules are updated
+  only when it was installed or updated; if it was the latest version already,
+  the result says that its rules were not updated.
+- **Update rules** runs `tools update-rules`: the latest rules from GitHub. It is
+  there when a run would use a managed install of Hayabusa.
+- **Import zips…** picks release zips, and a `hayabusa-rules` archive, and runs
+  `tools install --from=<zip>` for them, without the network. The result gives
+  the SHA-256 of each zip, refused ones included, to compare with the published
+  one.
+
+The buttons are disabled while the open case's processing queue runs, and the
+section says so: a run starts Hayabusa up to three times per host, and a change
+in between could give it different rules.
+
+They are also disabled while an install or a rules update runs, and the suite's
+latest progress line is shown. It belongs to the shell (`settings/toolsInstall.ts`), so it goes on
+when the dialog closes and is shown again when it opens; a failure while the
+dialog is closed goes to the shell's error report. It cannot be cancelled: it
+ends by itself, or at the backend's limit of 60 minutes. A second install is
+refused with `busy` while one runs. Afterwards there is a line for each tool,
+the rules and each zip that was refused, with the suite's own message, and the
+rows are checked again.
+
+The suite exits 2 or 3 when something was refused or failed, and still prints
+its report: the backend reads the JSON on exit 0, 2 or 3 (`processing/tools.rs`).
+
+An install changes no TOML. If the config names its own `bin`, a run goes on
+using that one, and the row says *from your config*.
+
+The buttons, and the rows without a config, need a suite whose `capabilities`
+list `tools install`. An older one is still accepted, and shows only the rows of
+a configured TOML.
 
 Each case has its own **output folder** (`output_by_case`, keyed by the
 case's `case_id`), chosen in the tab with *Choose output folder…*. Each run

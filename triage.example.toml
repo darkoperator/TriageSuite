@@ -3,6 +3,8 @@
 # See docs/tools/TriageSuite.md ("Config and profiles") for the full format.
 
 [hayabusa]
+# The default: the version installed by `TriageSuite tools install`, or else
+# `hayabusa` on PATH. Give a path here to use another one.
 bin = "hayabusa"
 enabled = true
 csv = true

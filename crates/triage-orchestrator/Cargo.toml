@@ -30,6 +30,7 @@ iis-triage = { path = "../iis-triage" }
 evtx-triage = { path = "../evtx-triage" }
 triage-evtx = { path = "../triage-evtx" }
 triage-sigma = { path = "../triage-sigma" }
+triage-tools = { path = "../triage-tools" }
 mft-triage = { path = "../mft-triage" }
 amc-triage = { path = "../amc-triage" }
 acc-triage = { path = "../acc-triage" }
@@ -41,6 +42,7 @@ csv = { workspace = true }
 globset = { workspace = true }
 chrono = { workspace = true }
 toml = { workspace = true }
+toml_edit = { workspace = true }
 # Only for converting a run's --start/--end (chrono, matching the manifest
 # and CLI) into EvtxTriage's `ParseOptions` (the `time` crate, matching
 # EvtxTriage's own CLI) -- there is no direct conversion between the two

@@ -9,7 +9,7 @@ use triage_orchestrator::capture::{CaptureType, HostCapture};
 use triage_orchestrator::config_check;
 use triage_orchestrator::duckdb;
 use triage_orchestrator::execute::{self, ExitTally, OutputOpts};
-use triage_orchestrator::external::{self, ExternalConfig, OutputTarget, ResolvedConfig};
+use triage_orchestrator::external::{self, ExternalConfig, OutputTarget, ResolvedConfig, ToolBins};
 use triage_orchestrator::file_name_lossy;
 use triage_orchestrator::iis_detections;
 use triage_orchestrator::input::{self, PrepareOptions, EXTRACTED_DIR};
@@ -18,6 +18,7 @@ use triage_orchestrator::progress_json::{self, Event, HostStatus, ProgressJson};
 use triage_orchestrator::progress_ui::{self, ProgressUi};
 use triage_orchestrator::protocol;
 use triage_orchestrator::registry::{self, ToolEntry, ToolOptions};
+use triage_orchestrator::tools_cmd::{self, ToolsAction};
 use triage_orchestrator::validate::{self, ValidationReport};
 
 const LONG_VERSION: &str = concat!(
@@ -69,17 +70,25 @@ enum Command {
         #[command(subcommand)]
         action: DuckdbAction,
     },
+    /// Install and update Hayabusa and Takajo, which a run starts but
+    /// TriageSuite does not include
+    Tools {
+        #[command(subcommand)]
+        action: ToolsAction,
+    },
 }
 
 #[derive(Subcommand)]
 enum ConfigAction {
     /// Report what a run with this `--config` would trip over: the errors
     /// `run` exits on, the binaries and rules paths it would miss, and the
-    /// known traps a parse alone does not catch. Exit 2 when a value is
-    /// invalid, 3 when something it names is missing, otherwise 0.
+    /// known traps a parse alone does not catch. Without a TOML, checks the
+    /// built-in defaults a run without `--config` uses. Exit 2 when a value
+    /// is invalid, 3 when something it names is missing, otherwise 0.
     Check {
-        /// The TOML a run would get as `--config`
-        toml: PathBuf,
+        /// The TOML a run would get as `--config`; omit it to check the
+        /// built-in defaults
+        toml: Option<PathBuf>,
         /// Named profile to apply (as `run --profile`)
         #[arg(long)]
         profile: Option<String>,
@@ -237,7 +246,7 @@ fn main() {
                     skip,
                     json,
                 },
-        } => config_check_subcommand(&toml, profile.as_deref(), &only, &skip, json),
+        } => config_check_subcommand(toml.as_deref(), profile.as_deref(), &only, &skip, json),
         Command::Capabilities { json } => {
             let caps = protocol::Capabilities::current();
             if json {
@@ -262,14 +271,15 @@ fn main() {
                 }
             },
         },
+        Command::Tools { action } => tools_cmd::run(action),
     };
     std::process::exit(exit.code());
 }
 
-/// `TriageSuite config check <toml>`: the report on stdout, as one JSON
+/// `TriageSuite config check [toml]`: the report on stdout, as one JSON
 /// object or one line per finding, and its exit code.
 fn config_check_subcommand(
-    toml: &Path,
+    toml: Option<&Path>,
     profile: Option<&str>,
     only: &[String],
     skip: &[String],
@@ -394,6 +404,7 @@ struct RunContext<'a> {
     out: &'a Path,
     out_opts: OutputOpts,
     external: ResolvedConfig,
+    external_bins: ToolBins,
     jobs: usize,
     heavy_jobs: usize,
     ui: ProgressUi,
@@ -509,6 +520,9 @@ fn run(args: RunArgs) -> RunExit {
             .map(|v| v.get_name().to_string())
             .unwrap_or_default(),
     });
+    if let Some(warning) = external::unreadable_record(&external) {
+        eprintln!("Warning: {warning}");
+    }
     let run_id = manifest::run_id();
     let started = manifest::now_iso();
     let ctx = RunContext {
@@ -526,6 +540,7 @@ fn run(args: RunArgs) -> RunExit {
             skip_hashes: args.skip_hashes,
             time_range_notice: time_range_notice.clone(),
         },
+        external_bins: ToolBins::find(&external),
         external,
         jobs,
         heavy_jobs: args.heavy_jobs,
@@ -944,6 +959,7 @@ fn run_host(
     );
     let external_tools = external::run_external_tools_for_host(
         &ctx.external,
+        &ctx.external_bins,
         host,
         &OutputTarget {
             out_root: ctx.out,

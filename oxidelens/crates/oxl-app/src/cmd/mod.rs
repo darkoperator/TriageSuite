@@ -22,6 +22,7 @@ pub mod row;
 pub mod settings;
 pub mod sql;
 pub mod stack;
+pub mod tools;
 pub mod views;
 
 use crate::error::CmdError;

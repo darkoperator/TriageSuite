@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
+use triage_testkit::suite;
 use triage_testkit::synthetic::{write_collection, write_collection_zip};
 
 const STAMP: &str = "2026-03-13T192553Z";
@@ -31,8 +32,7 @@ fn missing_hayabusa_config(dir: &Path) -> PathBuf {
 }
 
 fn run(args: &[&str]) -> std::process::Output {
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .env("TRIAGE_RUN_STAMP", STAMP)
         .args(args)
         .output()

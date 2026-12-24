@@ -14,6 +14,7 @@
 use assert_cmd::Command;
 use std::fs;
 use tempfile::TempDir;
+use triage_testkit::suite;
 use triage_testkit::synthetic::write_collection;
 
 #[test]
@@ -23,8 +24,7 @@ fn run_over_a_synthetic_collection_produces_manifest_and_output() {
     write_collection(&coll, "HOSTX");
 
     let out = td.path().join("out");
-    Command::cargo_bin("TriageSuite")
-        .unwrap()
+    Command::from_std(suite::command(env!("CARGO_BIN_EXE_TriageSuite")))
         .args([
             "run",
             "--no-validate",

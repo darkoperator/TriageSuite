@@ -119,6 +119,14 @@ export async function pickCaptureZips(): Promise<string[]> {
   );
 }
 
+/** Release zips of Hayabusa and Takajo, or of Hayabusa's rules, to install from; empty when the analyst cancels. */
+export async function pickToolZips(): Promise<string[]> {
+  if (__OXL_MOCK__) return ["/mock/hayabusa-3.4.0.zip", "/mock/takajo-2.9.0.zip"];
+  return many(
+    await open({ title: "Import release zips", multiple: true, directory: false, filters: [{ name: "Release zip", extensions: ["zip"] }] }),
+  );
+}
+
 /** The folder the open case's processed runs go under. */
 export async function pickOutputFolder(): Promise<string | null> {
   if (__OXL_MOCK__) return "/mock/out";

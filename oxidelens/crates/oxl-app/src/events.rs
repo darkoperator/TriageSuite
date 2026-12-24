@@ -38,6 +38,10 @@ pub const PROCESSING_CHANGED: &str = "processing-changed";
 /// analyst, and on confirm calls `processing_quit_confirmed`.
 pub const PROCESSING_QUIT_REQUESTED: &str = "processing-quit-requested";
 
+/// `tools_install` or `tools_update_rules` got a little further:
+/// `ToolsProgress`. All of them come before the command answers.
+pub const TOOLS_PROGRESS: &str = "tools-progress";
+
 /// What changed in the case, and the app's change counter after it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct CaseChanged {
@@ -99,6 +103,13 @@ pub struct ProcessingChanged {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct QuitRequested {
     pub reason: String,
+}
+
+/// What the suite is doing, in its own words: a line it printed. Text from
+/// outside the app, which the window draws through `displaySafe`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct ToolsProgress {
+    pub line: String,
 }
 
 /// Where events go: the window in the app, a recorder in tests.

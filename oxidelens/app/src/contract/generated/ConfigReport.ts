@@ -6,7 +6,11 @@ import type { ConfigTool } from "./ConfigTool";
  * `config check --json`'s report (the suite's `CheckReport`), every field
  * optional or defaulted.
  */
-export type ConfigReport = { config: string | null, profile: string | null, 
+export type ConfigReport = { 
+/**
+ * `null` when the suite's defaults were checked.
+ */
+config: string | null, profile: string | null, 
 /**
  * The TOML's profile names, sorted.
  */

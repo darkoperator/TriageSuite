@@ -55,12 +55,17 @@ chrono = "0.4"
 # feature uses it (OxideLens's display zone); no suite tool enables it.
 chrono-tz = "0.10.4"
 walkdir = "2"
+# The version walkdir already brings in.
+same-file = "1"
 globset = "0.4"
 percent-encoding = "2"
 sha2 = "0.10"
 sha1 = "0.10"
 thiserror = "2"
 toml = "0.8"
+# Edits a TOML that a user wrote without touching the rest of it. The version
+# toml already brings in.
+toml_edit = "0.22"
 cfb = "0.14"
 xpress-huffman = "0.1"
 encoding_rs = "0.8"
@@ -77,6 +82,8 @@ nom = "7"
 rusqlite = { version = "0.32", features = ["bundled"] }
 include_dir = "0.7"
 ureq = "2"
+# The version ureq already brings in; triage-tools follows redirects itself.
+url = "2"
 # Pure-Rust zip stack. default-features would pull bzip2/zstd/lzma/aes C code,
 # which the 5-target cargo-zigbuild release cannot afford. `zip`'s
 # deflate-flate2 feature enables flate2 with default-features = false, which
