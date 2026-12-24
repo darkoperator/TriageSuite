@@ -4,7 +4,7 @@
 .settings-row legend { float: left; margin-right: 12px; padding: 0; }
 .settings-row > label:not(:last-child) { margin-right: 4px; }
 .settings-row input[type="text"] { flex: 1; min-width: 0; }
-.settings-hint { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.settings-hint { flex-basis: 100%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .settings-row select + .settings-hint { flex-basis: auto; }
 .settings-error { flex-basis: 100%; color: var(--malicious); }
 .settings-buttons { display: flex; justify-content: flex-end; }

@@ -121,10 +121,19 @@ impl Folder {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Installed::default()),
             Err(e) => return Err(ToolsError::io(path)(e)),
         };
-        serde_json::from_slice(&bytes).map_err(|e| ToolsError::BadJson {
-            origin: path.display().to_string(),
+        serde_json::from_slice(&bytes).map_err(|e| ToolsError::DamagedRecord {
+            path,
             message: e.to_string(),
         })
+    }
+
+    /// [`Folder::installed`], where a damaged record counts as empty if it is
+    /// to be repaired, which the next commit then does.
+    pub(crate) fn installed_or_repair(&self, repair: bool) -> Result<Installed, ToolsError> {
+        match self.installed() {
+            Err(ToolsError::DamagedRecord { .. }) if repair => Ok(Installed::default()),
+            installed => installed,
+        }
     }
 
     /// Keeps other installs out until the lock is dropped. Hold it from before
@@ -234,6 +243,7 @@ impl Folder {
             tool,
             tool_dir,
             staged,
+            repair: false,
         })
     }
 
@@ -509,6 +519,7 @@ pub struct Staging {
     tool: Tool,
     tool_dir: PathBuf,
     staged: TempDir,
+    repair: bool,
 }
 
 impl Staging {
@@ -517,8 +528,15 @@ impl Staging {
         self.staged.path()
     }
 
+    /// Lets the commit write a new `installed.json` in place of a damaged one.
+    pub(crate) fn repairing(mut self, repair: bool) -> Self {
+        self.repair = repair;
+        self
+    }
+
     /// Makes this the current version and removes all but it and the one
-    /// before. On an error the version that was current still is.
+    /// before. If no version was recorded, those that are there stay. On an
+    /// error the version that was current still is.
     ///
     /// `version` and `previous` in `record` are filled in here.
     pub fn commit(self, version: &str, record: InstalledTool) -> Result<(), ToolsError> {
@@ -535,10 +553,12 @@ impl Staging {
     ) -> Result<(), ToolsError> {
         check_version(version)?;
         self.folder.settle_replacement()?;
-        let mut installed = self.folder.installed()?;
-        let previous = installed
-            .tools
-            .get(self.tool.key())
+        let mut installed = self.folder.installed_or_repair(self.repair)?;
+        let recorded = installed.tools.get(self.tool.key());
+        // Without a record, a folder here may be a version that one now lost
+        // named, so none is removed.
+        let prune = recorded.is_some();
+        let previous = recorded
             .and_then(|current| {
                 if current.version == version {
                     current.previous.clone()
@@ -600,7 +620,7 @@ impl Staging {
             let keep = name == version
                 || Some(&name) == previous.as_ref()
                 || (name.starts_with('.') && path != aside);
-            if !keep {
+            if !keep && (prune || path == aside) {
                 let _ = fs::remove_dir_all(path);
             }
         }
@@ -780,13 +800,18 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("installed.json"), "{\"tools\":").unwrap();
         let folder = Folder::open(tmp.path()).unwrap();
-        assert!(matches!(
-            folder.installed(),
-            Err(ToolsError::BadJson { .. })
-        ));
+        let error = folder.installed().unwrap_err();
+        assert!(
+            matches!(error, ToolsError::DamagedRecord { .. }),
+            "{error:?}"
+        );
+        let message = error.to_string();
+        let path = tmp.path().join("installed.json");
+        assert!(message.contains(path.to_str().unwrap()), "{message}");
+        assert!(message.contains("tools install --force"), "{message}");
         assert!(matches!(
             install(&folder, "1.0", "one"),
-            Err(ToolsError::BadJson { .. })
+            Err(ToolsError::DamagedRecord { .. })
         ));
     }
 

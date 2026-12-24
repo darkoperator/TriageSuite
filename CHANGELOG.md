@@ -22,7 +22,7 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
   additions are optional; `schema_version` stays `4`.
 - `config check` works without a TOML, and then checks the built-in defaults.
 - OxideLens: *Settings > Processing* shows which Hayabusa and Takajo a run would use, and installs or
-  updates them, from GitHub or from zips.
+  updates them, from GitHub or from zips. *Update rules* updates an installed Hayabusa's rules.
 - **Sigma detections for IIS logs.** IISTriage tests every `access` and `httperr` line against
   `category: webserver` Sigma rules as it parses, and writes `IISTriage_Detections` (one row per
   line and rule) and `IISTriage_Detections_Summary` (one row per rule). Detection is on by

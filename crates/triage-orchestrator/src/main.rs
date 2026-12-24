@@ -520,6 +520,9 @@ fn run(args: RunArgs) -> RunExit {
             .map(|v| v.get_name().to_string())
             .unwrap_or_default(),
     });
+    if let Some(warning) = external::unreadable_record(&external) {
+        eprintln!("Warning: {warning}");
+    }
     let run_id = manifest::run_id();
     let started = manifest::now_iso();
     let ctx = RunContext {

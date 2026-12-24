@@ -4,8 +4,8 @@
 use crate::external::config::{HayabusaConfig, IisDetectionsConfig, TakajoConfig};
 use crate::external::tool::ExternalTool;
 use crate::external::{
-    find_bin, registry, resolve_hayabusa_relative, BinSource, ExternalConfig, ResolvedConfig,
-    VERSION_TIMEOUT,
+    find_bin, registry, resolve_hayabusa_relative, unreadable_record, BinSource, ExternalConfig,
+    ResolvedConfig, VERSION_TIMEOUT,
 };
 use crate::iis_detections;
 use std::path::{Path, PathBuf};
@@ -257,6 +257,16 @@ pub fn check(
         if skip.iter().any(|k| k == tool.key()) {
             tool.disable(&mut resolved);
         }
+    }
+    // Before the binaries, because it can be why one is not found.
+    if let Some(message) = unreadable_record(&resolved) {
+        report.findings.push(finding(
+            Severity::Warning,
+            "tools_record_unreadable",
+            None,
+            Some("installed.json"),
+            message,
+        ));
     }
     // Slots published by tools that will run, in registry order: a tool whose
     // `requires()` slot no earlier running tool publishes is skipped by the

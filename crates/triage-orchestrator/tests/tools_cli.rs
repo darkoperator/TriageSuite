@@ -465,6 +465,28 @@ fn no_network_status_still_reports_the_install() {
 }
 
 #[test]
+fn install_force_repairs_a_damaged_record() {
+    let setup = Setup::new();
+    setup.tools(["install"]);
+    let record = setup.tools_dir.join("installed.json");
+    fs::write(&record, "{").unwrap();
+    let (_, status) = setup.json(["status", "--json"]);
+    let note = status["note"].as_str().unwrap();
+    assert!(note.contains(record.to_str().unwrap()), "{note}");
+    assert!(note.contains("tools install --force"), "{note}");
+
+    let out = setup.tools(["install"]);
+    assert_eq!(out.status.code(), Some(3), "{out:?}");
+    assert!(stderr(&out).contains("tools install --force"), "{out:?}");
+
+    let out = setup.tools(["install", "--force"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let (code, status) = setup.json(["status", "--json"]);
+    assert_eq!(code, Some(0), "{status:#}");
+    assert_eq!(status["tools"][0]["bin_source"], "managed");
+}
+
+#[test]
 fn no_network_install_exits_3_naming_from_and_token() {
     let mut setup = Setup::new();
     setup.fake.set_fault(Some(Fault::RateLimited));
@@ -477,6 +499,11 @@ fn no_network_install_exits_3_naming_from_and_token() {
         assert!(message.contains("--from"), "{message}");
         assert!(message.contains("GITHUB_TOKEN"), "{message}");
     }
+    // Behind a proxy that inspects TLS, nothing but --from works.
+    let message = triage_tools::ToolsError::Network("why".to_string()).to_string();
+    let at = |text| message.find(text).unwrap_or_else(|| panic!("{message}"));
+    assert!(at("--from") < at("HTTPS_PROXY"), "{message}");
+    assert!(at("--from") < at("GITHUB_TOKEN"), "{message}");
     let (code, report) = setup.json(["install", "--json"]);
     assert_eq!(code, Some(3), "{report:#}");
     assert_eq!(report["tools"][0]["status"], "failed");

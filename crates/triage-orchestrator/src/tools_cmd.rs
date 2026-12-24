@@ -48,7 +48,8 @@ pub enum ToolsAction {
         /// Also write the binaries' paths into this TOML config
         #[arg(long, value_name = "TOML")]
         config: Option<PathBuf>,
-        /// Install again even if the latest version is there
+        /// Install again even if the latest version is there, or if the record
+        /// of what is installed is damaged
         #[arg(long)]
         force: bool,
         /// Print one JSON object

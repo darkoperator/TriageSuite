@@ -331,6 +331,7 @@ warning  takajo.bin  takajo binary not found: takajo (a run would skip it)
 | `profile_drops_details` | error | `hayabusa.profile` is `all-field-info` or `all-field-info-verbose`, which replace the timeline's `Details` column, so the Takajo stack queries in `docs/DuckDB.md` have nothing to read (no `duckdb/stacks.sql`) |
 | `unknown_level` | error | `hayabusa.min_level` is not a level Hayabusa accepts (case-insensitive: `informational`/`info`, `low`, `medium`/`med`, `high`, `critical`/`crit`, `emergency`/`emer`, `undefined`/`undef`), or `takajo.level` is not one Takajo accepts (exactly `critical`, `high`, `medium`, `low`, `informational`). An empty value is unset, as in a run. Also `iis.detections.min_level` that is not `informational`, `low`, `medium`, `high` or `critical` (case-insensitive) |
 | `bin_not_found` | error for Hayabusa, warning for Takajo | the tool's binary is not found, by the same lookup a run uses (see "Which binary a run uses" below). A run without Takajo still goes ahead |
+| `tools_record_unreadable` | warning | `installed.json` in the tools folder is damaged or cannot be read, and an enabled tool is looked for there, so the installed tools are not used. The message names the file; for a damaged one, `tools install --force` writes it again. `run` prints the same warning on stderr |
 | `version_unreadable` | warning | the binary did not say its version. The version is the first non-empty line `<bin> --version` prints. Hayabusa 4.5.2 has no `--version`, so if that fails, the first line of `<bin> help` is used if it holds a version number. Each has 10 seconds. The binary runs from the tool's own directory with an argument vector, never a shell |
 | `detection_rules_missing` | error | a path in `iis.detections.rules` does not exist, resolved against the config file's directory |
 | `detection_rule_invalid` | error | a rule file or rule cannot be loaded (the message names file, rule and reason), a path holds no `.yml`/`.yaml` file or cannot be read, or `rules` has an empty path |
@@ -417,12 +418,22 @@ version of each tool, its zip's name, source and SHA-256, and when it was instal
 and the previous version are kept, and older ones are deleted. A new version becomes current only
 after its binary has started, so a failed or interrupted install leaves the old one in use.
 
+If `installed.json` is damaged, `run` and `config check` warn, naming the file, and go on as if nothing
+were installed there. `TriageSuite tools install --force` installs both tools again and writes a new
+one; add `--from` for each zip on a machine without a network. The version folders that are there
+are kept.
+
 There is no uninstall command: delete the folder.
 
 ### `tools install`
 
 Installs the latest GitHub release of both tools, or only of those named. Run it again to update;
-a tool that is already the latest version is left alone unless `--force` is given.
+a tool that is already the latest version is left alone unless `--force` is given, and so are
+Hayabusa's rules: `tools update-rules` updates those.
+
+Do not run `tools install` or `tools update-rules` while a `run` is going. A run does not lock the
+tools folder and starts Hayabusa up to three times per host, so its timelines could come from
+different rules.
 
 - Each download is checked against the SHA-256 GitHub publishes for it. If they differ, or GitHub
   gives none, the download is refused.
@@ -431,6 +442,9 @@ a tool that is already the latest version is left alone unless `--force` is give
 - `GITHUB_TOKEN`, if set, is used for GitHub's API, whose limit without one is 60 requests an hour.
 - `HTTPS_PROXY` and `NO_PROXY` are honoured. Hayabusa makes its own connection when it updates its
   rules; if it cannot get through your proxy, import a rules archive as described below.
+- Behind a proxy that inspects TLS, the download fails even where a browser works, because
+  TriageSuite trusts only the certificate authorities built into it, not those added to the system.
+  Download the zips with the browser and install them with `--from`, as described below.
 
 The release is chosen for the platform TriageSuite was built for:
 
@@ -473,7 +487,8 @@ refused, and the others are still installed. GitHub publishes no SHA-256 for the
 ### `tools update-rules`
 
 Updates the rules of the installed Hayabusa from GitHub, or replaces them with a rules archive given
-with `--from`. If it fails, the rules stay as they were.
+with `--from`. If it fails, the rules stay as they were. As with `tools install`, do not run it while a
+`run` is going.
 
 Do not keep your own rules in the installed `rules/` folder: an update or a new version replaces it.
 Keep them elsewhere and name the folder in `hayabusa.rules`.

@@ -1788,9 +1788,12 @@ const handlers: Handlers = {
     });
     return { tools, rules: null, refused: [], findings: [] };
   },
-  tools_update_rules: () => ({
-    status: "skipped", newest_utc: null, sha256: null, message: "Hayabusa is not installed, so it has no rules to update",
-  }),
+  tools_update_rules: () => {
+    if (!installedTools.has("hayabusa"))
+      return { status: "skipped", newest_utc: null, sha256: null, message: "Hayabusa is not installed, so it has no rules to update" };
+    mockEmit("tools-progress", { line: "hayabusa: updating the rules" });
+    return { status: "updated", newest_utc: toolBin("hayabusa").rules_newest_utc, sha256: null, message: null };
+  },
 
   // cancelling
   query_cancel: (a) => {

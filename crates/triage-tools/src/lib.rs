@@ -40,6 +40,11 @@ pub enum ToolsError {
         origin: String,
         message: String,
     },
+    /// The record of the installed tools, `installed.json`, does not parse.
+    DamagedRecord {
+        path: PathBuf,
+        message: String,
+    },
     /// The environment does not say where the user's data folder is.
     NoHome,
     /// A download that is not the file GitHub published.
@@ -91,6 +96,11 @@ impl fmt::Display for ToolsError {
             ToolsError::BadJson { origin, message } => {
                 write!(f, "{origin} is not valid: {message}")
             }
+            ToolsError::DamagedRecord { path, message } => write!(
+                f,
+                "{}, the record of the installed tools, is damaged ({message}); `TriageSuite tools install --force` installs them again and writes a new one",
+                path.display()
+            ),
             ToolsError::NoHome => f.write_str(
                 "cannot tell where your data folder is (LOCALAPPDATA on Windows, HOME elsewhere, is not set); set TRIAGE_TOOLS_DIR to a folder for the tools",
             ),
@@ -110,7 +120,7 @@ impl fmt::Display for ToolsError {
             ),
             ToolsError::Network(message) => write!(
                 f,
-                "cannot reach GitHub: {message}; check the connection, HTTPS_PROXY and GITHUB_TOKEN, or install from a release zip with --from"
+                "cannot reach GitHub: {message}; use --from with a zip downloaded some other way, or check the connection, HTTPS_PROXY and GITHUB_TOKEN"
             ),
             ToolsError::RateLimited => f.write_str(
                 "GitHub's request limit is used up; set GITHUB_TOKEN, wait an hour, or install from a release zip with --from",

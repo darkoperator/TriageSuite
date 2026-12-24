@@ -1,4 +1,5 @@
 use super::config::ResolvedConfig;
+use super::registry;
 use super::report::ExternalToolReport;
 use super::tool::ExternalTool;
 use crate::cancel::CancelToken;
@@ -57,8 +58,26 @@ pub(crate) fn find_bin(tool: &dyn ExternalTool, cfg: &ResolvedConfig) -> Option<
     resolve_tool_bin(tool.key(), tool.bin(cfg), tool.bin(&defaults))
 }
 
+/// Why a run with `cfg` cannot see what is installed, if the record of it
+/// cannot be read and an enabled tool is looked for there. The message names
+/// the file.
+pub fn unreadable_record(cfg: &ResolvedConfig) -> Option<String> {
+    let defaults = ResolvedConfig::default();
+    let matters = registry::ALL
+        .iter()
+        .any(|tool| tool.enabled(cfg) && tool.bin(cfg) == tool.bin(&defaults));
+    if !matters {
+        return None;
+    }
+    let folder = triage_tools::Folder::open(triage_tools::tools_dir().ok()?).ok()?;
+    let error = folder.installed().err()?;
+    Some(format!(
+        "the installed Hayabusa and Takajo are not used: {error}"
+    ))
+}
+
 /// The installed binary of the tool `key`. A tools folder that cannot be read
-/// counts as having nothing installed.
+/// counts as having nothing installed ([`unreadable_record`] says so).
 fn managed_bin(key: &str) -> Option<PathBuf> {
     let folder = triage_tools::Folder::open(triage_tools::tools_dir().ok()?).ok()?;
     let installed = folder.installed().ok()?;

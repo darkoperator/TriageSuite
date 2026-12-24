@@ -8,6 +8,7 @@ import type { ConfigFinding } from "../contract/generated/ConfigFinding";
 import type { ConfigReport } from "../contract/generated/ConfigReport";
 import type { ConfigTool } from "../contract/generated/ConfigTool";
 import type { InstallReport } from "../contract/generated/InstallReport";
+import type { RulesOutcome } from "../contract/generated/RulesOutcome";
 import type { ToolOutcome } from "../contract/generated/ToolOutcome";
 import * as dialogs from "../dialogs";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
@@ -68,6 +69,8 @@ function show(config: string | null = null, profile: string | null = null) {
 const rows = async () => within(await screen.findByRole("list", { name: "Hayabusa and Takajo" })).getAllByRole("listitem");
 const installButton = () => screen.findByRole("button", { name: /^(Install|Update) Hayabusa and Takajo$/ });
 const importButton = () => screen.findByRole("button", { name: "Import zips…" });
+const rulesButton = () => screen.findByRole("button", { name: "Update rules" });
+const rulesOutcome = (more: Partial<RulesOutcome>): RulesOutcome => ({ status: "updated", newest_utc: null, sha256: null, message: null, ...more });
 const result = () => screen.getByRole("status", { name: "Hayabusa and Takajo install" });
 
 describe("settings: Hayabusa and Takajo", () => {
@@ -107,6 +110,13 @@ describe("settings: Hayabusa and Takajo", () => {
     show(TOML);
     await waitFor(async () => expect((await rows())[1]).toHaveTextContent("not used by your config"));
     expect((await rows())[1]).not.toHaveTextContent("not installed");
+  });
+
+  it("a_binary_the_config_names_and_that_is_gone_is_not_found", async () => {
+    // Installing changes nothing about it: the config's `bin` still comes first.
+    checkFinds([tool("hayabusa"), managed("takajo", "2.9.0")]);
+    show(TOML);
+    await waitFor(async () => expect((await rows())[0]).toHaveTextContent("Hayabusanot found"));
   });
 
   it("a_check_that_says_nothing_about_the_tools_does_not_call_them_missing", async () => {
@@ -160,6 +170,8 @@ describe("settings: Hayabusa and Takajo", () => {
     expect(result()).toHaveTextContent(/Hayabusa \S+ installed/);
     await user.click(await installButton());
     await waitFor(() => expect(result()).toHaveTextContent("was already installed"));
+    await user.click(await rulesButton());
+    await waitFor(() => expect(result()).toHaveTextContent("Hayabusa's rules updated"));
   });
 
   it("an_update_with_nothing_newer_says_so", async () => {
@@ -172,7 +184,8 @@ describe("settings: Hayabusa and Takajo", () => {
     }));
     const { user } = show();
     await user.click(await installButton());
-    await waitFor(() => expect(result()).toHaveTextContent("Hayabusa 3.4.0 was already installed"));
+    // The rules are not looked at then, which someone who pressed Update has to know.
+    await waitFor(() => expect(result()).toHaveTextContent("Hayabusa 3.4.0 was already installed; its rules were not updated"));
     const unavailable = within(result()).getByText(/no Takajo release for this platform/);
     expect(unavailable).not.toHaveClass("settings-error"); // a run does without Takajo
   });
@@ -196,6 +209,102 @@ describe("settings: Hayabusa and Takajo", () => {
     await waitFor(() => expect(result()).toHaveTextContent("Hayabusa 3.4.0 installed"));
     expect(callsOf("tools_install").map((c) => c.args)).toEqual([{ binary: BINARY, from: zips }]);
     expect(within(result()).getByText("takajo-lin.zip is for Linux\\u{202E}")).toHaveClass("settings-error");
+  });
+
+  it("an_import_shows_the_sha256_of_each_zip", async () => {
+    checkFinds([tool("hayabusa"), tool("takajo")]);
+    const [tools, rules, refused] = ["a", "b", "c"].map((c) => c.repeat(64));
+    const answer = report({
+      tools: [outcome("hayabusa", { version: "3.4.0", sha256: tools })],
+      rules: rulesOutcome({ sha256: rules }),
+      refused: [{ file: "notes\u202e.zip", sha256: refused, message: "notes.zip is not a release" }, { file: "gone.zip", sha256: null, message: "gone.zip cannot be read" }],
+    });
+    overrideCommand("tools_install", () => answer);
+    vi.mocked(dialogs.pickToolZips).mockResolvedValue(["/media/h.zip", "/media/r.zip", "/media/notes.zip", "/media/gone.zip"]);
+    const { user } = show();
+    await user.click(await importButton());
+    expect(await screen.findByText(`SHA-256 of the Hayabusa zip: ${tools}`)).not.toHaveClass("settings-error");
+    expect(result()).toHaveTextContent(`SHA-256 of the rules archive: ${rules}`);
+    expect(result()).toHaveTextContent(`SHA-256 of notes\\u{202E}.zip: ${refused}`);
+    expect(within(result()).getAllByText(/SHA-256/)).toHaveLength(3);
+
+    // A download was checked against the one GitHub publishes.
+    await user.click(await installButton());
+    await waitFor(() => expect(callsOf("tools_install")).toHaveLength(2));
+    await waitFor(() => expect(result()).toHaveTextContent("Hayabusa 3.4.0 installed"));
+    expect(result()).not.toHaveTextContent("SHA-256");
+  });
+
+  it("old_rules_of_a_current_hayabusa_can_be_updated", async () => {
+    const old = (days: number): ConfigFinding => ({ severity: "warning", code: "rules_age", tool: "hayabusa", key: "rules", message: `rules last updated ${days} days ago` });
+    checkFinds([managed("hayabusa", "3.4.0"), managed("takajo", "2.9.0")], [old(45)]);
+    let finish!: (r: RulesOutcome) => void;
+    overrideCommand("tools_update_rules", () => new Promise<RulesOutcome>((resolve) => (finish = resolve)));
+    const { user } = show();
+    await waitFor(async () => expect((await rows())[0]).toHaveTextContent("45 days ago"));
+    await user.click(await rulesButton());
+    await waitFor(() => expect(result()).toHaveTextContent("Updating Hayabusa's rules…"));
+    for (const button of [rulesButton, installButton, importButton]) expect(await button()).toBeDisabled();
+    act(() => emitEvent("tools-progress", { line: "hayabusa: updating the rules" }));
+    expect(result()).toHaveTextContent("hayabusa: updating the rules");
+
+    checkFinds([managed("hayabusa", "3.4.0"), managed("takajo", "2.9.0")], [old(0)]);
+    finish(rulesOutcome({}));
+    await waitFor(() => expect(result()).toHaveTextContent("Hayabusa's rules updated"));
+    await waitFor(async () => expect((await rows())[0]).toHaveTextContent("rules last updated 0 days ago"));
+    expect(callsOf("tools_update_rules").map((c) => c.args)).toEqual([{ binary: BINARY, from: null }]);
+    expect(callsOf("tools_install")).toHaveLength(0);
+    expect(await rulesButton()).toBeEnabled();
+  });
+
+  it("a_failed_rules_update_says_why", async () => {
+    checkFinds([managed("hayabusa", "3.4.0"), tool("takajo")]);
+    overrideCommand("tools_update_rules", () => rulesOutcome({ status: "failed", message: "cannot reach GitHub" }));
+    const { user } = show();
+    await user.click(await rulesButton());
+    expect(await screen.findByText("Hayabusa's rules were not updated: cannot reach GitHub")).toHaveClass("settings-error");
+    overrideCommand("tools_update_rules", () => {
+      throw { code: "suite_failed", message: "TriageSuite did not answer in time" };
+    });
+    await user.click(await rulesButton());
+    expect(await screen.findByText("TriageSuite did not answer in time")).toHaveClass("settings-error");
+  });
+
+  it("only_a_managed_hayabusa_has_its_rules_updated", async () => {
+    // Takajo has no rules, and those of a Hayabusa of the analyst's own are not the suite's to change.
+    checkFinds([tool("hayabusa", { bin: "/opt/hayabusa", bin_source: "config", version: "3.1.0" }), managed("takajo", "2.9.0")]);
+    show(TOML);
+    await waitFor(async () => expect((await rows())[0]).toHaveTextContent("from your config"));
+    expect(await installButton()).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Update rules" })).toBeNull();
+  });
+
+  it("nothing_is_installed_while_the_processing_queue_runs", async () => {
+    let running = true;
+    overrideCommand("processing_state", () => ({ output_parent: null, running, items: [] }));
+    checkFinds([managed("hayabusa", "3.4.0"), tool("takajo")]);
+    show();
+    for (const button of [rulesButton, installButton, importButton]) expect(await button()).toBeDisabled();
+    expect(screen.getByText(/while the processing queue runs/)).toBeInTheDocument();
+
+    running = false;
+    act(() => emitEvent("processing-changed", { seq: 1 }));
+    await waitFor(async () => expect(await installButton()).toBeEnabled());
+    for (const button of [rulesButton, importButton]) expect(await button()).toBeEnabled();
+    expect(screen.queryByText(/while the processing queue runs/)).toBeNull();
+
+    running = true;
+    act(() => emitEvent("processing-changed", { seq: 2 }));
+    await waitFor(async () => expect(await installButton()).toBeDisabled());
+  });
+
+  it("a_queue_that_cannot_be_read_does_not_block_the_buttons", async () => {
+    overrideCommand("processing_state", () => {
+      throw { code: "internal", message: "no answer" };
+    });
+    checkFinds([tool("hayabusa"), tool("takajo")]);
+    show();
+    await waitFor(async () => expect(await installButton()).toBeEnabled());
   });
 
   it("a_running_install_shows_progress_and_disables_the_buttons", async () => {

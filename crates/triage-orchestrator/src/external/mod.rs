@@ -18,7 +18,7 @@ mod report;
 
 pub use config::{ConfigError, ExternalConfig, ResolvedConfig};
 pub use driver::{run_external_tools_for_host, OutputTarget, ToolBins};
-pub use invoke::{resolve_tool_bin, BinSource, ResolvedBin};
+pub use invoke::{resolve_tool_bin, unreadable_record, BinSource, ResolvedBin};
 pub use report::ExternalToolReport;
 // `config check` resolves a tool's binary and Hayabusa's rules paths exactly
 // as a run does, through these same functions.

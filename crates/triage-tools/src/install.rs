@@ -30,7 +30,8 @@ pub struct InstallOptions {
     /// The SHA-256 of each zip in `from`, in the same order; empty to not
     /// check them.
     pub sha256: Vec<String>,
-    /// Install a version again that is already there.
+    /// Install a version again that is already there, and replace a damaged
+    /// `installed.json`.
     pub force: bool,
     /// The platform to install for.
     pub platform: Platform,
@@ -59,7 +60,8 @@ pub struct ToolOutcome {
     pub previous: Option<String>,
     /// Absolute.
     pub bin: Option<PathBuf>,
-    /// Of the release zip, in hex.
+    /// Of the release zip, in hex; for a zip the user gave, also when it
+    /// failed.
     pub sha256: Option<String>,
     /// Why it was not installed.
     pub message: Option<String>,
@@ -217,7 +219,7 @@ fn install_latest(
         )));
     }
     let source = Source::Github { url: asset.url };
-    unpack(folder, &zip, build, (source, sha256), progress)
+    unpack(folder, &zip, build, (source, sha256), opts.force, progress)
 }
 
 /// A release zip on disk that can be installed.
@@ -291,7 +293,16 @@ fn install_zips(
         let result = match packages.iter().position(|p| p.build.tool == tool) {
             Some(i) => {
                 let package = packages.swap_remove(i);
-                or_undo(folder, || install_package(folder, package, progress))
+                let sha256 = package.sha256.clone();
+                let result = or_undo(folder, || {
+                    install_package(folder, package, opts.force, progress)
+                });
+                // Also when it failed, to tell which zip it was.
+                report.tools.push(ToolOutcome {
+                    sha256: Some(sha256),
+                    ..outcome(tool, result)
+                });
+                continue;
             }
             None if opts.tools.is_empty() => continue,
             None => Err(ToolsError::NotRecognised(format!(
@@ -407,6 +418,7 @@ fn second(zip: &Path, what: &str) -> ToolsError {
 fn install_package(
     folder: &Folder,
     package: Package,
+    force: bool,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<ToolOutcome, ToolsError> {
     let Package { zip, build, sha256 } = package;
@@ -415,7 +427,7 @@ fn install_package(
     let source = Source::Zip {
         file_name: file_name(&zip),
     };
-    unpack(folder, &copy, build, (source, sha256), progress)
+    unpack(folder, &copy, build, (source, sha256), force, progress)
 }
 
 /// One build of a tool.
@@ -436,12 +448,14 @@ impl Build {
 }
 
 /// Unpacks `zip`, which holds `build`, tries its binary and makes it the
-/// current version. The caller holds the folder's lock.
+/// current version. With `force`, also when the record of what is installed
+/// is damaged. The caller holds the folder's lock.
 fn unpack(
     folder: &Folder,
     zip: &Path,
     build: Build,
     (source, sha256): (Source, String),
+    force: bool,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<ToolOutcome, ToolsError> {
     let Build {
@@ -450,7 +464,7 @@ fn unpack(
         suffix,
     } = build;
     progress(Progress::Unpacking { tool });
-    let staging = folder.stage(tool)?;
+    let staging = folder.stage(tool)?.repairing(force);
     extract(zip, staging.dir(), None)?;
     let binary = binary_name(tool, &version, &suffix);
     let staged = staging.dir().join(&binary);
@@ -459,7 +473,7 @@ fn unpack(
     probe_version(&staged, PROBE_TIMEOUT, &|| false)?;
 
     let replaced = folder
-        .installed()?
+        .installed_or_repair(force)?
         .tools
         .remove(tool.key())
         .map(|current| current.version)
@@ -911,6 +925,63 @@ mod tests {
             setup.online(&windows()).tools[0].status,
             OutcomeStatus::Updated
         );
+    }
+
+    #[test]
+    fn only_a_forced_install_replaces_a_damaged_record() {
+        let setup = Setup::new();
+        setup.online(&windows());
+        let record = setup.folder.dir().join("installed.json");
+        fs::write(&record, "{\"tools\":").unwrap();
+        let damaged = setup.snapshot();
+        setup.release(Tool::Hayabusa, "4.6.0", "win-x64");
+        setup.release(Tool::Takajo, "2.18.0", "win-x64");
+
+        let report = setup.online(&windows());
+        for outcome in &report.tools {
+            assert_eq!(outcome.status, OutcomeStatus::Failed);
+            let message = outcome.message.as_deref().unwrap();
+            assert!(message.contains(record.to_str().unwrap()), "{message}");
+            assert!(message.contains("tools install --force"), "{message}");
+        }
+        assert!(setup.snapshot() == damaged);
+
+        let report = setup.online(&InstallOptions {
+            force: true,
+            ..windows()
+        });
+        assert_eq!(
+            statuses(&report),
+            BOTH.map(|tool| (tool, OutcomeStatus::Installed)),
+            "{report:#?}"
+        );
+        // Nobody knows any more what the folders there are, so they stay.
+        for (tool, old, new) in [
+            (Tool::Hayabusa, "4.5.2", "4.6.0"),
+            (Tool::Takajo, "2.17.0", "2.18.0"),
+        ] {
+            assert_eq!(setup.installed(tool).version, new);
+            assert_eq!(setup.versions(tool), [old, new]);
+        }
+    }
+
+    #[test]
+    fn a_forced_install_from_zips_replaces_a_damaged_record() {
+        let setup = Setup::new();
+        fs::create_dir_all(setup.folder.dir()).unwrap();
+        fs::write(setup.folder.dir().join("installed.json"), "").unwrap();
+        let zip = setup.save("h.zip", &release_zip("hayabusa", "4.5.2", "win-x64"));
+        let report = setup.offline(&from(&[&zip]));
+        assert_eq!(report.tools[0].status, OutcomeStatus::Failed);
+        // Nothing but this hash says which zip it was that failed.
+        assert_eq!(report.tools[0].sha256, Some(sha256_of(&zip).unwrap()));
+
+        let report = setup.offline(&InstallOptions {
+            force: true,
+            ..from(&[&zip])
+        });
+        assert_eq!(report.tools[0].status, OutcomeStatus::Installed);
+        assert_eq!(setup.installed(Tool::Hayabusa).version, "4.5.2");
     }
 
     #[test]

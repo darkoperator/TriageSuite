@@ -915,19 +915,30 @@ save dialog, refuses to overwrite a file, and makes it the configured TOML.
 
 Under the config, the *Processing* section has a row for each external tool: its
 version, where a run would find it (*managed install*, *from your config*,
-*found on PATH*, or *not installed*) and the age of Hayabusa's rules. The rows
+*found on PATH*, or, when there is none, *not installed*, and with a config *not
+found*, since the config may name it) and the age of Hayabusa's rules. The rows
 come from `config check`: the configured TOML's, or without one the check of the
 suite's defaults. That check uses no network, so the latest version upstream is
 not shown (`tools_status`, which asks GitHub for it, exists in the backend but
 the window does not call it).
 
 - **Install**, which reads **Update** once a tool is a managed install, runs
-  `tools install`: the latest releases from GitHub, and Hayabusa's rules.
+  `tools install`: the latest releases from GitHub. Hayabusa's rules are updated
+  only when it was installed or updated; if it was the latest version already,
+  the result says that its rules were not updated.
+- **Update rules** runs `tools update-rules`: the latest rules from GitHub. It is
+  there when a run would use a managed install of Hayabusa.
 - **Import zips…** picks release zips, and a `hayabusa-rules` archive, and runs
-  `tools install --from=<zip>` for them, without the network.
+  `tools install --from=<zip>` for them, without the network. The result gives
+  the SHA-256 of each zip, refused ones included, to compare with the published
+  one.
 
-While one runs, both buttons are disabled and the suite's latest progress line
-is shown. It belongs to the shell (`settings/toolsInstall.ts`), so it goes on
+The buttons are disabled while the open case's processing queue runs, and the
+section says so: a run starts Hayabusa up to three times per host, and a change
+in between could give it different rules.
+
+They are also disabled while an install or a rules update runs, and the suite's
+latest progress line is shown. It belongs to the shell (`settings/toolsInstall.ts`), so it goes on
 when the dialog closes and is shown again when it opens; a failure while the
 dialog is closed goes to the shell's error report. It cannot be cancelled: it
 ends by itself, or at the backend's limit of 60 minutes. A second install is

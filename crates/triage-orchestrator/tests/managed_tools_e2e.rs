@@ -215,6 +215,54 @@ fn a_tools_folder_that_cannot_be_read_does_not_hide_the_path() {
 }
 
 #[test]
+fn a_damaged_record_is_a_warning_with_the_file_and_the_remedy() {
+    let setup = Setup::new();
+    setup.install();
+    let record = setup.tools_dir.join("installed.json");
+    fs::write(&record, "{").unwrap();
+    let warnings = |config: Option<&Path>| {
+        let (_, report) = setup.check(config);
+        let findings = report["findings"].as_array().unwrap().clone();
+        findings
+            .into_iter()
+            .filter(|f| f["code"] == "tools_record_unreadable")
+            .collect::<Vec<_>>()
+    };
+    let run = |config: Option<&Path>| {
+        // The warning comes before the capture is looked at.
+        let absent = setup.td.path().join("no-capture");
+        let out = setup.td.path().join("out");
+        let mut args = vec![
+            OsStr::new("run"),
+            absent.as_os_str(),
+            "--out".as_ref(),
+            out.as_os_str(),
+        ];
+        if let Some(config) = config {
+            args.extend(["--config".as_ref(), config.as_os_str()]);
+        }
+        String::from_utf8(setup.suite(args).stderr).unwrap()
+    };
+
+    let found = warnings(None);
+    assert_eq!(found.len(), 1, "once, not for each tool: {found:#?}");
+    assert_eq!(found[0]["severity"], "warning");
+    let stderr = run(None);
+    for text in [found[0]["message"].as_str().unwrap(), &stderr] {
+        assert!(text.contains(record.to_str().unwrap()), "{text}");
+        assert!(text.contains("tools install --force"), "{text}");
+    }
+    assert_eq!(stderr.matches("installed.json").count(), 1, "{stderr}");
+
+    // It does not matter to tools that are not looked for there.
+    let elsewhere =
+        setup.write_config("[hayabusa]\nbin = \"my-hayabusa\"\n[takajo]\nenabled = false\n");
+    assert_eq!(warnings(Some(&elsewhere)), Vec::<Value>::new());
+    let stderr = run(Some(&elsewhere));
+    assert!(!stderr.contains("installed.json"), "{stderr}");
+}
+
+#[test]
 fn a_bare_run_uses_the_managed_install() {
     let setup = Setup::new();
     let [hayabusa, takajo] = setup.install();

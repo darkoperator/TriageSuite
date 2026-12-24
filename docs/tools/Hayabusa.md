@@ -51,7 +51,8 @@ the SHA-256 GitHub publishes for it.
 - **Rules:** `TriageSuite tools update-rules`, or with `--from <zip>` an archive of
   [hayabusa-rules](https://github.com/Yamato-Security/hayabusa-rules). `tools status` and
   `config check` show how old the rules are, by the newest file time among them. Keep rules of your
-  own in another folder, named in `rules`: an update or a new version replaces the installed one.
+  own in another folder, named in `rules`: an update or a new version replaces the installed one. Do
+  not update them while a `run` is going, or its timelines could come from different rules.
 - **Licences:** Hayabusa is under the Reciprocal Public License 1.5 (RPL-1.5), and its rules are
   under the Detection Rule License (DRL) 1.1.
 
