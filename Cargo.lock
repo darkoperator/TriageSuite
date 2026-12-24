@@ -3401,6 +3401,7 @@ dependencies = [
  "tempfile",
  "time",
  "toml",
+ "toml_edit",
  "triage-cli",
  "triage-core",
  "triage-evtx",

@@ -63,6 +63,9 @@ sha2 = "0.10"
 sha1 = "0.10"
 thiserror = "2"
 toml = "0.8"
+# Edits a TOML that a user wrote without touching the rest of it. The version
+# toml already brings in.
+toml_edit = "0.22"
 cfb = "0.14"
 xpress-huffman = "0.1"
 encoding_rs = "0.8"

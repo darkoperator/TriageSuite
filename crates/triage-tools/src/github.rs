@@ -17,6 +17,9 @@ const API: &str = "https://api.github.com";
 /// The product and its version, and nothing about who runs it.
 const USER_AGENT: &str = concat!("TriageSuite/", env!("CARGO_PKG_VERSION"));
 const REDIRECTS: usize = 5;
+/// A network may drop what is sent to GitHub without a word, and `tools status`
+/// is what a window waits for.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest wait for more data, not for a whole download.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -97,6 +100,7 @@ impl Github {
             AgentBuilder::new()
                 .try_proxy_from_env(proxy)
                 .user_agent(USER_AGENT)
+                .timeout_connect(CONNECT_TIMEOUT)
                 .timeout_read(READ_TIMEOUT)
                 // `get` follows them, to choose the proxy and the token anew.
                 .redirects(0)

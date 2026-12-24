@@ -8,6 +8,7 @@ use triage_core::timestamp::{dt_to_iso8601, system_time_to_datetime};
 
 use crate::folder::{change_or_restore, replace_folder, restore_backup};
 use crate::identify::file_name;
+use crate::install::hash;
 use crate::{extract, identify, probe, Folder, FolderLock, Github, Identified, Tool, ToolsError};
 
 const REPO: &str = "Yamato-Security/hayabusa-rules";
@@ -31,6 +32,9 @@ pub struct RulesOutcome {
     pub status: RulesStatus,
     /// The [`newest_mtime`] of the rules that are there now.
     pub newest_utc: Option<String>,
+    /// Of the archive that the user gave, in hex; there is no digest from
+    /// GitHub to check it against.
+    pub sha256: Option<String>,
     /// Why they were not updated.
     pub message: Option<String>,
 }
@@ -66,8 +70,17 @@ pub fn import_archive(folder: &Folder, zip: &Path) -> Result<RulesOutcome, Tools
     let Some(hayabusa) = Hayabusa::lock(folder)? else {
         return Ok(not_installed());
     };
-    replace_rules(folder, zip, &hayabusa.rules)?;
-    Ok(updated(&hayabusa.rules))
+    // First as the user named it, so that an error names it too.
+    identify(zip)?;
+    // What is used has to be what was hashed.
+    let staging = folder.stage(Tool::Hayabusa)?;
+    let copy = staging.dir().join(file_name(zip));
+    let sha256 = hash(zip, Some(&copy))?;
+    replace_rules(folder, &copy, &hayabusa.rules)?;
+    Ok(RulesOutcome {
+        sha256: Some(sha256),
+        ..updated(&hayabusa.rules)
+    })
 }
 
 /// The installed Hayabusa, kept from changing.
@@ -166,16 +179,18 @@ fn updated(rules: &Path) -> RulesOutcome {
     RulesOutcome {
         status: RulesStatus::Updated,
         newest_utc: newest_utc(rules),
+        sha256: None,
         message: None,
     }
 }
 
 /// The outcome when `error` kept the rules from being updated.
-pub(crate) fn failed(folder: &Folder, error: &ToolsError) -> RulesOutcome {
+pub fn failed(folder: &Folder, error: &ToolsError) -> RulesOutcome {
     let rules = Hayabusa::paths(folder).ok().flatten();
     RulesOutcome {
         status: RulesStatus::Failed,
         newest_utc: rules.and_then(|(_, rules)| newest_utc(&rules)),
+        sha256: None,
         message: Some(error.to_string()),
     }
 }
@@ -184,11 +199,13 @@ fn not_installed() -> RulesOutcome {
     RulesOutcome {
         status: RulesStatus::Skipped,
         newest_utc: None,
+        sha256: None,
         message: Some("Hayabusa is not installed, so it has no rules to update".to_string()),
     }
 }
 
-fn newest_utc(rules: &Path) -> Option<String> {
+/// [`newest_mtime`] as ISO 8601 text.
+pub fn newest_utc(rules: &Path) -> Option<String> {
     newest_mtime(rules)
         .and_then(system_time_to_datetime)
         .map(dt_to_iso8601)

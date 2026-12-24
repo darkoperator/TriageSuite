@@ -42,6 +42,7 @@ csv = { workspace = true }
 globset = { workspace = true }
 chrono = { workspace = true }
 toml = { workspace = true }
+toml_edit = { workspace = true }
 # Only for converting a run's --start/--end (chrono, matching the manifest
 # and CLI) into EvtxTriage's `ParseOptions` (the `time` crate, matching
 # EvtxTriage's own CLI) -- there is no direct conversion between the two

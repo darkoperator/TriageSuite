@@ -18,6 +18,7 @@ use triage_orchestrator::progress_json::{self, Event, HostStatus, ProgressJson};
 use triage_orchestrator::progress_ui::{self, ProgressUi};
 use triage_orchestrator::protocol;
 use triage_orchestrator::registry::{self, ToolEntry, ToolOptions};
+use triage_orchestrator::tools_cmd::{self, ToolsAction};
 use triage_orchestrator::validate::{self, ValidationReport};
 
 const LONG_VERSION: &str = concat!(
@@ -68,6 +69,12 @@ enum Command {
     Duckdb {
         #[command(subcommand)]
         action: DuckdbAction,
+    },
+    /// Install and update Hayabusa and Takajo, which a run starts but
+    /// TriageSuite does not include
+    Tools {
+        #[command(subcommand)]
+        action: ToolsAction,
     },
 }
 
@@ -264,6 +271,7 @@ fn main() {
                 }
             },
         },
+        Command::Tools { action } => tools_cmd::run(action),
     };
     std::process::exit(exit.code());
 }

@@ -16,7 +16,8 @@ pub use folder::{tools_dir, Folder, FolderLock, Installed, InstalledTool, Source
 pub use github::{Asset, Github, Release};
 pub use identify::{identify, identify_for, Identified};
 pub use install::{
-    install, InstallOptions, InstallReport, OutcomeStatus, Progress, RefusedZip, ToolOutcome,
+    install, sha256_of, InstallOptions, InstallReport, OutcomeStatus, Progress, RefusedZip,
+    ToolOutcome,
 };
 pub use platform::{asset_suffix, pick_asset, Arch, Os, Platform, Tool};
 pub use probe::probe_version;
@@ -109,7 +110,7 @@ impl fmt::Display for ToolsError {
             ),
             ToolsError::Network(message) => write!(
                 f,
-                "cannot reach GitHub: {message}; without a network, install from a release zip with --from"
+                "cannot reach GitHub: {message}; check the connection, HTTPS_PROXY and GITHUB_TOKEN, or install from a release zip with --from"
             ),
             ToolsError::RateLimited => f.write_str(
                 "GitHub's request limit is used up; set GITHUB_TOKEN, wait an hour, or install from a release zip with --from",

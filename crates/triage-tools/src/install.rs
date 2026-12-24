@@ -324,7 +324,10 @@ fn import_rules(
         drop(lock);
         import(folder, &copy)
     };
-    let outcome = copy_and_import().unwrap_or_else(|e| rules::failed(folder, &e));
+    let outcome = RulesOutcome {
+        sha256: Some(sha256.to_string()),
+        ..copy_and_import().unwrap_or_else(|e| rules::failed(folder, &e))
+    };
     if outcome.status != RulesStatus::Updated {
         folder.remove_new(&missing);
     }
@@ -493,9 +496,14 @@ fn make_executable(bin: &Path) -> std::io::Result<()> {
     fs::set_permissions(bin, fs::Permissions::from_mode(mode | 0o755))
 }
 
+/// The SHA-256 of a file in lower-case hex.
+pub fn sha256_of(file: &Path) -> Result<String, ToolsError> {
+    hash(file, None)
+}
+
 /// The SHA-256 of `from` in lower-case hex, copying it to the new file `to`
 /// on the way when there is one.
-fn hash(from: &Path, to: Option<&Path>) -> Result<String, ToolsError> {
+pub(crate) fn hash(from: &Path, to: Option<&Path>) -> Result<String, ToolsError> {
     let mut file = File::open(from).map_err(ToolsError::io(from))?;
     let mut copy = match to {
         Some(to) => Some((File::create_new(to).map_err(ToolsError::io(to))?, to)),
@@ -1158,10 +1166,12 @@ mod tests {
             Ok(RulesOutcome {
                 status: RulesStatus::Updated,
                 newest_utc: None,
+                sha256: None,
                 message: None,
             })
         });
         assert_eq!(outcome.status, RulesStatus::Updated);
+        assert_eq!(outcome.sha256, Some(sha256(&checked)));
         assert!(!given.expect("called").exists(), "the copy is temporary");
     }
 

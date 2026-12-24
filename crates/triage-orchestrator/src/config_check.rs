@@ -105,6 +105,13 @@ const TAKAJO_LEVELS: [&str; 5] = ["critical", "high", "medium", "low", "informat
 /// `AllFieldInfo` (`all-field-info`, `all-field-info-verbose`).
 const ALL_FIELD_INFO_PREFIX: &str = "all-field-info";
 
+impl Finding {
+    /// An error in the TOML itself, or in a value in it.
+    pub(crate) fn is_invalid(&self) -> bool {
+        self.severity == Severity::Error && INVALID_CLASS.contains(&self.code)
+    }
+}
+
 impl CheckReport {
     /// 2 when any error is in the invalid class, otherwise 3 when any is in
     /// the missing class, otherwise 0. Warnings and info never count.
@@ -114,7 +121,7 @@ impl CheckReport {
                 .iter()
                 .filter(|f| f.severity == Severity::Error)
         };
-        if errors().any(|f| INVALID_CLASS.contains(&f.code)) {
+        if self.findings.iter().any(Finding::is_invalid) {
             RunExit::Usage
         } else if errors().any(|f| MISSING_CLASS.contains(&f.code)) {
             RunExit::InputMissing
