@@ -19,6 +19,7 @@ import type { SettingsReply } from "../contract/generated/SettingsReply";
 import { pickCsvFile, pickRecordExportPath, pickRunFolder, type RecordExport } from "../dialogs";
 import ConfirmDialog from "../processing/ConfirmDialog";
 import Settings, { type SettingsPatch } from "../settings/Settings";
+import { ToolsInstall } from "../settings/toolsInstall";
 import { displaySafe } from "../text";
 import { applyAppearance } from "../theme/appearance";
 import Welcome from "../welcome/Welcome";
@@ -124,6 +125,8 @@ export default function Shell() {
   const readSeq = useRef(0);
 
   const reportError = useCallback((e: unknown) => setError(describe(e)), []);
+  // Above the settings dialog, so that closing it neither loses an install nor offers a second one.
+  const [toolsInstall] = useState(() => new ToolsInstall(reportError));
 
   // ---- settings ---------------------------------------------------------------------------------------------------
   const applySettings = useCallback((s: SettingsData) => {
@@ -704,8 +707,8 @@ export default function Shell() {
         />
         {settingsOpen !== null && (
           <Settings
-            settings={settings!} actor={actor} update={updateSettings} save={saveSettings} onForgetRecent={() => forgetRecent(null)} onError={reportError} returnTo={settingsOpen}
-            onClose={() => setSettingsOpen(null)}
+            settings={settings!} actor={actor} toolsInstall={toolsInstall} update={updateSettings} save={saveSettings} onForgetRecent={() => forgetRecent(null)} onError={reportError} returnTo={settingsOpen}
+            onClose={() => (setSettingsOpen(null), toolsInstall.dismiss())}
           />
         )}
         <div className="shell-main">

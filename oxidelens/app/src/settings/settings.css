@@ -12,6 +12,9 @@
 .settings-subtitle { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
 .settings-actions { display: flex; flex-basis: 100%; gap: 8px; }
 .settings-note { display: block; }
+.settings-tools { flex-basis: 100%; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.settings-tools li { display: flex; gap: 6px; padding: 2px 0; overflow-wrap: anywhere; }
+.settings-tool-name { flex: none; min-width: 72px; font-weight: 600; }
 .settings-findings { flex-basis: 100%; margin: 0; padding: 0; list-style: none; font-size: 12px; }
 .settings-finding { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; overflow-wrap: anywhere; }
 .settings-finding-severity { flex: none; min-width: 56px; font-weight: 600; }

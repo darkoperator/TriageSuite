@@ -9,16 +9,22 @@
 // a check runs the suite, so it never runs per keystroke. A change to the binary checks the binary and the config
 // (the config is checked by that binary); a change to the config or the profile checks the config. *Check* re-runs
 // one by hand, after the binary was rebuilt or the TOML edited. Only the latest check of each kind is shown.
+//
+// Without a config, a binary with the suite's `tools` commands checks the defaults, for the tool rows alone
+// (`ExternalTools`: Hayabusa and Takajo, and the buttons that install them).
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { isCmdError, processingCheckBinary, processingCheckConfig, processingCreateConfigFromExample, processingOpen } from "../api";
+import { processingCheckBinary, processingCheckConfig, processingCreateConfigFromExample, processingOpen } from "../api";
 import type { BinaryCheck } from "../contract/generated/BinaryCheck";
-import type { ConfigFinding } from "../contract/generated/ConfigFinding";
 import type { ConfigReport } from "../contract/generated/ConfigReport";
 import type { ProcessingSettings as Processing } from "../contract/generated/ProcessingSettings";
 import { pickConfigFile, pickConfigSavePath, pickSuiteBinary } from "../dialogs";
 import { displaySafe } from "../text";
 import type { SettingsReply } from "../contract/generated/SettingsReply";
+import ExternalTools from "./ExternalTools";
+import Findings from "./Findings";
+import { messageOf } from "./messageOf";
 import type { SettingsPatch } from "./Settings";
+import type { ToolsInstall } from "./toolsInstall";
 
 /** How long a typed path must stay unchanged before it is saved and checked. */
 export const SETTLE_MS = 500;
@@ -27,15 +33,6 @@ type PathField = "binary" | "config";
 type Outcome<T> = { ok: true; value: T } | { ok: false; message: string };
 /** A check's outcome, with the inputs it was for: one for older inputs is not shown. */
 type Result<T> = { key: string; outcome: Outcome<T> };
-
-const messageOf = (e: unknown) => (isCmdError(e) ? e.message : e instanceof Error ? e.message : String(e));
-
-const SEVERITY_LABEL: Record<ConfigFinding["severity"], string> = {
-  error: "Error",
-  warning: "Warning",
-  info: "Info",
-  unknown: "Finding",
-};
 
 function count(n: number, one: string) {
   return `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -71,9 +68,10 @@ function useCheck<T>(key: string | null, check: () => Promise<T>): Result<T> | n
 }
 
 export default function ProcessingSettings({
-  processing, save, onError,
+  processing, toolsInstall, save, onError,
 }: {
   processing: Processing;
+  toolsInstall: ToolsInstall;
   save(patch: SettingsPatch): Promise<SettingsReply>;
   /** The shell's error report: a refusal that arrives after the dialog closed is shown there. */
   onError(e: unknown): void;
@@ -187,6 +185,12 @@ export default function ProcessingSettings({
   const configResult = useCheck<ConfigReport>(configKey, () => processingCheckConfig(binary!, config!, profile));
   const binaryOutcome = binaryResult && binaryResult.key === binaryKey ? binaryResult.outcome : null;
   const configOutcome = configResult && configResult.key === configKey ? configResult.outcome : null;
+  // The defaults have no profiles, so the saved one is not checked with them.
+  const usable = binaryOutcome?.ok && binaryOutcome.value.ok ? binaryOutcome.value : null;
+  const defaultsKey = config === null && usable?.tools ? JSON.stringify([binary, binaryRuns, configRuns]) : null;
+  const defaultsResult = useCheck<ConfigReport>(defaultsKey, () => processingCheckConfig(binary!, null, null));
+  const defaultsOutcome = defaultsResult && defaultsResult.key === defaultsKey ? defaultsResult.outcome : null;
+  const toolsOutcome = config === null ? defaultsOutcome : configOutcome;
 
   // What *Open in editor* or *Create from example* last said; any later change clears it.
   const [note, setNote] = useState<{ key: string | null; message: string } | null>(null);
@@ -274,21 +278,15 @@ export default function ProcessingSettings({
           {displaySafe(configStatus.text)}
           {shownNote !== null && <span className="settings-note">{displaySafe(shownNote)}</span>}
         </div>
-        {findings.length > 0 && (
-          <ul role="list" aria-label="Config findings" className="settings-findings">
-            {findings.map((f, i) => {
-              const where = [f.tool, f.key].filter((x): x is string => x !== null && x !== "").join(".");
-              return (
-                <li key={i} className={`settings-finding is-${f.severity}`}>
-                  <span className="settings-finding-severity">{SEVERITY_LABEL[f.severity]}</span>
-                  {where !== "" && <code>{displaySafe(where)}</code>}
-                  <span>{displaySafe(f.message)}</span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <Findings label="Config findings" findings={findings} />
       </div>
+
+      <ExternalTools
+        binary={usable && binary} canInstall={usable?.tools ?? false} hasConfig={config !== null} checking={toolsOutcome === null}
+        report={toolsOutcome?.ok ? toolsOutcome.value : null}
+        problem={defaultsOutcome && !defaultsOutcome.ok ? defaultsOutcome.message : null}
+        installer={toolsInstall} onInstalled={() => setConfigRuns((n) => n + 1)}
+      />
 
       <div className="settings-row">
         <label htmlFor="settings-profile">Default profile</label>
