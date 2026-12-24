@@ -50,7 +50,7 @@ reference.
 | IISTriage | IIS W3C access logs and HTTP.sys HTTPERR logs, one row per request; no Zimmerman equivalent | [docs/tools/IISTriage.md](docs/tools/IISTriage.md) |
 | TriageSuite | Orchestrator: runs every applicable tool over a capture in one command | [docs/tools/TriageSuite.md](docs/tools/TriageSuite.md) |
 | BrowserTriage | Browser artifacts (Chromium + Firefox): history, downloads, cookies, autofill, bookmarks, login metadata, searches, extensions; no Zimmerman equivalent | [docs/tools/BrowserTriage.md](docs/tools/BrowserTriage.md) |
-| Hayabusa | Optional external tool, orchestrated if found on PATH; no Zimmerman equivalent | [docs/tools/Hayabusa.md](docs/tools/Hayabusa.md) |
+| Hayabusa | Optional external tool, installed with `TriageSuite tools install`; no Zimmerman equivalent | [docs/tools/Hayabusa.md](docs/tools/Hayabusa.md) |
 | Takajo | Optional external tool, chained off Hayabusa's output; no Zimmerman equivalent | [docs/tools/Takajo.md](docs/tools/Takajo.md) |
 
 ---
@@ -295,7 +295,7 @@ Full reference: [docs/tools/IISTriage.md](docs/tools/IISTriage.md) (fields, valu
 Orchestrator binary that auto-detects a forensic capture (Velociraptor collection, folder of
 collections, or raw mounted directory tree) and runs every applicable TriageSuite parser
 over it in one command — plus, optionally, the external tools Hayabusa and Takajo (below)
-if their binaries are found. Manages per-host/per-tool output routing, bounded parallelism,
+if they are installed. Manages per-host/per-tool output routing, bounded parallelism,
 output formats (CSV or NDJSON), and produces a `run_manifest.json` chain-of-custody report.
 
 ```bash
@@ -365,13 +365,35 @@ view pair, and the idiom for telling a missing value from a conversion failure.
 
 ## External tools: Hayabusa and Takajo
 
+```bash
+TriageSuite tools install                      # latest releases, for the current user
+TriageSuite run /mnt/triage --out ./results    # now also runs both; no config needed
+```
+
 TriageSuite can optionally invoke two independently-developed, third-party tools per host —
-never TriageSuite parsers. Both are auto-run if their binary is found on PATH; neither is required, and a run with no `--config` behaves exactly as if both were left at their defaults.
+never TriageSuite parsers. Neither is required, and a run without them is otherwise unaffected.
 
 - **[Hayabusa](docs/tools/Hayabusa.md)** — Yamato Security's EVTX Sigma-rule fast forensics
-  timeline / threat-hunting scanner. Runs up to twice per host (CSV and/or JSONL timeline).
+  timeline / threat-hunting scanner. Runs up to three times per host (CSV timeline, JSONL timeline
+  and logon summary).
 - **[Takajo](docs/tools/Takajo.md)** — Yamato Security's Hayabusa-results analyzer. Chains
   automatically off Hayabusa's JSONL output via its `automagic` mode.
+
+`tools install` downloads both from Yamato Security's GitHub releases and checks each against the
+SHA-256 GitHub publishes for it. Run it again to update. TriageSuite does not include or
+redistribute them; they are under their own licences: Hayabusa RPL-1.5, its rules the Detection Rule
+License 1.1, Takajo AGPL-3.0.
+
+```bash
+TriageSuite tools status                       # what a run would use; exit 3 without Hayabusa
+TriageSuite tools update-rules                 # newer detection rules for Hayabusa
+TriageSuite tools install --from hayabusa-4.5.2-win-x64.zip --from takajo-2.17.0-win-x64.zip   # no network
+```
+
+A `bin` in a config that is not the default (`"hayabusa"`, `"takajo"`) is used instead of the
+installed binary; without either, `hayabusa` and `takajo` are looked up on `PATH`. The run manifest records which binary ran, and its version.
+See [`TriageSuite tools`](docs/tools/TriageSuite.md#triagesuite-tools) for the folder used on each
+OS, `TRIAGE_TOOLS_DIR`, `GITHUB_TOKEN`, proxies and offline installs.
 
 Configure both via an optional TOML file and `--config <path> --profile <name>` on
 `TriageSuite run`; disable either (even when configured on) with `--skip hayabusa,takajo`.

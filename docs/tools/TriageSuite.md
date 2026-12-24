@@ -183,7 +183,7 @@ Says which machine protocol this binary speaks and what it offers, so a front en
 a binary it does not understand rather than misread its output. `--json` prints one object:
 
 ```json
-{"protocol":1,"version":"<crate version>","commands":["run","validate","config check","capabilities","duckdb regenerate"],"run_flags":["progress-json","cancel-on-stdin-eof"],"validate_flags":["json"]}
+{"protocol":1,"version":"<crate version>","commands":["run","validate","config check","capabilities","duckdb regenerate","tools status","tools install","tools update-rules","tools use"],"run_flags":["progress-json","cancel-on-stdin-eof"],"validate_flags":["json"]}
 ```
 
 Without `--json` the same facts print as `key: value` lines (`protocol: 1`, `version: ...`,
@@ -303,11 +303,12 @@ earlier run's `duckdb/` in a reused `--out` is left as it was), ends the progres
 `run_finished {exit_code: 7}`, and exits `7`. A second Ctrl-C or SIGTERM while the run winds
 down, for instance while it waits on a long parser, exits `7` at once without a manifest.
 
-## `TriageSuite config check <toml> [--profile <name>] [--only <keys>] [--skip <keys>] [--json]`
+## `TriageSuite config check [<toml>] [--profile <name>] [--only <keys>] [--skip <keys>] [--json]`
 
 Reports what a run given the same `--config`, `--profile`, `--only` and `--skip` would trip
 over, before the run: the errors `run` itself exits on, the binaries and rules paths it would
-not find, and the known traps a parse alone does not catch. It parses no evidence and never
+not find, and the known traps a parse alone does not catch. Without a TOML it checks the built-in
+defaults, which are what a run without `--config` uses. It parses no evidence and never
 starts a run. Each finding has a severity (`error`, `warning` or `info`), a stable `code`, the
 tool and key it is about where there is one, and a message. Without `--json` it prints one line
 per finding on stdout, `<severity>  <tool>.<key>  <message>` (only the tool when there is no
@@ -329,8 +330,8 @@ warning  takajo.bin  takajo binary not found: takajo (a run would skip it)
 | `threads_zero` | error | `hayabusa.threads = 0`, which Hayabusa 4 panics on |
 | `profile_drops_details` | error | `hayabusa.profile` is `all-field-info` or `all-field-info-verbose`, which replace the timeline's `Details` column, so the Takajo stack queries in `docs/DuckDB.md` have nothing to read (no `duckdb/stacks.sql`) |
 | `unknown_level` | error | `hayabusa.min_level` is not a level Hayabusa accepts (case-insensitive: `informational`/`info`, `low`, `medium`/`med`, `high`, `critical`/`crit`, `emergency`/`emer`, `undefined`/`undef`), or `takajo.level` is not one Takajo accepts (exactly `critical`, `high`, `medium`, `low`, `informational`). An empty value is unset, as in a run. Also `iis.detections.min_level` that is not `informational`, `low`, `medium`, `high` or `critical` (case-insensitive) |
-| `bin_not_found` | error for Hayabusa, warning for Takajo | the tool's `bin` does not resolve, by the same path-or-`PATH` lookup a run uses. A run without Takajo still goes ahead |
-| `version_unreadable` | warning | `<bin> --version` did not exit successfully with output within 10 seconds. The version is otherwise the first non-empty line it prints. It runs from the tool's own directory with an argument vector, never a shell |
+| `bin_not_found` | error for Hayabusa, warning for Takajo | the tool's binary is not found, by the same lookup a run uses (see "Which binary a run uses" below). A run without Takajo still goes ahead |
+| `version_unreadable` | warning | the binary did not say its version. The version is the first non-empty line `<bin> --version` prints. Hayabusa 4.5.2 has no `--version`, so if that fails, the first line of `<bin> help` is used if it holds a version number. Each has 10 seconds. The binary runs from the tool's own directory with an argument vector, never a shell |
 | `detection_rules_missing` | error | a path in `iis.detections.rules` does not exist, resolved against the config file's directory |
 | `detection_rule_invalid` | error | a rule file or rule cannot be loaded (the message names file, rule and reason), a path holds no `.yml`/`.yaml` file or cannot be read, or `rules` has an empty path |
 | `detections_only_disabled` | error | `iis.detections.detections_only = true` with `enabled = false` |
@@ -363,18 +364,196 @@ Warnings and info findings never change it.
 {"config":"triage.toml","profile":"quick","profiles":["quick"],
  "findings":[{"severity":"error","code":"bin_not_found","tool":"hayabusa","key":"bin","message":"hayabusa binary not found: <path> (a run would produce no Hayabusa timeline)"}],
  "tools":[
-  {"tool":"hayabusa","enabled":true,"bin":null,"version":null,"rules":null,"rules_newest_utc":null},
-  {"tool":"takajo","enabled":false,"bin":null,"version":null,"rules":null,"rules_newest_utc":null},
-  {"tool":"iis","enabled":true,"bin":null,"version":null,"rules":null,"rules_newest_utc":null}]}
+  {"tool":"hayabusa","enabled":true,"bin":null,"bin_source":null,"version":null,"rules":null,"rules_newest_utc":null},
+  {"tool":"takajo","enabled":false,"bin":null,"bin_source":null,"version":null,"rules":null,"rules_newest_utc":null},
+  {"tool":"iis","enabled":true,"bin":null,"bin_source":null,"version":null,"rules":null,"rules_newest_utc":null}]}
 ```
 
-(Printed on one line; wrapped here for reading.) `profiles` lists the TOML's profile names,
+(Printed on one line; wrapped here for reading.) `config` is `null` when no TOML was given.
+`profiles` lists the TOML's profile names,
 sorted. `tools` has one entry per external tool in run order, then one for `iis`, whose
 `enabled` says whether IISTriage is selected with detection on (its other fields are always
 `null`; its rules are loaded and checked only when `iis` is selected); `bin` is the resolved path,
+`bin_source` where it was found (`config`, `managed` or `path`),
 `rules` the rules directory whose age was measured, and `rules_newest_utc` its newest file
 time in the suite's ISO 8601 form. A disabled tool is listed with `enabled: false` and
 nothing resolved.
+
+## `TriageSuite tools`
+
+Installs [Hayabusa](Hayabusa.md) and [Takajo](Takajo.md), keeps them up to date, and says which
+ones a run would use. TriageSuite does not include either tool: these commands fetch Yamato
+Security's own releases, which are under their own licences (see "Licences" below).
+
+```
+TriageSuite tools status [--json]
+TriageSuite tools install [hayabusa|takajo]... [--from <ZIP>]... [--sha256 <HEX>]... [--config <TOML>] [--force] [--json]
+TriageSuite tools update-rules [--from <ZIP>] [--json]
+TriageSuite tools use --config <TOML>
+```
+
+On a new machine, one command is enough. A `run` finds the tools afterwards without a config:
+
+```bash
+TriageSuite tools install
+TriageSuite run /mnt/triage --out ./results
+```
+
+### The tools folder
+
+Everything is installed for the current user, without administrator rights:
+
+| OS | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\TriageSuite\tools` |
+| macOS | `~/Library/Application Support/TriageSuite/tools` |
+| Linux | `$XDG_DATA_HOME/triagesuite/tools`, by default `~/.local/share/triagesuite/tools` |
+
+Set `TRIAGE_TOOLS_DIR` to use another folder. It has to be set for `run` and `config check` too, or
+they will not find what was installed there.
+
+Each release is unpacked as shipped into `<tool>/<version>/`. `installed.json` records the current
+version of each tool, its zip's name, source and SHA-256, and when it was installed. The current
+and the previous version are kept, and older ones are deleted. A new version becomes current only
+after its binary has started, so a failed or interrupted install leaves the old one in use.
+
+There is no uninstall command: delete the folder.
+
+### `tools install`
+
+Installs the latest GitHub release of both tools, or only of those named. Run it again to update;
+a tool that is already the latest version is left alone unless `--force` is given.
+
+- Each download is checked against the SHA-256 GitHub publishes for it. If they differ, or GitHub
+  gives none, the download is refused.
+- After an online install or update of Hayabusa, its rules are updated too. If that fails, it is a
+  warning: the rules that came with the release still work.
+- `GITHUB_TOKEN`, if set, is used for GitHub's API, whose limit without one is 60 requests an hour.
+- `HTTPS_PROXY` and `NO_PROXY` are honoured. Hayabusa makes its own connection when it updates its
+  rules; if it cannot get through your proxy, import a rules archive as described below.
+
+The release is chosen for the platform TriageSuite was built for:
+
+| Platform | Hayabusa | Takajo |
+|---|---|---|
+| Windows x64 | `win-x64` | `win-x64` |
+| Windows ARM64 | `win-aarch64` | `win-x64` (runs under Windows 11's emulation) |
+| Windows x86 | `win-x86` | none |
+| macOS Intel | `mac-x64` | `mac-x64` |
+| macOS Apple silicon | `mac-aarch64` | `mac-aarch64` |
+| Linux x64 | `lin-x64-musl` | `lin-x64-gnu` |
+| Linux ARM64 | `lin-aarch64-musl` | none |
+
+Where there is no Takajo, that is a warning and Hayabusa is still installed.
+
+**macOS:** files that TriageSuite unpacks should not get the quarantine mark a browser download
+gets, so Gatekeeper is not expected to ask about them. This has not been confirmed on a Mac yet.
+
+### Installing without a network
+
+On a machine that has a connection, download:
+
+- `hayabusa-<version>-<platform>.zip` from <https://github.com/Yamato-Security/hayabusa/releases>
+- `takajo-<version>-<platform>.zip` from <https://github.com/Yamato-Security/takajo/releases>
+- optionally, newer rules: *Code > Download ZIP* on
+  <https://github.com/Yamato-Security/hayabusa-rules>
+
+`<platform>` has to be exactly the one in the table above. The `live-response` and `all-platforms`
+zips are not accepted, nor is the `gnu` build of Hayabusa for Linux. Then, on the other machine:
+
+```bash
+TriageSuite tools install --from hayabusa-4.5.2-win-x64.zip --from takajo-2.17.0-win-x64.zip --from hayabusa-rules-main.zip
+```
+
+With `--from`, the network is not used. A zip is recognised by what is in it, so a renamed one
+works. The SHA-256 of each zip is printed, to compare with the one on the release page. To have it
+checked instead, add `--sha256 <HEX>` for each zip, in the same order; a zip that does not match is
+refused, and the others are still installed. GitHub publishes no SHA-256 for the rules archive.
+
+### `tools update-rules`
+
+Updates the rules of the installed Hayabusa from GitHub, or replaces them with a rules archive given
+with `--from`. If it fails, the rules stay as they were.
+
+Do not keep your own rules in the installed `rules/` folder: an update or a new version replaces it.
+Keep them elsewhere and name the folder in `hayabusa.rules`.
+
+### Which binary a run uses
+
+For each tool, the first of these that applies:
+
+| Order | Where | `bin_source` |
+|---|---|---|
+| 1 | `bin` in the config, when it is anything but the default (`hayabusa`, `takajo`). If it is not there, nothing else is tried | `config` |
+| 2 | the version installed in the tools folder | `managed` |
+| 3 | the default name on `PATH`. On Windows it is tried with each extension in `PATHEXT`, so `hayabusa.exe` is found | `path` |
+
+If none applies, the tool is not found. `run`, `config check` and `tools status` use the same
+lookup. `config check --json`, `tools status --json` and the run manifest report the result as
+`bin_source`.
+
+The binaries in a release have the version and platform in their names
+(`hayabusa-4.5.2-win-x64.exe`), so one unpacked by hand is not found on `PATH` until it is renamed.
+
+### Writing the paths into a config
+
+This is not needed for a run to find the tools. To name the installed binaries in a TOML anyway, use
+`tools install --config <TOML>`, or `tools use --config <TOML>` for what is installed already. Either
+sets `bin` in the tool's table, and creates the file or the table if it is missing:
+
+- `tools install` writes only the tools it installed successfully or found to be current. One that
+  you did not name, or that failed, keeps the `bin` it has. With only a rules archive, it writes the
+  tools that are installed already.
+- `tools use` writes only the tools that are installed, and warns about one that is not.
+
+What this means for the TOML:
+
+- **It pins those versions.** A later `tools install` does not change the TOML, which then names the
+  previous version, and after one more update a deleted one. Run `tools use --config` again after an
+  update, or remove `bin` to always use the installed version.
+- Comments, order and all other fields stay as they are, with one exception: if a tool's fields are
+  dotted keys with other keys between them (`hayabusa.csv`, `takajo.enabled`, `hayabusa.rules`),
+  those lines are grouped by tool. Their values and comments do not change.
+- A file that is not valid TOML, or that `run` would reject, is not changed.
+
+### `tools status`
+
+Prints, for each tool, the binary a run without a config would use, where it was found, the newest
+file time among Hayabusa's rules, and the latest release if GitHub can be reached. If it cannot, a
+note says so, and the exit code does not change.
+
+### Exit codes and `--json`
+
+The exit codes are those of `config check`:
+
+- `0`: all is well, warnings included, such as no Takajo for this platform.
+- `2`: something you gave cannot be used: a zip for another platform or that is not recognised, a
+  `--sha256` that does not match, or a TOML that is not valid or that `run` would reject.
+- `3`: something is missing or failed: GitHub cannot be reached, a download does not match its
+  SHA-256, a binary does not start, there is no Hayabusa for this platform, or the rules you asked to
+  update were not updated. **`tools status` exits `3` when no Hayabusa is found**, as on a new
+  machine.
+
+`2` wins when both apply. With `--config`, and for `tools use`, any error `config check` finds in
+that TOML counts, whichever table it is in, so `0` means a run accepts it.
+
+`--json` prints one object on stdout, with these exit codes too; progress goes to stderr. An error
+that comes before there is anything to report, such as a TOML that is refused, prints only `Error:
+...` on stderr.
+
+| Command | Object |
+|---|---|
+| `status` | `folder`, `tools` (each with `tool`, `installed_version`, `bin`, `bin_source`, `rules_newest_utc`, and `latest_version` if known) and, if something could not be found out, `note` |
+| `install` | `tools` (each with `tool`, `status`, `version`, `previous`, `bin`, `sha256`, `message`), `rules`, `refused` (zips not used: `file`, `sha256`, `message`), `config` and `findings` (as in `config check`) |
+| `update-rules` | `status` (`updated`, `failed` or `skipped`), `newest_utc`, `sha256`, `message` |
+
+A tool's `status` in `install` is `installed`, `updated`, `current`, `unavailable` or `failed`.
+
+### Licences
+
+The tools are downloaded from Yamato Security's releases to your machine and stay under their own
+licences: Hayabusa under the Reciprocal Public License 1.5 (RPL-1.5), its rules under the Detection
+Rule License (DRL) 1.1, and Takajo under the GNU AGPL-3.0.
 
 ## Tool keys (for --only/--skip)
 
@@ -636,8 +815,9 @@ unified `dfir-timeline --output-type csv`/`jsonl`), plus a `logon-summary` pass.
 analysis. TriageSuite chains it automatically after Hayabusa, using the JSONL file the paired
 Hayabusa invocation just wrote for that host.
 
-Both tools are entirely optional and **auto-run if their binary is found on `PATH`** — a bare
-`triagesuite run <capture> --out <dir>` with no config file and no external binaries installed
+Both tools are entirely optional. `TriageSuite tools install` installs them (see "`TriageSuite
+tools`" above), and they then **run automatically**, as they do when found on `PATH`. A bare
+`TriageSuite run <capture> --out <dir>` with no config file and neither tool installed
 runs unaffected; the orchestrator simply reports "not found" for both, with no failure. Neither
 tool is ever required for the rest of the run to succeed.
 
@@ -661,7 +841,7 @@ list):
 
 | Field | Table | Type | Default | Meaning |
 |---|---|---|---|---|
-| `bin` | hayabusa, takajo | string | `"hayabusa"` / `"takajo"` | binary name/path (PATH lookup if bare) |
+| `bin` | hayabusa, takajo | string | `"hayabusa"` / `"takajo"` | binary path or name. The default means the installed version, then `PATH`; see "Which binary a run uses" above |
 | `enabled` | hayabusa, takajo | bool | `true` | auto-run if found; `false` disables even when present |
 | `csv` | hayabusa | bool | `true` | run `dfir-timeline --output-type csv` |
 | `json` | hayabusa | bool | `true` | run `dfir-timeline --output-type jsonl`; **required** if `[takajo]` is enabled |
@@ -694,7 +874,7 @@ alongside the binaries in each release archive:
 # triage.toml — optional; a bare `triagesuite run <capture> --out <dir>` works with none of this.
 
 [hayabusa]
-bin = "hayabusa"
+bin = "hayabusa"   # the default: the installed version, then PATH
 enabled = true
 csv = true
 json = true
@@ -757,14 +937,20 @@ they are `<out>/HOST/Hayabusa/...` and `<out>/HOST/Takajo/...` instead (see
     "found": true,
     "invoked": true,
     "exit_code": 0,
-    "output_paths": ["<abs-out>/Processed-HOST-<stamp>/EventLogs/timeline.csv"]
+    "output_paths": ["<abs-out>/Processed-HOST-<stamp>/EventLogs/timeline.csv"],
+    "bin": "<tools>/hayabusa/4.5.2/hayabusa-4.5.2-win-x64.exe",
+    "bin_source": "managed",
+    "version": "Hayabusa v4.5.2 - December Release"
   },
   {
     "tool": "hayabusa-json",
     "found": true,
     "invoked": true,
     "exit_code": 0,
-    "output_paths": ["<abs-out>/Processed-HOST-<stamp>/EventLogs/timeline.jsonl"]
+    "output_paths": ["<abs-out>/Processed-HOST-<stamp>/EventLogs/timeline.jsonl"],
+    "bin": "<tools>/hayabusa/4.5.2/hayabusa-4.5.2-win-x64.exe",
+    "bin_source": "managed",
+    "version": "Hayabusa v4.5.2 - December Release"
   },
   {
     "tool": "hayabusa-logon-summary",
@@ -774,32 +960,45 @@ they are `<out>/HOST/Hayabusa/...` and `<out>/HOST/Takajo/...` instead (see
     "output_paths": [
       "<abs-out>/Processed-HOST-<stamp>/EventLogs/logon-summary-failed.csv",
       "<abs-out>/Processed-HOST-<stamp>/EventLogs/logon-summary-successful.csv"
-    ]
+    ],
+    "bin": "<tools>/hayabusa/4.5.2/hayabusa-4.5.2-win-x64.exe",
+    "bin_source": "managed",
+    "version": "Hayabusa v4.5.2 - December Release"
   },
   {
     "tool": "takajo-automagic",
     "found": true,
     "invoked": true,
     "exit_code": 0,
-    "output_paths": ["<abs-out>/Processed-HOST-<stamp>/ThreatHunting"]
+    "output_paths": ["<abs-out>/Processed-HOST-<stamp>/ThreatHunting"],
+    "bin": "<tools>/takajo/2.17.0/takajo-2.17.0-win-x64.exe",
+    "bin_source": "managed",
+    "version": "2.17.0"
   }
 ]
 ```
 
-The shape above is checked against a run with the real Hayabusa 4.0.0 / Takajo 2.16.1
-binaries; `<abs-out>`, `HOST` and `<stamp>` stand in for that run's absolute output root, host
-name and run stamp. Note what is *not* there: `error` is omitted, not `null`, on a successful
+The shape above is checked against a run with the real Hayabusa 4.5.2 / Takajo 2.17.0
+binaries; `<abs-out>`, `<tools>`, `HOST` and `<stamp>` stand in for that run's absolute output
+root, tools folder, host name and run stamp. Note what is *not* there: `error` is omitted, not `null`, on a successful
 invocation, and external-tool `output_paths` are always absolute whatever `--out` was given
 (see "`output_paths` are paths, not tree-relative keys" below).
 
 Fields: `tool` (`"hayabusa-csv"`, `"hayabusa-json"`, or `"takajo-automagic"`, or the bare
-`"hayabusa"`/`"takajo"` key used for a "not found" entry), `found` (binary resolved on `PATH` or
-at the configured path), `invoked` (the subprocess was actually launched), `exit_code` (process
+`"hayabusa"`/`"takajo"` key used for a "not found" entry), `found` (the binary was found, see
+"Which binary a run uses" above), `invoked` (the subprocess was actually launched), `exit_code` (process
 exit code, `null` if never invoked), `output_paths` (only populated when the run succeeded *and*
 the expected output actually exists on disk), and `error` (omitted from the JSON when `null` —
 holds stderr on a nonzero exit, the spawn error if the binary couldn't be launched, or a
 "skipped: hayabusa did not produce a JSONL timeline for this host" message when Takajo is enabled
 but its Hayabusa prerequisite didn't produce JSONL for that host).
+
+Three more fields record which binary produced the output: `bin` (its absolute path), `bin_source`
+(`config`, `managed` or `path`) and `version` (what the binary says, asked once per tool and run).
+They are left out when no process was attempted: the tool was not found or was skipped, or the run
+was cancelled first. `version` alone is also left out when the binary did not start or does not say,
+or when the run was cancelled before it was asked. The fields are additive; `schema_version` stays
+`4`.
 
 A disabled tool (`enabled = false`, including via `--skip`) contributes no entry to
 `external_tools` at all for that host.
@@ -1161,7 +1360,7 @@ exit code: 0
 ```
 
 This is the only place a run records the precise invocation of Hayabusa or Takajo -- the
-manifest records that the tool ran and what it produced, not its argument vector. When an
+manifest records which binary ran, its version and what it produced, not its argument vector. When an
 external tool's output looks wrong, or a result has to be reproduced by hand months later,
 that `--- command ---` line is what to copy. The environment is deliberately **not** logged:
 TriageSuite sets no tool-specific environment variables, and dumping the ambient environment
@@ -1345,7 +1544,8 @@ A JSON chain-of-custody report written to the output root (`<out>/run_manifest.j
 
 Copied verbatim from a produced manifest, not hand-edited. The run was a folder of two
 collector ZIPs -- one real collection, one file that is not a collection at all -- with the
-real Hayabusa 4.0.0 / Takajo 2.16.1 binaries enabled:
+real Hayabusa 4.0.0 / Takajo 2.16.1 binaries enabled. That run is older than the external tools'
+`bin`, `bin_source` and `version` fields, which are described above:
 
 ```bash
 cd <workdir>
@@ -1751,6 +1951,13 @@ Run against a raw mounted tree with NDJSON output:
 
 ```bash
 TriageSuite run /media/suspect/C --out ./results --json
+```
+
+Install Hayabusa and Takajo, then run every parser and both of them:
+
+```bash
+TriageSuite tools install
+TriageSuite run /mnt/triage --out ./results
 ```
 
 Run every parser plus Hayabusa/Takajo using a config file and a named profile for a quick pass:

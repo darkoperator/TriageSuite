@@ -27,6 +27,19 @@ run of any tool.
   that always runs them for real. `scripts/check.sh` sets it too when `duckdb`
   is present; `scripts/check.sh --no-duckdb` opts out.
 
+Tests do not see the Hayabusa and Takajo installed for your user: they start
+TriageSuite through `triage_testkit::suite::command`, which points
+`TRIAGE_TOOLS_DIR` at an empty folder, and `scripts/check.sh` exports it as
+well. Use that helper in any new test that starts the binary, unless it is about
+installed tools and brings a folder of its own.
+
+No test in the default suite uses the network. The one that installs both tools
+from GitHub is `#[ignore]`d; run it by hand before a release:
+
+```
+cargo test -p triage-tools --test live_github -- --ignored --nocapture
+```
+
 A full check:
 
 ```
