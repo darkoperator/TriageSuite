@@ -35,11 +35,12 @@ use crate::cmd::sql::SchemaListing;
 use crate::error::CmdError;
 use crate::events::{
     CaseChanged, FindProgress, JobFinished, JobStarted, ProcessingChanged, QuitRequested,
-    AGENT_ACTIVITY, CASE_CHANGED, FIND_PROGRESS, JOB_FINISHED, JOB_STARTED, PROCESSING_CHANGED,
-    PROCESSING_QUIT_REQUESTED, SETTINGS_DAMAGED,
+    ToolsProgress, AGENT_ACTIVITY, CASE_CHANGED, FIND_PROGRESS, JOB_FINISHED, JOB_STARTED,
+    PROCESSING_CHANGED, PROCESSING_QUIT_REQUESTED, SETTINGS_DAMAGED, TOOLS_PROGRESS,
 };
 use crate::processing::queue::{ItemOptions, QueueView};
 use crate::processing::suite::{BinaryCheck, ConfigReport};
+use crate::processing::tools::{InstallReport, RulesOutcome, ToolsStatus};
 use crate::settings::{DamagedSettings, Settings, SettingsReply};
 use oxl_engine::{
     AppliedView, Candidate, CandidateKey, CellValue, CheckRun, Chip, ColourRule, ColumnMeta,
@@ -176,6 +177,9 @@ pub const COMMANDS: &[&str] = &[
     "processing_remove",
     "processing_log_tail",
     "processing_quit_confirmed",
+    "tools_status",
+    "tools_install",
+    "tools_update_rules",
     "query_cancel",
     "review_queue",
     "review_counts",
@@ -197,6 +201,7 @@ pub const EVENTS: &[&str] = &[
     AGENT_ACTIVITY,
     PROCESSING_CHANGED,
     PROCESSING_QUIT_REQUESTED,
+    TOOLS_PROGRESS,
 ];
 
 /// How the contract is generated: 64-bit integers as `number`.
@@ -619,7 +624,7 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
             c,
             processing_check_config(
                 binary: String,
-                config: String,
+                config: Option<String>,
                 profile: Option<String>,
             ) -> ConfigReport
         ),
@@ -638,6 +643,15 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         cmd!(c, processing_remove(id: u32) -> ()),
         cmd!(c, processing_log_tail(id: u32) -> String),
         cmd!(c, processing_quit_confirmed() -> ()),
+        cmd!(c, tools_status(binary: String) -> ToolsStatus),
+        cmd!(
+            c,
+            tools_install(binary: String, from: Option<Vec<String>>) -> InstallReport
+        ),
+        cmd!(
+            c,
+            tools_update_rules(binary: String, from: Option<String>) -> RulesOutcome
+        ),
         cmd!(c, query_cancel(queryIds: Vec<String>) -> ()),
         read!(
             c,
@@ -692,6 +706,7 @@ pub fn generate(dir: &Path) -> Result<(), String> {
         (AGENT_ACTIVITY, c.ty::<ActivityRow>()),
         (PROCESSING_CHANGED, c.ty::<ProcessingChanged>()),
         (PROCESSING_QUIT_REQUESTED, c.ty::<QuitRequested>()),
+        (TOOLS_PROGRESS, c.ty::<ToolsProgress>()),
     ];
     let error = c.ty::<CmdError>();
     for found in c.found.values() {

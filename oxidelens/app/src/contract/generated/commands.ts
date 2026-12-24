@@ -38,6 +38,7 @@ import type { HistoryRow } from "./HistoryRow";
 import type { HostCards } from "./HostCards";
 import type { HostZone } from "./HostZone";
 import type { ImportReport } from "./ImportReport";
+import type { InstallReport } from "./InstallReport";
 import type { IocType } from "./IocType";
 import type { IocTypeCount } from "./IocTypeCount";
 import type { ItemOptions } from "./ItemOptions";
@@ -73,6 +74,7 @@ import type { ReviewKind } from "./ReviewKind";
 import type { ReviewRef } from "./ReviewRef";
 import type { RowOutcome } from "./RowOutcome";
 import type { RowView } from "./RowView";
+import type { RulesOutcome } from "./RulesOutcome";
 import type { SavedView } from "./SavedView";
 import type { SchemaListing } from "./SchemaListing";
 import type { Session } from "./Session";
@@ -86,6 +88,8 @@ import type { Stack } from "./Stack";
 import type { StackOrder } from "./StackOrder";
 import type { TagInfo } from "./TagInfo";
 import type { TimeSemantics } from "./TimeSemantics";
+import type { ToolsProgress } from "./ToolsProgress";
+import type { ToolsStatus } from "./ToolsStatus";
 import type { ValueCount } from "./ValueCount";
 import type { ValueOrder } from "./ValueOrder";
 import type { ViewDoc } from "./ViewDoc";
@@ -211,6 +215,9 @@ export const COMMANDS = [
   "processing_remove",
   "processing_log_tail",
   "processing_quit_confirmed",
+  "tools_status",
+  "tools_install",
+  "tools_update_rules",
   "query_cancel",
   "review_queue",
   "review_counts",
@@ -334,7 +341,7 @@ export type CommandArgs = {
   recent_clear: Record<string, never>;
   recent_remove: { path: string };
   processing_check_binary: { path: string };
-  processing_check_config: { binary: string; config: string; profile?: string | null };
+  processing_check_config: { binary: string; config?: string | null; profile?: string | null };
   processing_open: { kind: OpenKind; id?: number | null };
   processing_create_config_from_example: { path: string };
   processing_state: Record<string, never>;
@@ -347,6 +354,9 @@ export type CommandArgs = {
   processing_remove: { id: number };
   processing_log_tail: { id: number };
   processing_quit_confirmed: Record<string, never>;
+  tools_status: { binary: string };
+  tools_install: { binary: string; from?: Array<string> | null };
+  tools_update_rules: { binary: string; from?: string | null };
   query_cancel: { queryIds: Array<string> };
   review_queue: { queryId: string; slot: string; kind?: ReviewKind | null; agent?: string | null; limit: number; offset: number };
   review_counts: { queryId: string; slot: string };
@@ -480,6 +490,9 @@ export type CommandResult = {
   processing_remove: null;
   processing_log_tail: string;
   processing_quit_confirmed: null;
+  tools_status: ToolsStatus;
+  tools_install: InstallReport;
+  tools_update_rules: RulesOutcome;
   query_cancel: null;
   review_queue: Listing<ReviewItem>;
   review_counts: ReviewCounts;
@@ -501,6 +514,7 @@ export const EVENTS = [
   "agent-activity",
   "processing-changed",
   "processing-quit-requested",
+  "tools-progress",
 ] as const;
 
 export type AppEvent = (typeof EVENTS)[number];
@@ -515,6 +529,7 @@ export type EventPayload = {
   "agent-activity": ActivityRow;
   "processing-changed": ProcessingChanged;
   "processing-quit-requested": QuitRequested;
+  "tools-progress": ToolsProgress;
 };
 
 /** What a failed command rejects with. */

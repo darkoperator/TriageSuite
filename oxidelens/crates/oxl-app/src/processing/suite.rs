@@ -1,6 +1,7 @@
 //! Asking the TriageSuite binary about itself, a config and a capture,
 //! before anything is run: `capabilities --json`, `config check --json` and
-//! `validate --json` (`docs/tools/TriageSuite.md`).
+//! `validate --json` (`docs/tools/TriageSuite.md`). Its `tools` commands
+//! are `processing::tools`'.
 //!
 //! The binary is started with an argument vector, never through a shell,
 //! with no console window on Windows (`CREATE_NO_WINDOW`), its stdin closed,
@@ -36,6 +37,9 @@ pub const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 pub const REQUIRED_COMMANDS: &[&str] = &["run", "validate", "config check", "capabilities"];
 pub const REQUIRED_RUN_FLAGS: &[&str] = &["progress-json", "cancel-on-stdin-eof"];
 pub const REQUIRED_VALIDATE_FLAGS: &[&str] = &["json"];
+/// The command that tells a suite with the `tools` commands, and with a
+/// `config check` that needs no TOML: one release added them all.
+const TOOLS_COMMAND: &str = "tools install";
 
 /// The TriageSuite binary and the environment it runs with. Tests add
 /// variables here (`env`) rather than to the app's own environment, which
@@ -121,6 +125,10 @@ pub struct BinaryCheck {
     pub ok: bool,
     pub version: Option<String>,
     pub protocol: Option<u32>,
+    /// It can install Hayabusa and Takajo and check a run without a TOML;
+    /// `false` for a suite from before the `tools` commands, and for one that
+    /// is not ok.
+    pub tools: bool,
     /// Why it is not ok; `null` when it is.
     pub message: Option<String>,
 }
@@ -158,9 +166,26 @@ pub struct ConfigTool {
     pub tool: String,
     pub enabled: bool,
     pub bin: Option<String>,
+    /// `null` when `bin` is, and from a suite that does not say.
+    pub bin_source: Option<BinSource>,
     pub version: Option<String>,
     pub rules: Option<String>,
     pub rules_newest_utc: Option<String>,
+}
+
+/// Where the suite found a tool's binary; `unknown` for a value this build
+/// does not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum BinSource {
+    /// The TOML names it.
+    Config,
+    /// `tools install` installed it.
+    Managed,
+    /// It is on `PATH`.
+    Path,
+    #[serde(other)]
+    Unknown,
 }
 
 /// `config check --json`'s report (the suite's `CheckReport`), every field
@@ -168,6 +193,7 @@ pub struct ConfigTool {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(default)]
 pub struct ConfigReport {
+    /// `null` when the suite's defaults were checked.
     pub config: Option<String>,
     pub profile: Option<String>,
     /// The TOML's profile names, sorted.
@@ -217,7 +243,19 @@ pub fn too_old(path: &Path) -> String {
 /// deadline is killed, with whatever it started (`spawn_group`). The error
 /// is a phrase that follows the binary's name ("did not answer within
 /// 10 s").
-pub fn output_within(mut cmd: Command, timeout: Duration) -> Result<Output, String> {
+pub fn output_within(cmd: Command, timeout: Duration) -> Result<Output, String> {
+    output_with_progress(cmd, timeout, &mut |_| {})
+}
+
+/// `output_within`, giving `progress` each line of stderr as it is printed:
+/// trimmed, cut to `MAX_PROGRESS_CHARS`, and not when it is blank. No line
+/// past `MAX_OUTPUT_BYTES` is given, nor one that `progress` has not got to
+/// `PIPE_GRACE` after the child ended.
+pub(super) fn output_with_progress(
+    mut cmd: Command,
+    timeout: Duration,
+    progress: &mut dyn FnMut(&str),
+) -> Result<Output, String> {
     // In its own job or group: a check killed at its deadline takes what it
     // started with it, so no grandchild keeps the pipes (and the threads
     // reading them) alive.
@@ -230,33 +268,24 @@ pub fn output_within(mut cmd: Command, timeout: Duration) -> Result<Output, Stri
     // Each pipe is read on its own thread, so a child filling one while we
     // wait on the other cannot stall, and a pipe a grandchild still holds
     // open cannot hold the answer past `PIPE_GRACE`.
+    // The lines have a channel of their own: however many wait there, what was
+    // read whole can be taken.
     let (tx, rx) = mpsc::channel();
-    for (n, pipe) in [
-        (
-            0,
-            child
-                .inner()
-                .stdout
-                .take()
-                .map(|p| Box::new(p) as Box<dyn Read + Send>),
-        ),
-        (
-            1,
-            child
-                .inner()
-                .stderr
-                .take()
-                .map(|p| Box::new(p) as Box<dyn Read + Send>),
-        ),
-    ] {
+    let (line_tx, lines) = mpsc::channel();
+    if let Some(pipe) = child.inner().stdout.take() {
         let tx = tx.clone();
-        if let Some(pipe) = pipe {
-            std::thread::spawn(move || {
-                let _ = tx.send((n, read_capped(pipe)));
-            });
-        }
+        std::thread::spawn(move || {
+            let _ = tx.send((Pipe::Stdout, read_capped(pipe, |_| {})));
+        });
     }
-    drop(tx);
+    if let Some(pipe) = child.inner().stderr.take() {
+        std::thread::spawn(move || {
+            let read = read_capped(pipe, move |line| {
+                let _ = line_tx.send(line);
+            });
+            let _ = tx.send((Pipe::Stderr, read));
+        });
+    }
     let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
@@ -266,7 +295,12 @@ pub fn output_within(mut cmd: Command, timeout: Duration) -> Result<Output, Stri
                 let _ = child.wait();
                 return Err(format!("did not answer within {}", seconds(timeout)));
             }
-            Ok(None) => std::thread::sleep(POLL),
+            Ok(None) => match lines.recv_timeout(POLL) {
+                Ok(line) => progress(&line),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                // It closed its stderr and runs on.
+                Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(POLL),
+            },
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -274,16 +308,25 @@ pub fn output_within(mut cmd: Command, timeout: Duration) -> Result<Output, Stri
             }
         }
     };
-    let mut pipes: [Option<std::io::Result<Vec<u8>>>; 2] = [None, None];
     let pipe_deadline = Instant::now() + PIPE_GRACE;
-    while pipes.iter().any(Option::is_none) {
-        let left = pipe_deadline.saturating_duration_since(Instant::now());
-        match rx.recv_timeout(left) {
-            Ok((n, read)) => pipes[n] = Some(read),
+    let left = || pipe_deadline.saturating_duration_since(Instant::now());
+    // A receive with no time left still gives what is queued, so the deadline
+    // is looked at before each line.
+    while !left().is_zero() {
+        match lines.recv_timeout(left()) {
+            Ok(line) => progress(&line),
             Err(_) => break,
         }
     }
-    let [stdout, stderr] = pipes;
+    let (mut stdout, mut stderr) = (None, None);
+    while stdout.is_none() || stderr.is_none() {
+        // At most two messages, which are taken even with no time left.
+        match rx.recv_timeout(left()) {
+            Ok((Pipe::Stdout, read)) => stdout = Some(read),
+            Ok((Pipe::Stderr, read)) => stderr = Some(read),
+            Err(_) => break,
+        }
+    }
     let take = |pipe: Option<std::io::Result<Vec<u8>>>, name: &str| match pipe {
         Some(Ok(bytes)) if bytes.len() <= MAX_OUTPUT_BYTES => Ok(bytes),
         Some(Ok(_)) => Err(format!(
@@ -302,20 +345,57 @@ pub fn output_within(mut cmd: Command, timeout: Duration) -> Result<Output, Stri
 
 /// How often a running check is looked at.
 const POLL: Duration = Duration::from_millis(20);
-/// How long a check's output may lag its exit.
+/// How long a check's output, and the telling of its progress, may lag its
+/// exit.
 const PIPE_GRACE: Duration = Duration::from_secs(2);
+
+/// Which of a child's pipes was read to its end.
+enum Pipe {
+    Stdout,
+    Stderr,
+}
 
 /// Everything `pipe` gives, up to one byte over `MAX_OUTPUT_BYTES` (which
 /// says it was over); the rest is read and dropped, so the child never
-/// blocks on a full pipe.
-fn read_capped(pipe: Box<dyn Read + Send>) -> std::io::Result<Vec<u8>> {
-    let mut kept = Vec::new();
-    let mut pipe = pipe;
-    (&mut pipe)
-        .take(MAX_OUTPUT_BYTES as u64 + 1)
-        .read_to_end(&mut kept)?;
-    std::io::copy(&mut pipe, &mut std::io::sink())?;
+/// blocks on a full pipe. `on_line` gets each line of what is kept, as
+/// `output_with_progress` says.
+fn read_capped(mut pipe: impl Read, mut on_line: impl FnMut(String)) -> std::io::Result<Vec<u8>> {
+    let mut tell = |line: &[u8]| {
+        let line = shortened(&String::from_utf8_lossy(line), MAX_PROGRESS_CHARS);
+        if !line.is_empty() {
+            on_line(line);
+        }
+    };
+    let mut kept: Vec<u8> = Vec::new();
+    let mut line_start = 0;
+    let mut chunk = [0; 8192];
+    loop {
+        let n = match pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        let from = kept.len();
+        let room = MAX_OUTPUT_BYTES + 1 - from;
+        kept.extend_from_slice(&chunk[..n.min(room)]);
+        for at in from..kept.len() {
+            if kept[at] == b'\n' {
+                tell(&kept[line_start..at]);
+                line_start = at + 1;
+            }
+        }
+    }
+    tell(&kept[line_start..]);
     Ok(kept)
+}
+
+/// The most of a progress line that is handed on.
+const MAX_PROGRESS_CHARS: usize = 300;
+
+/// `text` without the space around it, cut to `max` characters.
+pub(super) fn shortened(text: &str, max: usize) -> String {
+    text.trim().chars().take(max).collect()
 }
 
 /// A timeout as the message gives it: whole seconds, or milliseconds when it
@@ -334,10 +414,7 @@ fn first_line(stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line = text.lines().map(str::trim).find(|l| !l.is_empty());
     match line {
-        Some(line) => {
-            let short: String = line.chars().take(300).collect();
-            format!(": {short}")
-        }
+        Some(line) => format!(": {}", shortened(line, 300)),
         None => String::new(),
     }
 }
@@ -353,6 +430,7 @@ pub fn check_binary(suite: &Suite) -> BinaryCheck {
             ok: false,
             version: None,
             protocol: None,
+            tools: false,
             message: Some(format!("TriageSuite at {} {why}", suite.binary().display())),
         },
     }
@@ -379,6 +457,7 @@ pub fn judge_capabilities(path: &Path, code: Option<i32>, stdout: &[u8]) -> Bina
         ok: false,
         version,
         protocol,
+        tools: false,
         message: Some(message),
     };
     let named = path.display();
@@ -421,6 +500,7 @@ pub fn judge_capabilities(path: &Path, code: Option<i32>, stdout: &[u8]) -> Bina
     }
     BinaryCheck {
         ok: true,
+        tools: has(&caps.commands, &[TOOLS_COMMAND]),
         version: caps.version,
         protocol: Some(protocol),
         message: None,
@@ -429,9 +509,10 @@ pub fn judge_capabilities(path: &Path, code: Option<i32>, stdout: &[u8]) -> Bina
 
 /// The arguments of `config check` for `config`: the options first, each
 /// as one `--name=value` element, then `--` and the path, so neither a value
-/// nor the path is ever read as a flag.
+/// nor the path is ever read as a flag. Without a `config` there is no path:
+/// the suite checks its defaults, if it has the `tools` commands.
 pub fn config_check_args(
-    config: &Path,
+    config: Option<&Path>,
     profile: Option<&str>,
     only: &[String],
     skip: &[String],
@@ -449,21 +530,27 @@ pub fn config_check_args(
     if !skip.is_empty() {
         args.push(format!("--skip={}", skip.join(",")).into());
     }
-    args.push("--".into());
-    args.push(config.as_os_str().to_os_string());
+    if let Some(config) = config {
+        args.push("--".into());
+        args.push(config.into());
+    }
     args
 }
 
 /// `config check --json` on `config`, as a run with `profile`, `only` and
-/// `skip` would see it. A report is an answer whatever it finds (the suite
+/// `skip` would see it; without one, on the suite's defaults, which a suite
+/// from before the `tools` commands cannot do (an error). A report is an answer whatever it finds (the suite
 /// exits 0, 2 or 3 with one); anything else is an error saying why.
 pub fn check_config(
     suite: &Suite,
-    config: &Path,
+    config: Option<&Path>,
     profile: Option<&str>,
     only: &[String],
     skip: &[String],
 ) -> Result<ConfigReport, String> {
+    if config.is_none() {
+        require_tools(suite)?;
+    }
     let named = suite.binary().display();
     let cmd = suite.command(config_check_args(config, profile, only, skip));
     let out = output_within(cmd, CONFIG_CHECK_TIMEOUT)
@@ -500,7 +587,22 @@ pub fn validate(suite: &Suite, input: &Path) -> Result<ValidateReport, String> {
     }
 }
 
-fn exit_text(code: Option<i32>) -> String {
+/// Refuses a suite that cannot be asked about its tools. It would answer
+/// with a usage error, which says nothing to the analyst.
+pub(super) fn require_tools(suite: &Suite) -> Result<(), String> {
+    let check = check_binary(suite);
+    match check.message {
+        Some(why) => Err(why),
+        None if check.tools => Ok(()),
+        None => Err(format!(
+            "TriageSuite at {} does not have the `tools` commands; update it to install \
+             Hayabusa and Takajo from here",
+            suite.binary().display()
+        )),
+    }
+}
+
+pub(super) fn exit_text(code: Option<i32>) -> String {
     match code {
         Some(n) => format!("exit {n}"),
         None => "stopped by a signal".to_string(),
@@ -520,7 +622,7 @@ pub fn decode_validate_report(stdout: &[u8]) -> Option<ValidateReport> {
 
 /// `bytes` (surrounding whitespace aside) as a `T`, when they are one JSON
 /// object: a defaulted report must not be read from `null` or a number.
-fn decode_object<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
+pub(super) fn decode_object<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
     let start = bytes.iter().position(|b| !b.is_ascii_whitespace())?;
     if bytes[start] != b'{' {
         return None;
@@ -547,6 +649,63 @@ mod tests {
         PathBuf::from("C:/tools/TriageSuite.exe")
     }
 
+    /// Gives its text a few bytes at a time, so lines and characters are cut
+    /// between reads.
+    struct Trickle<'a>(&'a [u8]);
+
+    impl Read for Trickle<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.len().min(3);
+            self.0.read(&mut buf[..n])
+        }
+    }
+
+    #[test]
+    fn a_pipe_is_kept_whole_and_told_by_line() {
+        let long = "x".repeat(MAX_PROGRESS_CHARS + 1);
+        let text = format!("one: Ana María\r\n\n  two \n{long}\nno newline");
+        let mut lines = Vec::new();
+        let kept = read_capped(Trickle(text.as_bytes()), |line| lines.push(line)).unwrap();
+        assert_eq!(kept, text.as_bytes());
+        let cut = &long[..MAX_PROGRESS_CHARS];
+        assert_eq!(lines, ["one: Ana María", "two", cut, "no newline"]);
+    }
+
+    #[test]
+    fn a_pipe_is_kept_and_told_only_up_to_the_cap() {
+        let mut lines = 0;
+        let pipe = std::io::repeat(b'\n').take(MAX_OUTPUT_BYTES as u64);
+        let mut pipe = pipe.chain(&b"past the cap\nand on\n"[..]);
+        let kept = read_capped(&mut pipe, |_| lines += 1).unwrap();
+        assert_eq!(kept.len(), MAX_OUTPUT_BYTES + 1);
+        assert_eq!(lines, 1, "the one byte past the cap is all that is told");
+        assert_eq!(pipe.read(&mut [0; 1]).unwrap(), 0, "the rest is drained");
+    }
+
+    /// 200 lines at 100 ms each would take 20 s to tell. The answer does not
+    /// wait for them, and is whole.
+    #[test]
+    fn untold_lines_do_not_hold_up_the_answer() {
+        let d = tempfile::tempdir().unwrap();
+        let script = d.path().join("script.json");
+        let lines: Vec<String> = (0..200).map(|n| format!("line {n}")).collect();
+        let answer = serde_json::json!({"tools": {"exit": 0, "json": {"a": 1}, "stderr": lines}});
+        std::fs::write(&script, answer.to_string()).unwrap();
+        let suite = Suite::new(oxl_fake_suite::path()).env("OXL_FAKE_SUITE_SCRIPT", script);
+        let mut told = 0;
+        let started = Instant::now();
+        let out = output_with_progress(suite.command(["tools"]), CAPABILITIES_TIMEOUT, &mut |_| {
+            told += 1;
+            std::thread::sleep(Duration::from_millis(100));
+        })
+        .unwrap();
+        let took = started.elapsed();
+        assert!(took < PIPE_GRACE + Duration::from_secs(5), "took {took:?}");
+        assert!((1..200).contains(&told), "told {told}");
+        assert_eq!(out.stdout.trim_ascii(), br#"{"a":1}"#);
+        assert_eq!(String::from_utf8_lossy(&out.stderr).lines().count(), 200);
+    }
+
     #[test]
     fn a_current_binary_is_ok() {
         let check = judge_capabilities(&path(), Some(0), RECORDED_CAPABILITIES.as_bytes());
@@ -556,6 +715,7 @@ mod tests {
                 ok: true,
                 version: Some("0.3.0".into()),
                 protocol: Some(1),
+                tools: false,
                 message: None
             }
         );
@@ -574,6 +734,7 @@ mod tests {
                 ok: false,
                 version: Some("0.3.0".into()),
                 protocol: Some(0),
+                tools: false,
                 message: Some(copy.into())
             }
         );
@@ -622,7 +783,7 @@ mod tests {
     fn config_check_args_keep_the_path_one_argument() {
         let config = Path::new("-x dir/ünï cöde.toml");
         let only = vec!["evtx".to_string(), "registry".to_string()];
-        let args = config_check_args(config, Some("-quick"), &only, &[]);
+        let args = config_check_args(Some(config), Some("-quick"), &only, &[]);
         let want: Vec<OsString> = [
             "config",
             "check",
@@ -636,7 +797,7 @@ mod tests {
         .map(OsString::from)
         .collect();
         assert_eq!(args, want);
-        let bare = config_check_args(config, None, &[], &["hayabusa".to_string()]);
+        let bare = config_check_args(Some(config), None, &[], &["hayabusa".to_string()]);
         assert_eq!(bare[3], OsString::from("--skip=hayabusa"));
         assert_eq!(bare.len(), 6);
     }

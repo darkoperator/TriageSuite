@@ -1,14 +1,18 @@
 //! A scripted stand-in for the `triage` binary, for the app's runner tests.
 //!
 //! Its behaviour comes from the JSON file named by `OXL_FAKE_SUITE_SCRIPT`:
-//! `{protocol, version, validate: {exit, json, delay_ms}, config_check: {exit, json, delay_ms},
-//! run: {events: [{after_ms, line}], exit, stdout, stderr, copy_run_from,
+//! `{protocol, version, commands, validate: {exit, json, delay_ms}, config_check: {exit, json,
+//! delay_ms}, tools: {exit, json, delay_ms}, run: {events: [{after_ms, line}], exit, stdout, stderr, copy_run_from,
 //! grandchild, hang, pid_file, record_args}}`. `run.pid_file` names a file
 //! the run writes its pid to as it starts, so a test can tell whether a run
 //! was started at all; with `run.record_args` the run writes its arguments,
 //! as a JSON array of strings, to `<out>/../args.json` (the item folder).
 //! Flags the fake does not use are accepted and ignored, as the real
-//! suite's flag set grows. The hidden `sleep` subcommand is the
+//! suite's flag set grows. `commands` replaces the ones `capabilities` lists,
+//! which are a suite's from before `tools`. A canned answer (`validate`,
+//! `config_check`, `tools`) can also have `stderr`, lines printed before the
+//! delay, and `args_file`, which the arguments are written to; without `json`
+//! it prints nothing on stdout. The hidden `sleep` subcommand is the
 //! grandchild: it only sleeps, so a test can check that a forced kill takes
 //! the whole process tree.
 //!
@@ -31,8 +35,9 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("sleep") => sleep_forever(),
         Some("capabilities") => capabilities(&load_script()),
-        Some("validate") => canned(&load_script()["validate"]),
-        Some("config") => canned(&load_script()["config_check"]),
+        Some("validate") => canned(&load_script()["validate"], &args),
+        Some("config") => canned(&load_script()["config_check"], &args),
+        Some("tools") => canned(&load_script()["tools"], &args),
         Some("run") => run(&load_script()["run"], &args[1..]),
         other => {
             eprintln!("oxl-fake-suite: unknown subcommand {other:?}");
@@ -54,10 +59,19 @@ fn sleep_forever() -> ! {
 }
 
 fn capabilities(script: &Value) {
+    let commands = script.get("commands").cloned().unwrap_or_else(|| {
+        json!([
+            "run",
+            "validate",
+            "config check",
+            "capabilities",
+            "duckdb regenerate"
+        ])
+    });
     let doc = json!({
         "protocol": script["protocol"],
         "version": script["version"],
-        "commands": ["run", "validate", "config check", "capabilities", "duckdb regenerate"],
+        "commands": commands,
         "run_flags": ["progress-json", "cancel-on-stdin-eof"],
         "validate_flags": ["json"],
     });
@@ -66,11 +80,19 @@ fn capabilities(script: &Value) {
 
 /// Print `section.json` verbatim and exit with `section.exit`, after
 /// `section.delay_ms` when the script gives one (a slow `validate`).
-fn canned(section: &Value) {
+fn canned(section: &Value, args: &[String]) {
+    if let Some(file) = section["args_file"].as_str() {
+        std::fs::write(file, json!(args).to_string()).expect("args file");
+    }
+    for line in section["stderr"].as_array().into_iter().flatten() {
+        eprintln!("{}", line.as_str().expect("a stderr line is text"));
+    }
     std::thread::sleep(Duration::from_millis(
         section["delay_ms"].as_u64().unwrap_or(0),
     ));
-    println!("{}", section["json"]);
+    if let Some(json) = section.get("json") {
+        println!("{json}");
+    }
     std::process::exit(section["exit"].as_i64().unwrap_or(0) as i32);
 }
 

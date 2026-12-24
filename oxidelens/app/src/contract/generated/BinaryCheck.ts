@@ -10,6 +10,12 @@ export type BinaryCheck = {
  */
 ok: boolean, version: string | null, protocol: number | null, 
 /**
+ * It can install Hayabusa and Takajo and check a run without a TOML;
+ * `false` for a suite from before the `tools` commands, and for one that
+ * is not ok.
+ */
+tools: boolean, 
+/**
  * Why it is not ok; `null` when it is.
  */
 message: string | null, };

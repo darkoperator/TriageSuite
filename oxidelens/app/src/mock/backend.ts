@@ -1683,8 +1683,8 @@ const handlers: Handlers = {
   processing_check_binary: (a) => {
     if (a.path === "") fail("invalid", "the TriageSuite binary path is 1 to 4096 characters");
     if (/old/i.test(a.path))
-      return { ok: false, version: "0.1.0", protocol: 0, message: `TriageSuite at ${a.path} is too old for this OxideLens; rebuild it` };
-    return { ok: true, version: "0.3.0-mock", protocol: 1, message: null };
+      return { ok: false, version: "0.1.0", protocol: 0, tools: false, message: `TriageSuite at ${a.path} is too old for this OxideLens; rebuild it` };
+    return { ok: true, version: "0.3.0-mock", protocol: 1, tools: true, message: null };
   },
   processing_check_config: (a) => {
     if (a.binary === "") fail("invalid", "the TriageSuite binary path is 1 to 4096 characters");
@@ -1695,7 +1695,7 @@ const handlers: Handlers = {
       profile !== null && !profiles.includes(profile)
         ? [{ severity: "error", code: "unknown_profile", tool: null, key: "profile", message: `the config has no profile ${profile}` }]
         : [];
-    return { config: a.config, profile, profiles, findings, tools: [] };
+    return { config: a.config ?? null, profile, profiles, findings, tools: [] };
   },
   // The mock opens nothing; it refuses the config the backend would.
   processing_open: (a) => {
@@ -1753,6 +1753,22 @@ const handlers: Handlers = {
   processing_remove: (a) => (theCase(), processing.remove(a.id), null),
   processing_log_tail: (a) => (theCase(), processing.logTail(a.id)),
   processing_quit_confirmed: () => (processing.quit(), null),
+
+  // Hayabusa and Takajo (the mock has neither, and installs nothing)
+  tools_status: () => ({
+    folder: "/mock/tools",
+    tools: ["hayabusa", "takajo"].map((tool) => ({
+      tool, installed_version: null, bin: null, bin_source: null, rules_newest_utc: null, latest_version: null,
+    })),
+    note: null,
+  }),
+  tools_install: (a) => {
+    if (a.from?.length === 0) fail("invalid", "choose 1 to 16 zips to install from");
+    return { tools: [], rules: null, refused: [], findings: [] };
+  },
+  tools_update_rules: () => ({
+    status: "skipped", newest_utc: null, sha256: null, message: "Hayabusa is not installed, so it has no rules to update",
+  }),
 
   // cancelling
   query_cancel: (a) => {

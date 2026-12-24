@@ -163,6 +163,10 @@ const OTHER_NON_READS: &[&str] = &[
     // The processing checks run the TriageSuite binary and touch no case.
     "processing_check_binary",
     "processing_check_config",
+    // So do these, and they write only the suite's tools folder.
+    "tools_status",
+    "tools_install",
+    "tools_update_rules",
     // Opening the TOML or process logs, and writing the example TOML, touch
     // the analyst's files, never the case (processing_open.rs).
     "processing_open",
