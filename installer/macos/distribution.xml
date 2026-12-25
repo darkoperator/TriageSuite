@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the Installer shows and installs. scripts/build-installer-macos.sh
+     checks the version in the title, writes licence.txt and builds the two
+     packages. -->
+<installer-gui-script minSpecVersion="2">
+    <title>TriageSuite 0.4.0</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <license file="licence.txt" mime-type="text/plain"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="11.0"/>
+        </allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="default"/>
+    </choices-outline>
+    <choice id="default" title="TriageSuite">
+        <pkg-ref id="dev.triagesuite.oxidelens"/>
+        <pkg-ref id="dev.triagesuite.cli"/>
+    </choice>
+    <pkg-ref id="dev.triagesuite.oxidelens">oxidelens.pkg</pkg-ref>
+    <pkg-ref id="dev.triagesuite.cli">cli.pkg</pkg-ref>
+</installer-gui-script>
