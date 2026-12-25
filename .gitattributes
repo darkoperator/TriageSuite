@@ -22,3 +22,7 @@ crates/iis-triage/tests/golden/* -text
 # endings, and the macOS package ships some of them as they are.
 installer/macos/* text eol=lf
 scripts/*.sh text eol=lf
+
+# These run on the walkthrough lab's Debian VM, where bash does not take CRLF
+# line endings.
+walkthrough/lab/atk01/*.sh text eol=lf

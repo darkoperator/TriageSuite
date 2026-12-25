@@ -1,0 +1,8 @@
+# Example forbid file for scan-identifiers.mjs. Every value here is made up.
+# Write the real one, outside the repository, with Get-HostIdentifiers.ps1.
+# One string per line. A MAC address may use dashes, colons or neither.
+EXAMPLE-PC
+example.user
+S-1-5-21-1111111111-2222222222-3333333333-1001
+C:\Users\example.user
+00-00-5E-00-53-01
