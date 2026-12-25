@@ -24,11 +24,27 @@ OXL_PACKAGE=oxl-cli
 OXL_BINARY=oxidelens
 
 # Shipped beside the binaries. The NOTICE is the license notice of the Sigma
-# rules built into them.
+# rules built into them. What README.md links to has to be here.
 RELEASE_DOCS=(
   README.md
   triage.example.toml
+  docs/INSTALL.md
+  docs/DuckDB.md
   docs/tools
   LICENSE
   crates/triage-sigma/NOTICE
 )
+
+# stage_release_docs <dir>: copy RELEASE_DOCS into <dir>. What is in docs/ stays
+# in docs/, so that links between the pages work; the rest goes to the top. Run
+# from the repository root.
+stage_release_docs() {
+  local doc
+  mkdir -p "$1/docs"
+  for doc in "${RELEASE_DOCS[@]}"; do
+    case "$doc" in
+      docs/*) cp -R "$doc" "$1/$doc" ;;
+      *) cp "$doc" "$1/" ;;
+    esac
+  done
+}

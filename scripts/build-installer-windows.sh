@@ -75,14 +75,7 @@ for bin in "${SUITE_BINARIES[@]}"; do
   cp "target/release/$bin.exe" "$STAGE/bin/"
 done
 cp "oxidelens/target/release/$OXL_BINARY.exe" "$STAGE/bin/"
-for doc in "${RELEASE_DOCS[@]}"; do
-  if [[ -d "$doc" ]]; then
-    mkdir -p "$STAGE/$(dirname "$doc")"
-    cp -r "$doc" "$STAGE/$doc"
-  else
-    cp "$doc" "$STAGE/"
-  fi
-done
+stage_release_docs "$STAGE"
 
 # The staging folder is given here and not in tauri.windows.conf.json, which
 # every build of oxl-app on Windows reads: without the folder they would fail.

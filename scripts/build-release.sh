@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build all TriageSuite forensic tools for 5 platforms and package per-platform
 # release archives + checksums. Run from anywhere; resolves the repo root itself.
-# Each archive also bundles README.md, docs/tools/*.md, triage.example.toml,
-# LICENSE and NOTICE alongside the binaries.
+# Each archive also bundles RELEASE_DOCS (scripts/release-binaries.sh) alongside
+# the binaries.
 #
 # Usage:
 #   scripts/build-release.sh                 # all 5 targets
@@ -24,7 +24,7 @@ cd "$REPO_ROOT"
 CARGO_BIN="${CARGO_HOME:-$HOME/.cargo}/bin"
 [[ -d "$CARGO_BIN" ]] && PATH="$CARGO_BIN:$PATH"
 
-# --- What ships: the package and binary lists. ---
+# --- What ships: the package, binary and document lists. ---
 # shellcheck source=scripts/release-binaries.sh
 source "$REPO_ROOT/scripts/release-binaries.sh"
 
@@ -137,12 +137,7 @@ for target in "${TARGETS[@]}"; do
     cp "$src" "$stage/"
   done
 
-  cp "$REPO_ROOT/README.md" "$stage/"
-  cp "$REPO_ROOT/triage.example.toml" "$stage/"
-  cp "$REPO_ROOT/LICENSE" "$stage/"
-  cp -r "$REPO_ROOT/docs/tools" "$stage/docs"
-  # The license notice of the Sigma rules built into the binaries.
-  cp "$REPO_ROOT/crates/triage-sigma/NOTICE" "$stage/NOTICE"
+  stage_release_docs "$stage"
 
   if is_windows "$target"; then
     archive="$name.zip"

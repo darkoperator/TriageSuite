@@ -167,12 +167,13 @@ spctl --assess --type execute -vv /Applications/OxideLens.app
 > - `accepted` and `source=Notarized Developer ID`
 
 ```bash
-ls /usr/local/triagesuite /usr/local/triagesuite/docs/tools
+ls /usr/local/triagesuite /usr/local/triagesuite/docs /usr/local/triagesuite/docs/tools
 ls -l /usr/local/triagesuite/bin /usr/local/triagesuite/uninstall.sh
 ```
 
 > - `LICENSE`, `NOTICE`, `README.md`, `THIRD-PARTY-NOTICES.txt`, `bin`, `docs`,
->   `triage.example.toml` and `uninstall.sh`; one `.md` page for each tool in `docs/tools`
+>   `triage.example.toml` and `uninstall.sh`; `DuckDB.md`, `INSTALL.md` and `tools` in `docs`; one
+>   `.md` page for each tool in `docs/tools`
 > - 20 programs, and all of them and `uninstall.sh` are `-rwxr-xr-x ... root wheel`
 
 ```bash
@@ -253,11 +254,35 @@ Turn Wi-Fi off and unplug any network cable. Then:
 
 ```bash
 sudo installer -pkg dist/TriageSuite-0.4.0-macos-arm64.pkg -target /
-grep -E 'Hayabusa and Takajo|Install them later' /var/log/install.log | tail -3
+grep -E 'Hayabusa and Takajo|Update them later' /var/log/install.log | tail -2
 ```
 
-> The installation is successful all the same. The log has `Hayabusa and Takajo were not installed`
-> with the reason, and `Install them later from OxideLens Settings, ...`.
+> The installation is successful all the same. Both tools are there from step 5, so the log has
+> `Hayabusa and Takajo are installed, but may not be up to date` with the reason, and
+> `Update them later from OxideLens Settings, ...`.
+
+To see what it says when they are not there, move the tools folder aside and install again:
+
+```bash
+mv ~/Library/Application\ Support/TriageSuite/tools ~/Library/Application\ Support/TriageSuite/tools.aside
+sudo installer -pkg dist/TriageSuite-0.4.0-macos-arm64.pkg -target /
+grep -E 'Hayabusa and Takajo|Install them later' /var/log/install.log | tail -2
+```
+
+> Successful again. The log has `Hayabusa and Takajo were not installed` with the reason, and
+> `Install them later from OxideLens Settings, ...`.
+
+Put the folder back. The failed install may have made a new one, which has no tools in it:
+
+```bash
+ls -R ~/Library/Application\ Support/TriageSuite/tools
+rm -r ~/Library/Application\ Support/TriageSuite/tools
+mv ~/Library/Application\ Support/TriageSuite/tools.aside ~/Library/Application\ Support/TriageSuite/tools
+TriageSuite tools status
+```
+
+> No Hayabusa or Takajo in the first listing (or `No such file or directory`, and then again from `rm`);
+> `(managed install)` after both versions in the last.
 
 Turn the network on again. What a remote install does, without needing one:
 

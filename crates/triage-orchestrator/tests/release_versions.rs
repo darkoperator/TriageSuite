@@ -26,6 +26,9 @@ fn one_version_across_the_suite_and_oxidelens() {
         let json: serde_json::Value = serde_json::from_str(&read(file)).unwrap();
         assert_eq!(json["version"].as_str(), Some(VERSION), "{file}");
     }
+    let file = "installer/macos/distribution.xml";
+    let title = format!("<title>TriageSuite {VERSION}</title>");
+    assert!(read(file).contains(&title), "{file}: no {title}");
 }
 
 #[test]

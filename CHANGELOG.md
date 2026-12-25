@@ -53,6 +53,8 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 ### Changed
 
 - The suite, OxideLens and the installers share one version number, 0.4.0.
+- The release archives have the tool pages in `docs/tools/`, not in `docs/`, and also `docs/INSTALL.md`
+  and `docs/DuckDB.md`, so that the links in `README.md` work there.
 - A Hayabusa or Takajo installed with `tools install` is used before one on `PATH`. A `bin` in
   the config still comes first if it is not the default (`"hayabusa"`, `"takajo"`).
 

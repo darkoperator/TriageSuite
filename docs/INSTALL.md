@@ -53,9 +53,14 @@ command-line programs included; see [Machines without a network](#machines-witho
 
 ### Upgrading
 
-Close OxideLens and run the newer installer. It asks whether to uninstall the old version first;
-either answer works. Your OxideLens settings stay, `PATH` does not get a second entry, and Hayabusa and
-Takajo are updated if there are newer releases.
+Close OxideLens and run the newer installer. It asks whether to uninstall the old version first; if you
+keep the folder, either answer works. Your OxideLens settings stay, `PATH` does not get a second entry, and
+Hayabusa and Takajo are updated if there are newer releases.
+
+**To change the folder, uninstall the old version first.** Without that, the new folder takes the place of
+the old one on `PATH`, and the shortcuts start the new OxideLens, but the old files stay. The installer says
+which folder that is. Delete those files by hand, and do not run the `uninstall.exe` among them: it would
+take the new install out of **Installed apps**.
 
 ### Uninstalling
 
@@ -135,7 +140,7 @@ as the user who will use them:
 - in OxideLens, open a case, then **Settings** (the gear), and choose **Install** under *Processing*. The button
   reads **Update** if one of the two is there already.
 
-What the installer said is in its details window on Windows (**Show details**) and in
+What the installer said is in its details window on Windows and in
 `/var/log/install.log` on macOS. A silent install on Windows keeps no log, so use `tools status` there.
 
 The folder is per user: anyone else who uses the machine runs `tools install` once for themselves.
@@ -222,5 +227,5 @@ Set them in the shell only, never in a file of the repository. Then:
 scripts/build-installer-macos.sh
 ```
 
-Work through [installer/macos/CHECKLIST.md](../installer/macos/CHECKLIST.md) before giving a package to
+Work through [installer/macos/CHECKLIST.md](https://github.com/darkoperator/TriageSuite/blob/main/installer/macos/CHECKLIST.md) before giving a package to
 anyone.

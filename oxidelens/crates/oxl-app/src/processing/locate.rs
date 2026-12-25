@@ -79,7 +79,7 @@ pub fn candidates(
     if let Some(dir) = exe_dir {
         add(dir, FoundSource::BesideApp);
         if os == TargetOs::Windows {
-            // In case the installer puts the app's resources in `bin`.
+            // The installer puts the command-line programs in `bin`.
             add(&dir.join("bin"), FoundSource::BesideApp);
         }
     }

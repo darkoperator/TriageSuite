@@ -182,7 +182,7 @@ pub enum StepOutcome {
 }
 
 /// Run `<suite> tools install`, which prints where this process does, and kill
-/// it if it takes longer than `timeout`.
+/// it, with all it started, if it takes longer than `timeout`.
 pub fn run_tools_install(suite: &Path, timeout: Duration) -> StepOutcome {
     run_tools_install_with(suite, timeout, &mut std::io::stderr())
 }
@@ -195,11 +195,12 @@ fn run_tools_install_with(
     diagnostics: &mut dyn Write,
 ) -> StepOutcome {
     let started = Instant::now();
-    let child = Command::new(suite)
-        .args(["tools", "install"])
-        .stdin(Stdio::null())
-        .spawn();
-    let mut child = match child {
+    let mut command = Command::new(suite);
+    command.args(["tools", "install"]).stdin(Stdio::null());
+    // A process group of its own, for `kill_tree`.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
             let _ = writeln!(diagnostics, "{}: {e}", suite.display());
@@ -227,11 +228,35 @@ fn run_tools_install_with(
     }
 }
 
-/// `kill` fails only when the process has already ended; `wait` reaps it
-/// either way.
+/// Kill `child` and what it started: a Hayabusa that updates its rules would
+/// go on changing them. `kill` is for when that did not work, and fails when
+/// the process has already ended; `wait` reaps it either way.
 fn stop(child: &mut Child) {
+    let _ = kill_tree(child.id())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// By its full path: an installer runs this as administrator, and what is on
+/// `PATH` is not up to it.
+#[cfg(windows)]
+fn kill_tree(pid: u32) -> Command {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let mut command = Command::new(Path::new(&root).join(r"System32\taskkill.exe"));
+    command.args(["/T", "/F", "/PID", &pid.to_string()]);
+    command
+}
+
+/// `pid` leads a process group. A negative number is the whole group.
+#[cfg(unix)]
+fn kill_tree(pid: u32) -> Command {
+    let mut command = Command::new("/bin/kill");
+    command.args(["-KILL", "--", &format!("-{pid}")]);
+    command
 }
 
 /// A user, as the system identifies one: the SID on Windows.
@@ -299,7 +324,13 @@ fn result_text(
             " (TriageSuite tools install did not start or was stopped).".to_string()
         }
         StepOutcome::TimedOut => {
-            format!(" (it did not finish within {} seconds).", timeout.as_secs())
+            // No lookup either: it would tidy up in the tools folder, where
+            // something that was killed may still be about to end.
+            return format!(
+                "Installing Hayabusa and Takajo did not finish within {} seconds and was stopped.\n\
+                 Install them {LATER}",
+                timeout.as_secs()
+            );
         }
     };
     match missing()[..] {
@@ -652,6 +683,29 @@ mod tests {
         assert!(!is_running(&suite));
     }
 
+    /// Hayabusa, which `tools install` starts to update its rules, must not go
+    /// on changing them after the step was given up.
+    #[test]
+    fn what_a_hanging_tools_install_started_is_killed_too() {
+        let td = TempDir::new().unwrap();
+        let suite = fake_suite(&td);
+        // It starts itself once more, and that one runs for a minute.
+        fs::write(suite.with_file_name("hold-pipes"), "").unwrap();
+        fs::write(suite.with_file_name("hang"), "").unwrap();
+        assert_eq!(
+            run_tools_install(&suite, Duration::from_secs(3)),
+            StepOutcome::TimedOut
+        );
+        let calls = fs::read_to_string(suite.with_file_name("calls.log")).unwrap();
+        assert_eq!(calls.lines().count(), 2, "both were started: {calls:?}");
+        // Only the one that was started here is waited for.
+        let killed = Instant::now();
+        while is_running(&suite) {
+            assert!(killed.elapsed() < Duration::from_secs(10), "still running");
+            std::thread::sleep(POLL);
+        }
+    }
+
     fn is_running(exe: &Path) -> bool {
         let exe = exe.canonicalize().unwrap();
         let mut system = System::new();
@@ -694,7 +748,7 @@ mod tests {
             ),
             (
                 StepOutcome::TimedOut,
-                "Hayabusa and Takajo were not installed (it did not finish within 600 seconds).",
+                "Installing Hayabusa and Takajo did not finish within 600 seconds and was stopped.",
             ),
         ] {
             assert_eq!(
@@ -730,15 +784,17 @@ mod tests {
 
     /// Opening a tools folder finishes what a killed install left in it. A
     /// skipped step may run as another user, whose folder is not ours to tidy.
-    /// The test starts itself again for each outcome, with a folder of its own.
+    /// After a timeout, something that was killed may not be gone yet. The test
+    /// starts itself again for each outcome, with a folder of its own.
     #[test]
-    fn a_skipped_step_leaves_the_tools_folder_alone() {
+    fn a_step_that_was_skipped_or_timed_out_leaves_the_tools_folder_alone() {
         const OUTCOME: &str = "SETUP_TEST_OUTCOME";
         if let Ok(outcome) = std::env::var(OUTCOME) {
             let outcome = match outcome.as_str() {
                 "skipped" => StepOutcome::Skipped {
                     why: NOT_THE_SESSION_USER.to_string(),
                 },
+                "timed out" => StepOutcome::TimedOut,
                 _ => StepOutcome::Failed { code: Some(3) },
             };
             result_text(&outcome, not_installed, Duration::from_secs(600));
@@ -754,7 +810,7 @@ mod tests {
             fs::write(aside.join("kept"), "").unwrap();
             let output = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "--nocapture"])
-                .arg("setup_cmd::tests::a_skipped_step_leaves_the_tools_folder_alone")
+                .arg("setup_cmd::tests::a_step_that_was_skipped_or_timed_out_leaves_the_tools_folder_alone")
                 .env(OUTCOME, outcome)
                 .env("TRIAGE_TOOLS_DIR", td.path())
                 .output()
@@ -768,6 +824,7 @@ mod tests {
         };
         assert!(!still_aside("failed"), "a lookup would be noticed");
         assert!(still_aside("skipped"));
+        assert!(still_aside("timed out"));
     }
 
     #[test]

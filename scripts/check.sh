@@ -15,7 +15,7 @@
 #   scripts/check.sh --no-duckdb     # skip the DuckDB view assertions
 #   scripts/check.sh --no-oxidelens  # skip the oxidelens/ workspace
 #   scripts/check.sh --no-app        # skip the OxideLens front end (lint, test, build)
-#   scripts/check.sh --fast     # fmt + clippy + allow check, no tests
+#   scripts/check.sh --fast     # fmt, clippy, allow and installer checks, no tests
 set -uo pipefail
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,6 +25,7 @@ tests=1
 duckdb=1
 oxidelens=1
 app=1
+notices=1
 for arg in "$@"; do
   case "$arg" in
     --no-captures) captures=0 ;;
@@ -66,6 +67,20 @@ step() {
 step "cargo fmt" cargo fmt --all -- --check
 step "cargo clippy" cargo clippy --workspace --all-targets -- -D warnings
 step "allow justifications" scripts/check-allow-justifications.sh
+step "macOS postinstall" bash installer/macos/test-postinstall.sh
+
+# What the installers may ship. It reads the packages of OxideLens's front end.
+if ! cargo about --version >/dev/null 2>&1; then
+  echo "note: cargo-about is not installed -- the third-party notices are NOT checked."
+  echo "      cargo install cargo-about --locked --features cli"
+  notices=0
+elif ! command -v node >/dev/null 2>&1 || [ ! -d oxidelens/app/node_modules ]; then
+  echo "note: node or oxidelens/app/node_modules is missing -- the third-party"
+  echo "      notices are NOT checked."
+  notices=0
+else
+  step "third-party notices" bash scripts/third-party-notices.sh --self-test
+fi
 
 if [ "$tests" -eq 1 ]; then
   test_env=()
@@ -133,7 +148,7 @@ fi
 echo
 if [ ${#failed[@]} -eq 0 ]; then
   if [ "$tests" -eq 1 ] && [ "$captures" -eq 1 ] && [ "$duckdb" -eq 1 ] \
-     && [ "$oxidelens" -eq 1 ] && [ "$app" -eq 1 ]; then
+     && [ "$oxidelens" -eq 1 ] && [ "$app" -eq 1 ] && [ "$notices" -eq 1 ]; then
     echo "All checks passed, capture-gated and DuckDB view assertions included."
   elif [ "$tests" -eq 0 ]; then
     echo "All checks passed (reduced run: no tests)."
@@ -143,6 +158,7 @@ if [ ${#failed[@]} -eq 0 ]; then
     [ "$duckdb" -eq 0 ] && reasons+=("DuckDB skipped")
     [ "$oxidelens" -eq 0 ] && reasons+=("OxideLens skipped")
     [ "$app" -eq 0 ] && reasons+=("OxideLens app skipped")
+    [ "$notices" -eq 0 ] && reasons+=("third-party notices skipped")
     reasons_joined="$(printf '%s, ' "${reasons[@]}")"
     reasons_joined="${reasons_joined%, }"
     echo "All checks passed (reduced run: ${reasons_joined})."

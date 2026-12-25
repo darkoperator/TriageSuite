@@ -141,14 +141,7 @@ fi
 
 echo "==> staging"
 ditto "$APP" "$APP_ROOT/OxideLens.app"
-for doc in "${RELEASE_DOCS[@]}"; do
-  if [[ -d "$doc" ]]; then
-    mkdir -p "$SUITE/$(dirname "$doc")"
-    cp -R "$doc" "$SUITE/$doc"
-  else
-    cp "$doc" "$SUITE/"
-  fi
-done
+stage_release_docs "$SUITE"
 install -m 755 installer/macos/uninstall.sh "$SUITE/uninstall.sh"
 # /etc is a link to private/etc, and a package is to install into the folder.
 mkdir -p "$CLI_ROOT/private/etc/paths.d"
