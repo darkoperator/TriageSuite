@@ -1,0 +1,38 @@
+# cargo-about settings for both workspaces (the suite and oxidelens/), read by
+# scripts/third-party-notices.sh. A licence that is not listed here stops the
+# build. scripts/npm-notices.mjs holds the same list for the front end.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    "CC0-1.0",
+    "BSL-1.0",
+    "0BSD",
+    "Unlicense",
+    "CDLA-Permissive-2.0",
+]
+
+# What the installers ship.
+targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
+
+# Test-only crates are not in any binary.
+ignore-dev-dependencies = true
+
+# The crate (git, rev 7cf0ecd) declares no licence, and cargo about would show
+# the Microsoft MIT file under lib/cpp as its own. Its licence is the
+# repository's LICENSE.txt, above the crate folder. The checksum is of the
+# file with LF line endings (the script handles a CRLF checkout). Drop this
+# once lib/Cargo.toml declares a licence.
+[ese_parser_lib.clarify]
+license = "Apache-2.0"
+
+[[ese_parser_lib.clarify.files]]
+path = "../LICENSE.txt"
+checksum = "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
