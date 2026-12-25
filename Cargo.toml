@@ -7,7 +7,7 @@ members = ["crates/*"]
 exclude = ["spike", "oxidelens", "vendor/evtx"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 authors = ["Carlos (DarkOperator) Perez <carlos_perez@darkoperator.com>"]
 license = "MIT"
