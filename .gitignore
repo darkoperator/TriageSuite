@@ -7,6 +7,8 @@ sample_files/
 # Rust build artifacts
 /target
 /oxidelens/target
+# Staging for scripts/build-installer-windows.sh
+target/installer/
 **/*.rs.bk
 
 # .NET build artifacts (scripts/guid_extractor)

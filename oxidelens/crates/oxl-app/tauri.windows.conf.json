@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TriageSuite",
+  "mainBinaryName": "OxideLens",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "TriageSuite",
+    "licenseFile": "../../../target/installer/windows/licence-page.txt",
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "windows/hooks.nsh"
+      }
+    }
+  }
+}
