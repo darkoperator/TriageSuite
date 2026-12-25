@@ -24,6 +24,7 @@ import type { TabBodyProps } from "../shell/slots";
 import { displaySafe } from "../text";
 import LogView from "./LogView";
 import Progress from "./Progress";
+import { useEffectiveBinary } from "./useEffectiveBinary";
 import "./processing.css";
 
 /** The time range's hint, word for word (the Global Constraints' copy). */
@@ -373,7 +374,7 @@ export default function ProcessingTab({ active }: TabBodyProps) {
 
   const items = queue?.items ?? [];
   const current = items.find((i) => i.id === selected) ?? items[0] ?? null;
-  const binary = settings.processing.binary;
+  const { binary, looking, error: lookupError, retry } = useEffectiveBinary(settings.processing.binary);
   const parent = queue?.output_parent ?? null;
   const waiting = items.some((i) => i.state.kind === "queued" || i.state.kind === "validating");
   // Typed options not yet saved would be silently ignored by the run: save or discard them first.
@@ -395,9 +396,10 @@ export default function ProcessingTab({ active }: TabBodyProps) {
         {parent === null ? <span className="proc-muted">none chosen</span> : <code>{displaySafe(parent)}</code>}
         <button type="button" onClick={() => void chooseOutput()}>Choose output folder…</button>
       </div>
-      {binary === null && (
-        <p className="proc-hint">
-          Choose the TriageSuite binary in Settings before adding a capture.{" "}
+      {binary === null && !looking && (
+        <p className={lookupError === null ? "proc-hint" : "proc-error"}>
+          {lookupError === null ? "Choose the TriageSuite binary in Settings before adding a capture." : displaySafe(lookupError)}{" "}
+          {lookupError !== null && <button type="button" className="proc-link" onClick={retry}>Look again</button>}{" "}
           {openSettings && (
             <button type="button" className="proc-link" onClick={(e: MouseEvent<HTMLButtonElement>) => openSettings(e.currentTarget)}>Open Settings</button>
           )}

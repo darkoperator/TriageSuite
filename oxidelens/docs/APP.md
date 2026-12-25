@@ -891,6 +891,14 @@ settings file (`processing`, additive to settings version 1):
 
 - **TriageSuite binary.** Checked by running its `capabilities` (10 s): the
   dialog shows `TriageSuite <version>` or why not (too old, could not run).
+  With no path saved, the installed TriageSuite (beside the app, in the
+  install folder or on `PATH`) is used by the dialog, the tools rows and the
+  Processing tab, and the dialog shows `found: <path> (installed)` with its
+  version. A saved path is never switched by itself, even when it is gone:
+  when the installed one is at another path, the dialog says so and offers
+  **Use installed**, which clears the saved path. A lookup that fails is not
+  taken for finding nothing: the dialog and the tab say why and offer **Look
+  again**.
 - **Config (TOML).** Optional; a run without one gets no `--config`. Checked
   by the binary's `config check` under the default profile (60 s, since it
   asks each external tool for its version): the dialog counts errors and

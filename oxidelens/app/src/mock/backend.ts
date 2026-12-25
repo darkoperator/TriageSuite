@@ -38,6 +38,7 @@ import type { Cell } from "../contract/generated/Cell";
 import type { Chip } from "../contract/generated/Chip";
 import type { ColourRule } from "../contract/generated/ColourRule";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
+import type { FoundBinary } from "../contract/generated/FoundBinary";
 import type { SqlType } from "../contract/generated/SqlType";
 import type { TimeSemantics } from "../contract/generated/TimeSemantics";
 import type { FilterNode } from "../contract/generated/FilterNode";
@@ -210,6 +211,11 @@ export function setMockRecorded(relations: fx.RecordedRelation[]): void {
 const CANDIDATES = "mixed";
 let candidatesOf = CANDIDATES;
 
+/** Install a TriageSuite on the mock's machine until `resetMock` (tests only). */
+export function setMockFoundBinary(found: FoundBinary): void {
+  foundBinary = found;
+}
+
 /** Answer `entry_candidates` with the recorded entry named `name` until `resetMock` (tests only). */
 export function setMockCandidates(name: string): void {
   candidatesOf = name;
@@ -272,6 +278,8 @@ function defaultSettings(): Settings {
 }
 
 let settings = defaultSettings();
+/** The TriageSuite installed on the mock's machine: none, unless a test says so. */
+let foundBinary: FoundBinary | null = null;
 /** The files the mock's processing commands see on disk: the example TOML, and every one *Create from example* wrote. */
 const MOCK_FILES = ["/mock/triage.toml"];
 const mockFiles = new Set(MOCK_FILES);
@@ -305,6 +313,7 @@ const toolBin = (tool: string) => {
 /** Back to a fresh app with no case open: tests call it before each test. */
 export function resetMock(): void {
   settings = defaultSettings();
+  foundBinary = null;
   mockFiles.clear();
   for (const f of MOCK_FILES) mockFiles.add(f);
   current = null;
@@ -1699,7 +1708,7 @@ const handlers: Handlers = {
       return { ok: false, version: "0.1.0", protocol: 0, tools: false, message: `TriageSuite at ${a.path} is too old for this OxideLens; rebuild it` };
     return { ok: true, version: "0.3.0-mock", protocol: 1, tools: true, message: null };
   },
-  processing_found_binary: () => null, // nothing is installed beside the mock
+  processing_found_binary: () => foundBinary,
   processing_check_config: (a) => {
     if (a.binary === "") fail("invalid", "the TriageSuite binary path is 1 to 4096 characters");
     if (a.config === "") fail("invalid", "the config path is 1 to 4096 characters");
@@ -1741,7 +1750,7 @@ const handlers: Handlers = {
   processing_state: () => queueView(),
   processing_add: (a) => {
     theCase();
-    const binary = settings.processing.binary;
+    const binary = settings.processing.binary ?? foundBinary?.path ?? null;
     if (binary === null) return fail("invalid", "choose the TriageSuite binary in Settings before adding a capture");
     processing.add(a.paths, settings.processing.profile);
     return queueView();

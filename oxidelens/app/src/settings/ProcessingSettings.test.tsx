@@ -2,17 +2,22 @@
 // the section is tested through the whole dialog, in `Settings.test.tsx`.
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BinaryCheck } from "../contract/generated/BinaryCheck";
 import type { ConfigFinding } from "../contract/generated/ConfigFinding";
 import type { ConfigReport } from "../contract/generated/ConfigReport";
 import type { ConfigTool } from "../contract/generated/ConfigTool";
+import type { FoundBinary } from "../contract/generated/FoundBinary";
 import type { InstallReport } from "../contract/generated/InstallReport";
+import type { ProcessingSettings as Processing } from "../contract/generated/ProcessingSettings";
 import type { RulesOutcome } from "../contract/generated/RulesOutcome";
+import type { SettingsReply } from "../contract/generated/SettingsReply";
 import type { ToolOutcome } from "../contract/generated/ToolOutcome";
 import * as dialogs from "../dialogs";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
 import ProcessingSettings from "./ProcessingSettings";
+import type { SettingsPatch } from "./Settings";
 import { ToolsInstall } from "./toolsInstall";
 
 vi.mock("../dialogs", () => ({
@@ -433,5 +438,116 @@ describe("settings: Hayabusa and Takajo", () => {
     await waitFor(() => expect(screen.getByRole("status", { name: "Binary check" })).toHaveTextContent("too old"));
     expect(screen.queryByRole("list", { name: "Hayabusa and Takajo" })).toBeNull();
     expect(callsOf("processing_check_config")).toHaveLength(0);
+  });
+});
+
+describe("settings: an installed TriageSuite", () => {
+  const INSTALLED = "C:\\Program Files\\TriageSuite\\TriageSuite.exe";
+  const installed = (version: string | null = "0.4.0") =>
+    overrideCommand("processing_found_binary", (): FoundBinary => ({ path: INSTALLED, version, source: "install_dir" }));
+
+  function open(binary: string | null) {
+    const save = vi.fn().mockResolvedValue({});
+    const onError = vi.fn();
+    const processing = { binary, config: null, profile: null, output_by_case: {} };
+    render(<ProcessingSettings processing={processing} toolsInstall={new ToolsInstall(onError)} save={save} onError={onError} />);
+    return { user: userEvent.setup(), save };
+  }
+  const status = () => screen.getByRole("status", { name: "Binary check" });
+  const useInstalled = () => screen.queryByRole("button", { name: "Use installed" });
+  const checked = () => callsOf("processing_check_binary").map((c) => c.args);
+
+  it("with_nothing_saved_the_found_binary_is_shown_and_used", async () => {
+    installed();
+    checkFinds([tool("hayabusa"), tool("takajo")]);
+    const { user, save } = open(null);
+    await waitFor(() => expect(status()).toHaveTextContent(`found: ${INSTALLED} (installed), TriageSuite 0.4.0`));
+    expect(screen.getByRole("textbox", { name: "TriageSuite binary" })).toHaveValue("");
+    await user.click(await installButton());
+    expect(callsOf("tools_install").map((c) => c.args)).toEqual([{ binary: INSTALLED, from: null }]);
+    expect(checked()).toEqual([{ path: INSTALLED }]);
+    expect(callsOf("processing_check_config")[0].args).toEqual({ binary: INSTALLED, config: null, profile: null });
+    expect(useInstalled()).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("a_saved_path_is_kept_until_use_installed_is_pressed", async () => {
+    installed();
+    // The saved path is gone: the check says so, and nothing switches by itself.
+    overrideCommand("processing_check_binary", () => ({ ok: false, version: null, protocol: null, tools: false, message: "TriageSuite was not found" }));
+    const { user, save } = open(BINARY);
+    await waitFor(() => expect(status()).toHaveTextContent("TriageSuite was not found"));
+    expect(await screen.findByText(`An installed TriageSuite 0.4.0 is at ${INSTALLED}`)).toBeInTheDocument();
+    expect(checked()).toEqual([{ path: BINARY }]);
+    expect(save).not.toHaveBeenCalled();
+    await user.click(useInstalled()!);
+    expect(save.mock.calls).toEqual([[{ processing: { binary: null, config: null, profile: null, output_by_case: {} } }]]);
+    expect(screen.getByRole("textbox", { name: "TriageSuite binary" })).toHaveValue("");
+  });
+
+  it("an_installed_one_that_gives_no_version_is_still_offered", async () => {
+    installed(null);
+    open(BINARY);
+    expect(await screen.findByText(`An installed TriageSuite is at ${INSTALLED}`)).toBeInTheDocument();
+  });
+
+  it("the_saved_path_being_the_installed_one_is_not_remarked_on", async () => {
+    installed();
+    open(INSTALLED);
+    await waitFor(() => expect(status()).toHaveTextContent("TriageSuite 0.3.0-mock"));
+    expect(callsOf("processing_found_binary")).toHaveLength(1);
+    expect(screen.queryByText(/An installed TriageSuite/)).toBeNull();
+    expect(useInstalled()).toBeNull();
+  });
+
+  it("after_use_installed_the_found_path_is_checked_and_used", async () => {
+    installed();
+    checkFinds([tool("hayabusa"), tool("takajo")]);
+    // The section as the shell holds it: a save comes back as the new settings.
+    function Held() {
+      const [processing, setProcessing] = useState<Processing>({ binary: BINARY, config: null, profile: null, output_by_case: {} });
+      const save = async (patch: SettingsPatch) => {
+        setProcessing(patch.processing!);
+        return {} as SettingsReply;
+      };
+      return <ProcessingSettings processing={processing} toolsInstall={new ToolsInstall(vi.fn())} save={save} onError={vi.fn()} />;
+    }
+    render(<Held />);
+    const user = userEvent.setup();
+    await waitFor(() => expect(status()).toHaveTextContent("TriageSuite 0.3.0-mock"));
+    await user.click(await screen.findByRole("button", { name: "Use installed" }));
+    await waitFor(() => expect(status()).toHaveTextContent(`found: ${INSTALLED} (installed), TriageSuite 0.4.0`));
+    expect(checked()).toEqual([{ path: BINARY }, { path: INSTALLED }]);
+    expect(useInstalled()).toBeNull();
+    // The button is gone: focus stays in the dialog.
+    expect(screen.getByRole("textbox", { name: "TriageSuite binary" })).toHaveFocus();
+    await waitFor(async () => expect((await rows())[0]).toHaveTextContent("not installed"));
+    await user.click(await installButton());
+    expect(callsOf("tools_install").map((c) => c.args)).toEqual([{ binary: INSTALLED, from: null }]);
+  });
+
+  it.each([null, BINARY])("a_lookup_that_fails_says_why_and_can_be_retried (saved: %s)", async (saved) => {
+    overrideCommand("processing_found_binary", () => {
+      throw { code: "internal", message: "no answer\u202e" };
+    });
+    const { user, save } = open(saved);
+    const why = "Could not look for an installed TriageSuite: no answer\\u{202E}";
+    expect(await screen.findByText(why)).toHaveClass("settings-error");
+    expect(screen.queryByText("Choose the TriageSuite binary that processes captures.")).toBeNull();
+    installed();
+    await user.click(screen.getByRole("button", { name: "Look again" }));
+    const then = saved === null ? `found: ${INSTALLED} (installed)` : "TriageSuite 0.3.0-mock";
+    await waitFor(() => expect(status()).toHaveTextContent(then));
+    expect(screen.queryByText(/Could not look/)).toBeNull();
+    expect(screen.getByRole("textbox", { name: "TriageSuite binary" })).toHaveFocus();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("with_nothing_saved_or_found_the_binary_is_asked_for", async () => {
+    open(null);
+    await waitFor(() => expect(status()).toHaveTextContent("Choose the TriageSuite binary that processes captures."));
+    expect(screen.getByRole("status", { name: "Config check" })).toHaveTextContent("No config: a run uses the suite's defaults.");
+    expect(checked()).toHaveLength(0);
+    expect(useInstalled()).toBeNull();
   });
 });
