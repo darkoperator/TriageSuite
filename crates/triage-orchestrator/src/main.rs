@@ -18,6 +18,7 @@ use triage_orchestrator::progress_json::{self, Event, HostStatus, ProgressJson};
 use triage_orchestrator::progress_ui::{self, ProgressUi};
 use triage_orchestrator::protocol;
 use triage_orchestrator::registry::{self, ToolEntry, ToolOptions};
+use triage_orchestrator::setup_cmd::{self, SetupAction};
 use triage_orchestrator::tools_cmd::{self, ToolsAction};
 use triage_orchestrator::validate::{self, ValidationReport};
 
@@ -75,6 +76,12 @@ enum Command {
     Tools {
         #[command(subcommand)]
         action: ToolsAction,
+    },
+    /// Steps of the installers
+    #[command(hide = true)]
+    Setup {
+        #[command(subcommand)]
+        action: SetupAction,
     },
 }
 
@@ -272,6 +279,7 @@ fn main() {
             },
         },
         Command::Tools { action } => tools_cmd::run(action),
+        Command::Setup { action } => setup_cmd::run(action),
     };
     std::process::exit(exit.code());
 }
@@ -1152,10 +1160,14 @@ mod tests {
     /// `protocol::COMMANDS` is hand-written, so a subcommand added to the
     /// clap tree without its entry there would go unadvertised. Nested
     /// subcommands are listed as typed, parent first (`duckdb regenerate`).
+    /// Hidden ones are not for front ends, and are not advertised.
     #[test]
     fn protocol_commands_match_the_clap_subcommand_tree() {
         fn walk(prefix: &str, cmd: &clap::Command, out: &mut Vec<String>) {
-            for sub in cmd.get_subcommands().filter(|s| s.get_name() != "help") {
+            for sub in cmd
+                .get_subcommands()
+                .filter(|s| s.get_name() != "help" && !s.is_hide_set())
+            {
                 let name = if prefix.is_empty() {
                     sub.get_name().to_string()
                 } else {

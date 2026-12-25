@@ -15,6 +15,7 @@ pub mod progress_json;
 pub mod progress_ui;
 pub mod protocol;
 pub mod registry;
+pub mod setup_cmd;
 pub mod tools_cmd;
 pub mod tools_config;
 pub mod validate;

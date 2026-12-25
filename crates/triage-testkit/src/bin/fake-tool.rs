@@ -10,6 +10,7 @@
 //! `break-rules`, it fails after changing the rules, or never ends if that file
 //! says `hang`. With one named `hold-pipes`, it leaves a process behind that
 //! keeps its stdout and stderr open for a minute, or until that file is gone.
+//! With one named `exit-code`, it does nothing but exit with the code in it.
 //!
 //! `dfir-timeline`, `logon-summary` and `automagic` write a small output where
 //! the real ones do. The JSONL timeline and Takajo's `report.txt` hold the
@@ -56,6 +57,9 @@ fn main() -> ExitCode {
     }
     if exe.with_file_name("hang").exists() {
         std::thread::sleep(std::time::Duration::from_secs(600));
+    }
+    if let Ok(code) = std::fs::read_to_string(exe.with_file_name("exit-code")) {
+        return ExitCode::from(code.trim().parse::<u8>().expect("an exit code"));
     }
     match (tool, std::env::args().nth(1).as_deref()) {
         ("Hayabusa", Some("--version")) => {

@@ -56,6 +56,12 @@ zip = { workspace = true }
 flate2 = { workspace = true }
 ctrlc = { workspace = true }
 
+# `setup`, which the Windows installer runs: the machine's `PATH`, and who
+# owns the desktop.
+[target.'cfg(windows)'.dependencies]
+sysinfo = { workspace = true }
+winreg = "0.56"
+
 [dev-dependencies]
 tempfile = { workspace = true }
 assert_cmd = { workspace = true }
@@ -72,7 +78,7 @@ srum-net-triage = { path = "../srum-net-triage" }
 # Test-only: `velo_layout.rs` builds a synthetic `*.automaticDestinations-ms`
 # (an OLE compound file) so a run can reach JLETriage's *second* dataset.
 cfb = { workspace = true }
-# `tests/cancel_e2e.rs`: a cancelled run's killed external tool must be gone.
+# `tests/cancel_e2e.rs` and `setup_cmd`: a killed process must be gone.
 sysinfo = { workspace = true }
 
 [lints]
