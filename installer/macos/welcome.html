@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 13px -apple-system, sans-serif; }
+  code { font: 12px Menlo, monospace; }
+</style>
+</head>
+<body>
+<p>This installs:</p>
+<ul>
+  <li><b>OxideLens</b>, in Applications;</li>
+  <li>the <b>TriageSuite</b> command-line tools, in <code>/usr/local/triagesuite</code>. A new
+    Terminal window finds them by name.</li>
+</ul>
+<p>The last step downloads <b>Hayabusa</b> and <b>Takajo</b> from GitHub for the user who is
+signed in. It can take up to 10 minutes. If it does not work, the rest is installed all the same,
+and you can install the two later:</p>
+<ul>
+  <li>in OxideLens, under Settings;</li>
+  <li>in Terminal, with <code>TriageSuite tools install</code>;</li>
+  <li>on a Mac that is offline, with <code>TriageSuite tools install --from &lt;zip&gt;</code>.</li>
+</ul>
+<p>To see whether they are there, run <code>TriageSuite tools status</code>.</p>
+<p>To uninstall, run <code>sudo /usr/local/triagesuite/uninstall.sh</code>.</p>
+</body>
+</html>

@@ -18,7 +18,7 @@ use triage_tools::{
     ToolsError,
 };
 
-const TOOLS: [Tool; 2] = [Tool::Hayabusa, Tool::Takajo];
+pub(crate) const TOOLS: [Tool; 2] = [Tool::Hayabusa, Tool::Takajo];
 
 const PIN_NOTE: &str = "this pins these versions: after a later `tools install`, run \
      `tools use --config` again, or remove `bin` to always use the installed version";

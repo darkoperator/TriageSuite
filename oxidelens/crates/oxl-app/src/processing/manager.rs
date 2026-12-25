@@ -37,6 +37,7 @@
 //! `Arc<AppState>`) alike.
 
 use super::events::{RunProgress, ToolStatus};
+use super::locate::FoundBinary;
 use super::queue::{
     done_warning, step, ItemEvent, ItemOptions, ItemState, ItemView, QueueView, EXIT_PARTIAL,
 };
@@ -130,6 +131,9 @@ pub struct ProcessingManager {
 /// A function called once a confirmed quit may exit.
 pub type Quitter = Box<dyn Fn() + Send + Sync>;
 
+/// Finds the installed TriageSuite, for when the settings name none.
+pub type Locator = Arc<dyn Fn() -> Option<FoundBinary> + Send + Sync>;
+
 struct Shared {
     inner: Mutex<Inner>,
     /// Signalled when the worker stops.
@@ -139,6 +143,7 @@ struct Shared {
     wake: Condvar,
     events: Arc<dyn EventSink>,
     quitter: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    locator: Mutex<Locator>,
 }
 
 struct Inner {
@@ -284,6 +289,7 @@ impl ProcessingManager {
                 wake: Condvar::new(),
                 events,
                 quitter: Mutex::new(None),
+                locator: Mutex::new(Arc::new(|| None)),
             }),
         }
     }
@@ -305,6 +311,28 @@ impl ProcessingManager {
     /// exit.
     pub fn on_quit(&self, quitter: Quitter) {
         *lock(&self.shared.quitter) = Some(Arc::from(quitter));
+    }
+
+    /// Find the installed TriageSuite with `locator`: in the app,
+    /// `locate::installed`. Until this is called none is found, so a test
+    /// never runs the one installed on its machine.
+    pub fn locate_with(&self, locator: Locator) {
+        *lock(&self.shared.locator) = locator;
+    }
+
+    /// The installed TriageSuite, whatever the settings name. Looked for
+    /// each time, so one installed while the app runs is found; that runs
+    /// it, which can take seconds.
+    pub fn found_binary(&self) -> Option<FoundBinary> {
+        // Called with the lock released: the lookup is slow.
+        let locator = Arc::clone(&lock(&self.shared.locator));
+        locator()
+    }
+
+    /// The binary to run: `saved`, the settings' path, whether or not
+    /// anything is there, else the installed one.
+    fn effective_binary(&self, saved: Option<String>) -> Option<String> {
+        saved.or_else(|| self.found_binary().map(|found| found.path))
     }
 
     /// Whether a worker is going, for any case: what quitting asks about.
@@ -813,12 +841,20 @@ pub(crate) fn add<A: AppAccess>(app: &A, paths: &[String]) -> Result<QueueView, 
         captures.push(capture);
     }
     let added = app.with(|state| -> Result<_, CmdError> {
-        let open = state.current()?;
+        let asked = state.current()?.case_id.clone();
         let settings = state.settings.get().processing;
-        let binary = settings.binary.ok_or_else(|| {
+        let manager = state.processing();
+        let binary = manager.effective_binary(settings.binary).ok_or_else(|| {
             CmdError::invalid("choose the TriageSuite binary in Settings before adding a capture")
         })?;
-        let manager = state.processing();
+        // Read again: finding the binary can take seconds, and the case may
+        // have been closed or changed meanwhile.
+        let open = state.current()?;
+        if open.case_id != asked {
+            return Err(CmdError::invalid(
+                "the case this capture was added to is no longer open",
+            ));
+        }
         let (epoch, added) = manager.push(&open.case_id, &captures, settings.profile)?;
         let suite = manager
             .env()
@@ -1062,6 +1098,7 @@ fn take(shared: &Shared, inner: &mut Inner, at: usize) -> Job {
 
 /// What preflight reads from the app.
 struct Inputs {
+    /// The saved binary, or the installed one.
     binary: Option<String>,
     config: Option<String>,
     parent: Option<String>,
@@ -1075,7 +1112,7 @@ fn inputs(state: &AppState, case_id: &str) -> Result<Inputs, String> {
     }
     let settings = state.settings.get().processing;
     Ok(Inputs {
-        binary: settings.binary,
+        binary: state.processing().effective_binary(settings.binary),
         config: settings.config,
         parent: settings.output_by_case.get(case_id).cloned(),
         zone: open.zone(),

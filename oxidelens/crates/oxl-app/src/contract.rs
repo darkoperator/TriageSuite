@@ -38,6 +38,7 @@ use crate::events::{
     ToolsProgress, AGENT_ACTIVITY, CASE_CHANGED, FIND_PROGRESS, JOB_FINISHED, JOB_STARTED,
     PROCESSING_CHANGED, PROCESSING_QUIT_REQUESTED, SETTINGS_DAMAGED, TOOLS_PROGRESS,
 };
+use crate::processing::locate::FoundBinary;
 use crate::processing::queue::{ItemOptions, QueueView};
 use crate::processing::suite::{BinaryCheck, ConfigReport};
 use crate::processing::tools::{InstallReport, RulesOutcome, ToolsStatus};
@@ -164,6 +165,7 @@ pub const COMMANDS: &[&str] = &[
     "recent_clear",
     "recent_remove",
     "processing_check_binary",
+    "processing_found_binary",
     "processing_check_config",
     "processing_open",
     "processing_create_config_from_example",
@@ -620,6 +622,7 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         cmd!(c, recent_clear() -> SettingsReply),
         cmd!(c, recent_remove(path: String) -> SettingsReply),
         cmd!(c, processing_check_binary(path: String) -> BinaryCheck),
+        cmd!(c, processing_found_binary() -> Option<FoundBinary>),
         cmd!(
             c,
             processing_check_config(

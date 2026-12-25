@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build all TriageSuite forensic tools for 5 platforms and package per-platform
 # release archives + checksums. Run from anywhere; resolves the repo root itself.
-# Each archive also bundles README.md, docs/tools/*.md, and triage.example.toml
-# alongside the binaries.
+# Each archive also bundles RELEASE_DOCS (scripts/release-binaries.sh) alongside
+# the binaries.
 #
 # Usage:
 #   scripts/build-release.sh                 # all 5 targets
@@ -24,21 +24,9 @@ cd "$REPO_ROOT"
 CARGO_BIN="${CARGO_HOME:-$HOME/.cargo}/bin"
 [[ -d "$CARGO_BIN" ]] && PATH="$CARGO_BIN:$PATH"
 
-# --- The forensic tool crates + orchestrator -> binary names (StubTriage and
-# AnyDeskTriage excluded: the latter's log format is still provisional/
-# undocumented, see docs/tools/ and crates/anydesk-triage). ---
-PACKAGES=(
-  jle-triage le-triage pe-triage rb-triage re-triage
-  sbe-triage sqle-triage srume-triage sum-triage wxt-triage
-  mft-triage evtx-triage amc-triage acc-triage lol-triage
-  srum-net-triage browser-triage iis-triage triage-orchestrator
-)
-BINARIES=(
-  JLETriage LETriage PETriage RBTriage RETriage
-  SBETriage SQLETriage SrumETriage SumETriage WxTTriage
-  MFTriage EvtxTriage AmcacheTriage AppCompatTriage LolTriage
-  SrumNetTriage BrowserTriage IISTriage TriageSuite
-)
+# --- What ships: the package, binary and document lists. ---
+# shellcheck source=scripts/release-binaries.sh
+source "$REPO_ROOT/scripts/release-binaries.sh"
 
 # --- Supported targets. ---
 ALL_TARGETS=(
@@ -124,7 +112,7 @@ echo "==> TriageSuite v$VERSION"
 
 DIST="$REPO_ROOT/dist"
 mkdir -p "$DIST"
-PKG_ARGS=(); for p in "${PACKAGES[@]}"; do PKG_ARGS+=(-p "$p"); done
+PKG_ARGS=(); for p in "${SUITE_PACKAGES[@]}"; do PKG_ARGS+=(-p "$p"); done
 PRODUCED=()
 
 for target in "${TARGETS[@]}"; do
@@ -143,17 +131,13 @@ for target in "${TARGETS[@]}"; do
   rm -rf "$stage"; mkdir -p "$stage"
 
   suffix=""; is_windows "$target" && suffix=".exe"
-  for bin in "${BINARIES[@]}"; do
+  for bin in "${SUITE_BINARIES[@]}"; do
     src="$REPO_ROOT/target/$target/release/$bin$suffix"
     [[ -f "$src" ]] || die "missing built binary: $src"
     cp "$src" "$stage/"
   done
 
-  cp "$REPO_ROOT/README.md" "$stage/"
-  cp "$REPO_ROOT/triage.example.toml" "$stage/"
-  cp -r "$REPO_ROOT/docs/tools" "$stage/docs"
-  # The license notice of the Sigma rules built into the binaries.
-  cp "$REPO_ROOT/crates/triage-sigma/NOTICE" "$stage/NOTICE"
+  stage_release_docs "$stage"
 
   if is_windows "$target"; then
     archive="$name.zip"

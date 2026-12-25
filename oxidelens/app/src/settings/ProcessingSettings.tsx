@@ -10,6 +10,9 @@
 // (the config is checked by that binary); a change to the config or the profile checks the config. *Check* re-runs
 // one by hand, after the binary was rebuilt or the TOML edited. Only the latest check of each kind is shown.
 //
+// With no path saved, the installed TriageSuite is the binary (`useEffectiveBinary`); a saved path that differs from
+// it stays until *Use installed* clears it.
+//
 // Without a config, a binary with the suite's `tools` commands checks the defaults, for the tool rows alone
 // (`ExternalTools`: Hayabusa and Takajo, and the buttons that install them).
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -18,6 +21,7 @@ import type { BinaryCheck } from "../contract/generated/BinaryCheck";
 import type { ConfigReport } from "../contract/generated/ConfigReport";
 import type { ProcessingSettings as Processing } from "../contract/generated/ProcessingSettings";
 import { pickConfigFile, pickConfigSavePath, pickSuiteBinary } from "../dialogs";
+import { useEffectiveBinary } from "../processing/useEffectiveBinary";
 import { displaySafe } from "../text";
 import type { SettingsReply } from "../contract/generated/SettingsReply";
 import ExternalTools from "./ExternalTools";
@@ -178,7 +182,9 @@ export default function ProcessingSettings({
   // The checks: each keyed by what it checks and by its *Check* presses.
   const [binaryRuns, setBinaryRuns] = useState(0);
   const [configRuns, setConfigRuns] = useState(0);
-  const { binary, config, profile } = processing;
+  const { config, profile } = processing;
+  // What is checked and worked with: the saved path, or the installed suite when none is saved.
+  const { binary, found, saved, looking, error: lookupError, retry } = useEffectiveBinary(processing.binary);
   const binaryKey = binary === null ? null : JSON.stringify([binary, binaryRuns]);
   const configKey = binary === null || config === null ? null : JSON.stringify([binary, config, profile, binaryRuns, configRuns]);
   const binaryResult = useCheck<BinaryCheck>(binaryKey, () => processingCheckBinary(binary!));
@@ -225,8 +231,27 @@ export default function ProcessingSettings({
   const profiles = configResult?.outcome.ok ? [...configResult.outcome.value.profiles] : [];
   if (profile !== null && !profiles.includes(profile)) profiles.push(profile);
 
+  // Offered, never taken by itself: the installed suite, when the saved path is another.
+  const other = saved !== null && found !== null && found.path !== saved ? found : null;
+  // A button that removes itself hands focus to the field, so that it stays in the dialog.
+  const binaryInput = useRef<HTMLInputElement>(null);
+  const lookAgain = () => {
+    binaryInput.current?.focus();
+    retry();
+  };
+  const useInstalled = () => {
+    binaryInput.current?.focus();
+    // What is still being typed is saved first, so that it does not come back over the cleared path.
+    flush();
+    setText((t) => ({ ...t, binary: "" }));
+    change({ binary: null });
+  };
+
   let binaryStatus: { text: string; error: boolean };
-  if (binary === null) binaryStatus = { text: "Choose the TriageSuite binary that processes captures.", error: false };
+  if (binary === null && lookupError !== null) binaryStatus = { text: lookupError, error: true };
+  else if (binary === null) binaryStatus = { text: looking ? "Looking for an installed TriageSuite…" : "Choose the TriageSuite binary that processes captures.", error: false };
+  else if (saved === null && found !== null && (binaryOutcome === null || (binaryOutcome.ok && binaryOutcome.value.ok)))
+    binaryStatus = { text: `found: ${found.path} (installed), TriageSuite ${found.version ?? "(version not given)"}`, error: false };
   else if (binaryOutcome === null) binaryStatus = { text: "Checking…", error: false };
   else if (!binaryOutcome.ok) binaryStatus = { text: binaryOutcome.message, error: true };
   else if (!binaryOutcome.value.ok) binaryStatus = { text: binaryOutcome.value.message ?? "This TriageSuite cannot be used.", error: true };
@@ -247,7 +272,7 @@ export default function ProcessingSettings({
 
       <div className="settings-row">
         <label htmlFor="settings-binary">TriageSuite binary</label>
-        <input id="settings-binary" type="text" spellCheck={false} aria-invalid={binaryStatus.error} value={text.binary}
+        <input id="settings-binary" ref={binaryInput} type="text" spellCheck={false} aria-invalid={binaryStatus.error} value={text.binary}
           onChange={(e) => typed("binary", e.target.value)} onBlur={flush} onKeyDown={enterSaves} />
         <button type="button" aria-label="Choose TriageSuite binary" onClick={async () => picked("binary", await pickSuiteBinary())}>
           Choose…
@@ -258,6 +283,25 @@ export default function ProcessingSettings({
         <div role="status" aria-label="Binary check" className={binaryStatus.error ? "settings-error" : "settings-hint"}>
           {displaySafe(binaryStatus.text)}
         </div>
+        {lookupError !== null && (
+          <>
+            {/* With a saved path the status is that path's: the failed lookup has its own line. */}
+            {binary !== null && <div className="settings-error">{displaySafe(lookupError)}</div>}
+            <div className="settings-actions">
+              <button type="button" onClick={lookAgain}>Look again</button>
+            </div>
+          </>
+        )}
+        {other !== null && (
+          <>
+            <div className="settings-hint">
+              {displaySafe(`An installed TriageSuite ${other.version === null ? "" : `${other.version} `}is at ${other.path}`)}
+            </div>
+            <div className="settings-actions">
+              <button type="button" onClick={useInstalled}>Use installed</button>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="settings-row">

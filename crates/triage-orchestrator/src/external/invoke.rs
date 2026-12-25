@@ -94,9 +94,13 @@ fn resolve_bin(configured: &str) -> Option<PathBuf> {
         return candidate.is_file().then(|| candidate.to_path_buf());
     }
     let path_var = std::env::var_os("PATH")?;
-    let names = names_on_path(configured);
-    std::env::split_paths(&path_var)
-        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+    find_in(std::env::split_paths(&path_var), &names_on_path(configured))
+}
+
+/// The first file in `dirs` with one of `names`, which are tried in order in
+/// each folder.
+pub(crate) fn find_in(dirs: impl Iterator<Item = PathBuf>, names: &[String]) -> Option<PathBuf> {
+    dirs.flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|p| p.is_file())
 }
 

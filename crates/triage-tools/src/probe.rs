@@ -10,6 +10,11 @@ use crate::ToolsError;
 
 const POLL: Duration = Duration::from_millis(20);
 
+/// How a Windows program ends that lacks a DLL. Exit codes elsewhere are
+/// never negative.
+const STATUS_DLL_NOT_FOUND: i32 = 0xc000_0135_u32.cast_signed();
+const VC_REDIST: &str = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
+
 /// The first non-empty line `bin --version` prints.
 ///
 /// Hayabusa has no `--version`; it names its version on the first line of
@@ -27,6 +32,15 @@ pub fn probe_version(
 ) -> Result<String, ToolsError> {
     let refused = match ask(bin, "--version", timeout, cancelled)? {
         Answer::Line(line) => return Ok(line),
+        Answer::MissingRuntime => {
+            return Err(failed(
+                bin,
+                &format!(
+                    "does not start (0xc0000135): the Microsoft Visual C++ runtime is missing. \
+                     Install it from {VC_REDIST} and try again"
+                ),
+            ))
+        }
         Answer::Nothing(why) => why,
     };
     match ask(bin, "help", timeout, cancelled)? {
@@ -39,6 +53,9 @@ enum Answer {
     Line(String),
     /// It ran, but there is no answer, for this reason.
     Nothing(String),
+    /// Windows did not find a DLL it needs. Of those that Hayabusa and Takajo
+    /// do not bring along, only the Visual C++ runtime is not part of Windows.
+    MissingRuntime,
 }
 
 fn ask(
@@ -48,6 +65,9 @@ fn ask(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Answer, ToolsError> {
     let ran = run(bin, arg, timeout, cancelled)?;
+    if ran.status.code() == Some(STATUS_DLL_NOT_FOUND) {
+        return Ok(Answer::MissingRuntime);
+    }
     if !ran.status.success() {
         return Ok(Answer::Nothing(format!("failed ({})", ran.status)));
     }
@@ -249,6 +269,28 @@ mod tests {
 
         let message = failure(&tmp.path().join("absent.exe"), TIMEOUT);
         assert!(message.contains("does not start"), "{message}");
+    }
+
+    /// STATUS_DLL_NOT_FOUND. Takajo's `duckdb.dll` needs the runtime, which a
+    /// new Windows does not have.
+    #[cfg(windows)]
+    #[test]
+    fn a_binary_without_the_visual_cpp_runtime_says_where_to_get_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = fake(tmp.path(), "takajo-2.17.0-win-x64.exe");
+        let log = tmp.path().join("calls.log");
+        std::fs::write(&log, "").unwrap();
+        std::fs::write(tmp.path().join("exit-code"), 0xc000_0135_u32.to_string()).unwrap();
+        assert_eq!(
+            failure(&bin, TIMEOUT),
+            format!(
+                "{} does not start (0xc0000135): the Microsoft Visual C++ runtime is missing. \
+                 Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe and try again",
+                bin.display()
+            )
+        );
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(calls.trim(), "--version", "`help` would fail the same way");
     }
 
     #[test]

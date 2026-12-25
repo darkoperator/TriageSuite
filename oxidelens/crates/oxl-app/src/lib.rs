@@ -147,6 +147,7 @@ handlers![
     [cmd::settings::commands] recent_clear,
     [cmd::settings::commands] recent_remove,
     [cmd::processing::commands] processing_check_binary,
+    [cmd::processing::commands] processing_found_binary,
     [cmd::processing::commands] processing_check_config,
     [cmd::processing::commands] processing_open,
     [cmd::processing::commands] processing_create_config_from_example,

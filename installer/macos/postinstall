@@ -1,0 +1,39 @@
+#!/bin/bash
+# Runs as root after the package's files are in place: installs Hayabusa and
+# Takajo as the person signed in at the screen, whose folder they belong in.
+# With nobody there (a remote or MDM install) it skips that and says why.
+#
+# Always exits 0: without those two the install is still a good one. What it
+# prints goes to /var/log/install.log.
+#
+# TS_CONSOLE_OWNER, TS_BIN and SUDO are for test-postinstall.sh only.
+set -u
+
+BIN="${TS_BIN:-/usr/local/triagesuite/bin}"
+
+console_user() {
+  echo "${TS_CONSOLE_OWNER:-$(stat -f%Su /dev/console)}"
+}
+
+# The Installer starts this in a folder that only root can read.
+cd /
+
+user="$(console_user)"
+case "$user" in
+  "") why="the owner of /dev/console is not known" ;;
+  root | loginwindow | _*) why="nobody is signed in at the screen (/dev/console belongs to $user)" ;;
+  *) why="" ;;
+esac
+
+if [[ -n "$why" ]]; then
+  echo "TriageSuite: Hayabusa and Takajo skipped: $why."
+  echo "Install them later from OxideLens Settings, with TriageSuite tools install," \
+    "or offline with TriageSuite tools install --from <zip>."
+else
+  echo "TriageSuite: installing Hayabusa and Takajo for $user."
+  # Says itself how it went, and has a time limit of its own.
+  "${SUDO:-sudo}" -u "$user" -H "$BIN/TriageSuite" setup post-install --install-dir "$BIN" \
+    || echo "TriageSuite: setup post-install ended with exit code $?."
+fi
+
+exit 0

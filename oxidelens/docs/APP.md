@@ -76,12 +76,19 @@ interaction, never to check what the engine answers.
 
 ```
 cd crates/oxl-app
-../../app/node_modules/.bin/tauri build    # or `cargo tauri build`
+../../app/node_modules/.bin/tauri build --no-bundle    # or `cargo tauri build --no-bundle`
 ```
 
-The CLI builds the front end first (`beforeBuildCommand`) and then
-`target/release/oxl-app` (`.exe` on Windows). Bundling is switched off in
-`tauri.conf.json`, so there is no installer: copy the binary. A release build
+The CLI builds the front end first (`beforeBuildCommand`) and then the
+binary, which it names `target/release/OxideLens` (`.exe`) on Windows and
+macOS, and `oxl-app` on Linux. Copy it from there. Windows, and macOS by
+default, take `OxideLens` and `oxl-cli`'s `oxidelens` for the same name, so in
+one target folder the later build replaces the other: give one of them another
+`CARGO_TARGET_DIR`. `--no-bundle` leaves out the installer
+part, which `tauri.windows.conf.json` and `tauri.macos.conf.json` configure
+and `scripts/build-installer-windows.sh` and
+`scripts/build-installer-macos.sh` run (see
+[INSTALL.md](../../docs/INSTALL.md#building-the-installers)). A release build
 has no MCP bridge and no console window. `cargo build --release -p oxl-app`
 on its own is not a test build: without the CLI the binary is built in dev
 mode and looks for the dev server.
@@ -891,6 +898,14 @@ settings file (`processing`, additive to settings version 1):
 
 - **TriageSuite binary.** Checked by running its `capabilities` (10 s): the
   dialog shows `TriageSuite <version>` or why not (too old, could not run).
+  With no path saved, the installed TriageSuite (beside the app, in the
+  install folder or on `PATH`) is used by the dialog, the tools rows and the
+  Processing tab, and the dialog shows `found: <path> (installed)` with its
+  version. A saved path is never switched by itself, even when it is gone:
+  when the installed one is at another path, the dialog says so and offers
+  **Use installed**, which clears the saved path. A lookup that fails is not
+  taken for finding nothing: the dialog and the tab say why and offer **Look
+  again**.
 - **Config (TOML).** Optional; a run without one gets no `--config`. Checked
   by the binary's `config check` under the default profile (60 s, since it
   asks each external tool for its version): the dialog counts errors and

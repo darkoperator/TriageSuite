@@ -7,7 +7,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as dialogs from "../dialogs";
-import { advanceMockProcessing, appendMockProcessingLog, mockCall, mockEmit } from "../mock/backend";
+import { advanceMockProcessing, appendMockProcessingLog, mockCall, mockEmit, setMockFoundBinary } from "../mock/backend";
 import type { QueueView } from "../contract/generated/QueueView";
 import type { Settings } from "../contract/generated/Settings";
 import type { SettingsReply } from "../contract/generated/SettingsReply";
@@ -445,5 +445,42 @@ describe("the Processing tab", () => {
     await screen.findByRole("button", { name: /^\/cases\/acme\.case\.duckdb$/ });
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(callsOf("processing_cancel")).toHaveLength(0);
+  });
+});
+
+describe("the Processing tab with no saved binary", () => {
+  const CHOOSE = /Choose the TriageSuite binary in Settings before adding a capture/;
+  beforeEach(async () => {
+    const { settings } = await mockCall<SettingsReply>("settings_get");
+    await mockCall("settings_update", { settings: { ...settings, processing: { ...settings.processing, binary: null } } satisfies Settings });
+  });
+
+  it("an_installed_one_is_used_without_being_asked_for", async () => {
+    setMockFoundBinary({ path: "/opt/installed/TriageSuite", version: "0.4.0", source: "path" });
+    const user = await openProcessing();
+    await waitFor(() => expect(callsOf("processing_found_binary")).not.toHaveLength(0));
+    await settle();
+    expect(within(panel()).queryByText(CHOOSE)).toBeNull();
+    await runQueue(user, ["/captures/WS02.zip"]);
+  });
+
+  it("a_lookup_that_fails_is_not_answered_with_choose_a_binary", async () => {
+    overrideCommand("processing_found_binary", () => {
+      throw { code: "internal", message: "no answer" };
+    });
+    const user = await openProcessing();
+    expect(await within(panel()).findByText(/Could not look for an installed TriageSuite: no answer/)).toBeInTheDocument();
+    expect(within(panel()).queryByText(CHOOSE)).toBeNull();
+    overrideCommand("processing_found_binary", () => ({ path: "/opt/installed/TriageSuite", version: "0.4.0", source: "path" }));
+    await user.click(within(panel()).getByRole("button", { name: "Look again" }));
+    await waitFor(() => expect(within(panel()).queryByText(/Could not look/)).toBeNull());
+    expect(within(panel()).queryByText(CHOOSE)).toBeNull();
+    expect(within(panel()).getByText(/Choose an output folder/)).toBeInTheDocument();
+  });
+
+  it("with_none_installed_it_is_asked_for", async () => {
+    await openProcessing();
+    expect(await within(panel()).findByText(CHOOSE)).toBeInTheDocument();
+    expect(within(panel()).getByRole("button", { name: "Run queue" })).toBeDisabled();
   });
 });

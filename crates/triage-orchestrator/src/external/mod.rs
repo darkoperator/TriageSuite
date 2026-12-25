@@ -23,4 +23,4 @@ pub use report::ExternalToolReport;
 // `config check` resolves a tool's binary and Hayabusa's rules paths exactly
 // as a run does, through these same functions.
 pub(crate) use driver::resolve_hayabusa_relative;
-pub(crate) use invoke::{find_bin, VERSION_TIMEOUT};
+pub(crate) use invoke::{find_bin, find_in, VERSION_TIMEOUT};

@@ -7,7 +7,7 @@ members = ["crates/*"]
 exclude = ["spike", "oxidelens", "vendor/evtx"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 authors = ["Carlos (DarkOperator) Perez <carlos_perez@darkoperator.com>"]
 license = "MIT"
@@ -96,8 +96,8 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 # through `termination`): a run stops cleanly with exit 7 instead of dying
 # without its manifest.
 ctrlc = { version = "3", features = ["termination"] }
-# Test-only: the orchestrator's cancel test checks that a killed external
-# tool's process is really gone.
+# The orchestrator's tests check that a killed process is really gone, and on
+# Windows its `setup` looks up who owns the desktop.
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 ese_parser_lib = { git = "https://github.com/darkoperator/ese_parser", package = "ese_parser_lib", rev = "7cf0ecd88740157fce9ab94dc699ed4811a29e26" }
 

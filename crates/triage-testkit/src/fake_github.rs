@@ -351,6 +351,24 @@ pub fn fake_tool_path() -> &'static Path {
 /// lays it out. Its binary is [`fake_tool_path`], built for this machine
 /// whatever `suffix` (`win-x64`, `lin-x64-musl`, ...) says.
 pub fn release_zip(tool: &str, version: &str, suffix: &str) -> Vec<u8> {
+    zip_of(release_entries(tool, version, suffix))
+}
+
+/// [`release_zip`], but its binary only ever exits with `code`.
+pub fn failing_release_zip(tool: &str, version: &str, suffix: &str, code: u32) -> Vec<u8> {
+    let mut entries = release_entries(tool, version, suffix);
+    entries.push((
+        "exit-code".to_string(),
+        0o644,
+        code.to_string().into_bytes(),
+    ));
+    zip_of(entries)
+}
+
+/// A file in a zip: its name, mode and contents.
+type Entry = (String, u32, Vec<u8>);
+
+fn release_entries(tool: &str, version: &str, suffix: &str) -> Vec<Entry> {
     let windows = suffix.starts_with("win-");
     let exe = if windows { ".exe" } else { "" };
     let binary = std::fs::read(fake_tool_path()).unwrap();
@@ -374,7 +392,10 @@ pub fn release_zip(tool: &str, version: &str, suffix: &str) -> Vec<u8> {
         }
         other => panic!("{other} is not a tool with releases"),
     }
+    entries
+}
 
+fn zip_of(entries: Vec<Entry>) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, mode, contents) in entries {
         let options = zip::write::SimpleFileOptions::default()

@@ -16,6 +16,7 @@ use oxl_app::cmd::processing::{
     processing_set_output, processing_state, OpenKind,
 };
 use oxl_app::cmd::At;
+use oxl_app::processing::locate::{FoundBinary, FoundSource};
 use oxl_app::processing::queue::{ItemOptions, ItemState, ItemView};
 use oxl_app::processing::runner::RunLimits;
 use oxl_app::processing::suite::too_old;
@@ -118,6 +119,39 @@ impl Bench {
         let id = view.items.last().unwrap().id;
         self.wait(id, |s| !matches!(s, ItemState::Validating));
         id
+    }
+
+    /// Save `binary` as the TriageSuite path in the settings.
+    fn save_binary(&self, binary: Option<&Path>) {
+        self.state
+            .settings
+            .update(|s| s.processing.binary = binary.map(|p| p.display().to_string()))
+            .unwrap();
+    }
+
+    /// Have the app find `path` installed.
+    fn installed(&self, path: &Path) {
+        let found = FoundBinary {
+            path: path.display().to_string(),
+            version: Some("0.3.0-fake".into()),
+            source: FoundSource::BesideApp,
+        };
+        self.state
+            .processing()
+            .locate_with(Arc::new(move || Some(found.clone())));
+    }
+
+    /// Run the queue until item `id` is blocked; what blocked it.
+    fn blocked(&self, id: u32) -> Vec<String> {
+        processing_run_queue(&self.state).unwrap();
+        let item = self.wait(id, |s| {
+            !matches!(s, ItemState::Queued | ItemState::Preflight)
+        });
+        self.idle();
+        match item.state {
+            ItemState::Blocked { findings } => findings,
+            other => panic!("not blocked: {other:?}"),
+        }
     }
 
     fn item(&self, id: u32) -> ItemView {
@@ -288,6 +322,114 @@ fn preflight_rechecks_the_binary_each_item() {
         }
     );
     assert!(!second_pid.exists(), "the too-old binary was run");
+}
+
+/// With no binary saved, the installed one validates the capture and runs
+/// it. The saved path is taken away and only the locator names the fake, so
+/// a run that wrote its pid is the found binary's.
+#[test]
+fn with_no_saved_binary_the_installed_one_runs() {
+    let b = bench(false);
+    let pid = b.dir.path().join("run.pid");
+    b.script(json!({ "pid_file": pid, "exit": 6 }));
+    b.save_binary(None);
+    b.installed(&oxl_fake_suite::path());
+    let id = b.add();
+    assert_eq!(b.item(id).state, ItemState::Queued);
+    processing_run_queue(&b.state).unwrap();
+    let item = b.wait(id, |s| {
+        matches!(s, ItemState::Failed { .. } | ItemState::Blocked { .. })
+    });
+    b.idle();
+    assert!(
+        matches!(
+            item.state,
+            ItemState::Failed {
+                exit_code: Some(6),
+                ..
+            }
+        ),
+        "{item:?}"
+    );
+    assert!(pid.exists(), "the installed binary was not run");
+}
+
+/// Review focus 3: a saved path that is gone stays the one used, and is
+/// reported, though an installed TriageSuite is there. Turns red if the app
+/// switches to the installed one on its own.
+#[test]
+fn a_saved_binary_that_is_gone_is_reported_not_replaced() {
+    let b = bench(false);
+    let pid = b.dir.path().join("run.pid");
+    b.script(json!({ "pid_file": pid, "exit": 0 }));
+    let id = b.add();
+    let gone = b.dir.path().join("no-such-suite.exe");
+    b.save_binary(Some(&gone));
+    b.installed(&oxl_fake_suite::path());
+    let findings = b.blocked(id);
+    let want = format!("TriageSuite at {} could not be started", gone.display());
+    assert!(
+        findings.len() == 1 && findings[0].starts_with(&want),
+        "{findings:?}"
+    );
+    assert!(!pid.exists(), "the installed binary was run");
+}
+
+#[test]
+fn no_saved_and_no_installed_binary_asks_for_one() {
+    let b = bench(false);
+    b.script(json!({ "exit": 0 }));
+    let id = b.add();
+    b.save_binary(None);
+    b.state.processing().locate_with(Arc::new(|| None));
+    assert_eq!(b.blocked(id), ["choose the TriageSuite binary in Settings"]);
+    let e = processing_add(&b.state, &[b.capture.display().to_string()]).unwrap_err();
+    assert_eq!(
+        e.message,
+        "choose the TriageSuite binary in Settings before adding a capture"
+    );
+}
+
+/// Finding the installed binary runs it, which can take seconds. A case
+/// closed meanwhile gets no item. Turns red if the open case is read before
+/// the lookup.
+#[test]
+fn a_case_closed_during_the_lookup_gets_no_item() {
+    let b = bench(false);
+    b.save_binary(None);
+    let state = Arc::downgrade(&b.state);
+    b.state.processing().locate_with(Arc::new(move || {
+        state.upgrade().unwrap().close().unwrap();
+        Some(FoundBinary {
+            path: oxl_fake_suite::path().display().to_string(),
+            version: None,
+            source: FoundSource::Path,
+        })
+    }));
+    let e = processing_add(&b.state, &[b.capture.display().to_string()]).unwrap_err();
+    assert_eq!(e.code, "no_case");
+}
+
+/// And a case opened in its place gets none either: the capture was added to
+/// the other one. Turns red if the case is not compared after the lookup.
+#[test]
+fn a_case_opened_during_the_lookup_gets_no_item() {
+    let b = bench(false);
+    b.save_binary(None);
+    let state = Arc::downgrade(&b.state);
+    let other = b.dir.path().join("other.duckdb");
+    b.state.processing().locate_with(Arc::new(move || {
+        let state = state.upgrade().unwrap();
+        oxl_app::cmd::case::case_new(&state, &other, "Other").unwrap();
+        Some(FoundBinary {
+            path: oxl_fake_suite::path().display().to_string(),
+            version: None,
+            source: FoundSource::Path,
+        })
+    }));
+    let e = processing_add(&b.state, &[b.capture.display().to_string()]).unwrap_err();
+    assert!(e.message.contains("no longer open"), "{e:?}");
+    assert!(processing_state(&b.state).items.is_empty());
 }
 
 /// Exit 0 with an external tool failed: the run is loaded and the item is

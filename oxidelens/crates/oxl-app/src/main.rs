@@ -3,6 +3,7 @@
 
 use oxl_app::bridge::BridgeConfig;
 use oxl_app::events::TauriSink;
+use oxl_app::processing::locate;
 use oxl_app::state::{close_within, AppState, EXIT_CLOSE_LIMIT};
 use std::sync::Arc;
 use tauri::Manager;
@@ -38,6 +39,8 @@ fn main() {
             if let Some(bridge_dir) = oxl_cli::bridge::discovery_dir() {
                 state.serve_bridge(BridgeConfig::new(bridge_dir));
             }
+            // With no TriageSuite saved in the settings, the installed one.
+            state.processing().locate_with(Arc::new(locate::installed));
             // A quit the analyst confirmed while the processing queue worked
             // exits once the run has ended (`processing_quit_confirmed`).
             let handle = app.handle().clone();

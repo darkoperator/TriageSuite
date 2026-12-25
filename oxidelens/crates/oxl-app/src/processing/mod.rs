@@ -2,7 +2,8 @@
 //!
 //! `suite` asks the binary about itself, a config and a capture before a
 //! run (`capabilities`, `config check`, `validate`), and `tools` has it
-//! install and update Hayabusa and Takajo; `events` reads a run's
+//! install and update Hayabusa and Takajo; `locate` finds the installed
+//! binary when the settings name none; `events` reads a run's
 //! progress stream as it grows and folds it into what the Processing tab
 //! shows. `runner` runs the suite on one capture in its own job object or
 //! process group, tails that stream, caps its log, and cancels it. The
@@ -17,6 +18,7 @@
 //! commands, and none of them starts, cancels or configures processing.
 
 pub mod events;
+pub mod locate;
 pub mod manager;
 pub mod queue;
 pub mod runner;
@@ -24,7 +26,8 @@ pub mod suite;
 pub mod tools;
 
 pub use events::{decode_line, fold, LineReader, ProgressEvent, RunProgress};
-pub use manager::{AppAccess, ProcessingManager};
+pub use locate::{FoundBinary, FoundSource};
+pub use manager::{AppAccess, Locator, ProcessingManager};
 pub use queue::{ItemOptions, ItemState, ItemView, QueueView};
 pub use runner::{RunCanceller, RunHandle, RunLimits, RunOutcome, RunSpec};
 pub use suite::{BinaryCheck, ConfigReport, Suite, ValidateReport, MIN_PROTOCOL};

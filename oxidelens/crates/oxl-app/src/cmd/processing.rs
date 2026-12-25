@@ -1,6 +1,6 @@
 //! The Processing commands: checking the settings (the TriageSuite binary's
-//! `capabilities`, the config's `config check`), and the open case's queue
-//! (`processing::manager`): what it holds, adding captures, their options,
+//! `capabilities`, the installed one, the config's `config check`), and the
+//! open case's queue (`processing::manager`): what it holds, adding captures, their options,
 //! the output folder, running, cancelling, retrying and removing, a run's
 //! log, and the quit the window confirmed. And the two that reach the
 //! analyst's files: *Open in editor* / *Open process logs*
@@ -12,6 +12,7 @@
 //! cannot start, cancel or configure a run.
 
 use crate::error::{CmdError, SUITE_FAILED};
+use crate::processing::locate::FoundBinary;
 use crate::processing::manager::{self, AppAccess};
 use crate::processing::queue::{ItemOptions, QueueView};
 use crate::processing::suite::{self, BinaryCheck, ConfigReport, Suite};
@@ -55,6 +56,13 @@ pub(super) fn check_text(what: &str, text: &str, max: usize) -> Result<(), CmdEr
 pub fn processing_check_binary(path: &str) -> Result<BinaryCheck, CmdError> {
     check_text("TriageSuite binary path", path, MAX_PATH_CHARS)?;
     Ok(suite::check_binary(&Suite::new(path)))
+}
+
+/// The TriageSuite installed on this machine, whatever the settings name;
+/// `None` when there is none this app can run. It is what processing uses
+/// while no binary is saved.
+pub fn processing_found_binary(state: &AppState) -> Option<FoundBinary> {
+    state.processing().found_binary()
 }
 
 /// The suite at `binary`'s `config check` of `config` under `profile`, or of
@@ -297,6 +305,7 @@ pub fn processing_quit_confirmed(state: &AppState) -> Result<(), CmdError> {
 pub mod commands {
     use super::OpenKind;
     use crate::error::CmdError;
+    use crate::processing::locate::FoundBinary;
     use crate::processing::queue::{ItemOptions, QueueView};
     use crate::processing::suite::{BinaryCheck, ConfigReport};
     use crate::state::AppState;
@@ -305,6 +314,11 @@ pub mod commands {
     #[tauri::command(async)]
     pub fn processing_check_binary(path: String) -> Result<BinaryCheck, CmdError> {
         super::processing_check_binary(&path)
+    }
+
+    #[tauri::command(async)]
+    pub fn processing_found_binary(state: State<'_, AppState>) -> Option<FoundBinary> {
+        super::processing_found_binary(&state)
     }
 
     #[tauri::command(async)]

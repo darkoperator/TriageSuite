@@ -690,6 +690,7 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   recent_clear: {},
   recent_remove: { path: "/cases/acme.case.duckdb" },
   processing_check_binary: { path: "/tools/TriageSuite" },
+  processing_found_binary: {},
   processing_check_config: { binary: "/tools/TriageSuite", config: "/tools/triage.toml", profile: null },
   processing_open: { kind: "process_logs", id: 1 },
   processing_create_config_from_example: { path: "/tools/new-triage.toml" },

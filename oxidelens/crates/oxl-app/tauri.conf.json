@@ -1,6 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "OxideLens",
+  "version": "0.4.0",
   "identifier": "dev.triagesuite.oxidelens",
   "build": {
     "frontendDist": "../../app/dist",

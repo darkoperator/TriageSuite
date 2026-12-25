@@ -17,3 +17,8 @@ crates/triage-sigma/rules/**/*.yml text eol=lf
 # IISTriage's golden output is compared byte for byte with what the fixture
 # logs beside it produce, so neither may depend on the checkout's settings.
 crates/iis-triage/tests/golden/* -text
+
+# These run in WSL and on macOS too, where bash does not take CRLF line
+# endings, and the macOS package ships some of them as they are.
+installer/macos/* text eol=lf
+scripts/*.sh text eol=lf

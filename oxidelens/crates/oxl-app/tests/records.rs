@@ -162,6 +162,7 @@ const OTHER_NON_READS: &[&str] = &[
     "recent_remove",
     // The processing checks run the TriageSuite binary and touch no case.
     "processing_check_binary",
+    "processing_found_binary",
     "processing_check_config",
     // So do these, and they write only the suite's tools folder.
     "tools_status",

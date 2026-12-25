@@ -3426,7 +3426,7 @@ dependencies = [
 
 [[package]]
 name = "oxl-app"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "command-group",
@@ -3451,7 +3451,7 @@ dependencies = [
 
 [[package]]
 name = "oxl-cli"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -3468,7 +3468,7 @@ dependencies = [
 
 [[package]]
 name = "oxl-engine"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "calamine",
  "chrono",
@@ -3494,7 +3494,7 @@ dependencies = [
 
 [[package]]
 name = "oxl-fake-suite"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -3502,7 +3502,7 @@ dependencies = [
 
 [[package]]
 name = "oxl-fixtures"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "duckdb",
  "oxl-engine",
@@ -5473,7 +5473,7 @@ dependencies = [
 
 [[package]]
 name = "triage-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -5492,7 +5492,7 @@ dependencies = [
 
 [[package]]
 name = "triage-testkit"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "csv",
  "flate2",
