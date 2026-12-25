@@ -1699,6 +1699,7 @@ const handlers: Handlers = {
       return { ok: false, version: "0.1.0", protocol: 0, tools: false, message: `TriageSuite at ${a.path} is too old for this OxideLens; rebuild it` };
     return { ok: true, version: "0.3.0-mock", protocol: 1, tools: true, message: null };
   },
+  processing_found_binary: () => null, // nothing is installed beside the mock
   processing_check_config: (a) => {
     if (a.binary === "") fail("invalid", "the TriageSuite binary path is 1 to 4096 characters");
     if (a.config === "") fail("invalid", "the config path is 1 to 4096 characters");

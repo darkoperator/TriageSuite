@@ -29,6 +29,7 @@ import type { FindProgress } from "./FindProgress";
 import type { FindRequest } from "./FindRequest";
 import type { FindResult } from "./FindResult";
 import type { FindRowIds } from "./FindRowIds";
+import type { FoundBinary } from "./FoundBinary";
 import type { GridCounts } from "./GridCounts";
 import type { GridPage } from "./GridPage";
 import type { GridState } from "./GridState";
@@ -202,6 +203,7 @@ export const COMMANDS = [
   "recent_clear",
   "recent_remove",
   "processing_check_binary",
+  "processing_found_binary",
   "processing_check_config",
   "processing_open",
   "processing_create_config_from_example",
@@ -341,6 +343,7 @@ export type CommandArgs = {
   recent_clear: Record<string, never>;
   recent_remove: { path: string };
   processing_check_binary: { path: string };
+  processing_found_binary: Record<string, never>;
   processing_check_config: { binary: string; config?: string | null; profile?: string | null };
   processing_open: { kind: OpenKind; id?: number | null };
   processing_create_config_from_example: { path: string };
@@ -477,6 +480,7 @@ export type CommandResult = {
   recent_clear: SettingsReply;
   recent_remove: SettingsReply;
   processing_check_binary: BinaryCheck;
+  processing_found_binary: FoundBinary | null;
   processing_check_config: ConfigReport;
   processing_open: null;
   processing_create_config_from_example: null;

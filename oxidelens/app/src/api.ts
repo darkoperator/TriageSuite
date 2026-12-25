@@ -532,6 +532,8 @@ export const recentRemove = (path: string) =>
 /** What the TriageSuite binary at `path` says about itself: ok, too old, or why it could not say. */
 export const processingCheckBinary = (path: string) =>
   call<CommandResult["processing_check_binary"]>("processing_check_binary", { path } satisfies Args<"processing_check_binary">);
+/** The TriageSuite installed on this machine, whatever the settings name; null when there is none this app can run. */
+export const processingFoundBinary = () => call<CommandResult["processing_found_binary"]>("processing_found_binary");
 /**
  * The suite's `config check` of `config` under `profile`; with no config, of the suite's defaults, which only a binary
  * whose `BinaryCheck.tools` is true can check. Rejects with `suite_failed` (in `CMD_ERROR_CODES`) when the

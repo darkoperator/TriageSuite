@@ -3,10 +3,14 @@
 //! capture checks run a real child process, read its exit and its output,
 //! and stop one that hangs.
 
+mod common;
+
 use oxl_app::cmd::processing;
+use oxl_app::processing::locate::{self, FoundBinary, FoundSource};
 use oxl_app::processing::suite::{self, ConfigSeverity, Suite};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// A script for the fake in `dir`, and the suite that runs with it. The
@@ -85,6 +89,59 @@ fn a_missing_binary_is_a_plain_message() {
     // An empty path is refused before anything runs.
     let e = processing::processing_check_binary("").unwrap_err();
     assert_eq!(e.code, "invalid");
+}
+
+/// Each candidate is run for its capabilities: one too old is passed over
+/// for a current one after it.
+#[test]
+fn the_installed_binary_is_the_first_current_one() {
+    let d = tempfile::tempdir().unwrap();
+    let old = d.path().join(oxl_fake_suite::path().file_name().unwrap());
+    std::fs::copy(oxl_fake_suite::path(), &old).unwrap();
+    let old_script = d.path().join("old.json");
+    std::fs::write(&old_script, script(0).to_string()).unwrap();
+    let current = scripted(d.path(), script(1));
+    let cands = [
+        (old.clone(), FoundSource::BesideApp),
+        (current.binary().to_path_buf(), FoundSource::Path),
+    ];
+    let found = locate::find_installed(&cands, |path| {
+        if path == old {
+            suite::check_binary(&Suite::new(path).env("OXL_FAKE_SUITE_SCRIPT", &old_script))
+        } else {
+            suite::check_binary(&current)
+        }
+    });
+    assert_eq!(
+        found,
+        Some(FoundBinary {
+            path: current.binary().display().to_string(),
+            version: Some("9.9.9-fake".into()),
+            source: FoundSource::Path,
+        })
+    );
+}
+
+/// The command answers what the locator finds, also beside a saved path:
+/// the window offers it when the saved one is gone.
+#[test]
+fn the_found_binary_is_the_locators() {
+    let (_events, state) = common::state();
+    assert_eq!(processing::processing_found_binary(&state), None);
+    let found = FoundBinary {
+        path: "/opt/TriageSuite".into(),
+        version: Some("0.4.0".into()),
+        source: FoundSource::InstallDir,
+    };
+    let answer = found.clone();
+    state
+        .processing()
+        .locate_with(Arc::new(move || Some(answer.clone())));
+    state
+        .settings
+        .update(|s| s.processing.binary = Some("/gone/TriageSuite".into()))
+        .unwrap();
+    assert_eq!(processing::processing_found_binary(&state), Some(found));
 }
 
 #[test]
