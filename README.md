@@ -10,7 +10,7 @@
      ╚═╝   ╚═╝  ╚═╝╚═╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝   ╚══════╝ ╚═════╝ ╚═╝   ╚═╝   ╚══════╝
   ══════════════════════════════════════════════════════════════════════════════════════
   ├── PROJECT: TRIAGE SUITE        ├── STATUS: COMPROMISED HOST ASSESSMENT
-  └── ENGINE:  DFIR Core v0.3.0    └── TELEMETRY: ACTIVE & STREAMING
+  └── ENGINE:  DFIR Core v0.4.0    └── TELEMETRY: ACTIVE & STREAMING
 ```
 
 *(Printed in color at the start of every `TriageSuite run`.)*
@@ -19,6 +19,38 @@ This project is a collection of Rust command-line forensic parsers for Velocirap
 
 
 **Author:** Carlos (DarkOperator) Perez <carlos_perez@darkoperator.com>
+
+---
+
+## Installing
+
+Get the installer for your system from the
+[releases page](https://github.com/darkoperator/TriageSuite/releases):
+
+| System | Installer |
+|---|---|
+| Windows x64 | `TriageSuite-<version>-windows-x64-setup.exe` |
+| macOS, Apple silicon | `TriageSuite-<version>-macos-arm64.pkg` |
+
+It installs every tool below, `TriageSuite` and OxideLens (the app, and its `oxidelens` command line),
+and puts the command-line tools on `PATH`. It then downloads [Hayabusa and Takajo](#external-tools-hayabusa-and-takajo)
+for you; if that does not work, the rest is still installed, and you can do it later with
+`TriageSuite tools install`. In a new terminal:
+
+```bash
+TriageSuite --version
+TriageSuite tools status
+```
+
+**Windows:** the installer is not signed, so SmartScreen may stop it with "Windows protected your PC".
+Choose **More info**, then **Run anyway**. To check the download first, compare
+`Get-FileHash <file>` with the `.sha256` file beside it on the releases page.
+
+[docs/INSTALL.md](docs/INSTALL.md) has what goes where, upgrading, uninstalling, machines without a
+network, and building the installers.
+
+**Other systems, or without an installer:** the release archives hold the command-line tools for Linux,
+Windows and macOS, without OxideLens. Unpack one and put its folder on `PATH`. Or [build from source](#build).
 
 ---
 

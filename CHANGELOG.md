@@ -9,8 +9,18 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ## [Unreleased]
 
+## [0.4.0]
+
 ### Added
 
+- **Installers for Windows (x64) and macOS (Apple silicon).** One file installs OxideLens and every
+  command-line tool, puts the tools on `PATH`, and then installs Hayabusa and Takajo for the current
+  user. If those two cannot be installed, the rest still is. The Windows installer is not signed; the
+  macOS package is signed and notarized. See [docs/INSTALL.md](docs/INSTALL.md).
+- OxideLens finds the installed `TriageSuite` by itself, and *Settings > Processing* shows which one. A
+  path chosen there before still wins; **Use installed** switches to the installed one.
+- A `LICENSE` file (MIT), also in the release archives. The installers add the licences of everything
+  they contain, in `THIRD-PARTY-NOTICES.txt`.
 - **`TriageSuite tools install` installs Hayabusa and Takajo.** It takes the latest releases from
   GitHub, checked against the SHA-256 published there, into a folder of the current user, and updates
   Hayabusa's rules. A bare `run` then uses both, without a config. Release zips and a rules archive
@@ -42,6 +52,7 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ### Changed
 
+- The suite, OxideLens and the installers share one version number, 0.4.0.
 - A Hayabusa or Takajo installed with `tools install` is used before one on `PATH`. A `bin` in
   the config still comes first if it is not the default (`"hayabusa"`, `"takajo"`).
 

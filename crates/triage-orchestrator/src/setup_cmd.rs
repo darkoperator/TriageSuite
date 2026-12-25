@@ -6,18 +6,21 @@
 //! window message. `post-install` installs Hayabusa and Takajo, and never fails
 //! an install that has otherwise worked.
 
-use crate::external::find_in;
+use crate::external::{find_bin, find_in, registry, BinSource, ResolvedConfig};
+use crate::tools_cmd::TOOLS;
 use clap::Subcommand;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use triage_core::error::RunExit;
+use triage_tools::Tool;
 
 #[cfg(any(windows, test))]
 const NOT_THE_SESSION_USER: &str = "this installer is not running as the signed-in user.";
 
-const LATER: &str = "Install them later from OxideLens Settings, with TriageSuite tools install, \
+/// Follows "Install it", "Install them" or "Update them".
+const LATER: &str = "later from OxideLens Settings, with TriageSuite tools install, \
      or offline with TriageSuite tools install --from <zip>.";
 
 /// How often a running `tools install` is checked for having ended.
@@ -255,16 +258,40 @@ fn install_tools(install_dir: &Path, timeout: Duration) -> StepOutcome {
 }
 
 fn post_install(install_dir: &Path, timeout: Duration) {
-    say(&result_text(&install_tools(install_dir, timeout), timeout));
+    let outcome = install_tools(install_dir, timeout);
+    say(&result_text(&outcome, not_installed, timeout));
     if let Some(text) = shadowing_text(&machine_path(), install_dir) {
         say(&text);
     }
 }
 
-fn result_text(outcome: &StepOutcome, timeout: Duration) -> String {
+/// The tools that are not in this user's tools folder, by the lookup of
+/// `tools status`.
+fn not_installed() -> Vec<Tool> {
+    let defaults = ResolvedConfig::default();
+    let managed = |tool: &Tool| {
+        registry::get(tool.key())
+            .and_then(|entry| find_bin(entry, &defaults))
+            .is_some_and(|bin| bin.source == BinSource::Managed)
+    };
+    TOOLS.into_iter().filter(|tool| !managed(tool)).collect()
+}
+
+/// What to tell the user. `missing` looks up which tools are not installed
+/// after the step: one of the two can fail alone, and a failed update leaves
+/// the old version in place, so the exit code does not say which.
+fn result_text(
+    outcome: &StepOutcome,
+    missing: impl FnOnce() -> Vec<Tool>,
+    timeout: Duration,
+) -> String {
     let result = match outcome {
-        StepOutcome::Installed => return "Hayabusa and Takajo installed.".to_string(),
-        StepOutcome::Skipped { why } => format!(": {why}"),
+        // It did not run, and this may be another user than the one who
+        // installs. Even a lookup would tidy up in that user's tools folder.
+        StepOutcome::Skipped { why } => {
+            return format!("Hayabusa and Takajo were not installed: {why}\nInstall them {LATER}");
+        }
+        StepOutcome::Installed => ".".to_string(),
         StepOutcome::Failed { code: Some(code) } => {
             format!(" (TriageSuite tools install ended with exit code {code}).")
         }
@@ -275,7 +302,16 @@ fn result_text(outcome: &StepOutcome, timeout: Duration) -> String {
             format!(" (it did not finish within {} seconds).", timeout.as_secs())
         }
     };
-    format!("Hayabusa and Takajo were not installed{result}\n{LATER}")
+    match missing()[..] {
+        [] if *outcome == StepOutcome::Installed => "Hayabusa and Takajo installed.".to_string(),
+        [] => format!(
+            "Hayabusa and Takajo are installed, but may not be up to date{result}\nUpdate them {LATER}"
+        ),
+        [Tool::Hayabusa] => format!("Hayabusa was not installed{result}\nInstall it {LATER}"),
+        // After a success too: some platforms have no Takajo.
+        [Tool::Takajo] => format!("Takajo was not installed{result}\nInstall it {LATER}"),
+        _ => format!("Hayabusa and Takajo were not installed{result}\nInstall them {LATER}"),
+    }
 }
 
 /// What to tell the user if a new prompt would start a `TriageSuite` other
@@ -635,8 +671,9 @@ mod tests {
     #[test]
     fn every_result_but_success_says_how_to_install_later() {
         let timeout = Duration::from_secs(600);
+        let later = "later from OxideLens Settings, with TriageSuite tools install, or offline with TriageSuite tools install --from <zip>.";
         assert_eq!(
-            result_text(&StepOutcome::Installed, timeout),
+            result_text(&StepOutcome::Installed, Vec::new, timeout),
             "Hayabusa and Takajo installed."
         );
         let skipped = StepOutcome::Skipped {
@@ -660,12 +697,77 @@ mod tests {
                 "Hayabusa and Takajo were not installed (it did not finish within 600 seconds).",
             ),
         ] {
-            assert_eq!(result_text(&outcome, timeout), format!("{line}\n{LATER}"));
+            assert_eq!(
+                result_text(&outcome, || TOOLS.to_vec(), timeout),
+                format!("{line}\nInstall them {later}")
+            );
+        }
+        let failed = StepOutcome::Failed { code: Some(3) };
+        let why = "(TriageSuite tools install ended with exit code 3).";
+        for (missing, line, advice) in [
+            (
+                &[Tool::Hayabusa][..],
+                "Hayabusa was not installed",
+                "Install it",
+            ),
+            (&[Tool::Takajo], "Takajo was not installed", "Install it"),
+            (
+                &[],
+                "Hayabusa and Takajo are installed, but may not be up to date",
+                "Update them",
+            ),
+        ] {
+            assert_eq!(
+                result_text(&failed, || missing.to_vec(), timeout),
+                format!("{line} {why}\n{advice} {later}")
+            );
         }
         assert_eq!(
-            LATER,
-            "Install them later from OxideLens Settings, with TriageSuite tools install, or offline with TriageSuite tools install --from <zip>."
+            result_text(&StepOutcome::Installed, || vec![Tool::Takajo], timeout),
+            format!("Takajo was not installed.\nInstall it {later}")
         );
+    }
+
+    /// Opening a tools folder finishes what a killed install left in it. A
+    /// skipped step may run as another user, whose folder is not ours to tidy.
+    /// The test starts itself again for each outcome, with a folder of its own.
+    #[test]
+    fn a_skipped_step_leaves_the_tools_folder_alone() {
+        const OUTCOME: &str = "SETUP_TEST_OUTCOME";
+        if let Ok(outcome) = std::env::var(OUTCOME) {
+            let outcome = match outcome.as_str() {
+                "skipped" => StepOutcome::Skipped {
+                    why: NOT_THE_SESSION_USER.to_string(),
+                },
+                _ => StepOutcome::Failed { code: Some(3) },
+            };
+            result_text(&outcome, not_installed, Duration::from_secs(600));
+            return;
+        }
+        // Whether a version that an interrupted reinstall set aside is still
+        // aside, or was put back.
+        let still_aside = |outcome: &str| {
+            let td = TempDir::new().unwrap();
+            let hayabusa = td.path().join("hayabusa");
+            let aside = hayabusa.join(".replaced-4.5.2");
+            fs::create_dir_all(&aside).unwrap();
+            fs::write(aside.join("kept"), "").unwrap();
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "--nocapture"])
+                .arg("setup_cmd::tests::a_skipped_step_leaves_the_tools_folder_alone")
+                .env(OUTCOME, outcome)
+                .env("TRIAGE_TOOLS_DIR", td.path())
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(said.contains("1 passed"), "{said}");
+            let put_back = hayabusa.join("4.5.2").join("kept").is_file();
+            assert_ne!(aside.join("kept").is_file(), put_back);
+            !put_back
+        };
+        assert!(!still_aside("failed"), "a lookup would be noticed");
+        assert!(still_aside("skipped"));
     }
 
     #[test]

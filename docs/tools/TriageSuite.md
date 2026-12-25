@@ -400,6 +400,8 @@ TriageSuite tools install
 TriageSuite run /mnt/triage --out ./results
 ```
 
+The Windows and macOS installers run `tools install` as their last step; see [docs/INSTALL.md](../INSTALL.md).
+
 ### The tools folder
 
 Everything is installed for the current user, without administrator rights:
