@@ -1,0 +1,5 @@
+# Generated passwords; New-TriageLabKeys.ps1 and Install-TriageLab.ps1 make these per machine.
+Config/*.local.psd1
+# Keys live in ~/.ssh/triagelab, never here.
+*.pub
+triagelab_*

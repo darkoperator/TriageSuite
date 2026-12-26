@@ -4,14 +4,19 @@
 #
 #   bash stage.sh
 #
-# Asks for svc_backup's password, or takes it from SVC_BACKUP_PASSWORD.
 # Harmless throughout: the "webshell" is a page of fixed text, and the "tool" is
 # WEB01's own whoami.exe under another name. Prints the UTC time of each step,
 # and stops at the first one that does not do what the story needs.
 set -euo pipefail
 
-readonly TARGET=203.0.113.10
-readonly SITE=http://$TARGET
+readonly GATEWAY=10.200.200.1
+readonly TARGET=10.200.200.70
+readonly SITE_HOST=acme.local
+readonly SITE=http://$SITE_HOST
+# svc_backup's, the same as in Config/TriageLab.psd1. Public on purpose: it opens
+# nothing outside the lab. No "@", ":" or "/", which impacket would read as part
+# of its user:password@target.
+readonly PASSWORD=Winter-2026
 readonly EXAMPLES=/usr/share/doc/python3-impacket/examples
 readonly TOOL=svch0st.exe
 readonly TASK='\Microsoft\Windows\Maintenance\SvcHealth'
@@ -23,7 +28,7 @@ die() { say "error: $*" >&2; exit 1; }
 # request <expected status> <path and query>
 request() {
   local status
-  status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$SITE$2") || die "no answer to GET $2"
+  status=$(curl -s --resolve "$SITE_HOST:80:$TARGET" -o /dev/null -w '%{http_code}' --max-time 60 "$SITE$2") || die "no answer to GET $2"
   say "GET $2 -> $status"
   [[ $1 == any || $status == "$1" ]] || die "expected $1"
 }
@@ -38,21 +43,17 @@ smb() {
 }
 
 run_on_target() {
-  python3 "$EXAMPLES/atexec.py" "svc_backup:$password@$TARGET" "$1" </dev/null 2>&1 || true
+  python3 "$EXAMPLES/atexec.py" "svc_backup:$PASSWORD@$TARGET" "$1" </dev/null 2>&1 || true
 }
 
 [[ $# -eq 0 ]] || die "usage: stage.sh"
 [[ $(hostname) == ATK01 ]] || die "this runs inside ATK01 only"
-[[ -z $(ip route show default) ]] || die "ATK01 still has a way out: run Remove-SetupAdapters.ps1 first"
+[[ $(ip -4 route show default | awk '{print $3}') == "$GATEWAY" ]] || die "the default gateway is not $GATEWAY"
+# A bare connection, which leaves no line in WEB01's IIS log.
+timeout 10 bash -c "</dev/tcp/$TARGET/80" 2>/dev/null || die "WEB01 does not answer on $TARGET: run Reset-TriageLab.ps1 on the host"
 for script in smbclient.py atexec.py; do
   [[ -f $EXAMPLES/$script ]] || die "$EXAMPLES/$script not found: run setup.sh first"
 done
-
-password=${SVC_BACKUP_PASSWORD:-}
-[[ -n $password ]] || read -rsp "svc_backup's password on WEB01: " password
-echo
-# "@", ":" and "/" would be read as part of impacket's user:password@target.
-[[ $password =~ ^[A-Za-z0-9._-]+$ ]] || die "use a password of letters, digits, '.', '_' and '-'"
 
 mkdir -p "$WORK_DIR"
 cd "$WORK_DIR"
@@ -82,15 +83,15 @@ for attempt in $(seq 1 20); do
     say "$user: logon failure $attempt of 20"
   done
 done
-output=$(smb svc_backup "$password" shares exit)
+output=$(smb svc_backup "$PASSWORD" shares exit)
 [[ $output == *'C$'* ]] || die "svc_backup could not log on: $output"
 say "svc_backup: logged on"
 
 say "3. Upload and run the tool"
-output=$(smb svc_backup "$password" 'use C$' 'cd /LabStage' 'get whoami.exe' exit)
+output=$(smb svc_backup "$PASSWORD" 'use C$' 'cd /LabStage' 'get whoami.exe' exit)
 [[ -s whoami.exe ]] || die "could not fetch C:\\LabStage\\whoami.exe (run Stage-Web01Local.ps1 first): $output"
 cp whoami.exe "$TOOL"
-output=$(smb svc_backup "$password" 'use C$' 'cd /Users/Public' "put $TOOL" "ls $TOOL" exit)
+output=$(smb svc_backup "$PASSWORD" 'use C$' 'cd /Users/Public' "put $TOOL" "ls $TOOL" exit)
 grep -q "^-rw.* $TOOL" <<<"$output" || die "the upload failed: $output"
 say "uploaded C:\\Users\\Public\\$TOOL"
 output=$(run_on_target "C:\\Users\\Public\\$TOOL")

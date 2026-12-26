@@ -57,7 +57,7 @@ test("scan finds a MAC in dash, colon and bare forms", (t) => {
 });
 
 test("scan is clean on files without forbidden strings", (t) => {
-  const { evidence, forbidFile } = lab(t, { "a.log": "WEB01 203.0.113.10", "empty.bin": "" }, "HOSTPC\n");
+  const { evidence, forbidFile } = lab(t, { "a.log": "WEB01 10.200.200.70", "empty.bin": "" }, "HOSTPC\n");
   assert.deepEqual(scan(evidence, "--forbid", forbidFile), { status: 0, lines: [], stderr: "" });
 });
 

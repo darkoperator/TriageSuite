@@ -5,7 +5,7 @@ Ordinary activity on WEB01 around the staged attack. Runs inside the VM.
 .DESCRIPTION
 Run at WEB01's console as Administrator, just before atk01/stage.sh. Copies
 WEB01's own whoami.exe to C:\LabStage, where ATK01 picks it up to use as its
-harmless "tool", then browses the site from localhost, restarts a service and
+harmless "tool", then browses the site from WEB01 itself, restarts a service and
 logs on as webadmin, over and over, so the attack does not stand alone in the
 logs.
 
@@ -46,7 +46,7 @@ if ($PSCmdlet.ShouldProcess('WEB01', "Browse the site, restart the print spooler
     for ($round = 0; (Get-Date) -lt $end; $round++) {
         foreach ($page in $Pages) {
             try {
-                Invoke-WebRequest -Uri "http://localhost$page" -UserAgent $Browser -UseBasicParsing -TimeoutSec 30 | Out-Null
+                Invoke-WebRequest -Uri "http://acme.local$page" -UserAgent $Browser -UseBasicParsing -TimeoutSec 30 | Out-Null
             }
             catch {
                 Write-Warning "GET $page failed, going on: $($_.Exception.Message)"

@@ -1,123 +1,193 @@
 # The walkthrough's lab
 
-Two Hyper-V VMs on a switch with no way out. ATK01 attacks WEB01, a collector runs on WEB01, and its output is
-the capture the walkthrough uses.
+Two Hyper-V VMs on the existing `Internal` switch, behind pfSense. ATK01 attacks WEB01, a collector runs on WEB01,
+and its output is the capture the walkthrough uses. [AutomatedLab](https://automatedlab.org) builds WEB01; ATK01
+is installed by hand once.
 
-| VM | System | Address on `TriageLab` |
+| Machine | System | Address |
 |---|---|---|
-| `WEB01` (`acme.local`) | Windows Server 2022 or later, Desktop Experience, English | `203.0.113.10` |
-| `ATK01` | Debian 13 | `203.0.113.7` |
+| `WEB01` (`acme.local`) | Windows Server 2025 Datacenter Evaluation, Desktop Experience, workgroup | `10.200.200.70` |
+| `ATK01` | Ubuntu Server 26.04 | `10.200.200.71` |
+| pfSense | the gateway and DNS server; it must exist already | `10.200.200.1` |
+| the host's adapter on `Internal` | | `10.200.200.200` |
 
 Nothing here is malware: the webshell is a page of fixed text, the dropped tool is a renamed copy of WEB01's own
 `whoami.exe`, and the persistence is a scheduled task that runs it. ATK01 also gets FreeRDP, but the story uses SMB
 logons only.
 
-**Nothing about the host may end up in the capture**: not its computer name, its user name or a MAC address.
-The steps below keep them out, and the scan in step 6 checks. If the scan finds one, stage the lab again;
-never edit a capture.
+## Keeping the host out of the capture
 
-You need Windows 11 with Hyper-V, about 80 GB free, PowerShell 7, Node 22, and the two installer ISOs. Run host
-commands from `walkthrough/lab/` in an elevated PowerShell.
+**Nothing about the host may end up in the capture**: not its computer name, its user name or a MAC address. If
+the scan in step 6 finds one, stage the lab again; never edit a capture.
 
-## 1. Create the VMs
+- **After the `Clean` checkpoint, the host reaches WEB01 over SSH with its key, and in no other way.** No WinRM,
+  `Invoke-LabCommand` or other AutomatedLab command, PowerShell Direct, file share, Remote Desktop or browser. A
+  Windows logon from the host writes the host's name into WEB01's Security log; an SSH logon with a key does not.
+  `Start-LabVM` and `Stop-LabVM` log on over WinRM too, so use `Reset-TriageLab.ps1` instead.
+  To catch a slip, such as an Explorer window on `\\10.200.200.70`, Windows Firewall on the host blocks SMB, Remote
+  Desktop and WinRM to WEB01. `Phase09-CleanCheckpoint` and `Reset-TriageLab.ps1` add these rules, and
+  `Install-TriageLab.ps1` lifts them, because the build needs WinRM. They do not stop a browser or PowerShell
+  Direct. When you are done with the lab: `Get-NetFirewallRule -Group TriageLab | Remove-NetFirewallRule`.
+- **Always name the account in SSH** (`-l labops`), and pass `-F none`. Otherwise `ssh` offers the host's user name.
+- **Never use an enhanced session** in the VM window: turn off **View > Enhanced Session** every time you connect.
+  It is a remote desktop connection, and writes the host's name into the VM.
+- **Key-Value Pair Exchange stays off.** This Hyper-V service (Data Exchange) writes the host's name into the
+  VM's registry. `Install-TriageLab.ps1` turns it off before WEB01 first starts, and `Phase07-Verify` fails if it
+  is on or has left its registry key.
+
+## Before the first build
+
+You need Windows 11 with Hyper-V, about 80 GB free on `E:`, PowerShell 7.4 or later, AutomatedLab 5.61.0, Node 22, and:
+
+- `E:\LabSources\ISOs`: the Windows Server 2025 evaluation ISO and `ubuntu-26.04.1-live-server-amd64.iso`
+- `E:\LabSources\SoftwarePackages\PowerShell-7.6.9-win-x64.msi`
+- the `Internal` switch with pfSense on it. Turn off other labs on that switch.
+
+`Config/TriageLab.psd1` holds the names, addresses and paths. Run host commands from `walkthrough/lab/` in an
+elevated PowerShell 7.
+
+Create the SSH keys, one per machine. They stay in `~/.ssh/triagelab/`; never copy one, not even a `.pub`, into the
+repository.
+
+```powershell
+./New-TriageLabKeys.ps1
+```
+
+## 1. Build WEB01
 
 First record the host's identifiers as they are now. Step 6 records them again, because some can change in
 between.
 
 ```powershell
 ./Get-HostIdentifiers.ps1 -OutFile $env:LOCALAPPDATA\TriageLab\before.txt
-./New-Lab.ps1 -WindowsIso <server.iso> -DebianIso <debian.iso> -VmRoot <folder>
+./Install-TriageLab.ps1 -WhatIf   # what it would do
+./Install-TriageLab.ps1
 ```
 
-Add `-WhatIf` to `New-Lab.ps1` to see what it would do. Only ATK01 gets a way out, for its setup. WEB01 never
-does: the host would be its gateway, and Windows records a gateway's MAC address. Then start each VM and install
-its system by hand:
+The last phase empties WEB01's event logs, takes the checkpoint `Clean` and leaves WEB01 off. Logs go to
+`%LOCALAPPDATA%\TriageLab\Logs`, outside the repository, because they contain the host's name.
 
-- In the VM window, turn off **View > Enhanced Session**, now and every time you connect. An enhanced session
-  is a remote desktop connection, and writes the host's name into the VM.
-- On WEB01, set the Administrator password. It has no internet access, and needs none.
-- On ATK01, a minimal install with the standard system utilities is enough. Let the installer use the adapter
-  that gets an address: that is the setup one.
+| Phase | What it does |
+|---|---|
+| `Phase01-Iis` | IIS, its logging, and the site at `http://acme.local` |
+| `Phase02-System` | Key-Value Pair Exchange and automatic logon off; DNS, firewall, Prefetch, Defender exclusions |
+| `Phase03-Pwsh` | PowerShell 7 |
+| `Phase04-Accounts` | the accounts below, no lockout, remote administration by local accounts |
+| `Phase05-Ssh` | SSH with a key only |
+| `Phase06-AuditPolicy` | logons, processes with command lines, scheduled tasks |
+| `Phase07-Verify` | checks the settings above that the story and the rules on host names depend on |
+| `Phase08-SshTest` | runs `Test-TriageLabSsh.ps1` |
+| `Phase09-CleanCheckpoint` | removes the build's traces, clears the logs, takes `Clean`, blocks the host's logons |
 
-## 2. Set up WEB01
-
-On the host. The two new passwords must meet Windows's complexity rules, and `svc_backup`'s may use only
-letters, digits, `.`, `_` and `-`.
+Every phase is safe to run again. Reset first, so nothing staged gets into the new checkpoint, and always end with
+the last phase:
 
 ```powershell
-$s = New-PSSession -VMName WEB01 -Credential Administrator
-Invoke-Command -Session $s { New-Item -ItemType Directory C:\LabSetup, C:\LabStage | Out-Null }
-Copy-Item ./site, ./Setup-Web01.ps1 -Destination C:\LabSetup -ToSession $s -Recurse
-Copy-Item ./Stage-Web01Local.ps1 -Destination C:\LabStage -ToSession $s
-
-$mac = (Get-VMNetworkAdapter -VMName WEB01 -Name TriageLab).MacAddress
-$backup = Read-Host 'New password for svc_backup' -AsSecureString
-$webadmin = Read-Host 'New password for webadmin' -AsSecureString
-Invoke-Command -Session $s -ArgumentList $mac, $backup, $webadmin {
-    C:\LabSetup\Setup-Web01.ps1 -LabMacAddress $args[0] -SvcBackupPassword $args[1] -WebAdminPassword $args[2]
-}
+./Reset-TriageLab.ps1
+./Install-TriageLab.ps1 -PhaseOnly Phase05-Ssh, Phase07-Verify, Phase09-CleanCheckpoint
 ```
 
-If installing IIS fails because source files are missing, run `Setup-Web01.ps1` again with
-`-FeatureSource D:\sources\sxs`; the installer ISO is still in WEB01's DVD drive.
+To build WEB01 from nothing again, run `Remove-Lab -Name TriageLab` first.
 
-Copy the collector to `C:\LabStage` too, the same way. Then clean up and restart:
+### Accounts on WEB01
+
+| Account | Used for | Password |
+|---|---|---|
+| `Administrator` and `builder` | the console; AutomatedLab | `BuildAccount` in `Config/TriageLab.local.psd1` |
+| `labops` | SSH, with the key `triagelab_web01` | `SshAccount`, not needed |
+| `webadmin` | the story's administrator | `WebAdminAccount` |
+| `svc_backup` | the story's guessed account | `Winter-2026`, public on purpose |
+
+`Install-TriageLab.ps1` generates `Config/TriageLab.local.psd1`. Git ignores it; never commit it. All of WEB01 is
+weak on purpose: never use these settings on a real server.
+
+## 2. Build ATK01, once
+
+Create the VM on the host:
 
 ```powershell
-Invoke-Command -Session $s { Remove-Item C:\LabSetup -Recurse }
-Remove-PSSession $s
-Restart-VM WEB01
+New-VM -Name ATK01 -Generation 2 -MemoryStartupBytes 4GB -SwitchName Internal -Path E:\TriageLab `
+    -NewVHDPath E:\TriageLab\ATK01\ATK01.vhdx -NewVHDSizeBytes 40GB
+Set-VM -Name ATK01 -ProcessorCount 2 -AutomaticCheckpointsEnabled $false
+$dvd = Add-VMDvdDrive -VMName ATK01 -Path E:\LabSources\ISOs\ubuntu-26.04.1-live-server-amd64.iso -Passthru
+# The Windows template, the default, does not boot Ubuntu.
+Set-VMFirmware -VMName ATK01 -SecureBootTemplate MicrosoftUEFICertificateAuthority -FirstBootDevice $dvd
+Disable-VMIntegrationService -VMName ATK01 -Name 'Key-Value Pair Exchange'
+Start-VM -Name ATK01
 ```
 
-## 3. Set up ATK01
+In the Ubuntu installer:
 
-Get the lab adapter's MAC address on the host:
+- Network: manual IPv4, subnet `10.200.200.0/24`, address `10.200.200.71`, gateway and name server `10.200.200.1`.
+- Server name `atk01`, user name `labops`, and a password of its own. You need it for `sudo`.
+- Install the OpenSSH server, and allow password logons for now.
+- No featured snaps.
+
+Then copy the scripts and the public key over, and run the setup:
 
 ```powershell
-(Get-VMNetworkAdapter -VMName ATK01 -Name TriageLab).MacAddress
+# Password only: otherwise ssh offers your own keys first, and can run out of attempts.
+$ssh = '-F', 'none', '-o', 'PubkeyAuthentication=no', '-o', "UserKnownHostsFile=`"$HOME/.ssh/triagelab/known_hosts`""
+scp @ssh atk01/setup.sh atk01/stage.sh $HOME/.ssh/triagelab/triagelab_atk01.pub labops@10.200.200.71:
+ssh @ssh -t -l labops 10.200.200.71 sudo bash setup.sh triagelab_atk01.pub
+./Test-TriageLabSsh.ps1 -Machine ATK01
 ```
 
-Get `atk01/setup.sh` and `atk01/stage.sh` onto ATK01 without involving the host's network, for example on a
-small ISO attached to its DVD drive. Then, on ATK01 as root:
+`setup.sh` installs impacket and leaves SSH with the key as the only way in. If `stage.sh` changes, copy it again
+with the key, as in step 4.
 
-```bash
-bash setup.sh <MAC address>
-reboot
-```
+## 3. Reset WEB01
 
-## 4. Cut the lab off
-
-Check that WEB01 has not recorded the host as a gateway, then remove ATK01's setup adapter:
+Before every staging, also the first:
 
 ```powershell
-./Test-Web01NetworkList.ps1 -ForbidFile $env:LOCALAPPDATA\TriageLab\before.txt -Credential Administrator
-./Remove-SetupAdapters.ps1
+./Reset-TriageLab.ps1
+./Test-Web01NetworkList.ps1 -ForbidFile $env:LOCALAPPDATA\TriageLab\before.txt
 ```
 
-From here until the capture is made, the host must not touch WEB01: no PowerShell Direct, no browser, no file
-share. Use only the VM windows, in basic sessions.
+The reset reverts WEB01 to `Clean` and waits for port 22. The second script checks, over SSH, that WEB01 has not
+recorded the host as a gateway: Windows keeps a gateway's MAC address in its registry, and WEB01's must be
+pfSense's.
 
-Check on ATK01 that `curl -I http://203.0.113.10/` answers.
+## 4. Stage
 
-## 5. Stage and collect
+1. Copy the collector to WEB01 over SSH. Paste these lines first; the later steps use them too.
 
-1. On WEB01, as Administrator, in PowerShell:
+   ```powershell
+   $keys = "$HOME/.ssh/triagelab"
+   $ssh = '-F', 'none', '-o', 'IdentitiesOnly=yes', '-o', "UserKnownHostsFile=`"$keys/known_hosts`""
+   scp @ssh -i $keys/triagelab_web01 <collector.exe> labops@10.200.200.70:C:/LabStage/
+   ```
+
+2. In WEB01's VM window (a basic session), sign in as `Administrator`. **Clipboard > Type clipboard text** types a
+   long password for you. In PowerShell:
 
    ```powershell
    C:\LabStage\Stage-Web01Local.ps1 -WebAdminPassword (Read-Host 'webadmin password' -AsSecureString)
    ```
 
-2. When it says the binary copy is ready, on ATK01: `bash stage.sh | tee stage.log`. Keep the log: it has the
-   UTC time of every step. The script stops with an error if a step does not work. If the tool or the task is
-   the one that fails, look in WEB01's Windows Security for a Defender block: setup excludes only the tool's
-   folders.
-3. Wait for the WEB01 script to finish, sign out, and sign in as `webadmin`, which runs the persistence task.
-4. On WEB01, write out the IIS log lines still in memory with `netsh http flush logbuffer`, and check that
-   `C:\Windows\Prefetch` has an entry for `SVCH0ST.EXE`.
-5. Run the collector on WEB01 as Administrator.
+3. When it says the binary copy is ready, run the attack from ATK01 and keep the log, which has the UTC time of
+   every step:
 
-Then copy the collector's output to the host, into `target/walkthrough/capture/` (never committed), with
-`Copy-Item -FromSession` as in step 2.
+   ```powershell
+   ssh @ssh -i $keys/triagelab_atk01 -l labops 10.200.200.71 'bash stage.sh | tee stage.log'
+   ```
+
+   The script stops with an error if a step does not work. If the tool or the task is the one that fails, look in
+   WEB01's Windows Security for a Defender block: setup excludes only the tool's folders.
+4. Wait for the WEB01 script to finish, sign out, and sign in as `webadmin`, which runs the persistence task.
+
+## 5. Collect
+
+1. On WEB01, write out the IIS log lines still in memory with `netsh http flush logbuffer`, and check that
+   `C:\Windows\Prefetch` has an entry for `SVCH0ST.EXE`.
+2. Run the collector in `C:\LabStage` as Administrator.
+3. On the host, fetch its output into `target/walkthrough/capture/` (never committed):
+
+   ```powershell
+   New-Item -ItemType Directory -Path ../../target/walkthrough/capture -Force | Out-Null
+   scp @ssh -i $keys/triagelab_web01 labops@10.200.200.70:C:/LabStage/<capture.zip> ../../target/walkthrough/capture/
+   ```
 
 ## 6. Scan the capture
 
@@ -155,4 +225,5 @@ JSON), which holds their parsed content.
 
 ```
 node --test "walkthrough/lab/*.test.mjs"
+pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.7; Invoke-Pester walkthrough/lab/Tests"
 ```
