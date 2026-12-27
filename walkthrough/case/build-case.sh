@@ -21,8 +21,9 @@
 # TRIAGESUITE_BIN and OXIDELENS_BIN name other binaries than this repository's
 # release builds.
 #
-# For the tests: --from-run <dir> loads a finished run instead of starting
-# TriageSuite, and --steps <file> replaces steps.json.
+# --from-run <dir> loads a finished run instead of starting TriageSuite.
+# --steps <file> replaces steps.json: standalone.json is the same case worked by
+# the analyst alone.
 #
 # Exit codes: 1 a step or an external tool failed; 2 usage error; 3 Hayabusa or
 # Takajo is not installed by `TriageSuite tools install`; 4 the case's rows are

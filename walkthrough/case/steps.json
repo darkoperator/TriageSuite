@@ -353,6 +353,122 @@
       "id": "a67-mark-clear",
       "as": "agent:claude",
       "argv": ["mark", "clear", "--rows", "168883,194983,194996,195001,195006,195011,156667,182951,7060,7271,5551,5593,5594,6666,6667,6668,6669,6670,6671,6110,6167,6169,219490,219546,56655,56654,159559,6490,6174,5549,6637,6662"]
+    },
+    {
+      "id": "r01-accept-e-3",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-3"],
+      "why": "the agent's 23 items in the Review queue, accepted in the queue's order; the steps before this one end where the agent did"
+    },
+    {
+      "id": "r02-accept-e-4",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-4"]
+    },
+    {
+      "id": "r03-accept-e-5",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-5"]
+    },
+    {
+      "id": "r04-accept-e-6",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-6"]
+    },
+    {
+      "id": "r05-accept-e-7",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-7"]
+    },
+    {
+      "id": "r06-accept-e-8",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-8"]
+    },
+    {
+      "id": "r07-accept-e-9",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-9"]
+    },
+    {
+      "id": "r08-accept-e-10",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-10"]
+    },
+    {
+      "id": "r09-accept-e-11",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-11"]
+    },
+    {
+      "id": "r10-accept-e-12",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-12"]
+    },
+    {
+      "id": "r11-accept-proposal-1",
+      "as": "analyst",
+      "argv": ["review", "accept", "proposal:1"]
+    },
+    {
+      "id": "r12-accept-h-2",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:H-2"]
+    },
+    {
+      "id": "r13-accept-a-1",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:A-1"]
+    },
+    {
+      "id": "r14-accept-a-2",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:A-2"]
+    },
+    {
+      "id": "r15-accept-a-3",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:A-3"]
+    },
+    {
+      "id": "r16-accept-a-4",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:A-4"]
+    },
+    {
+      "id": "r17-accept-i-1",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-1"]
+    },
+    {
+      "id": "r18-accept-i-2",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-2"]
+    },
+    {
+      "id": "r19-accept-i-3",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-3"]
+    },
+    {
+      "id": "r20-accept-i-4",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-4"]
+    },
+    {
+      "id": "r21-accept-i-5",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-5"]
+    },
+    {
+      "id": "r22-accept-i-6",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-6"]
+    },
+    {
+      "id": "r23-accept-i-7",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-7"]
     }
   ]
 }

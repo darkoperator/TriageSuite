@@ -1,0 +1,228 @@
+[
+  {
+    "id": "install-welcome",
+    "step": "installer",
+    "tab": "Setup: Welcome",
+    "actions": [
+      "Start the Sandbox with installer-shots.wsb; its script takes the three installer shots."
+    ],
+    "file": "target/walkthrough/shots/install-welcome.png",
+    "focus": { "x": 588, "y": 258, "w": 746, "h": 564 }
+  },
+  {
+    "id": "install-licence",
+    "step": "installer",
+    "tab": "Setup: License Agreement",
+    "actions": [
+      "Click Next.",
+      "Scroll the licence down one page, past the copyright line."
+    ],
+    "file": "target/walkthrough/shots/install-licence.png",
+    "focus": { "x": 588, "y": 258, "w": 746, "h": 564 }
+  },
+  {
+    "id": "install-details",
+    "step": "installer",
+    "tab": "Setup: Installation Complete",
+    "actions": [
+      "Click I Agree, and Install with the defaults.",
+      "Wait until Next is enabled: Hayabusa and Takajo are installed."
+    ],
+    "file": "target/walkthrough/shots/install-details.png",
+    "focus": { "x": 588, "y": 258, "w": 746, "h": 564 }
+  },
+  {
+    "id": "settings-found",
+    "step": "new",
+    "tab": "Settings",
+    "actions": [
+      "Open the new, empty case, with the right pane folded.",
+      "Click the gear.",
+      "Wait for the versions of TriageSuite, Hayabusa and Takajo."
+    ],
+    "file": "target/walkthrough/shots/settings-found.png",
+    "focus": { "x": 540, "y": 480, "w": 840, "h": 370 }
+  },
+  {
+    "id": "processing-tab",
+    "step": "new",
+    "tab": "Processing",
+    "actions": [
+      "In the new, empty case, open Processing.",
+      "Choose the output folder C:\\Walkthrough\\shots-out and add C:\\Walkthrough\\captures\\WEB01-collection.zip (processing_set_output, processing_add).",
+      "Click Run queue.",
+      "Take the shot about 13 seconds later, while hayabusa is running: a few seconds after that the run is loaded and the case is no longer empty."
+    ],
+    "file": "target/walkthrough/shots/processing-tab.png",
+    "focus": { "x": 392, "y": 98, "w": 1490, "h": 810 }
+  },
+  {
+    "id": "overview",
+    "step": "s01-find",
+    "tab": "Overview",
+    "actions": [
+      "Fold the right pane.",
+      "Open the Overview, scrolled to the top, and wait for Needs attention."
+    ],
+    "file": "target/walkthrough/shots/overview.png",
+    "focus": { "x": 416, "y": 168, "w": 1418, "h": 256 }
+  },
+  {
+    "id": "attention",
+    "step": "s01-find",
+    "tab": "Overview",
+    "actions": [
+      "Scroll the Overview until Needs attention is at the top."
+    ],
+    "file": "target/walkthrough/shots/attention.png",
+    "focus": { "x": 416, "y": 98, "w": 1418, "h": 650 }
+  },
+  {
+    "id": "hayabusa",
+    "step": "s01-find",
+    "tab": "ext_hayabusa_csv_timeline",
+    "actions": [
+      "Click ext_hayabusa_csv_timeline under Datasets.",
+      "Type 2026-12-27 in the filter box of Timestamp.",
+      "Type high in the filter box of Level."
+    ],
+    "file": "target/walkthrough/shots/hayabusa.png",
+    "focus": { "x": 392, "y": 150, "w": 1490, "h": 440 }
+  },
+  {
+    "id": "find-ip",
+    "step": "s01-find",
+    "tab": "Find",
+    "actions": [
+      "Click Find….",
+      "Type 10.200.200.71 and choose contains: exact misses the event log's \"- (10.200.200.71)\".",
+      "Click the Find button beside the box and wait for 334 hits in 7 datasets."
+    ],
+    "file": "target/walkthrough/shots/find-ip.png",
+    "focus": { "x": 412, "y": 160, "w": 1424, "h": 620 }
+  },
+  {
+    "id": "stack-rare",
+    "step": "s02-stack",
+    "tab": "Stack",
+    "actions": [
+      "Click evtxtriage_events under Datasets and type 4624 in the filter box of EventId.",
+      "Click a cell of UserName and press K.",
+      "Add the column RemoteHost."
+    ],
+    "file": "target/walkthrough/shots/stack-rare.png",
+    "focus": { "x": 416, "y": 178, "w": 1442, "h": 468 }
+  },
+  {
+    "id": "rows-marked",
+    "step": "s02-stack",
+    "tab": "evtxtriage_events",
+    "actions": [
+      "Click evtxtriage_events under Datasets.",
+      "Type 10.200.200.71 in the filter box of RemoteHost and 4624 in that of EventId.",
+      "Scroll the grid right until MapDescription is its first column."
+    ],
+    "file": "target/walkthrough/shots/rows-marked.png",
+    "focus": { "x": 392, "y": 150, "w": 1490, "h": 470 }
+  },
+  {
+    "id": "timeline-entry",
+    "steps": "standalone.json",
+    "step": "p46-link",
+    "tab": "Timeline",
+    "actions": [
+      "Unfold the right pane.",
+      "Open the Timeline and click the entry of 01:24:55 (E-7)."
+    ],
+    "file": "target/walkthrough/shots/timeline-entry.png",
+    "focus": { "x": 392, "y": 98, "w": 1506, "h": 900 }
+  },
+  {
+    "id": "records",
+    "steps": "standalone.json",
+    "step": "p46-link",
+    "tab": "Accounts",
+    "actions": [
+      "Open Accounts and click WEB01\\svc_backup."
+    ],
+    "file": "target/walkthrough/shots/records.png",
+    "focus": { "x": 392, "y": 98, "w": 1506, "h": 850 }
+  },
+  {
+    "id": "timeline-standalone",
+    "steps": "standalone.json",
+    "step": "p46-link",
+    "tab": "Timeline",
+    "actions": [
+      "Fold the right pane.",
+      "Open the Timeline."
+    ],
+    "file": "target/walkthrough/shots/timeline-standalone.png",
+    "focus": { "x": 392, "y": 150, "w": 1490, "h": 300 }
+  },
+  {
+    "id": "agent-chip-working",
+    "step": "a10-entry-add",
+    "tab": "Timeline",
+    "actions": [
+      "Open the case of s03-promote and its Timeline.",
+      "Replay the agent's steps up to a10-entry-add from outside the app (see RUNBOOK.md).",
+      "Take the shot within 10 seconds of the last one: after that the chip says idle."
+    ],
+    "file": "target/walkthrough/shots/agent-chip-working.png",
+    "focus": { "x": 616, "y": 8, "w": 824, "h": 616 }
+  },
+  {
+    "id": "review-queue",
+    "step": "a67-mark-clear",
+    "tab": "Review",
+    "actions": [
+      "Fold the right pane.",
+      "Open Review and wait for the evidence rows of E-3."
+    ],
+    "file": "target/walkthrough/shots/review-queue.png",
+    "focus": { "x": 392, "y": 98, "w": 1490, "h": 910 }
+  },
+  {
+    "id": "review-accept",
+    "step": "r01-accept-e-3",
+    "tab": "Review",
+    "actions": [
+      "In the case of a67-mark-clear, click Accept on E-3. This is step r01-accept-e-3.",
+      "Wait for 22 items and the evidence rows of E-4."
+    ],
+    "file": "target/walkthrough/shots/review-accept.png",
+    "focus": { "x": 392, "y": 98, "w": 1490, "h": 910 }
+  },
+  {
+    "id": "timeline-final",
+    "step": "r23-accept-i-7",
+    "tab": "Timeline",
+    "actions": [
+      "Open the Timeline."
+    ],
+    "file": "target/walkthrough/shots/timeline-final.png",
+    "focus": { "x": 392, "y": 150, "w": 1490, "h": 430 }
+  },
+  {
+    "id": "records-final",
+    "step": "r23-accept-i-7",
+    "tab": "IOCs",
+    "actions": [
+      "Open IOCs."
+    ],
+    "file": "target/walkthrough/shots/records-final.png",
+    "focus": { "x": 392, "y": 98, "w": 1490, "h": 404 }
+  },
+  {
+    "id": "export",
+    "step": "r23-accept-i-7",
+    "tab": "Timeline",
+    "actions": [
+      "Open the Timeline and click Export ▾.",
+      "Choose nothing: each choice opens a file dialog."
+    ],
+    "file": "target/walkthrough/shots/export.png",
+    "focus": { "x": 1470, "y": 8, "w": 322, "h": 176 }
+  }
+]

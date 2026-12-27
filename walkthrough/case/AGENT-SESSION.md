@@ -27,8 +27,9 @@ steps in `steps.json` are what the agent wrote, in order; nothing was added, lef
 | Proposals | 1 | a role and a note for the analyst's record of WEB01 |
 | Mark batches | 0 | |
 
-A case built again from `steps.json` has the same review list, entries, evidence, records and marks as the live one,
-apart from the times they were written.
+A case built again with `--until a67-mark-clear`, the agent's last step, has the same review list, entries, evidence,
+records and marks as the live one, apart from the times they were written. The `r` steps after it are the analyst's:
+they accept all 23 items.
 
 ## Good to know
 

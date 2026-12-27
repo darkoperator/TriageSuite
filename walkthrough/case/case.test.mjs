@@ -322,3 +322,15 @@ test("record.mjs writes asciicast v2 with a header and increasing times", (t) =>
     last = time;
   }
 });
+
+test("the standalone path starts as steps.json does and has only the analyst's steps", () => {
+  const read = (name) => JSON.parse(readFileSync(here(name), "utf8"));
+  const [session, standalone] = [read("steps.json"), read("standalone.json")];
+  assert.equal(standalone.fingerprint, session.fingerprint);
+  assert.deepEqual(standalone.steps.slice(0, 3), session.steps.slice(0, 3));
+  assert.deepEqual(standalone.steps.slice(0, 3).map((step) => step.id), ["s01-find", "s02-stack", "s03-promote"]);
+  assert.ok(standalone.steps.length > 3);
+  assert.deepEqual(standalone.steps.filter((step) => step.as !== "analyst"), []);
+  const checked = node("apply-steps.mjs", [here("standalone.json"), "--check"]);
+  assert.equal(checked.status, 0, checked.stderr);
+});

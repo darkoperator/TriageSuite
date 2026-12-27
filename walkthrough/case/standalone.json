@@ -1,0 +1,265 @@
+{
+  "fingerprint": "41d64a1cf9557cb1238fe3ebaf44696283a7df255c02cea2f823f01de497fa84",
+  "steps": [
+    {
+      "id": "s01-find",
+      "as": "analyst",
+      "argv": ["mark", "set", "--rows", "7112"],
+      "why": "find 10.200.200.71 --mode contains, then its iistriage_access rows whose UriQuery contains cmd=: the first command sent to /uploads/help.aspx, whoami"
+    },
+    {
+      "id": "s02-stack",
+      "as": "analyst",
+      "argv": ["mark", "set", "--rows", "6228"],
+      "why": "stack evtxtriage_events --by UserName,RemoteHost, then the rows of - (10.200.200.71) with EventId 4624: svc_backup's first logon after the 40 failures"
+    },
+    {
+      "id": "s03-promote",
+      "as": "analyst",
+      "argv": ["entry", "promote", "--rows", "7112,6228"],
+      "why": "the two rows marked in s01-find and s02-stack"
+    },
+    {
+      "id": "p01-webshell",
+      "as": "analyst",
+      "argv": ["entry", "edit", "E-1", "--title", "Commands sent to webshell /uploads/help.aspx", "--description", "Seven requests from 10.200.200.71 with curl in 20 seconds. Six carry a command in cmd=: whoami, ipconfig /all, net user, net localgroup administrators, tasklist /v and a dir of C:\\inetpub. IIS answered all with 200, but that does not show that a command ran: the process creation events have none of these commands and no process started by the web server.", "--tactic", "Persistence", "--technique", "T1505.003"]
+    },
+    {
+      "id": "p02-logon",
+      "as": "analyst",
+      "argv": ["entry", "edit", "E-2", "--title", "svc_backup logs on from 10.200.200.71", "--description", "Network logon (4624, type 3) two seconds after the last failed logon from the same address. The session has administrator rights (4672: SeDebugPrivilege, SeBackupPrivilege and others). First successful logon from this address.", "--tactic", "Initial Access", "--technique", "T1078.003"]
+    },
+    {
+      "id": "p03-mark",
+      "as": "analyst",
+      "argv": ["mark", "set", "--rows", "7088,6179,159719,6248,6262,6504"],
+      "why": "find 10.200.200.71 (first request for a hidden path, first failed logon), then find svch0st.exe and SvcHealth: the file in the MFT, its first process, the task's 4698 event and the process at webadmin's logon"
+    },
+    {
+      "id": "p04-promote",
+      "as": "analyst",
+      "argv": ["entry", "promote", "--rows", "7088,6179,159719,6248,6262,6504"],
+      "why": "in time order, so that they become E-3 to E-8"
+    },
+    {
+      "id": "p05-scan",
+      "as": "analyst",
+      "argv": ["entry", "edit", "E-3", "--title", "10.200.200.71 looks for hidden web paths", "--description", "Requests with curl for commonly guessed paths, among them /admin/, /backup.zip, /web.config, /.git/HEAD and /shell.aspx. All were answered with 404 except /uploads/, with 403. The request for /uploads/help.aspx follows two seconds later.", "--tactic", "Reconnaissance", "--technique", "T1595.003"]
+    },
+    {
+      "id": "p06-guessing",
+      "as": "analyst",
+      "argv": ["entry", "edit", "E-4", "--title", "Password guessing against svc_backup and administrator", "--description", "40 failed network logons (4625) from 10.200.200.71 in 90 seconds, 20 for each account, in turns. They are the only failed logons in the log.", "--tactic", "Credential Access", "--technique", "T1110.001"]
+    },
+    {
+      "id": "p07-dropped",
+      "as": "analyst",
+      "argv": ["entry", "edit", "E-5", "--title", "svch0st.exe appears in C:\\Users\\Public", "--description", "98,304 bytes, created 9 ms after a network logon of svc_backup from 10.200.200.71. The name imitates svchost.exe, which lives in System32. Amcache has its SHA-1 and version data of a Microsoft Windows file, which would fit a copied Windows program. What it does is not known yet.", "--tactic", "Defense Evasion", "--technique", "T1036.005"]
+    },
+    {
+      "id": "p08-run",
+      "as": "analyst",
+      "argv": ["entry", "edit", "E-6", "--title", "svch0st.exe runs as SYSTEM from a scheduled task", "--description", "svc_backup registered the task \\SKFFwglY. The Task Scheduler then started cmd.exe, which ran svch0st.exe as SYSTEM and sent its output to C:\\Windows\\Temp\\SKFFwglY.tmp. Prefetch confirms the run.", "--tactic", "Execution", "--technique", "T1053.005"]
+    },
+    {
+      "id": "p09-persistence",
+      "as": "analyst",
+      "argv": ["entry", "edit", "E-7", "--title", "Task SvcHealth created to run svch0st.exe at logon", "--description", "A second task of svc_backup, \\xoQnFEHK, ran schtasks /create for \\Microsoft\\Windows\\Maintenance\\SvcHealth: svch0st.exe, at every logon, as SYSTEM. The folder is one of Windows's own. The task file was still on disk at collection.", "--tactic", "Persistence", "--technique", "T1053.005"]
+    },
+    {
+      "id": "p10-fires",
+      "as": "analyst",
+      "argv": ["entry", "edit", "E-8", "--title", "SvcHealth runs svch0st.exe when webadmin logs on", "--description", "The console logon of webadmin at 01:40:42 triggered the task, and svch0st.exe started as SYSTEM a second later. The persistence works, with any user's logon. These rows show no misuse of webadmin itself.", "--tactic", "Persistence", "--technique", "T1053.005"]
+    },
+    {
+      "id": "p11-evidence",
+      "as": "analyst",
+      "argv": ["entry", "attach", "E-1", "--rows", "7111,7114,7115,7117,7118,7120"],
+      "why": "the other requests for help.aspx"
+    },
+    {
+      "id": "p12-evidence",
+      "as": "analyst",
+      "argv": ["entry", "attach", "E-2", "--rows", "6227"],
+      "why": "the 4672 of the same logon id, 0x17B30C"
+    },
+    {
+      "id": "p13-evidence",
+      "as": "analyst",
+      "argv": ["entry", "attach", "E-3", "--rows", "7087,7089,7090,7091,7092,7093,7094,7095,7096,7097,7098,7099,7100,7101,7102,7103,7104,7105,7106,7107"],
+      "why": "the other requests that were answered with 404 or 403"
+    },
+    {
+      "id": "p14-evidence",
+      "as": "analyst",
+      "argv": ["entry", "attach", "E-4", "--rows", "6180,6181,6182,6183,6184,6185,6186,6187,6195,6196,6197,6198,6199,6200,6201,6202,6203,6204,6205,6206,6207,6208,6209,6210,6211,6212,6213,6214,6215,6216,6217,6218,6219,6220,6221,6222,6223,6224,6225"],
+      "why": "the other 39 events 4625 with that RemoteHost"
+    },
+    {
+      "id": "p15-evidence",
+      "as": "analyst",
+      "argv": ["entry", "attach", "E-5", "--rows", "213470,213472,37,6236"],
+      "why": "USN journal, Amcache, and the logon 9 ms before"
+    },
+    {
+      "id": "p16-evidence",
+      "as": "analyst",
+      "argv": ["entry", "attach", "E-6", "--rows", "6244,6245,219515"],
+      "why": "task created, cmd.exe started, Prefetch"
+    },
+    {
+      "id": "p17-evidence",
+      "as": "analyst",
+      "argv": ["entry", "attach", "E-7", "--rows", "6257,6258,6261,159723"],
+      "why": "second task, its cmd.exe, schtasks.exe and the task file in the MFT"
+    },
+    {
+      "id": "p18-evidence",
+      "as": "analyst",
+      "argv": ["entry", "attach", "E-8", "--rows", "6490,5103,5109"],
+      "why": "webadmin's logon, the logon trigger, the task's action"
+    },
+    {
+      "id": "p19-host",
+      "as": "analyst",
+      "argv": ["host", "edit", "H-1", "--role", "IIS web server", "--note", "WEB01.acme.local, 10.200.200.70. svch0st.exe and the task SvcHealth were still there at collection."]
+    },
+    {
+      "id": "p20-host",
+      "as": "analyst",
+      "argv": ["host", "add", "--name", "10.200.200.71", "--role", "Attack source", "--note", "Known only by its address. Not collected."]
+    },
+    {
+      "id": "p21-account",
+      "as": "analyst",
+      "argv": ["account", "add", "--name", "svc_backup", "--domain", "WEB01", "--sid", "S-1-5-21-584558271-370733349-2772829158-1003", "--privilege", "local_admin", "--description", "Compromised: used from 10.200.200.71 after 20 failed logons. Reset its password."],
+      "why": "local_admin from the privileges in row 6227"
+    },
+    {
+      "id": "p22-account",
+      "as": "analyst",
+      "argv": ["account", "add", "--name", "webadmin", "--domain", "WEB01", "--sid", "S-1-5-21-584558271-370733349-2772829158-1002", "--privilege", "local_admin", "--description", "Its console logon started the task SvcHealth. No sign of misuse."],
+      "why": "local_admin from the privileges in row 6174"
+    },
+    {
+      "id": "p23-ioc",
+      "as": "analyst",
+      "argv": ["ioc", "add", "--type", "ip", "--value", "10.200.200.71", "--note", "Source of the web requests, the failed logons and svc_backup's logons."]
+    },
+    {
+      "id": "p24-ioc",
+      "as": "analyst",
+      "argv": ["ioc", "add", "--type", "file_path", "--value", "C:\\Users\\Public\\svch0st.exe", "--attack-id", "T1036.005"]
+    },
+    {
+      "id": "p25-ioc",
+      "as": "analyst",
+      "argv": ["ioc", "add", "--type", "file_path", "--value", "C:\\inetpub\\wwwroot\\uploads\\help.aspx", "--attack-id", "T1505.003"]
+    },
+    {
+      "id": "p26-ioc",
+      "as": "analyst",
+      "argv": ["ioc", "add", "--type", "scheduled_task", "--value", "\\Microsoft\\Windows\\Maintenance\\SvcHealth", "--attack-id", "T1053.005"]
+    },
+    {
+      "id": "p27-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-1", "--kind", "host", "--id", "H-2"]
+    },
+    {
+      "id": "p28-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-2", "--kind", "host", "--id", "H-2"]
+    },
+    {
+      "id": "p29-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-3", "--kind", "host", "--id", "H-2"]
+    },
+    {
+      "id": "p30-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-4", "--kind", "host", "--id", "H-2"]
+    },
+    {
+      "id": "p31-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-2", "--kind", "account", "--id", "A-1"]
+    },
+    {
+      "id": "p32-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-4", "--kind", "account", "--id", "A-1"]
+    },
+    {
+      "id": "p33-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-6", "--kind", "account", "--id", "A-1"]
+    },
+    {
+      "id": "p34-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-7", "--kind", "account", "--id", "A-1"]
+    },
+    {
+      "id": "p35-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-8", "--kind", "account", "--id", "A-2"]
+    },
+    {
+      "id": "p36-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-1", "--kind", "ioc", "--id", "I-1"]
+    },
+    {
+      "id": "p37-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-2", "--kind", "ioc", "--id", "I-1"]
+    },
+    {
+      "id": "p38-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-3", "--kind", "ioc", "--id", "I-1"]
+    },
+    {
+      "id": "p39-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-4", "--kind", "ioc", "--id", "I-1"]
+    },
+    {
+      "id": "p40-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-5", "--kind", "ioc", "--id", "I-2"]
+    },
+    {
+      "id": "p41-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-6", "--kind", "ioc", "--id", "I-2"]
+    },
+    {
+      "id": "p42-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-7", "--kind", "ioc", "--id", "I-2"]
+    },
+    {
+      "id": "p43-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-8", "--kind", "ioc", "--id", "I-2"]
+    },
+    {
+      "id": "p44-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-1", "--kind", "ioc", "--id", "I-3"]
+    },
+    {
+      "id": "p45-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-7", "--kind", "ioc", "--id", "I-4"]
+    },
+    {
+      "id": "p46-link",
+      "as": "analyst",
+      "argv": ["link", "add", "--entry", "E-8", "--kind", "ioc", "--id", "I-4"]
+    }
+  ]
+}
