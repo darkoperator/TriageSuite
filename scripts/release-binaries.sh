@@ -30,6 +30,8 @@ RELEASE_DOCS=(
   triage.example.toml
   docs/INSTALL.md
   docs/DuckDB.md
+  docs/WALKTHROUGH.md
+  docs/media
   docs/tools
   LICENSE
   crates/triage-sigma/NOTICE
