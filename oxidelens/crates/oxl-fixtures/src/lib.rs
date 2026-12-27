@@ -3057,6 +3057,7 @@ fn write_dataset(root: &Path, spec: DatasetSpec<'_>) -> Dataset {
         tool: spec.tool.to_string(),
         dataset_id: spec.dataset_id.to_string(),
         source: spec.source.to_string(),
+        reader: Default::default(),
         metadata_columns: MetadataColumns {
             run_id: "_triage_run_id".into(),
             host: "_triage_host".into(),

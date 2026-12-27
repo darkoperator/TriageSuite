@@ -69,6 +69,7 @@ fn write_big_run(dir: &Path) -> PathBuf {
             tool: "EvtxTriage".into(),
             dataset_id: "deep".into(),
             source: "internal".into(),
+            reader: Default::default(),
             metadata_columns: MetadataColumns {
                 run_id: "_triage_run_id".into(),
                 host: "_triage_host".into(),

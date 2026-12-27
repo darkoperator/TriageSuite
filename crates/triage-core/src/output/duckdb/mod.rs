@@ -7,8 +7,12 @@
 
 pub mod build;
 pub mod combine;
+pub mod coverage;
+pub mod events;
 pub mod header;
 pub mod inventory;
 pub mod render;
 pub mod sql;
+pub mod stacks;
+pub mod timeline;
 pub mod types;

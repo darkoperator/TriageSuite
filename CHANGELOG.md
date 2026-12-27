@@ -25,6 +25,14 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ### Added
 
+- **More DuckDB files beside `views.sql`:** `timeline.sql` (one row per timestamped event across
+  artifacts), `coverage.sql` (rows and time span per host and view), `events.sql` (event logs with an
+  `event_data` map) and `stacks.sql` (Takajo's frequency stacks across hosts, when Hayabusa ran).
+- Hayabusa's `timeline.jsonl` is a DuckDB dataset, with `Details` as a structured value. OxideLens
+  lists it and loads the CSV timeline beside it, as before.
+- **An investigation skill for AI agents**, `skills/investigating-triage-captures`, which works
+  through the DuckDB views.
+- Four EvtxTriage maps: Quick Assist, OpenSSH (two) and Kernel-Power 105.
 - **PcaTriage** (`pca`): the Windows 11 Program Compatibility Assistant launch logs.
 - **RecentFileCacheTriage** (`rfc`): `RecentFileCache.bcf` from Windows 7 and Server 2008 R2. Both new
   tools run by default.
@@ -47,6 +55,9 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ### Changed
 
+- `duckdb/datasets.json` is schema 3: each dataset has a `reader`. Older inventories still read.
+- Hayabusa runs with its `verbose` profile unless the config names one, so Takajo's `TTPSummary.csv`
+  has its MITRE columns.
 - RETriage recovers deleted keys and values by RECmd 2026.10's own rules, so the `Deleted=True` rows of
   an old case can differ. `--recover false` still gives the live tree alone.
 - Transaction logs are replayed as Registry 2026.10 does, checked byte for byte against its output, for
@@ -59,6 +70,8 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ### Fixed
 
+- `run` and `duckdb regenerate` with a relative `--out` wrote relative paths into `views.sql`, so the
+  views only worked from that folder.
 - **Transaction logs from before a hive was reorganized were replayed over it**, which could empty a key:
   one Amcache.hve gave 0 records and now gives 2,418. Re-run registry tools on such hives; the run
   names each skipped log.

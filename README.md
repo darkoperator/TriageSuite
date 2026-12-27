@@ -74,9 +74,11 @@ reference.
 | SumETriage | System Usage Monitor parser; compatible output with SumECmd, including ESE revision 300 (server role & licensing tracking, not "Setup & Execution Monitor") | [docs/tools/SumETriage.md](docs/tools/SumETriage.md) |
 | WxTTriage | Windows Timeline (`ActivitiesCache.db`) parser; compatible output with WxTCmd (not "Windows XTension") | [docs/tools/WxTTriage.md](docs/tools/WxTTriage.md) |
 | EvtxTriage | Windows Event Log (`.evtx`) streaming parser, compatible maps format with EvtxECmd | [docs/tools/EvtxTriage.md](docs/tools/EvtxTriage.md) |
-| MFTriage | Streaming `$MFT`, `$J`, and `$Boot` parser; compatible output with MFTECmd | [docs/tools/MFTriage.md](docs/tools/MFTriage.md) |
-| AmcacheTriage | New-format Amcache execution/inventory parser (8 datasets); compatible output with AmcacheParser | [docs/tools/AmcacheTriage.md](docs/tools/AmcacheTriage.md) |
-| AppCompatTriage | Windows 10/11 AppCompatCache/ShimCache parser; compatible output with AppCompatCacheParser | [docs/tools/AppCompatTriage.md](docs/tools/AppCompatTriage.md) |
+| MFTriage | Streaming `$MFT`, `$J`, `$Boot`, `$SDS`, `$I30` and `$LogFile` parser, with MFTECmd's `--dr`/`--de`/`--ds`/`--dd` dumps; compatible output with MFTECmd | [docs/tools/MFTriage.md](docs/tools/MFTriage.md) |
+| AmcacheTriage | Amcache execution/inventory parser: new format, Windows 8 old format (`_OldFormat`) and the Windows 11 26H1+ `Inventory*.db` databases (`_Databases`); compatible output with AmcacheParser | [docs/tools/AmcacheTriage.md](docs/tools/AmcacheTriage.md) |
+| AppCompatTriage | AppCompatCache/ShimCache parser, Windows XP through 11, with slack entries recovered; compatible output with AppCompatCacheParser | [docs/tools/AppCompatTriage.md](docs/tools/AppCompatTriage.md) |
+| PcaTriage | Windows 11 Program Compatibility Assistant (`PcaAppLaunchDic`/`PcaGeneralDb`) parser; no Zimmerman equivalent | [docs/tools/PcaTriage.md](docs/tools/PcaTriage.md) |
+| RecentFileCacheTriage | Windows 7 / Server 2008 R2 `RecentFileCache.bcf` parser with CRC check; compatible output with RecentFileCacheParser | [docs/tools/RecentFileCacheTriage.md](docs/tools/RecentFileCacheTriage.md) |
 | LolTriage | Cross-references AmcacheTriage/AppCompatTriage/MFTriage/PETriage/RBTriage output against LOLDrivers and LOLRMM reference snapshots; no Zimmerman equivalent | [docs/tools/LolTriage.md](docs/tools/LolTriage.md) |
 | SrumNetTriage | Rolls up SrumETriage's NetworkUsages/NetworkConnections output into per-day exfil-volume and per-hour-of-day activity tables; no Zimmerman equivalent | [docs/tools/SrumNetTriage.md](docs/tools/SrumNetTriage.md) |
 | IISTriage | IIS W3C access logs and HTTP.sys HTTPERR logs, one row per request; no Zimmerman equivalent | [docs/tools/IISTriage.md](docs/tools/IISTriage.md) |
@@ -233,6 +235,37 @@ Full reference: [docs/tools/SumETriage.md](docs/tools/SumETriage.md) (flags, dat
 
 ---
 
+## PcaTriage
+
+Windows 11 (22H2+) Program Compatibility Assistant parser. Reads `PcaAppLaunchDic.txt`
+(last-launch-per-path for GUI programs started via Explorer) and the rotating
+`PcaGeneralDb0.txt`/`PcaGeneralDb1.txt` pair (compatibility events: abnormal exits, shim
+resolutions, blocked drivers). Two datasets; no Zimmerman equivalent. `ProgramId` joins
+directly to Amcache's.
+
+```bash
+PcaTriage -d /mnt/triage --csv ./out --json ./out
+```
+
+Full reference: [docs/tools/PcaTriage.md](docs/tools/PcaTriage.md) (flags, both datasets' fields, more examples).
+
+---
+
+## RecentFileCacheTriage
+
+Windows 7 / Server 2008 R2 `RecentFileCache.bcf` parser: the programs that ran since the
+last `ProgramDataUpdater` pass, one row per stored path. The header CRC-32 is checked; a
+mismatch or a damaged entry is a warning and the rows before it are still written.
+Compatible output with RecentFileCacheParser 2026.10.1.
+
+```bash
+RecentFileCacheTriage -d /mnt/triage --csv ./out --json ./out
+```
+
+Full reference: [docs/tools/RecentFileCacheTriage.md](docs/tools/RecentFileCacheTriage.md) (flags, fields, compatibility notes).
+
+---
+
 ## WxTTriage
 
 Windows Timeline (`ActivitiesCache.db`) parser — a SQLite database that backed the Windows
@@ -357,10 +390,10 @@ VeloProcessor's own shape:
 <out>/
   Processed-<HOST>-<stamp>/
     CaseInfo/          # SysInfo report, source hash log, per-file SHA256 output hashes
-    FileSystem/        # mft, pe, le, jle, rb
+    FileSystem/        # mft, pe, le, jle, rb, rfc
     Registry/          # re, sbe, amc, acc
     EventLogs/         # evtx, plus Individual/ per-channel exports, plus Hayabusa if enabled
-    SystemActivity/    # srum, sum, wxt
+    SystemActivity/    # srum, sum, wxt, pca
     BrowserActivity/   # browser
     ThreatHunting/     # Takajo's automagic tree, if enabled -- no in-process tool writes here
     process_logs/      # one log per tool that processed something
@@ -435,6 +468,18 @@ for the CLI wiring and [docs/tools/Hayabusa.md](docs/tools/Hayabusa.md) /
 
 ---
 
+## Agent skill (optional)
+
+`skills/` holds an optional [Agent Skills](https://agentskills.io) skill,
+`investigating-triage-captures`, that lets an AI agent investigate one or more host captures
+against a description of suspicious behaviour through the DuckDB views: it orients on coverage,
+sweeps and pivots with read-only helper scripts, logs every query, and writes a report whose
+claims cite those queries. Release archives bundle it under `skills/`. See
+[skills/README.md](skills/README.md) for installation and requirements (the `duckdb` CLI and
+Python 3.9+).
+
+---
+
 ## Output compatibility
 
 CSV column names and order match the corresponding Zimmerman tool for every tool listed
@@ -451,4 +496,5 @@ compatibility tests enforce every accepted divergence; any undocumented divergen
 
 ## License
 
-MIT
+MIT. Material from other projects is listed, with its licenses, in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

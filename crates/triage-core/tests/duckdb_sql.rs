@@ -11,8 +11,8 @@ use triage_core::output::duckdb::build::{
     build, BuildRequest, HostOutputs, MergedFile, ToolOutputs,
 };
 use triage_core::output::duckdb::inventory::{
-    Dataset, DatasetFile, DroppedOverride, EffectiveType, FileIdentity, FileRole, Inventory,
-    InventoryOnly, MetadataColumns, Status, SCHEMA_VERSION,
+    Dataset, DatasetFile, DatasetReader, DroppedOverride, EffectiveType, FileIdentity, FileRole,
+    Inventory, InventoryOnly, MetadataColumns, Status, SCHEMA_VERSION,
 };
 use triage_core::output::duckdb::render::render_sql;
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal, view_name, NameAllocator};
@@ -201,6 +201,7 @@ fn a_fully_populated_inventory_round_trips_through_json() {
         tool: "AmcacheTriage".to_string(),
         dataset_id: "device_containers".to_string(),
         source: "internal".to_string(),
+        reader: DatasetReader::ReadCsv,
         metadata_columns: MetadataColumns {
             run_id: "_TRIAGE_RUN_ID".to_string(),
             host: "_TRIAGE_HOST".to_string(),
@@ -275,6 +276,7 @@ fn one_dataset_inventory() -> Inventory {
         tool: "AmcacheTriage".into(),
         dataset_id: "device_containers".into(),
         source: "internal".into(),
+        reader: DatasetReader::ReadCsv,
         metadata_columns: MetadataColumns {
             run_id: "_triage_run_id".into(),
             host: "_triage_host".into(),

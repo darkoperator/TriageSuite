@@ -33,7 +33,10 @@ RELEASE_DOCS=(
   docs/INSTALL.md
   docs/DuckDB.md
   docs/tools
+  skills
   LICENSE
+  THIRD_PARTY_NOTICES.md
+  LICENSES
   crates/triage-sigma/NOTICE
 )
 
@@ -45,7 +48,7 @@ stage_release_docs() {
   mkdir -p "$1/docs"
   for doc in "${RELEASE_DOCS[@]}"; do
     case "$doc" in
-      docs/*) cp -R "$doc" "$1/$doc" ;;
+      docs/* | skills | LICENSES) cp -R "$doc" "$1/$doc" ;;
       *) cp "$doc" "$1/" ;;
     esac
   done

@@ -118,12 +118,24 @@ const HARDCODED_FLAGS: &[&str] = &["--no-wizard", "--quiet", "--no-color", "--is
 /// `logon-summary`, which has no wizard mode and rejects the flag outright.
 const LOGON_SUMMARY_HARDCODED_FLAGS: &[&str] = &["--quiet", "--no-color", "--iso-8601"];
 
+/// Output profile used when the config names none. `verbose` carries
+/// `MitreTactics`/`MitreTags` (which Takajo's `TTPSummary.csv` needs) and keeps
+/// `Details` (which `stacks.sql` needs). The `all-field-info*` profiles drop
+/// `Details`; choosing one disables the stacks.
+const DEFAULT_PROFILE: &str = "verbose";
+
 fn shared_args(cfg: &HayabusaConfig) -> Vec<OsString> {
     let mut args = Vec::new();
     push_opt(&mut args, "--rules", &cfg.rules);
     push_opt(&mut args, "--rules-config", &cfg.rules_config);
     push_opt(&mut args, "--min-level", &cfg.min_level);
-    push_opt(&mut args, "--profile", &cfg.profile);
+    let profile = cfg
+        .profile
+        .as_deref()
+        .filter(|p| !p.is_empty())
+        .unwrap_or(DEFAULT_PROFILE);
+    args.push(os("--profile"));
+    args.push(os(profile));
     if let Some(threads) = cfg.threads {
         args.push(os("--threads"));
         args.push(os(threads.to_string()));
@@ -245,6 +257,8 @@ mod tests {
                 "--quiet",
                 "--no-color",
                 "--iso-8601",
+                "--profile",
+                "verbose",
                 "--output",
                 "/out/timeline.csv",
             ]
@@ -260,8 +274,21 @@ mod tests {
             .collect();
         assert_eq!(strs[0], "dfir-timeline");
         assert!(strs.windows(2).any(|w| w == ["--output-type", "jsonl"]));
+        assert!(strs.windows(2).any(|w| w == ["--profile", "verbose"]));
         assert!(!strs.contains(&"--JSONL-output".to_string()));
         assert!(!strs.contains(&"json-timeline".to_string()));
+    }
+
+    #[test]
+    fn a_configured_profile_wins_and_an_empty_one_is_unset() {
+        for (configured, used) in [("super-verbose", "super-verbose"), ("", "verbose")] {
+            let mut cfg = base();
+            cfg.profile = Some(configured.to_string());
+            let args = hayabusa_csv_args(&cfg, Path::new("/ev"), Path::new("/o.csv"));
+            let strs: Vec<_> = args.iter().map(|s| s.to_string_lossy()).collect();
+            assert!(strs.windows(2).any(|w| w == ["--profile", used]));
+            assert_eq!(strs.iter().filter(|s| *s == "--profile").count(), 1);
+        }
     }
 
     #[test]

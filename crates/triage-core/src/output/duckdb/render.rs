@@ -11,7 +11,9 @@
 //! original cell text beside every typed column, so a conversion failure
 //! stays distinguishable from a value that was never written.
 
-use crate::output::duckdb::inventory::{Dataset, DatasetFile, FileIdentity, Inventory};
+use crate::output::duckdb::inventory::{
+    Dataset, DatasetFile, DatasetReader, FileIdentity, Inventory,
+};
 use crate::output::duckdb::sql::{quote_ident, quote_literal};
 use std::fmt::Write as _;
 
@@ -211,24 +213,37 @@ fn render_scan(out: &mut String, inv: &Inventory, dataset: &Dataset, file: &Data
         quote_ident(&meta.output_file)
     );
     let _ = writeln!(out, "         *");
-    let options = &inv.reader_options;
-    let _ = writeln!(
-        out,
-        "  FROM read_csv([{}],",
-        quote_literal(&absolute.display().to_string())
-    );
-    let _ = writeln!(
-        out,
-        "       header={}, all_varchar={}, union_by_name={},",
-        options.header, options.all_varchar, options.union_by_name
-    );
-    let _ = writeln!(
-        out,
-        "       hive_partitioning={}, delim={}, quote={}, escape={},",
-        options.hive_partitioning,
-        quote_literal(&options.delim),
-        quote_literal(&options.quote),
-        quote_literal(&options.escape)
-    );
-    let _ = writeln!(out, "       ignore_errors={})", options.ignore_errors);
+    let path = quote_literal(&absolute.display().to_string());
+    match dataset.reader {
+        DatasetReader::ReadCsv => {
+            let options = &inv.reader_options;
+            let _ = writeln!(out, "  FROM read_csv([{path}],");
+            let _ = writeln!(
+                out,
+                "       header={}, all_varchar={}, union_by_name={},",
+                options.header, options.all_varchar, options.union_by_name
+            );
+            let _ = writeln!(
+                out,
+                "       hive_partitioning={}, delim={}, quote={}, escape={},",
+                options.hive_partitioning,
+                quote_literal(&options.delim),
+                quote_literal(&options.quote),
+                quote_literal(&options.escape)
+            );
+            let _ = writeln!(out, "       ignore_errors={})", options.ignore_errors);
+        }
+        // No `all_varchar` counterpart and none wanted: the reason to scan
+        // Hayabusa's JSONL rather than its CSV is that `Details` arrives as
+        // a `MAP(VARCHAR, JSON)` instead of a packed `Key: value` string,
+        // and flattening every value to text would discard exactly that.
+        //
+        // `union_by_name` for the same reason the CSV path sets it: a JSONL
+        // file may vary its keys line to line, and positional union would
+        // put one record's field under another's name.
+        DatasetReader::ReadJsonAuto => {
+            let _ = writeln!(out, "  FROM read_json_auto([{path}],");
+            let _ = writeln!(out, "       union_by_name=true)");
+        }
+    }
 }

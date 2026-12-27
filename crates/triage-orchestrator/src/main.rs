@@ -444,7 +444,17 @@ fn output_failed(totals: &mut ExitTally, host_errors: &mut Vec<String>, message:
     host_errors.push(message);
 }
 
-fn run(args: RunArgs) -> RunExit {
+fn run(mut args: RunArgs) -> RunExit {
+    // Every path a run writes joins `args.out`, `duckdb/views.sql`'s included,
+    // so a relative `--out` is resolved once, here, or the views would only
+    // work from this directory. Not `canonicalize`: the folder may not exist
+    // yet, and on Windows it returns a `\\?\` path, which DuckDB globs on.
+    args.out = std::path::absolute(&args.out).unwrap_or_else(|e| {
+        die(
+            format!("cannot resolve --out {}: {e}", args.out.display()),
+            RunExit::Usage,
+        )
+    });
     progress_ui::print_banner();
 
     // Cheap validation first: a typo'd --only, a malformed --config, or an

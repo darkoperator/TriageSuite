@@ -590,6 +590,8 @@ mft   MftTool      (Master File Table parser)
 amc   AmcacheTriage   (Amcache execution/inventory parser)
 acc   AppCompatTriage (AppCompatCache/ShimCache parser)
 browser BrowserTriage  (Chromium/Firefox browser artifact parser)
+pca   PcaTriage    (Windows 11 Program Compatibility Assistant)
+rfc   RecentFileCacheTriage (Windows 7 RecentFileCache.bcf parser)
 iis   IISTriage    (IIS W3C access and HTTP.sys HTTPERR log parser)
 ```
 
@@ -645,7 +647,7 @@ recommended baseline.
 
 | Key | Artifact | Typical source | KapeFiles target |
 |---|---|---|---|
-| `mft` | `$MFT`, `$Boot`, `$UsnJrnl:$J` | volume root, via the NTFS accessor | `_MFT`, `_Boot`, `_J` |
+| `mft` | `$MFT`, `$Boot`, `$UsnJrnl:$J`, `$LogFile`, `$Secure:$SDS`, `$I30` | volume root, via the NTFS accessor | `_MFT`, `_Boot`, `_J` |
 | `evtx` | `*.evtx` | `C:\Windows\System32\winevt\Logs\` | `EventLogs` |
 | `re` | `NTUSER.DAT`, `UsrClass.dat`, `SOFTWARE`, `SYSTEM`, `SAM`, `SECURITY`, `DEFAULT` | `C:\Windows\System32\config\`, user profiles | `RegistryHives` (or `RegistryHivesSystem` + `RegistryHivesUser`) |
 | `sbe` | `NTUSER.DAT`, `UsrClass.dat` | user profiles | as above |
@@ -657,6 +659,8 @@ recommended baseline.
 | `rb` | `$I*`, `INFO2` | `C:\$Recycle.Bin\<SID>\` | `RecycleBin_InfoFiles` (or `RecycleBin`) |
 | `srum` | `SRUDB.dat` | `C:\Windows\System32\sru\` | `SRUM` |
 | `sum` | `SystemIdentity.mdb`, `Current.mdb`, role `{GUID}.mdb` | `C:\Windows\System32\LogFiles\Sum\` | `SUM` |
+| `pca` | `PcaAppLaunchDic.txt`, `PcaGeneralDb*.txt` | `C:\Windows\appcompat\pca\` | — |
+| `rfc` | `RecentFileCache*.bcf` | `C:\Windows\AppCompat\Programs\` | `RecentFileCache` |
 | `wxt` | `ActivitiesCache.db` | `...\ConnectedDevicesPlatform\L.<user>\` | `WindowsTimeline` |
 | `sqle` | `*.db`, `*.sqlite`, `History`, `Cookies`, … | application data paths | `SQLiteDatabases` (tool is opt-in; see above) |
 | `browser` | `History`, `Cookies`, `Web Data`, `Bookmarks`, `Login Data`, `Preferences`, `places.sqlite`, `cookies.sqlite`, `formhistory.sqlite`, `logins.json`, `extensions.json` | browser profile directories under user profiles | `Chrome`, `Edge`, `Firefox`, `BraveBrowser`, `Opera`, `Vivaldi` (or the compound `_KapeTriage`) |
@@ -1069,7 +1073,7 @@ pins it for reproducible test fixtures; see `CLAUDE.md`).
                                          # there wasn't one -- raw-directory input)
       <stamp>_OutputHashes.txt          # SHA256 + size of every other file this run wrote
                                          # under this Processed-<HOST>-<stamp> directory
-    FileSystem/                   # mft, pe, le, jle, rb
+    FileSystem/                   # mft, pe, le, jle, rb, rfc
       <stamp>_PETriage_results.csv
       <stamp>_PETriage_results_Timeline.csv
       <stamp>_MFTriage_results_$MFT.csv
@@ -1109,7 +1113,7 @@ pins it for reproducible test fixtures; see `CLAUDE.md`).
     ThreatHunting/                 # takajo automagic output, if takajo.enabled -- Takajo's own
       ...                         # tree verbatim (ListDomains.txt, StackProcesses.csv,
                                    # scriptblock-logs/, and more -- Takajo decides the shape)
-    SystemActivity/                # srum, sum, wxt
+    SystemActivity/                # srum, sum, wxt, pca
       <stamp>_SrumETriage_results_*.csv
       <stamp>_SumETriage_results_*.csv
       <stamp>_WxTTriage_results_Activity.csv        # merged, plus TriageUser

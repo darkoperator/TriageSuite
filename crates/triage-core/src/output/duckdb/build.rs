@@ -5,10 +5,10 @@
 //! never something re-derived from the shape of a path.
 
 use crate::attribution::Identity;
-use crate::output::duckdb::header::{duckdb_names, read_header};
+use crate::output::duckdb::header::{duckdb_names, read_header, read_json_keys};
 use crate::output::duckdb::inventory::{
-    Dataset, DatasetFile, DroppedOverride, EffectiveType, FileIdentity, FileRole, Inventory,
-    InventoryOnly, MetadataColumns, Status,
+    Dataset, DatasetFile, DatasetReader, DroppedOverride, EffectiveType, FileIdentity, FileRole,
+    Inventory, InventoryOnly, MetadataColumns, Status,
 };
 use crate::output::duckdb::sql::{view_name, NameAllocator};
 use crate::output::duckdb::types::{ColumnType, DatasetColumnTypes, DynamicColumnTypes};
@@ -80,6 +80,9 @@ pub fn build(request: BuildRequest<'_>) -> Inventory {
     // (tool, dataset id) -> the files that belong to it, in host order.
     let mut grouped: BTreeMap<(String, String), Vec<StagedFile>> = BTreeMap::new();
     let mut types_for: BTreeMap<(String, String), Vec<&'static [ColumnType]>> = BTreeMap::new();
+    // Only external datasets can be anything but a CSV; an internal one is
+    // absent here and takes the default.
+    let mut readers: BTreeMap<(String, String), DatasetReader> = BTreeMap::new();
 
     for host in request.hosts {
         for tool in &host.tools {
@@ -212,26 +215,29 @@ pub fn build(request: BuildRequest<'_>) -> Inventory {
 
         for external in &host.external {
             for path in &external.output_paths {
-                if path.extension().and_then(|e| e.to_str()) != Some("csv") {
+                let Some(reader) = external_reader(path) else {
                     inv.inventory_only.push(InventoryOnly {
                         tool: external.tool.clone(),
                         dataset_id: stem_of(path),
                         format: extension_of(path),
                         path: relative(request.out_root, path),
-                        reason: "external-not-csv".into(),
+                        reason: "external-not-viewable".into(),
                     });
                     continue;
-                }
-                grouped
-                    .entry((format!("ext_{}", external.tool), stem_of(path)))
-                    .or_default()
-                    .push(StagedFile {
-                        path: path.clone(),
-                        host: host.host.clone(),
-                        identity: None,
-                        role: FileRole::Primary,
-                        derived_into: None,
-                    });
+                };
+                let key = (format!("ext_{}", external.tool), stem_of(path));
+                // One dataset is scanned by one table function. Two hosts
+                // always agree here -- the extension comes from the same
+                // tool invocation -- and the first answer is kept rather
+                // than letting a later host silently re-point the scan.
+                readers.entry(key.clone()).or_insert(reader);
+                grouped.entry(key).or_default().push(StagedFile {
+                    path: path.clone(),
+                    host: host.host.clone(),
+                    identity: None,
+                    role: FileRole::Primary,
+                    derived_into: None,
+                });
             }
         }
     }
@@ -248,14 +254,15 @@ pub fn build(request: BuildRequest<'_>) -> Inventory {
             view_names: &mut view_names,
             dropped: &mut dropped,
         };
-        if let Some(dataset) = assemble(
-            request.out_root,
-            &tool,
-            &dataset_id,
-            staged,
-            &declared,
-            &mut sinks,
-        ) {
+        let spec = AssembleSpec {
+            tool: &tool,
+            dataset_id: &dataset_id,
+            reader: readers
+                .get(&(tool.clone(), dataset_id.clone()))
+                .copied()
+                .unwrap_or_default(),
+        };
+        if let Some(dataset) = assemble(request.out_root, &spec, staged, &declared, &mut sinks) {
             datasets.push(dataset);
         }
     }
@@ -328,14 +335,27 @@ fn dynamic_columns_for(
         .map(|d| d.columns)
 }
 
+/// What `assemble` is being asked to build, as opposed to what it writes
+/// into. Bundled for the same reason `Sinks` is: `clippy.toml` caps a
+/// function at 6 arguments, and `reader` would have been the seventh.
+struct AssembleSpec<'a> {
+    tool: &'a str,
+    dataset_id: &'a str,
+    reader: DatasetReader,
+}
+
 fn assemble(
     out_root: &Path,
-    tool: &str,
-    dataset_id: &str,
+    spec: &AssembleSpec<'_>,
     staged: Vec<StagedFile>,
     declared: &[&'static [ColumnType]],
     sinks: &mut Sinks<'_>,
 ) -> Option<Dataset> {
+    let AssembleSpec {
+        tool,
+        dataset_id,
+        reader,
+    } = *spec;
     let view = sinks.view_names.allocate(&view_name(tool, dataset_id));
     let raw_view = format!("raw_{view}");
 
@@ -346,12 +366,20 @@ fn assemble(
 
     for item in staged {
         let mut warnings = Vec::new();
-        let header = match read_header(&item.path) {
-            Ok(raw) if raw.is_empty() => {
+        // A JSON file has no header record to parse as CSV, and
+        // `read_json_auto` does no renaming to replay -- so both the read
+        // and the rename step differ by reader, and neither is inferred
+        // from the extension here: the gate above already decided.
+        let read = match reader {
+            DatasetReader::ReadCsv => read_header(&item.path).map(|raw| duckdb_names(&raw)),
+            DatasetReader::ReadJsonAuto => read_json_keys(&item.path),
+        };
+        let header = match read {
+            Ok(names) if names.is_empty() => {
                 warnings.push("file has no header record".into());
                 None
             }
-            Ok(raw) => Some(duckdb_names(&raw)),
+            Ok(names) => Some(names),
             Err(error) => {
                 warnings.push(format!("header unreadable: {error}"));
                 None
@@ -431,6 +459,7 @@ fn assemble(
         } else {
             "internal".into()
         },
+        reader,
         metadata_columns,
         evidence_path_column,
         columns: ordered_columns,
@@ -592,6 +621,26 @@ fn stem_of(path: &Path) -> String {
         .and_then(|s| s.to_str())
         .unwrap_or("unnamed")
         .to_string()
+}
+
+/// The table function an external tool's output file is scanned with, or
+/// `None` for a path this layer will not build a view over.
+///
+/// Extension-driven, and deliberately so: an external tool's output is not
+/// this suite's own, so there is no `OutputFormat` record to consult -- only
+/// the path the tool was told to write and the file it left there. Anything
+/// unrecognized is inventoried rather than guessed at, which is what keeps
+/// Takajo's `ThreatHunting` *directory* (registered as one entry, with no
+/// extension at all) out of the view layer.
+fn external_reader(path: &Path) -> Option<DatasetReader> {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("csv") => Some(DatasetReader::ReadCsv),
+        // Hayabusa writes `.jsonl`; `.json` is accepted for a tool that
+        // spells newline-delimited JSON the other way. `read_json_auto`
+        // sniffs which it got.
+        Some("jsonl" | "json") => Some(DatasetReader::ReadJsonAuto),
+        _ => None,
+    }
 }
 
 fn extension_of(path: &Path) -> String {

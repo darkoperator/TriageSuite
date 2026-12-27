@@ -25,7 +25,8 @@ use duckdb::{params, Connection};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use triage_core::output::duckdb::inventory::{
-    Dataset, DatasetFile, FileIdentity, Inventory, MetadataColumns, Status,
+    Dataset, DatasetFile, DatasetReader, FileIdentity, Inventory, InventoryOnly, MetadataColumns,
+    Status,
 };
 use triage_core::output::duckdb::render::render_sql;
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
@@ -318,12 +319,37 @@ fn read_inventory(root: &Path) -> Result<Inventory> {
             e.into()
         }
     })?;
-    serde_json::from_str(&text).map_err(|e| {
+    let inventory = serde_json::from_str(&text).map_err(|e| {
         EngineError::Invalid(format!(
             "{} is not a TriageSuite inventory: {e}",
             path.display()
         ))
-    })
+    })?;
+    Ok(list_json_datasets(inventory))
+}
+
+/// `inventory` with each dataset that is not a CSV moved to the outputs a run
+/// lists but a case does not load, as every suite before inventory schema 3
+/// recorded it. The one there is, Hayabusa's `timeline.jsonl`, holds the rows
+/// of the `timeline.csv` beside it, which loads.
+fn list_json_datasets(mut inventory: Inventory) -> Inventory {
+    let (csv, json): (Vec<_>, Vec<_>) = std::mem::take(&mut inventory.datasets)
+        .into_iter()
+        .partition(|d| d.reader == DatasetReader::ReadCsv);
+    inventory.datasets = csv;
+    for dataset in json {
+        for file in dataset.files {
+            let format = file.path.extension().unwrap_or_default();
+            inventory.inventory_only.push(InventoryOnly {
+                tool: dataset.tool.clone(),
+                dataset_id: dataset.dataset_id.clone(),
+                format: format.to_string_lossy().into_owned(),
+                path: file.path,
+                reason: "external-not-csv".into(),
+            });
+        }
+    }
+    inventory
 }
 
 /// The checks that need nothing but the inventory itself.
@@ -922,6 +948,40 @@ mod tests {
     /// `C:\` then enough 40-character folders to pass the limit, then `tail`.
     fn long(tail: &str) -> String {
         format!(r"C:\{}{tail}", format!("{}\\", "d".repeat(40)).repeat(7))
+    }
+
+    /// Hayabusa's JSON timeline is a dataset since inventory schema 3; a case
+    /// lists it and loads the CSV beside it.
+    #[test]
+    fn a_json_dataset_is_listed_and_not_loaded() {
+        let d = tempfile::tempdir().unwrap();
+        let run = oxl_fixtures::iis_run(d.path(), "20260201000000-iiss", &[]);
+        let mut inventory = read_inventory(&run).unwrap();
+        inventory.datasets.clear();
+        inventory.inventory_only.clear();
+        let dataset = |tool: &str, reader: &str, path: &str| -> Dataset {
+            serde_json::from_value(serde_json::json!({
+                "view": tool, "raw_view": format!("raw_{tool}"), "tool": tool,
+                "dataset_id": "timeline", "source": "external", "reader": reader,
+                "metadata_columns": {"run_id": "r", "host": "h", "identity": "i", "output_file": "o"},
+                "evidence_path_column": null, "columns": [], "effective_types": {},
+                "files": [{
+                    "path": path, "host": "H1", "identity": null, "role": "primary",
+                    "included_in_view": true, "derived_into": null, "header": null, "warnings": [],
+                }],
+            }))
+            .unwrap()
+        };
+        inventory.datasets = vec![
+            dataset("ext_hayabusa-csv", "read-csv", "H1/timeline.csv"),
+            dataset("ext_hayabusa-json", "read-json-auto", "H1/timeline.jsonl"),
+        ];
+        let got = list_json_datasets(inventory);
+        assert_eq!(got.datasets.len(), 1);
+        assert_eq!(got.datasets[0].tool, "ext_hayabusa-csv");
+        assert_eq!(got.inventory_only.len(), 1);
+        assert_eq!(got.inventory_only[0].format, "jsonl");
+        assert_eq!(got.inventory_only[0].tool, "ext_hayabusa-json");
     }
 
     #[test]

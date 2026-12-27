@@ -2,19 +2,26 @@
 //!
 //! Two properties matter here and neither is about SQL.
 //!
-//! The pair is *matched*: both files carry the same generation string, so a
+//! The set is *matched*: every file carries the same generation string, so a
 //! consumer that finds them disagreeing knows the write was torn and the SQL
 //! does not describe the inventory beside it.
 //!
-//! The pair always describes *this* run. A run that produced nothing
-//! queryable still writes it, carrying the reason -- because over a reused
-//! `--out`, writing nothing leaves the previous run's artifacts sitting
-//! there looking current, which is a worse answer than an honest empty one.
+//! It always describes *this* run. A run that produced nothing queryable
+//! still writes the inventory and the views, carrying the reason -- because
+//! over a reused `--out`, writing nothing leaves the previous run's artifacts
+//! sitting there looking current, which is a worse answer than an honest
+//! empty one. `stacks.sql` is the one file that can be absent, and for the
+//! same reason: it is deleted rather than left stale, because a generated
+//! view layer that names a view nobody created fails to load at all.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use triage_core::output::duckdb::coverage::render_coverage;
+use triage_core::output::duckdb::events::render_events;
 use triage_core::output::duckdb::inventory::{Inventory, Status};
 use triage_core::output::duckdb::render::render_sql;
+use triage_core::output::duckdb::stacks::render_stacks;
+use triage_core::output::duckdb::timeline::render_timeline;
 
 /// Breaks a tie the clock cannot: two calls inside one process can read the
 /// same nanosecond on a platform whose clock is coarser than its unit.
@@ -37,19 +44,41 @@ pub fn generation_id(run_id: &str) -> String {
     format!("{run_id}-{mixed:016x}")
 }
 
-/// Write `duckdb/datasets.json` and `duckdb/views.sql` under `out_root`,
-/// replacing any earlier generation.
+/// Write `duckdb/datasets.json`, `duckdb/views.sql`, `duckdb/coverage.sql`,
+/// `duckdb/timeline.sql` and -- when the run
+/// has a Hayabusa timeline to build it over -- `duckdb/stacks.sql`, and --
+/// when it has an EvtxTriage event dataset -- `duckdb/events.sql` under
+/// `out_root`, replacing any earlier generation.
 ///
-/// Both files are rendered in full before either is written, and each is
-/// staged next to its destination and renamed into place -- inventory
-/// first, so a reader that gets the SQL always has the inventory that
-/// produced it.
+/// Every file is rendered in full before any is written, and each is staged
+/// next to its destination and renamed into place, in dependency order:
+/// inventory, then the views that are a function of it, then the stacks that
+/// read those views. A reader that gets the stacks always has the views they
+/// name, and a reader that gets the SQL always has the inventory that
+/// produced it. `coverage.sql`, `events.sql` and `timeline.sql` read the
+/// views only (not the stacks), and `coverage.sql` and `timeline.sql` are
+/// always written.
+///
+/// A run with no Hayabusa timeline writes no `stacks.sql`, and a run with no
+/// event dataset no `events.sql`; each *removes* any earlier one. DuckDB
+/// binds views eagerly, so a stale file naming a view this generation never
+/// created fails the whole `.read` -- and over a reused `--out` it would
+/// otherwise sit there looking current, which is the failure the matched pair
+/// exists to prevent.
 pub fn write_pair(out_root: &Path, inventory: &Inventory) -> std::io::Result<()> {
     let dir = out_root.join("duckdb");
     std::fs::create_dir_all(&dir)?;
 
-    let (json, sql) = match serde_json::to_string_pretty(inventory) {
-        Ok(json) => (json, render_sql(inventory)),
+    // `rendered` is the inventory the SQL below actually describes, which is
+    // not `inventory` on the degraded path. Rendering the stacks from the
+    // original there would name views the degraded `views.sql` never created,
+    // and DuckDB binds views eagerly -- the `.read` would fail outright.
+    let (json, sql, rendered) = match serde_json::to_string_pretty(inventory) {
+        Ok(json) => (
+            json,
+            render_sql(inventory),
+            std::borrow::Cow::Borrowed(inventory),
+        ),
         Err(error) => {
             // The one thing here that is not I/O and can still fail: serde_json
             // refuses a `PathBuf` that is not valid UTF-8, and on Unix every
@@ -63,13 +92,39 @@ pub fn write_pair(out_root: &Path, inventory: &Inventory) -> std::io::Result<()>
             // `Status::GenerationFailed`.
             let degraded = generation_failed(out_root, inventory, &error.to_string());
             let json = serde_json::to_string_pretty(&degraded).map_err(std::io::Error::other)?;
-            (json, render_sql(&degraded))
+            let sql = render_sql(&degraded);
+            (json, sql, std::borrow::Cow::Owned(degraded))
         }
     };
 
+    // Rendered before anything is written, like the two above it: all three
+    // files are a pure function of one inventory, and a partial write is the
+    // torn generation the matched-generation header exists to expose.
+    let stacks = render_stacks(&rendered);
+    let coverage = render_coverage(&rendered);
+    let events = render_events(&rendered);
+    let timeline = render_timeline(&rendered);
+
     stage_and_publish(&dir, "datasets.json", json.as_bytes())?;
     stage_and_publish(&dir, "views.sql", sql.as_bytes())?;
+    publish_or_remove(&dir, "stacks.sql", stacks.as_deref())?;
+    stage_and_publish(&dir, "coverage.sql", coverage.as_bytes())?;
+    publish_or_remove(&dir, "events.sql", events.as_deref())?;
+    stage_and_publish(&dir, "timeline.sql", timeline.as_bytes())?;
     Ok(())
+}
+
+/// Publish an optional file, or remove the earlier generation's copy when
+/// this one has none. Absence is not an error: most runs never had it.
+fn publish_or_remove(dir: &Path, name: &str, text: Option<&str>) -> std::io::Result<()> {
+    match text {
+        Some(text) => stage_and_publish(dir, name, text.as_bytes()),
+        None => match std::fs::remove_file(dir.join(name)) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        },
+    }
 }
 
 /// The inventory written when the real one cannot be serialized: empty,
@@ -157,6 +212,21 @@ fn check_sql_types(
 /// and nothing else. This reads the inventory back, re-points it at
 /// `out_root`, and writes a fresh matched generation.
 ///
+/// `out_root` is made absolute before it is stored: `render_scan`
+/// (`triage-core/src/output/duckdb/render.rs`) builds every absolute path in
+/// the SQL by joining `inventory.out_root` with the file's relative path, so
+/// an `out_root` that is itself relative -- `TriageSuite duckdb regenerate
+/// --out .`, say -- produces a `views.sql` that still names relative paths.
+/// Those only resolve from the directory `regenerate` happened to run in,
+/// which defeats the whole point of this command: the SQL must be absolute
+/// regardless of how `--out` was spelled.
+/// `std::path::absolute` is used (as `run` does), not
+/// `std::fs::canonicalize`: on Windows the latter returns a verbatim
+/// `\\?\C:\...` path, and `?` is a DuckDB glob metacharacter, so every
+/// `read_csv` path in the rendered SQL would stop matching. No existence
+/// check is needed: by this point `out_root/duckdb/datasets.json` has already
+/// been read successfully.
+///
 /// It parses no evidence and runs no tools -- but it does trust a file on
 /// disk, so every `sql_type` it reads back is checked against the four known
 /// spellings before anything is rendered. See `check_sql_types`.
@@ -173,11 +243,16 @@ pub fn regenerate(out_root: &Path) -> Result<(), triage_core::error::TriageError
             message: format!("cannot parse inventory: {e}"),
         })?;
     check_sql_types(&inventory, &path)?;
-    inventory.out_root = out_root.to_path_buf();
+    let absolute_root =
+        std::path::absolute(out_root).map_err(|e| triage_core::error::TriageError::Output {
+            path: out_root.to_path_buf(),
+            message: format!("cannot resolve output root to an absolute path: {e}"),
+        })?;
+    inventory.out_root = absolute_root.clone();
     inventory.generation = generation_id(&inventory.run_id);
     inventory.generated_utc = crate::manifest::now_iso();
-    write_pair(out_root, &inventory).map_err(|e| triage_core::error::TriageError::Output {
-        path: out_root.join("duckdb"),
+    write_pair(&absolute_root, &inventory).map_err(|e| triage_core::error::TriageError::Output {
+        path: absolute_root.join("duckdb"),
         message: e.to_string(),
     })
 }

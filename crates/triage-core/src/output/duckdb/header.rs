@@ -64,3 +64,44 @@ pub fn duckdb_names(raw: &[String]) -> Vec<String> {
     }
     out
 }
+
+/// The top-level keys of the first JSON object in `path`, in the order the
+/// file writes them.
+///
+/// Newline-delimited JSON only, which is the shape every JSON output this
+/// layer scans actually has. There is no renaming to replay: `read_json_auto`
+/// takes object keys as column names verbatim, and an object cannot repeat a
+/// key -- so unlike a CSV header there is nothing to deduplicate.
+///
+/// These are the keys of the *first record*, not a union over the file. A
+/// JSONL file may vary its keys per line, and reading every line to find out
+/// would cost a full scan of a multi-gigabyte timeline to populate an
+/// advisory field. `union_by_name=true` on the generated scan is what makes
+/// the view itself correct regardless; this is documentation of the shape,
+/// and the view does not depend on it.
+///
+/// An empty vector means there was no first record, or it was not a JSON
+/// object -- the same fact `read_header` reports for an empty CSV, and the
+/// caller treats it the same way.
+pub fn read_json_keys(path: &Path) -> std::io::Result<Vec<String>> {
+    use std::io::BufRead as _;
+
+    let file = std::fs::File::open(path)?;
+    for line in std::io::BufReader::new(file).lines() {
+        let line = line?;
+        let trimmed = line.trim_start_matches('\u{feff}').trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // `serde_json::Map` preserves insertion order under the
+        // `preserve_order` feature and sorts otherwise; either way the names
+        // are right, and the order is advisory.
+        let value: serde_json::Value =
+            serde_json::from_str(trimmed).map_err(std::io::Error::other)?;
+        return Ok(match value {
+            serde_json::Value::Object(map) => map.keys().cloned().collect(),
+            _ => Vec::new(),
+        });
+    }
+    Ok(Vec::new())
+}
