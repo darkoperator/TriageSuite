@@ -1,0 +1,27 @@
+{
+  "name": "triagesuite-walkthrough-film",
+  "private": true,
+  "version": "1.0.0",
+  "description": "The TriageSuite and OxideLens walkthrough film, made with Motion Canvas.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "edit": "vite",
+    "test": "node --test \"*.test.mjs\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.0",
+    "@motion-canvas/2d": "3.17.2",
+    "@motion-canvas/core": "3.17.2",
+    "@motion-canvas/ffmpeg": "3.17.2",
+    "@motion-canvas/ui": "3.17.2",
+    "@motion-canvas/vite-plugin": "3.17.2",
+    "jetbrains-mono": "1.0.6"
+  },
+  "devDependencies": {
+    "puppeteer-core": "26.3.0",
+    "typescript": "5.9.3",
+    "vite": "5.4.21"
+  }
+}
