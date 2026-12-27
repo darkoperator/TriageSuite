@@ -9,11 +9,20 @@
 //! include the 2-byte size prefix, so their `index = 2` is our body offset 0.
 //! Every offset ported here is shifted down by 2 accordingly.
 
-use crate::{extension, guids, ShellItem};
+use crate::{extension, guids, Flavor, ParseOptions, ShellItem};
 
-/// Parse one shell item body (without the 2-byte size prefix), decoding legacy
-/// (non-Unicode) strings such as short names with `codepage`. UTF-16 long names
-/// are codepage-independent.
+/// Parse one shell item body (without the 2-byte size prefix) with the
+/// [`Flavor`] and code page in `opts`.
+pub fn parse_item(body: &[u8], opts: &ParseOptions) -> ShellItem {
+    match opts.flavor {
+        Flavor::Legacy => parse_item_cp(body, opts.codepage),
+        Flavor::Ez2026_10 => crate::ez::parse(body, opts.codepage),
+    }
+}
+
+/// Parse one shell item body (without the 2-byte size prefix) with the
+/// [`Flavor::Legacy`] rules, decoding legacy (non-Unicode) strings such as
+/// short names with `codepage`. UTF-16 long names are codepage-independent.
 pub fn parse_item_cp(body: &[u8], codepage: u16) -> ShellItem {
     let class_type = body.first().copied().unwrap_or(0);
     // A beef0004 block trails file/dir entries (0x31/0x32 and Unicode variants)
@@ -51,6 +60,8 @@ pub fn parse_item_cp(body: &[u8], codepage: u16) -> ShellItem {
         extension,
         raw: body.to_vec(),
         modified,
+        parent_folder: None,
+        layout: None,
     }
 }
 
@@ -58,7 +69,7 @@ pub fn parse_item_cp(body: &[u8], codepage: u16) -> ShellItem {
 ///
 /// Offset note: the C# `rawBytes` includes the 2-byte size prefix that our
 /// `body` omits, so every C# `rawBytes[N]` maps to our `body[N-2]`.
-fn render_value(
+pub(crate) fn render_value(
     class_type: u8,
     body: &[u8],
     ext: Option<&extension::Beef0004>,
@@ -180,7 +191,7 @@ fn control_panel_guid_value(body: &[u8]) -> String {
 /// 0x74 Users Files Folder (`ShellBag0X74`). Its rendered value is the
 /// beef0004 LongName of the embedded delegate item (e.g. `AppData`). We locate
 /// and parse the trailing beef0004 block directly and use its long name.
-fn users_files_folder_value(body: &[u8]) -> String {
+pub(crate) fn users_files_folder_value(body: &[u8]) -> String {
     let b4 = extension::parse_beef0004(body);
     if let Some(name) = b4.long_name.as_deref() {
         let name = name.trim_matches('\0');
@@ -193,7 +204,7 @@ fn users_files_folder_value(body: &[u8]) -> String {
 
 /// 0x23 drive letter (`ShellBag0X23`): a 2-char codepage string at C# offset 3
 /// (body offset 1), e.g. `C:`.
-fn drive_letter_value(body: &[u8], codepage: u16) -> String {
+pub(crate) fn drive_letter_value(body: &[u8], codepage: u16) -> String {
     if body.len() >= 3 {
         let s = decode_codepage(&body[1..3], codepage);
         let s = s.trim_matches('\0');
@@ -555,7 +566,7 @@ fn file_entry_value(body: &[u8], ext: Option<&extension::Beef0004>, codepage: u1
 }
 
 /// Byte length up to (not including) a UTF-16LE NUL pair.
-fn utf16_nul(b: &[u8]) -> usize {
+pub(crate) fn utf16_nul(b: &[u8]) -> usize {
     let mut i = 0;
     while i + 1 < b.len() {
         if b[i] == 0 && b[i + 1] == 0 {
@@ -594,7 +605,7 @@ fn encoding_for(codepage: u16) -> &'static encoding_rs::Encoding {
 /// Decode legacy (non-Unicode) bytes using the given Windows `codepage`,
 /// defaulting to Windows-1252. Lossless for ASCII; maps high bytes to their
 /// codepage glyphs the way LECmd does.
-fn decode_codepage(b: &[u8], codepage: u16) -> String {
+pub(crate) fn decode_codepage(b: &[u8], codepage: u16) -> String {
     let (cow, _, _) = encoding_for(codepage).decode(b);
     cow.into_owned()
 }
@@ -734,5 +745,404 @@ mod tests {
             v1252[0].value, v932[0].value,
             "short name should decode differently under 1252 vs 932"
         );
+    }
+}
+
+/// ExtensionBlocks 2026.10.8 shell-item behaviour ([`Flavor::Ez2026_10`]).
+/// Vectors come from upstream's ExtensionBlocks.Test / Lnk tests, converted to
+/// our body offsets (C# `rawBytes[N]` is `body[N-2]`). Where the flavors
+/// differ, the legacy result is pinned too: JLECmd 2026.10.1 and the 2026.5
+/// fixtures still expect it.
+#[cfg(test)]
+mod ez2026_10_tests {
+    use super::parse_item;
+    use crate::{Layout, ParseOptions, ShellItem};
+
+    fn ez(body: &[u8]) -> ShellItem {
+        parse_item(body, &ParseOptions::ez2026_10(1252))
+    }
+
+    fn legacy(body: &[u8]) -> ShellItem {
+        parse_item(body, &ParseOptions::legacy(1252))
+    }
+
+    fn utf16z(s: &str) -> Vec<u8> {
+        s.encode_utf16()
+            .chain([0])
+            .flat_map(|u| u.to_le_bytes())
+            .collect()
+    }
+
+    /// ShellBag0x00 `ProcessPropertyViewGUID` (data signature 0x23FEBBEE):
+    /// the identifier GUID named by GuidMapping. Bytes from an OpenSavePidlMRU
+    /// value (STCL1 administrator), item size prefix removed.
+    #[test]
+    fn property_view_guid_is_named_by_guidmapping() {
+        let body: Vec<u8> = [
+            0x00, 0x00, 0x1a, 0x00, 0xee, 0xbb, 0xfe, 0x23, 0x00, 0x00, 0x10, 0x00, 0x9b, 0xee,
+            0x83, 0x7d, 0x44, 0x22, 0x70, 0x4e, 0xb1, 0xf5, 0x53, 0x93, 0x04, 0x2a, 0xf1, 0xe4,
+            0x00, 0x00,
+        ]
+        .to_vec();
+        assert_eq!(ez(&body).value, "Local Downloads");
+        // An unmapped GUID is spelled out as GuidMapping does.
+        let mut unmapped = body.clone();
+        unmapped[12..28].copy_from_slice(&[0xff; 16]);
+        assert_eq!(
+            ez(&unmapped).value,
+            "Unmapped GUID: ffffffff-ffff-ffff-ffff-ffffffffffff"
+        );
+        // Truncated before the GUID: no panic, no name.
+        assert!(!ez(&body[..14]).value.contains("Local Downloads"));
+    }
+
+    /// A version-3 Beef0004 block whose name multistring is `names`
+    /// (each NUL-terminated), then the 2-byte VersionOffset trailer.
+    fn beef0004_v3(names: &[&str]) -> Vec<u8> {
+        let ms: Vec<u8> = names.iter().flat_map(|n| utf16z(n)).collect();
+        let size = (8 + 12 + ms.len() + 2) as u16;
+        let mut b = size.to_le_bytes().to_vec();
+        b.extend_from_slice(&[0x03, 0x00, 0x04, 0x00, 0xEF, 0xBE]);
+        b.extend_from_slice(&[0u8; 12]);
+        b.extend_from_slice(&ms);
+        b.extend_from_slice(&[0x14, 0x00]);
+        b
+    }
+
+    /// A 0x31-family file entry: class, flags, size, DOS time, attributes,
+    /// code-page short name, then a Beef0004 block with `names`.
+    fn file_entry(class: u8, short: &[u8], names: &[&str]) -> Vec<u8> {
+        let mut body = vec![class, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x00];
+        body.extend_from_slice(short);
+        body.extend_from_slice(&beef0004_v3(names));
+        body.extend_from_slice(&[0x00, 0x00]);
+        body
+    }
+
+    #[test]
+    fn beef0004_long_name_survives_localized_name() {
+        let body = file_entry(0x31, b"Users\0", &["Users", "@shell32.dll,-21813"]);
+        assert_eq!(ez(&body).value, "Users");
+        assert_eq!(legacy(&body).value, "@shell32.dll,-21813");
+    }
+
+    #[test]
+    fn class_0x3a_parses_as_0x31() {
+        // Upstream FileEntryOf3A.
+        let body = file_entry(0x3a, b"PLISTE~1.LNK\0", &["plist Editor Pro.lnk"]);
+        assert_eq!(ez(&body).value, "plist Editor Pro.lnk");
+        assert_eq!(legacy(&body).value, "Unknown-0x3a");
+        // ShellBags' own 0x3A (no Beef0004): length at body[8], string at
+        // body[9], value is the last '|' segment.
+        let bag = [
+            0x3a, 0, 0, 0, 0, 0, 0, 0, 0x05, b'a', b'|', b'b', b'c', b'd',
+        ];
+        assert_eq!(ez(&bag).value, "bcd");
+    }
+
+    #[test]
+    fn class_0x3d_parses_as_0x31_wrapper() {
+        // Upstream FolderOf3D (raw item including its size prefix).
+        let raw: &[u8] = &[
+            0x52, 0x00, 0x3d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x57, 0x5c, 0x93, 0x2d, 0x10, 0x00,
+            0x30, 0xae, 0xf8, 0xbc, 0x24, 0xc1, 0x58, 0xce, 0x00, 0x00, 0x3a, 0x00, 0x09, 0x00,
+            0x04, 0x00, 0xef, 0xbe, 0x57, 0x5c, 0x96, 0x25, 0x57, 0x5c, 0x93, 0x2d, 0x2e, 0x00,
+            0x00, 0x00, 0x76, 0x14, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x99, 0x0e, 0x01, 0x01,
+            0x30, 0xae, 0xf8, 0xbc, 0x24, 0xc1, 0x58, 0xce, 0x00, 0x00, 0x18, 0x00, 0x00, 0x00,
+        ];
+        let it = ez(&raw[2..]);
+        assert_eq!(it.value, "기본설치");
+        let ext = it.extension.expect("beef0004");
+        assert_eq!(ext.mft_entry, Some(5238));
+        assert_eq!(ext.mft_sequence, Some(1));
+    }
+
+    #[test]
+    fn wrappers_0x39_and_0xb5_parse_as_0x31() {
+        for class in [0x39, 0xb5] {
+            let body = file_entry(class, b"DOCS\0", &["Documents"]);
+            assert_eq!(ez(&body).value, "Documents", "class {class:#x}");
+        }
+    }
+
+    #[test]
+    fn short_name_without_beef_joins_segments() {
+        // ShellBag0X31 without Beef0004: every non-empty NUL-separated piece of
+        // the tail, joined by '|'.
+        let mut body = vec![0x31, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x00];
+        body.extend_from_slice(b"PROGRA~2\0\0EXTRA\0");
+        assert_eq!(ez(&body).value, "PROGRA~2|EXTRA");
+        assert_eq!(legacy(&body).value, "PROGRA~2");
+    }
+
+    #[test]
+    fn beef0004_signature_in_the_header_is_not_a_block() {
+        // A `04 00 EF BE` pattern inside the 0x31 header (before body[16]) is
+        // not where ShellBag0X31 searches, so it is no Beef0004 block.
+        let mut body = vec![0x31, 0x00, 0, 0, 0x04, 0x00, 0xEF, 0xBE, 0, 0, 0x10, 0x00];
+        body.extend_from_slice(b"SHORT\0");
+        let it = ez(&body);
+        assert!(it.extension.is_none());
+        assert_eq!(it.value, "SHORT");
+    }
+
+    #[test]
+    fn zip_contents_value_is_name_with_parent_folder() {
+        // Upstream ZipContentsNameAndFolder (class byte 0x00).
+        let mut body = vec![0u8; 120];
+        body[0x22..0x28].copy_from_slice(&[0x4E, 0x00, 0x2F, 0x00, 0x41, 0x00]); // "N/A"
+        body[82..84].copy_from_slice(&3u16.to_le_bytes());
+        body[86..88].copy_from_slice(&9u16.to_le_bytes());
+        body[90..98].copy_from_slice(&utf16z("VIA"));
+        body[98..118].copy_from_slice(&utf16z("10_Audio/"));
+        let it = ez(&body);
+        assert_eq!(it.value, "VIA");
+        assert_eq!(it.parent_folder.as_deref(), Some("10_Audio/"));
+        assert_eq!(it.layout, Some(Layout::ZipContents));
+        assert_eq!(legacy(&body).parent_folder, None);
+    }
+
+    #[test]
+    fn zip_contents_with_data_in_bytes_4_to_9() {
+        // Upstream ZipContentsWithDataInBytes4To9: body[6] != 0, recognized by
+        // the access-time string at body[0x22] instead.
+        let mut body = vec![0x8a, 0xfb, 0xfe, 0x07, 0x00, 0x00, 0xee, 0x00];
+        body.extend_from_slice(&[0u8; 0x16]);
+        body.extend_from_slice(&[0x10, 0x00, 0x01, 0x00]);
+        let date: Vec<u8> = "02/03/2017  16:37:02"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        body.extend_from_slice(&date);
+        body.extend_from_slice(&[0x00, 0x00, 0xfa, 0x31, 0x00, 0x00, 0x00, 0x00]);
+        body.extend_from_slice(&7u32.to_le_bytes());
+        body.extend_from_slice(&[0u8; 4]);
+        body.extend_from_slice(&utf16z("Scripts"));
+        body.extend_from_slice(&[0u8; 4]);
+        let it = ez(&body);
+        assert_eq!(it.value, "Scripts");
+        assert_eq!(it.parent_folder, None);
+    }
+
+    #[test]
+    fn zip_aliases_0xaa_0xae_stay_unknown_without_a_value() {
+        let mut body = vec![0xaa, 0x03, 0x58, 0x00];
+        body.extend_from_slice(&[0u8; 20]);
+        assert_eq!(ez(&body).value, "Unknown-0xaa");
+    }
+
+    const WEB_FOLDERS: [u8; 16] = [
+        0x00, 0xdf, 0xea, 0xbd, 0x65, 0xc2, 0xd0, 0x11, 0xbc, 0xed, 0x00, 0xa0, 0xc9, 0x0a, 0xb5,
+        0x0f,
+    ];
+
+    #[test]
+    fn class_0x2e_20_byte_item_is_root_guid() {
+        // Lnk TwentyByteRootFolderGuidItemIsParsed: 0x2E, 0x00, GUID, nothing
+        // else (raw length 0x14 = body 18), and the variant with an empty
+        // 2-byte block list (body 20).
+        let mut b18 = vec![0x2e, 0x00];
+        b18.extend_from_slice(&WEB_FOLDERS);
+        assert_eq!(ez(&b18).value, "Web Folders");
+        let mut b20 = b18.clone();
+        b20.extend_from_slice(&[0x00, 0x00]);
+        assert_eq!(ez(&b20).value, "Web Folders");
+        let mut cpl = vec![0x2e, 0x00];
+        cpl.extend_from_slice(&[
+            0x20, 0x20, 0xec, 0x21, 0xea, 0x3a, 0x69, 0x10, 0xa2, 0xdd, 0x08, 0x00, 0x2b, 0x30,
+            0x30, 0x9d,
+        ]);
+        assert_eq!(ez(&cpl).value, "All Control Panel Items");
+        assert_eq!(legacy(&b18).value, "Unknown-0x2e");
+    }
+
+    #[test]
+    fn class_0x2e_with_beef_at_0x1a_is_guid_item() {
+        // Upstream RootFolderWithBlocksAfterTheGuid: a Beef0026 block right
+        // after the GUID, so `EF BE` sits at body[0x18..0x1A].
+        let raw: &[u8] = &[
+            0x3a, 0x00, 0x2e, 0x48, 0x90, 0xe2, 0x4d, 0x37, 0x3f, 0x12, 0x65, 0x45, 0x91, 0x64,
+            0x39, 0xc4, 0x92, 0x5e, 0x46, 0x7b, 0x26, 0x00, 0x01, 0x00, 0x26, 0x00, 0xef, 0xbe,
+            0x11, 0x00, 0x00, 0x00, 0x1c, 0xf4, 0xb5, 0x4b, 0xb8, 0x46, 0xd9, 0x01, 0x2e, 0x72,
+            0x18, 0xa0, 0x21, 0x4a, 0xda, 0x01, 0xa6, 0xa8, 0x87, 0xc6, 0x21, 0x4a, 0xda, 0x01,
+            0x14, 0x00, 0x00, 0x00,
+        ];
+        assert_eq!(ez(&raw[2..]).value, "Downloads");
+        assert_eq!(legacy(&raw[2..]).value, "Unknown-0x2e");
+    }
+
+    #[test]
+    fn network_item_value_is_location_not_description() {
+        // Upstream NetworkLocation: the value is the location; the provider
+        // description (read only when flag 0x80 is set) never joins it.
+        let mut with = vec![0x41, 0x00, 0x82];
+        with.extend_from_slice(b"Aldec_lyon\0Microsoft Network\0");
+        with.extend_from_slice(&[0x02, 0x00]);
+        assert_eq!(ez(&with).value, "Aldec_lyon");
+        let mut without = vec![0x41, 0x00, 0x02];
+        without.extend_from_slice(b"Aldec_lyon\0");
+        without.extend_from_slice(&utf16z("Aldec_lyon"));
+        without.extend_from_slice(&[0x02, 0x00]);
+        assert_eq!(ez(&without).value, "Aldec_lyon");
+        for class in [0x42, 0x43, 0x46, 0x47] {
+            let mut b = with.clone();
+            b[0] = class;
+            assert_eq!(ez(&b).value, "Aldec_lyon", "class {class:#x}");
+        }
+    }
+
+    #[test]
+    fn archive_contents_item_win11() {
+        // Upstream ArchiveContentsWhateverTheTypeByte (raw items incl. size).
+        let march: &[u8] = &[
+            0x46, 0x00, 0x54, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x80, 0x25, 0xe8, 0x27, 0x77, 0xa9, 0xdc, 0x01, 0x03, 0x00, 0x00, 0x00,
+            0x05, 0x00, 0x0d, 0x00, 0x52, 0x00, 0x65, 0x00, 0x70, 0x00, 0x6f, 0x00, 0x72, 0x00,
+            0x74, 0x00, 0x73, 0x00, 0x5c, 0x00, 0x32, 0x00, 0x30, 0x00, 0x32, 0x00, 0x36, 0x00,
+            0x5c, 0x00, 0x4d, 0x00, 0x61, 0x00, 0x72, 0x00, 0x63, 0x00, 0x68, 0x00, 0x00, 0x00,
+            0x00, 0x00,
+        ];
+        let it = ez(&march[2..]);
+        assert_eq!(it.value, "March");
+        assert_eq!(it.layout, Some(Layout::ArchiveContents));
+        assert_eq!(
+            it.modified.unwrap().format("%Y-%m-%d %H:%M:%S").to_string(),
+            "2026-03-01 12:30:15"
+        );
+        // Class byte 0xC3 at the archive root: must not reach the network arm.
+        let mut backup: Vec<u8> = vec![
+            0x2e, 0x00, 0xc3, 0x7a, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x40, 0x56, 0x4d, 0xab, 0x74, 0xdc, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0x06, 0x00, 0x00, 0x00, 0x62, 0x00, 0x61, 0x00, 0x63, 0x00, 0x6b, 0x00, 0x75, 0x00,
+            0x70, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        assert_eq!(ez(&backup[2..]).value, "backup");
+        // A name length that no longer fits: not archive contents.
+        backup[0x1C] = 7;
+        assert_ne!(ez(&backup[2..]).layout, Some(Layout::ArchiveContents));
+    }
+
+    #[test]
+    fn document_drive_item_folder_and_file() {
+        // Upstream DocumentDriveFolderAndFile (raw items incl. size prefix,
+        // decoded from the test's base64; the folder runs 2 bytes past its
+        // 0xE4 size, as upstream's does).
+        let folder: &[u8] = &[
+            0xe4, 0x00, 0xff, 0x55, 0x0c, 0x03, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+            0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0xa8, 0xa3, 0x62, 0x5a, 0x48, 0xda, 0x01, 0x00,
+            0x90, 0xbe, 0xa6, 0x2b, 0xb5, 0xdc, 0x01, 0x00, 0xf8, 0x82, 0x08, 0x34, 0xb5, 0xdc,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x31, 0x00, 0x41, 0x00, 0x62,
+            0x00, 0x43, 0x00, 0x64, 0x00, 0x45, 0x00, 0x66, 0x00, 0x47, 0x00, 0x68, 0x00, 0x49,
+            0x00, 0x6a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x31, 0x00, 0x4b,
+            0x00, 0x6c, 0x00, 0x4d, 0x00, 0x6e, 0x00, 0x4f, 0x00, 0x70, 0x00, 0x51, 0x00, 0x72,
+            0x00, 0x53, 0x00, 0x74, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
+            0xf5, 0xac, 0x20, 0xc7, 0x20, 0x00, 0xf4, 0xd3, 0x54, 0xb3, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        let it = ez(&folder[2..]);
+        assert_eq!(it.value, "공유 폴더");
+        assert_eq!(it.layout, Some(Layout::DocumentDriveFolder));
+        let file: &[u8] = &[
+            0x3b, 0x00, 0xfc, 0x55, 0x2d, 0x10, 0x00, 0x00, 0x00, 0x80, 0xf7, 0xdf, 0x3b, 0x3e,
+            0x04, 0xdd, 0x01, 0x00, 0x8e, 0x78, 0x3c, 0x3e, 0x04, 0xdd, 0x01, 0x80, 0x24, 0x11,
+            0x3d, 0x3e, 0x04, 0xdd, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xac,
+            0xac, 0x01, 0xc8, 0x1c, 0xc1, 0x5f, 0x00, 0x76, 0x00, 0x32, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        let it = ez(&file[2..]);
+        assert_eq!(it.value, "견적서_v2");
+        assert_eq!(it.layout, Some(Layout::DocumentDriveFile));
+        assert_eq!(
+            it.modified.unwrap().format("%Y-%m-%d %H:%M:%S").to_string(),
+            "2026-06-25 01:02:04"
+        );
+    }
+
+    #[test]
+    fn drive_alias_0x22_and_users_files_alias_0x77() {
+        // Upstream VolumeAndZipAliases.
+        let mut c = vec![0x22];
+        c.extend_from_slice(b"C:\\\0");
+        c.extend_from_slice(&[0u8; 16]);
+        assert_eq!(ez(&c).value, "C:");
+        let mut not_drive = vec![0x22, 0x00, 0xb8];
+        not_drive.extend_from_slice(&[0u8; 20]);
+        assert_eq!(ez(&not_drive).value, "Unknown-0x22");
+        // 0x77 is read as 0x74 (Users Files Folder: the Beef0004 long name).
+        let mut b = vec![0x77, 0x00];
+        b.extend_from_slice(&[0u8; 10]);
+        b.extend_from_slice(&beef0004_v3(&["AppData"]));
+        assert_eq!(ez(&b).value, "AppData");
+    }
+
+    /// A 0x74 Users Files Folder (and its 0x77 alias) keeps its Beef0004 block:
+    /// LECmd takes the target's MFT entry from it when it is the last item.
+    #[test]
+    fn users_files_folder_keeps_beef0004() {
+        for class in [0x74, 0x77] {
+            let mut b = vec![class, 0x00];
+            b.extend_from_slice(&[0u8; 10]);
+            b.extend_from_slice(&beef0004_v3(&["AppData"]));
+            let it = ez(&b);
+            assert_eq!(it.value, "AppData");
+            assert!(it.extension.is_some(), "class {class:#x} lost its Beef0004");
+        }
+        // ShellBagCFSF: Value = Beef0004.LongName, the first string even when
+        // a localized name follows.
+        let mut b = vec![0x74, 0x00];
+        b.extend_from_slice(&[0u8; 10]);
+        b.extend_from_slice(&beef0004_v3(&["Documents", "@shell32.dll,-21770"]));
+        assert_eq!(ez(&b).value, "Documents");
+    }
+
+    /// ShellBag0X1F "Users property view": sort byte, data size, signature,
+    /// property store size and identifier size, the identifier, the property
+    /// store and its 2-byte end marker; then (unless the item ends there) a
+    /// skipped GUID and the GUID that names the item, then extension blocks.
+    #[test]
+    fn root_folder_users_property_view_takes_the_second_guid() {
+        const SEARCH_FOLDER: [u8; 16] = [
+            0x67, 0x1b, 0x73, 0x04, 0x33, 0xd9, 0x0a, 0x45, 0x90, 0xe6, 0x4a, 0xcd, 0x2e, 0x94,
+            0x08, 0xfe,
+        ];
+        let store = [0x0au8, 0, 0, 0, b'1', b'S', b'P', b'S', 0, 0];
+        let mut b = vec![0x1f, 0x00, 0x01, 0x03, 0xd5, 0xdf, 0xa3, 0x23];
+        b.extend_from_slice(&(store.len() as u16).to_le_bytes());
+        b.extend_from_slice(&4u16.to_le_bytes());
+        b.extend_from_slice(&[0u8; 4]); // identifier
+        b.extend_from_slice(&store);
+        b.extend_from_slice(&[0, 0]); // end of property store
+        b.extend_from_slice(&[0x11; 16]); // first GUID, skipped
+        b.extend_from_slice(&SEARCH_FOLDER);
+        b.extend_from_slice(&beef0004_v3(&["x"]));
+        b.extend_from_slice(&[0, 0]);
+        assert_eq!(ez(&b).value, "CLSID_SearchFolder");
+        // A GUID-only 0x1F (body 18 bytes) and the 0x40/0x70 sort-bit forms
+        // still take the GUID at body[2].
+        let mut g = vec![0x1f, 0x00];
+        g.extend_from_slice(&SEARCH_FOLDER);
+        assert_eq!(ez(&g).value, "CLSID_SearchFolder");
+        let mut g40 = vec![0x1f, 0x40];
+        g40.extend_from_slice(&SEARCH_FOLDER);
+        g40.extend_from_slice(&[0, 0]);
+        assert_eq!(ez(&g40).value, "CLSID_SearchFolder");
+    }
+
+    #[test]
+    fn uri_without_data_is_unchanged() {
+        // Upstream UriWithoutData; already right, pinned for both flavors.
+        let mut b = vec![0x61, 0x80, 0, 0, 0, 0];
+        b.extend_from_slice(&utf16z("ms-settings:dateandtime"));
+        b.extend_from_slice(&[0, 0]);
+        assert_eq!(ez(&b).value, "ms-settings:dateandtime");
+        assert_eq!(legacy(&b).value, "ms-settings:dateandtime");
     }
 }

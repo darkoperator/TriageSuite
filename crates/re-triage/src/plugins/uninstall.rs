@@ -19,37 +19,67 @@
 //! `UnInstall_SOFTWARE.csv` — so `plugin_name()` MUST return "UnInstall"
 //! (capital I) to match the fixture basename exactly.
 
+use chrono::{DateTime, Utc};
 use notatin::cell_key_node::CellKeyNode;
 use triage_core::timestamp::{dt_to_iso8601, dt_to_recmd_literal};
+use triage_registry::deleted::{RecoveredKey, Recovery};
 use triage_registry::hive::Hive;
 use triage_registry::plugin::{PluginRow, PluginValue, RegistryPlugin};
 
+use super::key_snapshot::{plugin_value, recovered_plugin_value};
+
 pub struct UnInstall;
 
-/// Get a named string value from a subkey (case-sensitive, matches C# behavior).
-fn get_str_value(sub_key: &CellKeyNode, name: &str) -> String {
-    for v in sub_key.value_iter() {
-        if v.get_pretty_name() == name {
-            let (content, _) = v.get_content();
-            return triage_registry::value::render_value_data(&content);
-        }
-    }
-    String::new()
+/// The first value named exactly `name` (case-sensitive, matches C#
+/// behavior), rendered; empty without one.
+fn get_str_value(values: &[PluginValue], name: &str) -> String {
+    values
+        .iter()
+        .find(|v| v.name == name)
+        .map(|v| v.value_data.clone())
+        .unwrap_or_default()
 }
 
-fn row_from_subkey(sub_key: &CellKeyNode, sub_path: &str) -> PluginRow {
-    let key_name = sub_key.key_name.clone();
-    let display_name = get_str_value(sub_key, "DisplayName");
-    let display_version = get_str_value(sub_key, "DisplayVersion");
-    let publisher = get_str_value(sub_key, "Publisher");
-    let install_date = get_str_value(sub_key, "InstallDate");
-    let install_source = get_str_value(sub_key, "InstallSource");
-    let install_location = get_str_value(sub_key, "InstallLocation");
-    let uninstall_string = get_str_value(sub_key, "UninstallString");
+/// A live subkey's row. Its values are Registry's `Values`: the live ones,
+/// then its extra values when `recovery` is on.
+fn row_from_subkey(sub_key: &CellKeyNode, recovery: Option<&Recovery>) -> PluginRow {
+    let extra = recovery.map_or(&[][..], |r| r.extra_values_of(sub_key));
+    let values: Vec<PluginValue> = sub_key
+        .value_iter()
+        .map(|v| plugin_value(&v))
+        .chain(extra.iter().map(recovered_plugin_value))
+        .collect();
+    row(
+        &sub_key.key_name,
+        &sub_key.path,
+        Some(sub_key.last_key_written_date_and_time()),
+        &values,
+    )
+}
 
-    let lw = sub_key.last_key_written_date_and_time();
-    let ts_recmd = dt_to_recmd_literal(lw);
-    let ts_iso = dt_to_iso8601(lw);
+/// A deleted subkey's row (with recovery, Registry lists it among the
+/// `Uninstall` key's subkeys, after the live ones).
+fn row_from_recovered(sub_key: &RecoveredKey) -> PluginRow {
+    let values: Vec<PluginValue> = sub_key.values.iter().map(recovered_plugin_value).collect();
+    row(&sub_key.name, &sub_key.path, sub_key.last_write(), &values)
+}
+
+/// `ValuesOut` for one subkey. `path` is notatin's (`\ROOT\...`). A last
+/// write of `None` (a recovered FILETIME out of range) leaves both
+/// timestamps empty, as upstream's null `Timestamp` does.
+fn row(key_name: &str, path: &str, lw: Option<DateTime<Utc>>, values: &[PluginValue]) -> PluginRow {
+    let key_name = key_name.to_string();
+    let sub_path = path.trim_start_matches('\\').to_string();
+    let display_name = get_str_value(values, "DisplayName");
+    let display_version = get_str_value(values, "DisplayVersion");
+    let publisher = get_str_value(values, "Publisher");
+    let install_date = get_str_value(values, "InstallDate");
+    let install_source = get_str_value(values, "InstallSource");
+    let install_location = get_str_value(values, "InstallLocation");
+    let uninstall_string = get_str_value(values, "UninstallString");
+
+    let ts_recmd = lw.map(dt_to_recmd_literal).unwrap_or_default();
+    let ts_iso = lw.map(dt_to_iso8601).unwrap_or_default();
 
     PluginRow {
         batch_value_name: "Multiple".to_string(),
@@ -76,7 +106,7 @@ fn row_from_subkey(sub_key: &CellKeyNode, sub_path: &str) -> PluginRow {
         //   InstallLocation, UninstallString
         detail_columns: vec![
             ("Timestamp".to_string(), ts_iso),
-            ("BatchKeyPath".to_string(), sub_path.to_string()),
+            ("BatchKeyPath".to_string(), sub_path),
             ("KeyName".to_string(), key_name),
             ("BatchValueName".to_string(), "Multiple".to_string()),
             ("DisplayName".to_string(), display_name),
@@ -107,14 +137,28 @@ impl RegistryPlugin for UnInstall {
     fn process_with_hive(
         &self,
         key: &mut CellKeyNode,
-        _values: &[PluginValue],
+        values: &[PluginValue],
         hive: &mut Hive,
     ) -> Vec<PluginRow> {
-        let mut rows = Vec::new();
-        for sub in hive.sub_keys(key) {
-            let sub_path = sub.path.trim_start_matches('\\').to_string();
-            rows.push(row_from_subkey(&sub, &sub_path));
-        }
+        self.process_with_recovery(key, values, hive, None)
+    }
+
+    /// One row per subkey of Registry's `key.SubKeys`: the live subkeys,
+    /// then (with recovery) the deleted keys hung under this one.
+    fn process_with_recovery(
+        &self,
+        key: &mut CellKeyNode,
+        _values: &[PluginValue],
+        hive: &mut Hive,
+        recovery: Option<&Recovery>,
+    ) -> Vec<PluginRow> {
+        let mut rows: Vec<PluginRow> = hive
+            .sub_keys(key)
+            .iter()
+            .map(|sub| row_from_subkey(sub, recovery))
+            .collect();
+        let deleted = recovery.map_or(&[][..], |r| r.deleted_sub_keys_of(key));
+        rows.extend(deleted.iter().map(row_from_recovered));
         rows
     }
 }
@@ -161,5 +205,68 @@ mod tests {
         // what row_from_subkey actually emits by inspecting the source. This test
         // documents the contract.
         assert_eq!(expected.len(), 11, "detail column count");
+    }
+
+    /// STCL1 `localadmin`: RECmd's row for the deleted `OneDriveSetup.exe`
+    /// subkey of the live `Uninstall` key, which has no values.
+    #[test]
+    fn recovered_uninstall_subkey_becomes_a_plugin_row() {
+        // 2022-08-30 23:33:58.6223706 UTC.
+        let last_write_raw = 133_063_760_386_223_706;
+        let sub = RecoveredKey {
+            offset: 0,
+            name: "OneDriveSetup.exe".into(),
+            path: r"\ROOT\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe"
+                .into(),
+            last_write_raw,
+            values: Vec::new(),
+            sub_keys: Vec::new(),
+        };
+        let row = row_from_recovered(&sub);
+        assert_eq!(
+            row.batch_value_data1,
+            "KeyName: OneDriveSetup.exe DisplayName:  DisplayVersion:  Publisher:  InstallDate: "
+        );
+        assert_eq!(
+            row.batch_value_data2,
+            "Timestamp: 2022-08-30 23:33:58.6223706"
+        );
+        assert_eq!(
+            row.batch_value_data3,
+            "InstallSource:  InstallLocation:  UninstallString: "
+        );
+        let detail: Vec<&str> = row.detail_columns.iter().map(|(_, v)| v.as_str()).collect();
+        assert_eq!(
+            detail,
+            [
+                "2022-08-30T23:33:58.6223706Z",
+                r"ROOT\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe",
+                "OneDriveSetup.exe",
+                "Multiple",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+            ]
+        );
+    }
+
+    /// A recovered FILETIME out of range leaves both timestamps empty.
+    #[test]
+    fn recovered_subkey_without_a_last_write_has_empty_timestamps() {
+        let sub = RecoveredKey {
+            offset: 0,
+            name: "X".into(),
+            path: r"\ROOT\X".into(),
+            last_write_raw: -1,
+            values: Vec::new(),
+            sub_keys: Vec::new(),
+        };
+        let row = row_from_recovered(&sub);
+        assert_eq!(row.batch_value_data2, "Timestamp: ");
+        assert_eq!(row.detail_columns[0].1, "");
     }
 }

@@ -13,7 +13,7 @@ use triage_core::error::TriageError;
 use triage_core::output::dataset::{DatasetSpec, JsonFraming};
 use triage_core::output::router::OutputRouter;
 use triage_core::tool::{Scope, Tool};
-use triage_registry::hive::Hive;
+use triage_registry::{log_siblings, Hive};
 
 use bags::explored_node_slots;
 use walk::walk;
@@ -88,7 +88,7 @@ impl Tool for ShellbagTool {
         let logs: Vec<PathBuf> = if self.no_logs {
             Vec::new()
         } else {
-            find_log_siblings(path)
+            log_siblings(path)
         };
 
         // recover=true mirrors SBECmd's default (replays transaction logs and
@@ -158,38 +158,4 @@ impl Tool for ShellbagTool {
 
         Ok(count)
     }
-}
-
-/// Return existing `.LOG1` and `.LOG2` siblings for `primary` in the same
-/// directory, in LOG1-before-LOG2 order.
-fn find_log_siblings(primary: &Path) -> Vec<PathBuf> {
-    let Some(dir) = primary.parent() else {
-        return Vec::new();
-    };
-    let Some(stem) = primary.file_name().and_then(|n| n.to_str()) else {
-        return Vec::new();
-    };
-    let stem_lower = stem.to_ascii_lowercase();
-
-    // Collect all directory entries once.
-    let entries: Vec<PathBuf> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-
-    let mut logs = Vec::new();
-    for ext in [".log1", ".log2"] {
-        let target = format!("{stem_lower}{ext}");
-        if let Some(found) = entries.iter().find(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.to_ascii_lowercase() == target)
-                .unwrap_or(false)
-        }) {
-            logs.push(found.clone());
-        }
-    }
-    logs
 }

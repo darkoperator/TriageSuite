@@ -66,7 +66,7 @@ impl RegistryPlugin for TimeZoneInfo {
 
         for v in key.value_iter() {
             let value_name = v.get_pretty_name().to_string();
-            let (content, _) = v.get_content();
+            let content = triage_registry::value::value_content(&v);
             let value_data_raw_str = triage_registry::value::render_value_data(&content);
 
             match value_name.as_str() {

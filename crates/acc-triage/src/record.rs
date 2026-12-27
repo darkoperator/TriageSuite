@@ -1,5 +1,5 @@
 //! The AppCompatCacheParser row — one per cache entry. Field order IS the
-//! 7-column CSV order. All columns are String (empty = absent).
+//! 8-column CSV order. All columns are String (empty = absent).
 
 use serde::Serialize;
 
@@ -19,6 +19,10 @@ pub struct AppCompatRecord {
     pub duplicate: String,
     #[serde(rename = "SourceFile")]
     pub source_file: String,
+    /// `"True"` for an entry recovered from the value's data slack that is
+    /// no longer in the cache (AppCompatCacheParser 2026.10).
+    #[serde(rename = "FromSlack")]
+    pub from_slack: String,
 }
 
 #[cfg(test)]
@@ -35,12 +39,13 @@ mod tests {
             executed: "No".into(),
             duplicate: "False".into(),
             source_file: "SYSTEM".into(),
+            from_slack: "False".into(),
         })
         .unwrap();
         let out = String::from_utf8(w.into_inner().unwrap()).unwrap();
         assert_eq!(
             out.lines().next().unwrap(),
-            "ControlSet,CacheEntryPosition,Path,LastModifiedTimeUTC,Executed,Duplicate,SourceFile"
+            "ControlSet,CacheEntryPosition,Path,LastModifiedTimeUTC,Executed,Duplicate,SourceFile,FromSlack"
         );
     }
 }

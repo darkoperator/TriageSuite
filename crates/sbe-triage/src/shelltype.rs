@@ -1,10 +1,24 @@
 //! Map a shell item to SBECmd's ShellType string. Spellings are fixture-pinned
 //! (Task 10); these cover every class type seen across the 10 reference fixtures.
 
-use triage_shellitems::ShellItem;
+use triage_shellitems::{Layout, ShellItem};
 
 pub fn shell_type_name(item: &ShellItem) -> String {
+    // Items ExtensionBlocks 2026.10 recognizes by layout: their class byte
+    // says nothing about what they are.
+    if let Some(layout) = item.layout {
+        return match layout {
+            Layout::ZipContents => "Zip file contents",
+            Layout::ArchiveContents => "Archive contents",
+            Layout::DocumentDriveFolder => "Document drive folder",
+            Layout::DocumentDriveFile => "Document drive file",
+        }
+        .to_string();
+    }
     match item.class_type {
+        // 0x3A — a 0x31-like file entry or ShellBags' own variant; upstream
+        // names both "Directory" despite the 0x02 bit.
+        0x3A => "Directory".to_string(),
         // 0x00 — variable item (FTP/HTTP container, property-view networks, etc.).
         // Sub-type 0xAFBB00B5 (network computer/workgroup, body[2..6]) → SBECmd
         // names these "Variable: Users property view" because they contain a
@@ -72,7 +86,42 @@ mod tests {
             extension: None,
             modified: None,
             raw: vec![],
+            parent_folder: None,
+            layout: None,
         }
+    }
+
+    /// ExtensionBlocks 2026.10 (0b8c267b, 404e2333) made 0x36 (0x32 file with a
+    /// Unicode name) a File where SBECmd used to say Directory. The class-bit
+    /// rule already gives File; this pins it.
+    /// Items recognized by layout (ExtensionBlocks 2026.10) have an arbitrary
+    /// class byte; their ShellType comes from the layout.
+    #[test]
+    fn layout_detected_items_name_their_kind() {
+        use triage_shellitems::Layout;
+        for (layout, class, name) in [
+            (Layout::ZipContents, 0x00, "Zip file contents"),
+            (Layout::ZipContents, 0x61, "Zip file contents"),
+            (Layout::ArchiveContents, 0xC3, "Archive contents"),
+            (Layout::DocumentDriveFolder, 0xFF, "Document drive folder"),
+            (Layout::DocumentDriveFile, 0xFC, "Document drive file"),
+        ] {
+            let mut it = item(class);
+            it.layout = Some(layout);
+            assert_eq!(shell_type_name(&it), name);
+        }
+    }
+
+    /// ShellBag0X3A's FriendlyName is "Directory" in both its forms.
+    #[test]
+    fn class_0x3a_is_a_directory() {
+        assert_eq!(shell_type_name(&item(0x3A)), "Directory");
+    }
+
+    #[test]
+    fn class_0x36_is_a_file() {
+        assert_eq!(shell_type_name(&item(0x36)), "File");
+        assert_eq!(shell_type_name(&item(0x35)), "Directory");
     }
 
     #[test]

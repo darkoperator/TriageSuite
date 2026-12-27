@@ -4,12 +4,13 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "Windows AppCompatCache/ShimCache (Win10 '10ts') binary parser, shared by RETriage and AppCompatTriage"
+description = "Windows AppCompatCache/ShimCache parser (every AppCompatCacheParser 2026.10 format), shared by RETriage and AppCompatTriage"
 
 [dependencies]
 chrono.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 triage-testkit = { path = "../triage-testkit" }
 
 [lints]

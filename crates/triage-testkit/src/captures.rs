@@ -75,6 +75,11 @@ pub fn find(host: &str) -> Option<Capture> {
     })
 }
 
+/// Every known capture present on this machine, cheapest first.
+pub fn available() -> Vec<Capture> {
+    HOSTS.iter().filter_map(|(h, _)| find(h)).collect()
+}
+
 /// Whether a sweep over `sweep` runs `needle` under `TRIAGE_CAPTURE_HOSTS`
 /// (see the module comment). A needle that names no known host runs only
 /// under `all` or by its own name.

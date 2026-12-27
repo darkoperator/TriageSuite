@@ -1,0 +1,507 @@
+{"os":"Windows10C_11","entries":506,"errors":[]}
+{"position":0,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\3D Vision\\nvstreg.exe","modified":"2017-03-16 22:56:01.2487145","executed":"Yes","path_size":126}
+{"position":1,"path":"C:\\WINDOWS\\system32\\SystemSettingsAdminFlows.exe","modified":"2017-03-18 20:58:23.8151236","executed":"No","path_size":96}
+{"position":2,"path":"C:\\Windows\\System32\\grpconv.exe","modified":"2017-03-18 20:58:57.9586384","executed":"No","path_size":62}
+{"position":3,"path":"C:\\Windows\\SysWOW64\\grpconv.exe","modified":"2017-03-18 20:58:57.9586384","executed":"No","path_size":62}
+{"position":4,"path":"C:\\WINDOWS\\system32\\runonce.exe","modified":"2017-03-18 20:58:56.4272583","executed":"No","path_size":62}
+{"position":5,"path":"C:\\Windows\\SysWOW64\\rundll32.exe","modified":"2017-03-18 20:58:56.3803785","executed":"Yes","path_size":64}
+{"position":6,"path":"C:\\Temp\\NVIDIA\\3DVision\\nvStInst.exe","modified":"2017-03-16 22:56:00.5196416","executed":"Yes","path_size":72}
+{"position":7,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\{0E5D1094-B962-4212-AAE0-596961FC0007}\\ISBEW64.exe","modified":"2007-04-24 21:22:32.0000000","executed":"Yes","path_size":166}
+{"position":8,"path":"C:\\Temp\\NVIDIA\\3DVision\\setup.exe","modified":"2017-03-16 22:55:52.0000000","executed":"Yes","path_size":66}
+{"position":9,"path":"C:\\Program Files\\NVIDIA Corporation\\Installer2\\Display.3DVision.{DA27F5CA-7F04-4931-82CF-C499793E4712}\\3DVision.exe","modified":"2017-03-17 01:01:06.0000000","executed":"Yes","path_size":230}
+{"position":10,"path":"C:\\Program Files\\NVIDIA Corporation\\Installer2\\Display.Driver.{919DBA2F-A7B0-440B-9146-F54455220921}\\NVCPLSetupInt.exe","modified":"2017-03-17 01:01:06.0000000","executed":"Yes","path_size":236}
+{"position":11,"path":"C:\\Windows\\System32\\conhost.exe","modified":"2017-03-18 20:57:35.7641852","executed":"No","path_size":62}
+{"position":12,"path":"C:\\Program Files (x86)\\VulkanRT\\1.0.39.1\\ConfigureRT.exe","modified":"2017-01-26 00:47:28.0000000","executed":"Yes","path_size":112}
+{"position":13,"path":"C:\\Program Files\\NVIDIA Corporation\\Installer2\\Display.Driver.{919DBA2F-A7B0-440B-9146-F54455220921}\\NvContainerSetup.exe","modified":"2017-03-17 01:01:06.0000000","executed":"Yes","path_size":242}
+{"position":14,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\~nsuA.tmp\\Au_.exe","modified":"2017-01-26 00:47:38.0000000","executed":"Yes","path_size":100}
+{"position":15,"path":"C:\\Program Files (x86)\\VulkanRT\\1.0.39.1\\UninstallVulkanRT.exe","modified":"2017-01-26 00:47:38.0000000","executed":"Yes","path_size":124}
+{"position":16,"path":"C:\\Windows\\System32\\CastSrv.exe","modified":"2017-03-18 20:57:05.4334921","executed":"No","path_size":62}
+{"position":17,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\nvStInst.exe","modified":"2017-02-23 08:17:01.3571390","executed":"Yes","path_size":90}
+{"position":18,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\3D Vision\\nvStInst.exe","modified":"2017-03-16 22:56:00.5196416","executed":"Yes","path_size":128}
+{"position":19,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\77ef50d4-535c-4971-b0f4-936bb07ce0bc\\setup.exe","modified":"2017-03-17 01:01:06.0000000","executed":"Yes","path_size":158}
+{"position":20,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\NVIDIA GeForce Experience\\7z.exe","modified":"2017-02-23 18:33:52.4643700","executed":"Yes","path_size":148}
+{"position":21,"path":"C:\\WINDOWS\\System32\\LocationNotificationWindows.exe","modified":"2017-03-18 20:57:23.9350583","executed":"No","path_size":102}
+{"position":22,"path":"C:\\WINDOWS\\ImmersiveControlPanel\\SystemSettings.exe","modified":"2017-03-18 20:59:54.1196364","executed":"No","path_size":102}
+{"position":23,"path":"C:\\WINDOWS\\system32\\ApplicationFrameHost.exe","modified":"2017-03-18 20:58:23.8307487","executed":"No","path_size":88}
+{"position":24,"path":"0000000b\t0006000200000000\t000a00003fff0000\t8664\twindows.immersivecontrolpanel\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":198}
+{"position":25,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\RFS4222.tmp\\rfwipeout.exe","modified":"2017-03-26 11:50:25.3062223","executed":"Yes","path_size":116}
+{"position":26,"path":"C:\\Users\\eric\\AppData\\Roaming\\RoboForm\\_auto-update\\RoboForm-Setup.exe","modified":"2017-03-24 21:07:57.4819692","executed":"Yes","path_size":140}
+{"position":27,"path":"C:\\WINDOWS\\system32\\winsat.exe","modified":"2017-03-18 20:57:20.4035100","executed":"No","path_size":60}
+{"position":28,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\6354E1F8-48F9-4A0A-8A60-2E6D729DF399\\dismhost.exe","modified":"2017-03-18 11:40:21.3746142","executed":"No","path_size":164}
+{"position":29,"path":"C:\\WINDOWS\\system32\\SettingSyncHost.exe","modified":"2017-03-18 20:58:10.2358473","executed":"No","path_size":78}
+{"position":30,"path":"C:\\WINDOWS\\system32\\dstokenclean.exe","modified":"2017-03-18 20:58:12.9860805","executed":"No","path_size":72}
+{"position":31,"path":"C:\\WINDOWS\\system32\\disksnapshot.exe","modified":"2017-03-18 20:57:58.0629466","executed":"No","path_size":72}
+{"position":32,"path":"C:\\Program Files\\WindowsApps\\microsoft.windowscommunicationsapps_17.8021.42367.0_x64__8wekyb3d8bbwe\\Application","modified":"2017-03-25 19:32:07.3609993","executed":"No","path_size":222}
+{"position":33,"path":"00000009\t00111f55a57f0000\t000a00003aa90000\t8664\tmicrosoft.windowscommunicationsapps\t8wekyb3d8bbwe\t","modified":"","executed":"Yes","path_size":196}
+{"position":34,"path":"C:\\Users\\eric\\AppData\\Local\\Microsoft\\OneDrive\\OneDriveStandaloneUpdater.exe","modified":"2017-03-24 16:31:37.6995656","executed":"No","path_size":152}
+{"position":35,"path":"C:\\Windows\\SystemApps\\Microsoft.LockApp_cw5n1h2txyewy\\Application","modified":"2017-03-24 02:24:19.6914983","executed":"No","path_size":130}
+{"position":36,"path":"C:\\Windows\\System32\\LockAppHost.exe","modified":"2017-03-18 20:58:23.8463743","executed":"No","path_size":70}
+{"position":37,"path":"C:\\Program Files\\Internet Explorer\\IELowutil.exe","modified":"2017-03-18 20:56:50.5728581","executed":"No","path_size":96}
+{"position":38,"path":"C:\\WINDOWS\\system32\\msfeedssync.exe","modified":"2017-03-18 20:56:50.6197374","executed":"No","path_size":70}
+{"position":39,"path":"C:\\WINDOWS\\system32\\AppHostRegistrationVerifier.exe","modified":"2017-03-18 20:58:21.8462049","executed":"No","path_size":102}
+{"position":40,"path":"C:\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\6634\\g2mupload.exe","modified":"2017-03-23 23:49:04.5183813","executed":"No","path_size":130}
+{"position":41,"path":"C:\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\6634\\g2mupdate.exe","modified":"2017-03-23 23:49:04.5183813","executed":"No","path_size":130}
+{"position":42,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Update\\SsUDownloadCount.exe","modified":"2016-09-06 13:52:52.0000000","executed":"Yes","path_size":126}
+{"position":43,"path":"C:\\WINDOWS\\system32\\verclsid.exe","modified":"2017-03-18 20:58:27.2841661","executed":"No","path_size":64}
+{"position":44,"path":"C:\\Program Files\\WindowsApps\\Microsoft.Windows.Photos_17.313.10010.0_x64__8wekyb3d8bbwe\\Application","modified":"2017-03-22 13:51:14.5695214","executed":"No","path_size":198}
+{"position":45,"path":"00000009\t00110139271a0000\t000a000038200000\t8664\tMicrosoft.Windows.Photos\t8wekyb3d8bbwe\t","modified":"","executed":"Yes","path_size":174}
+{"position":46,"path":"00000009\t000a427e28290000\t000a00003ac20000\t8664\tMicrosoft.ZuneVideo\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":164}
+{"position":47,"path":"C:\\Program Files\\WindowsApps\\Microsoft.XboxGameOverlay_1.15.23002.0_x64__8wekyb3d8bbwe\\Application","modified":"2017-03-24 21:22:53.2345107","executed":"No","path_size":196}
+{"position":48,"path":"00000009\t0001000f07d30000\t000a00003ab70000\t8664\tMicrosoft.XboxGameOverlay\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":176}
+{"position":49,"path":"C:\\Program Files\\WindowsApps\\Microsoft.WindowsMaps_5.1703.762.0_x64__8wekyb3d8bbwe\\Application","modified":"2017-03-24 21:22:54.7540390","executed":"No","path_size":188}
+{"position":50,"path":"00000009\t000506a702c30000\t000a00003a9a0000\t8664\tMicrosoft.WindowsMaps\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":168}
+{"position":51,"path":"00000009\t0001000f59da0000\t000a00003ab70000\t8664\tMicrosoft.XboxGameOverlay\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":176}
+{"position":52,"path":"00000009\t000506a702fa0000\t000a00003a9a0000\t8664\tMicrosoft.WindowsMaps\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":168}
+{"position":53,"path":"00000009\t07e100d6000a0000\t000a000028000000\t8664\tMicrosoft.WindowsCamera\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":172}
+{"position":54,"path":"00000009\t000a427e28470000\t000a00003ac20000\t8664\tMicrosoft.ZuneVideo\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":164}
+{"position":55,"path":"00000009\t07e1007000010000\t000a000028000000\t8664\tD5EA27B7.Duolingo-LearnLanguagesforFree\tyx6k7tf7xvsea\t","modified":"","executed":"No","path_size":204}
+{"position":56,"path":"00000009\t07e1013400280000\t000a000028000000\t8664\tMicrosoft.WindowsCamera\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":172}
+{"position":57,"path":"C:\\Users\\eric\\AppData\\Local\\NVIDIA\\NvBackend\\Packages\\00009e6f\\DAO.21868605.exe","modified":"2017-03-24 21:08:33.9099487","executed":"Yes","path_size":158}
+{"position":58,"path":"C:\\Program Files\\NVIDIA Corporation\\ShadowPlay\\nvspcaps64.exe","modified":"2017-02-23 18:34:05.2756510","executed":"Yes","path_size":122}
+{"position":59,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\Update Core\\NvSHIM.exe","modified":"2017-02-23 18:34:05.9837220","executed":"No","path_size":128}
+{"position":60,"path":"C:\\Program Files\\Bitdefender\\Bitdefender 2017\\BootLauncher.exe","modified":"2017-03-13 14:20:51.0468274","executed":"Yes","path_size":124}
+{"position":61,"path":"0000000b\t000a00003ad70000\t000a00003ad70000\t8664\t1527c705-839a-4832-9118-54d4Bd6a0c89\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":212}
+{"position":62,"path":"0000000b\t000a00003ad70000\t000a00003ad70000\t8664\tc5e2524a-ea46-4f67-841f-6a9465d9d515\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":212}
+{"position":63,"path":"0000000b\t03e83ad700000000\t000a000000000000\t8664\tDesktopView\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":162}
+{"position":64,"path":"0000000b\t000a00003ad70000\t000a00003ad70000\t8664\tE2A4F912-2574-4A75-9BB0-0D023378592B\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":212}
+{"position":65,"path":"0000000b\t000a00003ad70000\t000a000029360000\t8664\tEnvironmentsApp\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":156}
+{"position":66,"path":"0000000b\t0001000000000005\t000a000029360000\t8664\tHoloCamera\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":146}
+{"position":67,"path":"0000000b\t0001000000000002\t000a000000000000\t8664\tHoloItemPlayerApp\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":160}
+{"position":68,"path":"0000000b\t000a00003ad70000\t000a000000000000\t8664\tMicrosoft.CredDialogHost\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":174}
+{"position":69,"path":"0000000b\t000a00003ad70000\t000a000000000000\t8664\tMicrosoft.LockApp\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":160}
+{"position":70,"path":"0000000b\t000a00003ac80000\t000a000000000000\t8664\tMicrosoft.PPIProjection\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":186}
+{"position":71,"path":"0000000b\t03e83ad700000000\t000a000000000000\t8664\tMicrosoft.Windows.Apprep.ChxApp\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":202}
+{"position":72,"path":"0000000b\t03e83ad700000000\t000a000000000000\t8664\tMicrosoft.Windows.AssignedAccessLockApp\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":218}
+{"position":73,"path":"0000000b\t000a00003ad70000\t000a00003ad70000\t8664\tMicrosoft.Windows.HolographicFirstRun\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":214}
+{"position":74,"path":"0000000b\t000a00003ad70000\t000a000000000000\t8664\tMicrosoft.Windows.OOBENetworkCaptivePortal\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":210}
+{"position":75,"path":"0000000b\t000a00003ad70000\t000a000000000000\t8664\tMicrosoft.Windows.OOBENetworkConnectionFlow\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":212}
+{"position":76,"path":"0000000b\t03e83ad700000000\t000a000000000000\t8664\tMicrosoft.Windows.ParentalControls\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":208}
+{"position":77,"path":"0000000b\t000a00003ad70000\t000a00003ad70000\t8664\tMicrosoft.Windows.WindowPicker\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":186}
+{"position":78,"path":"C:\\WINDOWS\\system32\\dmclient.exe","modified":"2017-03-18 20:57:50.5466877","executed":"No","path_size":64}
+{"position":79,"path":"C:\\WINDOWS\\system32\\ProvTool.exe","modified":"2017-03-18 20:58:10.3764842","executed":"No","path_size":64}
+{"position":80,"path":"C:\\WINDOWS\\System32\\XblGameSaveTask.exe","modified":"2017-03-18 20:58:21.6586898","executed":"No","path_size":78}
+{"position":81,"path":"C:\\WINDOWS\\system32\\sdclt.exe","modified":"2017-03-18 20:59:42.0561146","executed":"No","path_size":58}
+{"position":82,"path":"C:\\Program Files (x86)\\Common Files\\TechSmith Shared\\Updater\\TSCUpdClt.exe","modified":"2016-09-06 14:25:06.0000000","executed":"Yes","path_size":148}
+{"position":83,"path":"C:\\WINDOWS\\system32\\OpenWith.exe","modified":"2017-03-18 20:58:29.5187295","executed":"No","path_size":64}
+{"position":84,"path":"C:\\Program Files\\Bitdefender Agent\\WatchDog.exe","modified":"2017-02-02 16:14:20.7220000","executed":"Yes","path_size":94}
+{"position":85,"path":"C:\\WINDOWS\\splwow64.exe","modified":"2017-03-18 20:58:24.1589015","executed":"No","path_size":46}
+{"position":86,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 13\\snagiteditor.exe","modified":"2017-02-16 21:32:44.0000000","executed":"No","path_size":118}
+{"position":87,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\NvNode\\NVIDIA Web Helper.exe","modified":"2017-02-23 18:33:58.9430180","executed":"Yes","path_size":140}
+{"position":88,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\Update Core\\NvTmRep.exe","modified":"2017-02-23 18:34:06.2747510","executed":"No","path_size":130}
+{"position":89,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\NvNode\\nvnodejslauncher.exe","modified":"2017-02-23 18:33:59.0260260","executed":"Yes","path_size":138}
+{"position":90,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\Update Core\\NvTmMon.exe","modified":"2017-02-23 18:34:06.2317470","executed":"No","path_size":130}
+{"position":91,"path":"C:\\Program Files\\NVIDIA Corporation\\Update Core\\NvProfileUpdater64.exe","modified":"2017-02-23 18:34:05.9267160","executed":"Yes","path_size":140}
+{"position":92,"path":"C:\\Program Files (x86)\\Dropbox\\Client\\QtWebEngineProcess.exe","modified":"2017-03-20 18:18:06.0000000","executed":"Yes","path_size":120}
+{"position":93,"path":"C:\\Program Files\\Windows Mail\\wab.exe","modified":"2017-03-18 20:57:33.7796426","executed":"No","path_size":74}
+{"position":94,"path":"C:\\Program Files (x86)\\Common Files\\Java\\Java Update\\jusched.exe","modified":"2016-12-13 00:21:48.0000000","executed":"Yes","path_size":128}
+{"position":95,"path":"C:\\Program Files (x86)\\VMware\\VMware Workstation\\vmware-tray.exe","modified":"2016-11-12 04:22:30.0000000","executed":"No","path_size":128}
+{"position":96,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Update\\SsUWatcher.exe","modified":"2016-09-06 13:52:20.0000000","executed":"Yes","path_size":114}
+{"position":97,"path":"C:\\Program Files (x86)\\Sync\\sync-worker.exe","modified":"2017-01-19 18:26:02.0000000","executed":"Yes","path_size":86}
+{"position":98,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Driver\\SSDriver\\fi5110\\SsWiaChecker.exe","modified":"2016-02-19 01:42:02.0000000","executed":"No","path_size":150}
+{"position":99,"path":"C:\\Users\\eric\\AppData\\Local\\slack\\app-2.5.2\\slack.exe","modified":"2017-03-10 21:57:01.2230374","executed":"No","path_size":106}
+{"position":100,"path":"C:\\Program Files (x86)\\Browny02\\BrYNSvc.exe","modified":"2012-07-13 16:07:22.0000000","executed":"Yes","path_size":86}
+{"position":101,"path":"C:\\Program Files (x86)\\Browny02\\Brother\\BrStMonW.exe","modified":"2012-07-31 18:29:18.0000000","executed":"Yes","path_size":104}
+{"position":102,"path":"C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\ONENOTEM.EXE","modified":"2017-02-19 06:18:53.4698880","executed":"No","path_size":132}
+{"position":103,"path":"C:\\Program Files (x86)\\Steam\\steamerrorreporter.exe","modified":"2017-03-23 00:52:32.0000000","executed":"Yes","path_size":102}
+{"position":104,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 13\\SnagPriv.exe","modified":"2017-02-16 21:32:46.0000000","executed":"No","path_size":110}
+{"position":105,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 13\\Snagit32.exe","modified":"2017-02-16 21:32:44.0000000","executed":"No","path_size":110}
+{"position":106,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\SSFolder\\SSFolderDel.exe","modified":"2016-01-20 23:27:36.0000000","executed":"Yes","path_size":120}
+{"position":107,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\SSFolder\\SSFolderLink.exe","modified":"2016-01-20 23:27:32.0000000","executed":"Yes","path_size":122}
+{"position":108,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\SSFolder\\SSFolderTray.exe","modified":"2016-01-20 23:27:40.0000000","executed":"Yes","path_size":122}
+{"position":109,"path":"C:\\WINDOWS\\SysWOW64\\runonce.exe","modified":"2017-03-18 20:58:56.4272583","executed":"No","path_size":62}
+{"position":110,"path":"C:\\Program Files\\OpenVPN\\bin\\openvpn.exe","modified":"2017-02-18 11:49:14.0000000","executed":"Yes","path_size":80}
+{"position":111,"path":"C:\\Program Files (x86)\\Siber Systems\\AI RoboForm\\robotaskbaricon.exe","modified":"2017-03-26 11:50:26.2627557","executed":"No","path_size":136}
+{"position":112,"path":"C:\\Program Files (x86)\\Skype\\Browser\\SkypeBrowserHost.exe","modified":"2017-02-12 18:08:36.0000000","executed":"Yes","path_size":114}
+{"position":113,"path":"C:\\Program Files (x86)\\Common Files\\Steam\\SteamServiceTmp.exe","modified":"2017-03-23 00:52:28.0000000","executed":"No","path_size":122}
+{"position":114,"path":"C:\\Program Files (x86)\\Common Files\\Steam\\SteamService.exe","modified":"2017-03-23 00:52:28.0000000","executed":"No","path_size":116}
+{"position":115,"path":"C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win7\\steamwebhelper.exe","modified":"2017-03-23 00:52:30.0000000","executed":"No","path_size":128}
+{"position":116,"path":"C:\\Program Files (x86)\\DisplayFusion\\DisplayFusionHookAppWIN6064.exe","modified":"2016-08-05 18:42:42.0000000","executed":"No","path_size":136}
+{"position":117,"path":"C:\\Program Files (x86)\\DisplayFusion\\DisplayFusionHookAppWIN6032.exe","modified":"2016-08-05 18:42:42.0000000","executed":"No","path_size":136}
+{"position":118,"path":"C:\\Users\\eric\\AppData\\Local\\Microsoft\\OneDrive\\17.3.6816.0313\\FileSyncConfig.exe","modified":"2017-03-24 16:31:36.9856748","executed":"No","path_size":160}
+{"position":119,"path":"c:\\windows\\system32\\consent.exe","modified":"2017-03-18 20:57:29.5292827","executed":"No","path_size":62}
+{"position":120,"path":"C:\\Program Files\\GPSoftware\\Directory Opus\\dopusrt.exe","modified":"2017-03-15 17:33:36.0000000","executed":"No","path_size":108}
+{"position":121,"path":"C:\\Program Files (x86)\\Siber Systems\\AI RoboForm\\Chrome\\rf-chrome-nm-host.exe","modified":"2017-03-26 11:50:26.5826093","executed":"No","path_size":154}
+{"position":122,"path":"C:\\Windows\\SysWOW64\\OneDriveSetup.exe","modified":"2017-03-18 20:57:00.8237264","executed":"No","path_size":74}
+{"position":123,"path":"C:\\WINDOWS\\system32\\icacls.exe","modified":"2017-03-18 20:58:01.2663378","executed":"No","path_size":60}
+{"position":124,"path":"C:\\Program Files (x86)\\Samsung\\RAPID\\CacheFilter\\SamsungRapidApp.exe","modified":"2016-11-19 00:04:10.0000000","executed":"Yes","path_size":136}
+{"position":125,"path":"C:\\Program Files\\Realtek\\Audio\\HDA\\RtkNGUI64.exe","modified":"2016-06-17 15:15:56.0000000","executed":"Yes","path_size":96}
+{"position":126,"path":"C:\\Program Files\\Windows Defender\\MSASCuiL.exe","modified":"2017-03-18 20:56:44.4942196","executed":"No","path_size":92}
+{"position":127,"path":"C:\\Program Files (x86)\\AppLife Update\\MakeUpdate\\Kjs.AppLife.Update.MakeUpdate.UI.exe","modified":"2016-09-12 20:18:05.0000000","executed":"No","path_size":170}
+{"position":128,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\3D Vision\\nvstview.exe","modified":"2017-02-23 08:17:02.2572290","executed":"No","path_size":128}
+{"position":129,"path":"C:\\Program Files (x86)\\Microsoft Office\\root\\client\\AppVLP.exe","modified":"2017-03-03 11:09:27.4842140","executed":"No","path_size":124}
+{"position":130,"path":"C:\\Program Files (x86)\\Jabra\\Direct\\JabraDirect.exe","modified":"2017-02-20 17:56:46.0000000","executed":"Yes","path_size":102}
+{"position":131,"path":"C:\\Program Files (x86)\\WinDirStat\\Uninstall.exe","modified":"2016-12-18 20:23:35.4513854","executed":"No","path_size":94}
+{"position":132,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Driver\\ScanSnapTool.exe","modified":"2016-01-26 17:25:22.0000000","executed":"No","path_size":118}
+{"position":133,"path":"C:\\Program Files\\USB over Ethernet\\unins000.exe","modified":"2016-12-15 20:19:18.8325559","executed":"No","path_size":94}
+{"position":134,"path":"C:\\WINDOWS\\system32\\odbcad32.exe","modified":"2017-03-18 20:57:30.1074563","executed":"No","path_size":64}
+{"position":135,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Update\\ScanSnapUpdater.exe","modified":"2016-09-06 13:52:26.0000000","executed":"No","path_size":124}
+{"position":136,"path":"C:\\WINDOWS\\system32\\iscsicpl.exe","modified":"2017-03-18 20:57:24.1069482","executed":"No","path_size":64}
+{"position":137,"path":"C:\\Program Files (x86)\\Siber Systems\\AI RoboForm\\passwordgenerator.exe","modified":"2017-03-07 23:35:18.5270533","executed":"No","path_size":140}
+{"position":138,"path":"C:\\WINDOWS\\syswow64\\odbcad32.exe","modified":"2017-03-18 20:58:42.7542252","executed":"No","path_size":64}
+{"position":139,"path":"C:\\Program Files\\Common Files\\Microsoft Shared\\Ink\\mip.exe","modified":"2017-03-19 02:30:54.0247221","executed":"No","path_size":116}
+{"position":140,"path":"C:\\WINDOWS\\syswow64\\WindowsPowerShell\\v1.0\\PowerShell_ISE.exe","modified":"2017-03-18 20:59:52.7288933","executed":"No","path_size":122}
+{"position":141,"path":"C:\\Program Files (x86)\\Samsung\\Samsung Magician\\unins000.exe","modified":"2017-01-24 19:47:44.4067003","executed":"No","path_size":120}
+{"position":142,"path":"C:\\WINDOWS\\system32\\msinfo32.exe","modified":"2017-03-18 20:57:08.2618566","executed":"No","path_size":64}
+{"position":143,"path":"C:\\Program Files\\010 Editor\\assistant.exe","modified":"2016-04-28 21:24:38.0000000","executed":"No","path_size":82}
+{"position":144,"path":"C:\\Program Files\\VeraCrypt\\VeraCryptExpander.exe","modified":"2016-09-02 14:52:55.2449140","executed":"No","path_size":96}
+{"position":145,"path":"C:\\WINDOWS\\system32\\mspaint.exe","modified":"2017-03-18 20:58:25.7996650","executed":"No","path_size":62}
+{"position":146,"path":"C:\\Program Files (x86)\\Infragistics\\2015.2\\Version Utility\\Infragistics.VersionUtility.UI.exe","modified":"2015-09-29 15:09:38.0000000","executed":"No","path_size":186}
+{"position":147,"path":"D:\\Sync\\!Software\\TagRename\\TagRename.exe","modified":"2017-02-02 23:17:36.0000000","executed":"No","path_size":82}
+{"position":148,"path":"C:\\Program Files\\Windows NT\\Accessories\\wordpad.exe","modified":"2017-03-18 20:58:29.5031040","executed":"No","path_size":102}
+{"position":149,"path":"C:\\Program Files (x86)\\ABBYY FineReader for ScanSnap\\ExporterSettings.exe","modified":"2015-09-11 19:51:26.0000000","executed":"No","path_size":146}
+{"position":150,"path":"C:\\Users\\Public\\Documents\\Infragistics\\2015.2\\Windows Forms\\Samples\\SamplesBrowser.exe","modified":"2015-09-25 13:44:16.0000000","executed":"No","path_size":172}
+{"position":151,"path":"C:\\WINDOWS\\system32\\quickassist.exe","modified":"2017-03-18 04:55:42.0000000","executed":"No","path_size":70}
+{"position":152,"path":"C:\\WINDOWS\\Speech\\Common\\sapisvr.exe","modified":"2017-03-18 20:57:33.7640159","executed":"No","path_size":72}
+{"position":153,"path":"C:\\Program Files\\PremiumSoft\\Navicat for SQLite\\unins000.exe","modified":"2017-02-22 00:43:34.9758669","executed":"No","path_size":120}
+{"position":154,"path":"C:\\Program Files (x86)\\Stardock\\Start10\\Start10Config.exe","modified":"2016-10-06 13:43:23.0000000","executed":"No","path_size":114}
+{"position":155,"path":"C:\\WINDOWS\\system32\\dfrgui.exe","modified":"2017-03-18 20:57:16.2781607","executed":"No","path_size":60}
+{"position":156,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Driver\\SsWifiTool\\PfuSsWifiToolStart.exe","modified":"2016-01-27 15:20:08.0000000","executed":"No","path_size":152}
+{"position":157,"path":"C:\\WINDOWS\\system32\\osk.exe","modified":"2017-03-18 20:57:32.8889422","executed":"No","path_size":54}
+{"position":158,"path":"C:\\Program Files (x86)\\AppLife Update\\MakeUpdate\\UpdateLogViewer.exe","modified":"2012-03-14 19:28:48.0000000","executed":"No","path_size":136}
+{"position":159,"path":"C:\\WINDOWS\\system32\\xpsrchvw.exe","modified":"2017-03-18 20:59:52.6351361","executed":"No","path_size":64}
+{"position":160,"path":"C:\\Program Files (x86)\\VMware\\VMware Workstation\\vmnetcfg.exe","modified":"2016-11-12 04:22:02.0000000","executed":"No","path_size":122}
+{"position":161,"path":"C:\\Program Files (x86)\\DisplayFusion\\unins000.exe","modified":"2016-12-24 23:10:53.1925099","executed":"No","path_size":98}
+{"position":162,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Driver\\PfuSsMon.exe","modified":"2016-03-02 17:17:08.0000000","executed":"Yes","path_size":110}
+{"position":163,"path":"C:\\WINDOWS\\system32\\mstsc.exe","modified":"2017-03-18 20:58:33.7222116","executed":"No","path_size":58}
+{"position":164,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Update\\SsUSetting.exe","modified":"2016-09-06 13:52:20.0000000","executed":"No","path_size":114}
+{"position":165,"path":"C:\\Windows\\Installer\\{B6369D04-6B02-4C63-85C5-46C09D0787EE}\\SnagitEditorIcon.exe","modified":"2017-03-09 18:46:25.4704301","executed":"No","path_size":160}
+{"position":166,"path":"C:\\WINDOWS\\system32\\msconfig.exe","modified":"2017-03-18 20:57:19.0908981","executed":"No","path_size":64}
+{"position":167,"path":"C:\\Program Files (x86)\\Intel\\Intel(R) Update Manager\\bin\\iumsvc.exe","modified":"2016-08-12 23:38:48.0000000","executed":"Yes","path_size":134}
+{"position":168,"path":"C:\\Program Files\\Newsbin\\Uninst64.exe","modified":"2017-03-16 19:12:54.5030343","executed":"No","path_size":74}
+{"position":169,"path":"C:\\WINDOWS\\system32\\charmap.exe","modified":"2017-03-18 20:58:29.6749928","executed":"No","path_size":62}
+{"position":170,"path":"C:\\Program Files (x86)\\Skype\\Phone\\Skype.exe","modified":"2017-03-14 12:24:14.0000000","executed":"Yes","path_size":88}
+{"position":171,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Update\\NotificationHistory.exe","modified":"2016-09-06 13:53:42.0000000","executed":"No","path_size":132}
+{"position":172,"path":"C:\\WINDOWS\\system32\\taskmgr.exe","modified":"2017-03-18 20:57:08.1680987","executed":"No","path_size":62}
+{"position":173,"path":"C:\\Users\\Public\\Documents\\DevExpress Demos 16.2\\Components\\Components\\Bin\\DevExpress.DemoCenter.v16.2.exe","modified":"2017-03-08 17:05:27.8834533","executed":"No","path_size":210}
+{"position":174,"path":"C:\\Program Files\\IDM Computer Solutions\\UltraEdit\\uninstall.exe","modified":"2017-03-16 18:35:18.6901763","executed":"No","path_size":126}
+{"position":175,"path":"C:\\Program Files (x86)\\Infragistics\\2015.2\\Windows Forms\\Toolbox Utility\\ToolboxUtilityCommandLine.exe","modified":"2016-09-28 01:37:10.0000000","executed":"No","path_size":204}
+{"position":176,"path":"C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe","modified":"2017-03-18 21:00:07.8238986","executed":"No","path_size":114}
+{"position":177,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\CardMinder\\CardPassword.exe","modified":"2016-01-07 19:25:00.0000000","executed":"No","path_size":126}
+{"position":178,"path":"C:\\Program Files (x86)\\Red Gate\\.NET Reflector\\Desktop 8.5\\Reflector.exe","modified":"2015-03-03 19:15:36.0000000","executed":"No","path_size":144}
+{"position":179,"path":"C:\\Program Files (x86)\\VMware\\VMware Workstation\\vmplayer.exe","modified":"2016-11-12 04:22:42.0000000","executed":"No","path_size":122}
+{"position":180,"path":"C:\\Program Files\\nsoftware\\IPWorks Encrypt V9 .NET Edition\\uninstall.exe","modified":"2016-11-17 19:57:34.0969323","executed":"No","path_size":144}
+{"position":181,"path":"C:\\ProgramData\\chocolatey\\lib\\procmon\\tools\\Procmon.exe","modified":"2016-08-15 14:24:54.0000000","executed":"No","path_size":110}
+{"position":182,"path":"C:\\Program Files\\OpenVPN\\Uninstall.exe","modified":"2017-03-08 14:41:14.5000852","executed":"No","path_size":76}
+{"position":183,"path":"C:\\ProgramData\\chocolatey\\lib\\procexp\\tools\\procexp.exe","modified":"2016-02-05 12:11:02.0000000","executed":"No","path_size":110}
+{"position":184,"path":"C:\\Program Files\\nsoftware\\IPWorks ZIP V9 .NET Edition\\uninstall.exe","modified":"2016-11-17 19:56:58.5133749","executed":"No","path_size":136}
+{"position":185,"path":"C:\\Program Files\\GPSoftware\\Directory Opus\\dopus.exe","modified":"2017-03-15 17:33:36.0000000","executed":"No","path_size":104}
+{"position":186,"path":"C:\\WINDOWS\\system32\\narrator.exe","modified":"2017-03-18 20:57:33.7483896","executed":"No","path_size":64}
+{"position":187,"path":"C:\\WINDOWS\\system32\\WFS.exe","modified":"2017-03-18 20:59:50.2286824","executed":"No","path_size":54}
+{"position":188,"path":"C:\\Program Files (x86)\\Common Files\\PFU\\ScanSnap\\ScanToOffice\\ScanToMobileStart.exe","modified":"2012-07-05 20:34:24.0000000","executed":"No","path_size":166}
+{"position":189,"path":"C:\\Windows\\System32\\cmd.exe","modified":"2017-03-18 20:57:50.9217182","executed":"No","path_size":54}
+{"position":190,"path":"C:\\WINDOWS\\system32\\SnippingTool.exe","modified":"2017-03-19 02:30:48.1116313","executed":"No","path_size":72}
+{"position":191,"path":"C:\\Program Files (x86)\\AppLife Update\\MakeUpdate\\ServiceRegistrationUtility.exe","modified":"2012-03-27 18:24:42.0000000","executed":"No","path_size":158}
+{"position":192,"path":"C:\\Program Files (x86)\\ClipboardFusion\\unins000.exe","modified":"2017-03-03 13:38:21.1943458","executed":"No","path_size":102}
+{"position":193,"path":"C:\\Program Files (x86)\\Java\\jre1.8.0_121\\bin\\javacpl.exe","modified":"2017-01-24 19:46:58.2174794","executed":"No","path_size":112}
+{"position":194,"path":"C:\\Program Files\\Bitdefender\\Bitdefender 2017\\antispam32\\obk.exe","modified":"2017-03-13 14:20:53.2804091","executed":"No","path_size":128}
+{"position":195,"path":"C:\\WINDOWS\\system32\\magnify.exe","modified":"2017-03-18 20:57:33.7327632","executed":"No","path_size":62}
+{"position":196,"path":"C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\SETLANG.EXE","modified":"2017-02-19 06:18:57.8606557","executed":"No","path_size":130}
+{"position":197,"path":"C:\\WINDOWS\\system32\\psr.exe","modified":"2017-03-18 20:57:12.7934903","executed":"No","path_size":54}
+{"position":198,"path":"C:\\Program Files (x86)\\Infragistics\\2015.2\\Windows Forms\\AppStylist for Windows Forms\\Infragistics4.Win.AppStylist.v15.2.exe","modified":"2016-09-28 01:28:26.0000000","executed":"No","path_size":248}
+{"position":199,"path":"C:\\Program Files\\Common Files\\Bitdefender\\SetupInformation\\{C12EDCD9-A219-4778-A5FC-0D0F1F219F12}\\installer.exe","modified":"2017-03-13 14:21:14.5265497","executed":"No","path_size":222}
+{"position":200,"path":"C:\\WINDOWS\\system32\\MdSched.exe","modified":"2017-03-18 20:57:16.1687765","executed":"No","path_size":62}
+{"position":201,"path":"C:\\Program Files (x86)\\QuickPar\\uninst.exe","modified":"2016-12-16 23:49:58.4863637","executed":"No","path_size":84}
+{"position":202,"path":"C:\\Program Files\\Microsoft Silverlight\\5.1.50905.0\\Silverlight.Configuration.exe","modified":"2017-02-10 17:35:46.0000000","executed":"No","path_size":160}
+{"position":203,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Organizer\\Ocr\\PfuSsOrgOcrList.exe","modified":"2016-02-03 17:30:56.0000000","executed":"No","path_size":138}
+{"position":204,"path":"C:\\Program Files (x86)\\ClipboardFusion\\ClipboardFusion.exe","modified":"2017-03-02 19:45:16.0000000","executed":"No","path_size":116}
+{"position":205,"path":"C:\\Program Files (x86)\\Deluge\\Deluge-uninst.exe","modified":"2016-11-23 00:37:54.9282479","executed":"No","path_size":94}
+{"position":206,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\3D Vision\\nvstlink.exe","modified":"2017-03-16 22:56:00.7326629","executed":"Yes","path_size":128}
+{"position":207,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\CardMinder\\CardLauncher.exe","modified":"2016-05-18 17:11:30.0000000","executed":"No","path_size":126}
+{"position":208,"path":"C:\\WINDOWS\\System32\\mobsync.exe","modified":"2017-03-18 20:58:27.6435720","executed":"No","path_size":62}
+{"position":209,"path":"C:\\Windows\\System32\\fsquirt.exe","modified":"2017-03-18 20:57:20.6691575","executed":"No","path_size":62}
+{"position":210,"path":"C:\\Windows\\System32\\InstallAgentUserBroker.exe","modified":"2017-03-18 20:58:07.7825145","executed":"No","path_size":92}
+{"position":211,"path":"C:\\Program Files\\WindowsApps\\Microsoft.WindowsStore_11701.1001.92.0_x64__8wekyb3d8bbwe\\Application","modified":"2017-03-22 13:50:52.5517843","executed":"No","path_size":196}
+{"position":212,"path":"C:\\Program Files\\WindowsApps\\Microsoft.Messaging_3.26.24002.0_x64__8wekyb3d8bbwe\\Application","modified":"2017-03-24 02:24:10.4404960","executed":"No","path_size":184}
+{"position":213,"path":"C:\\Program Files\\WindowsApps\\microsoft.windowscommunicationsapps_17.8020.42377.0_x64__8wekyb3d8bbwe\\Application","modified":"2017-03-23 12:20:31.9226920","executed":"No","path_size":222}
+{"position":214,"path":"C:\\Windows\\System32\\InstallAgent.exe","modified":"2017-03-18 20:58:07.7825145","executed":"No","path_size":72}
+{"position":215,"path":"C:\\WINDOWS\\system32\\MusNotificationUX.exe","modified":"2017-03-18 20:56:40.8689118","executed":"No","path_size":82}
+{"position":216,"path":"C:\\WINDOWS\\system32\\MusNotification.exe","modified":"2017-03-18 20:56:40.8689118","executed":"No","path_size":78}
+{"position":217,"path":"C:\\WINDOWS\\sysWOW64\\wbem\\wmiprvse.exe","modified":"2017-03-18 20:58:50.9736711","executed":"No","path_size":74}
+{"position":218,"path":"C:\\Windows\\SystemApps\\Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy\\Application","modified":"2017-03-24 02:24:20.1446724","executed":"No","path_size":170}
+{"position":219,"path":"C:\\Program Files (x86)\\Sync\\sync-taskbar.exe","modified":"2017-01-19 18:26:00.0000000","executed":"Yes","path_size":88}
+{"position":220,"path":"C:\\Program Files (x86)\\Stardock\\Fences\\Fences.exe","modified":"2016-09-16 19:38:37.0000000","executed":"No","path_size":98}
+{"position":221,"path":"C:\\WINDOWS\\system32\\cleanmgr.exe","modified":"2017-03-18 20:58:27.7529554","executed":"No","path_size":64}
+{"position":222,"path":"C:\\WINDOWS\\system32\\notepad.exe","modified":"2017-03-18 20:58:29.5187295","executed":"No","path_size":62}
+{"position":223,"path":"C:\\Program Files (x86)\\Siber Systems\\AI RoboForm\\identities.exe","modified":"2017-03-26 11:50:26.2642595","executed":"Yes","path_size":126}
+{"position":224,"path":"C:\\Program Files (x86)\\Synology\\CloudStation\\bin\\launcher.exe","modified":"2016-11-18 17:25:06.0000000","executed":"No","path_size":122}
+{"position":225,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Receipt\\SsReceipt.exe","modified":"2016-03-12 01:20:10.0000000","executed":"No","path_size":114}
+{"position":226,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\Organizer\\PfuSsOrg.exe","modified":"2016-03-15 18:59:22.0000000","executed":"No","path_size":116}
+{"position":227,"path":"C:\\Program Files (x86)\\VMware\\Infrastructure\\Virtual Infrastructure Client\\Launcher\\VpxClient.exe","modified":"2016-02-17 12:43:08.0000000","executed":"No","path_size":194}
+{"position":228,"path":"C:\\Program Files (x86)\\Samsung\\Samsung Magician\\SamsungMagician.exe","modified":"2016-11-24 04:33:58.0000000","executed":"Yes","path_size":134}
+{"position":229,"path":"C:\\Program Files\\IDM Computer Solutions\\UltraEdit\\uedit64.exe","modified":"2017-03-13 04:00:00.0000000","executed":"No","path_size":122}
+{"position":230,"path":"C:\\Program Files (x86)\\AppRiver\\Pshell for O365\\Pshell for O365.bat","modified":"2016-06-25 15:51:58.0000000","executed":"No","path_size":134}
+{"position":231,"path":"C:\\Program Files\\VeraCrypt\\VeraCrypt.exe","modified":"2016-09-02 14:52:55.2188445","executed":"No","path_size":80}
+{"position":232,"path":"C:\\Program Files (x86)\\Postbox\\postbox.exe","modified":"2017-03-02 22:10:03.0000000","executed":"No","path_size":84}
+{"position":233,"path":"C:\\Program Files\\PremiumSoft\\Navicat for MySQL\\navicat.exe","modified":"2016-10-29 00:40:28.0000000","executed":"No","path_size":116}
+{"position":234,"path":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","modified":"2017-03-18 21:00:04.8236650","executed":"No","path_size":114}
+{"position":235,"path":"C:\\Program Files (x86)\\Intel\\Intel(R) SSD Toolbox\\Intel SSD Toolbox.exe","modified":"2016-12-08 11:14:18.0000000","executed":"No","path_size":142}
+{"position":236,"path":"C:\\Windows\\Installer\\{B6369D04-6B02-4C63-85C5-46C09D0787EE}\\SnagitIcon.exe","modified":"2017-03-09 18:46:25.4619078","executed":"No","path_size":148}
+{"position":237,"path":"C:\\Program Files (x86)\\Exact Audio Copy\\EAC.exe","modified":"2016-09-03 20:30:56.0000000","executed":"No","path_size":94}
+{"position":238,"path":"C:\\Program Files (x86)\\DisplayFusion\\DisplayFusion.exe","modified":"2016-12-23 17:54:16.0000000","executed":"No","path_size":108}
+{"position":239,"path":"C:\\Program Files (x86)\\Deluge\\deluge.exe","modified":"2014-11-30 22:30:52.0000000","executed":"No","path_size":80}
+{"position":240,"path":"C:\\Program Files (x86)\\PFU\\ScanSnap\\CardMinder\\CardEntry.exe","modified":"2016-05-18 17:11:32.0000000","executed":"No","path_size":120}
+{"position":241,"path":"C:\\Program Files (x86)\\Brother\\BrLauncher\\BrLauncher.exe","modified":"2012-10-16 17:37:40.0000000","executed":"No","path_size":112}
+{"position":242,"path":"C:\\Program Files (x86)\\Jabra\\Direct\\FWU\\JabraFwUpdater.exe","modified":"2017-02-07 15:30:42.0000000","executed":"No","path_size":116}
+{"position":243,"path":"C:\\Program Files\\Beyond Compare 4\\BCompare.exe","modified":"2017-02-24 21:07:40.0000000","executed":"No","path_size":92}
+{"position":244,"path":"C:\\Program Files\\PremiumSoft\\Navicat for SQLite\\navicat.exe","modified":"2016-12-21 17:35:44.0000000","executed":"No","path_size":118}
+{"position":245,"path":"C:\\xwf\\xwforensics64.exe","modified":"2017-03-17 23:01:02.0000000","executed":"No","path_size":48}
+{"position":246,"path":"C:\\Program Files (x86)\\DevExpress 16.2\\Components\\Tools\\Components\\ProjectConverter.exe","modified":"2017-03-08 17:04:49.5998373","executed":"No","path_size":174}
+{"position":247,"path":"D:\\Sync\\!Software\\xwfim\\XWFIM.exe","modified":"2017-01-18 14:04:35.9726283","executed":"No","path_size":66}
+{"position":248,"path":"C:\\Program Files (x86)\\WinDirStat\\windirstat.exe","modified":"2005-07-16 10:00:00.0000000","executed":"No","path_size":96}
+{"position":249,"path":"D:\\Sync\\!Software\\Sublime Text 3\\sublime_text.exe","modified":"2016-09-24 00:24:26.0000000","executed":"No","path_size":98}
+{"position":250,"path":"C:\\Program Files\\USB over Ethernet\\usboe.exe","modified":"2016-12-12 22:22:04.0000000","executed":"No","path_size":88}
+{"position":251,"path":"C:\\Program Files\\OpenVPN\\bin\\openvpn-gui.exe","modified":"2017-02-18 11:49:14.0000000","executed":"Yes","path_size":88}
+{"position":252,"path":"C:\\Program Files (x86)\\QuickPar\\QuickPar.exe","modified":"2004-07-03 09:34:17.1718750","executed":"No","path_size":88}
+{"position":253,"path":"C:\\Program Files\\OSFMount\\OSFMount.exe","modified":"2014-02-07 19:39:12.0000000","executed":"No","path_size":76}
+{"position":254,"path":"D:\\Sync\\!Software\\Kitty\\kitty.exe","modified":"2017-03-18 17:47:02.4440400","executed":"No","path_size":66}
+{"position":255,"path":"C:\\Program Files\\HandBrake\\HandBrake.exe","modified":"2016-12-24 22:03:50.0000000","executed":"No","path_size":80}
+{"position":256,"path":"C:\\Program Files (x86)\\Dropbox\\Client\\Dropbox.exe","modified":"2017-03-22 20:28:24.0000000","executed":"No","path_size":98}
+{"position":257,"path":"D:\\cmder\\Cmder.exe","modified":"2016-08-19 01:27:25.1831484","executed":"No","path_size":36}
+{"position":258,"path":"C:\\Users\\eric\\AppData\\Local\\atom\\Update.exe","modified":"2017-01-01 17:15:17.3071702","executed":"No","path_size":86}
+{"position":259,"path":"C:\\Program Files (x86)\\VMware\\VMware Workstation\\vmware.exe","modified":"2016-11-12 04:21:52.0000000","executed":"No","path_size":118}
+{"position":260,"path":"C:\\Program Files (x86)\\kSign\\kSign.exe","modified":"2016-07-27 22:01:04.0000000","executed":"No","path_size":76}
+{"position":261,"path":"C:\\Program Files\\7-Zip\\7zFM.exe","modified":"2016-05-21 08:21:30.7187500","executed":"No","path_size":62}
+{"position":262,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\NVIDIA GeForce Experience\\NVIDIA GeForce Experience.exe","modified":"2017-02-23 18:33:53.4744710","executed":"No","path_size":194}
+{"position":263,"path":"C:\\Program Files\\Newsbin\\newsbinpro64.exe","modified":"2017-03-08 20:20:14.0000000","executed":"No","path_size":82}
+{"position":264,"path":"C:\\Program Files\\Internet Explorer\\iexplore.exe","modified":"2017-03-18 05:43:20.0000000","executed":"No","path_size":94}
+{"position":265,"path":"C:\\xwf\\xwforensics.exe","modified":"2017-03-17 23:01:02.0000000","executed":"No","path_size":44}
+{"position":266,"path":"D:\\Arsenal Image Mounter v2.0.010.0 x64\\Arsenal Image Mounter v2.0.010.0.exe","modified":"2015-09-10 17:51:36.0000000","executed":"No","path_size":152}
+{"position":267,"path":"C:\\Program Files\\010 Editor\\010Editor.exe","modified":"2016-06-06 20:04:30.0000000","executed":"No","path_size":82}
+{"position":268,"path":"C:\\Users\\eric\\AppData\\Local\\slack\\slack.exe","modified":"2017-03-10 21:57:00.3587131","executed":"No","path_size":86}
+{"position":269,"path":"C:\\Program Files\\VideoLAN\\VLC\\vlc.exe","modified":"2016-06-01 14:45:42.0000000","executed":"Yes","path_size":74}
+{"position":270,"path":"C:\\Program Files\\Bitdefender\\Bitdefender 2017\\bdagent.exe","modified":"2017-03-17 13:05:43.4528080","executed":"No","path_size":114}
+{"position":271,"path":"C:\\Program Files (x86)\\Steam\\Steam.exe","modified":"2017-03-23 00:52:28.0000000","executed":"No","path_size":76}
+{"position":272,"path":"D:\\Code\\ExceptionlessExplorer\\ExceptionlessExplorer\\bin\\Release\\ExceptionlessExplorer.exe","modified":"2017-03-16 18:24:05.2994538","executed":"No","path_size":178}
+{"position":273,"path":"D:\\Sync\\!Software\\winhex\\WinHex.exe","modified":"2017-03-11 12:01:00.4240000","executed":"No","path_size":70}
+{"position":274,"path":"C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\WINWORD.EXE","modified":"2017-02-19 06:18:57.7668832","executed":"No","path_size":130}
+{"position":275,"path":"C:\\Program Files (x86)\\Windows Media Player\\wmplayer.exe","modified":"2017-03-18 04:42:24.0000000","executed":"No","path_size":112}
+{"position":276,"path":"C:\\Windows\\Installer\\{3B7E914A-93D5-4A29-92BB-AF8C3F66C431}\\SkypeIcon.exe","modified":"2017-03-17 14:13:17.8012335","executed":"No","path_size":146}
+{"position":277,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vs_installer.exe","modified":"2017-03-16 15:06:36.8085997","executed":"No","path_size":146}
+{"position":278,"path":"C:\\Program Files (x86)\\Stardock\\Start10\\Start10.exe","modified":"2016-09-12 18:44:42.0000000","executed":"No","path_size":102}
+{"position":279,"path":"C:\\Users\\eric\\AppData\\Roaming\\Signiant\\SigniantApp.exe","modified":"2016-09-26 21:55:58.0000000","executed":"No","path_size":108}
+{"position":280,"path":"C:\\WINDOWS\\System32\\Control.exe","modified":"2017-03-18 20:58:29.7062454","executed":"No","path_size":62}
+{"position":281,"path":"C:\\Program Files\\Just Great Software\\RegexBuddy 4\\RegexBuddy4.exe","modified":"2016-12-08 09:07:00.0000000","executed":"No","path_size":130}
+{"position":282,"path":"C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\MSPUB.EXE","modified":"2017-02-19 06:18:56.0168544","executed":"No","path_size":126}
+{"position":283,"path":"C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\POWERPNT.EXE","modified":"2017-02-19 06:18:54.3761358","executed":"No","path_size":132}
+{"position":284,"path":"C:\\Program Files\\Just Great Software\\PowerGREP 5\\PowerGREP5.exe","modified":"2017-01-25 10:06:00.0000000","executed":"No","path_size":126}
+{"position":285,"path":"C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE","modified":"2017-02-19 06:18:59.5638202","executed":"No","path_size":130}
+{"position":286,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio\\2017\\Professional\\Common7\\IDE\\devenv.exe","modified":"2017-03-16 15:07:53.0889833","executed":"No","path_size":174}
+{"position":287,"path":"C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\ONENOTE.EXE","modified":"2017-02-19 06:18:53.0011168","executed":"No","path_size":130}
+{"position":288,"path":"C:\\Users\\eric\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe","modified":"2017-03-24 16:31:36.5896260","executed":"No","path_size":118}
+{"position":289,"path":"C:\\Program Files (x86)\\Fiddler2\\ScriptEditor\\FSE2.exe","modified":"2017-02-08 14:03:46.0000000","executed":"No","path_size":106}
+{"position":290,"path":"C:\\Program Files (x86)\\Fiddler2\\Fiddler.exe","modified":"2017-02-08 14:03:04.0000000","executed":"No","path_size":86}
+{"position":291,"path":"C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\EXCEL.EXE","modified":"2017-02-19 06:18:58.4544295","executed":"No","path_size":126}
+{"position":292,"path":"C:\\Program Files\\Just Great Software\\EditPad Pro 7\\EditPadPro7.exe","modified":"2016-10-27 12:50:00.0000000","executed":"No","path_size":132}
+{"position":293,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe","modified":"2017-03-09 05:25:53.5625000","executed":"Yes","path_size":118}
+{"position":294,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio\\2017\\Professional\\Common7\\IDE\\Blend.exe","modified":"2017-03-16 15:07:53.0889833","executed":"No","path_size":172}
+{"position":295,"path":"C:\\Windows\\System32\\bash.exe","modified":"2017-03-19 03:21:41.3383278","executed":"No","path_size":56}
+{"position":296,"path":"C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\MSACCESS.EXE","modified":"2017-02-19 06:18:53.3761078","executed":"No","path_size":132}
+{"position":297,"path":"C:\\Windows\\System32\\RuntimeBroker.exe","modified":"2017-03-18 20:58:01.2663378","executed":"No","path_size":74}
+{"position":298,"path":"C:\\Windows\\SystemApps\\Microsoft.Windows.Cortana_cw5n1h2txyewy\\Application","modified":"2017-03-24 02:24:20.3478192","executed":"No","path_size":146}
+{"position":299,"path":"C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\Application","modified":"2017-03-24 02:24:21.1135273","executed":"No","path_size":134}
+{"position":300,"path":"C:\\Windows\\SystemApps\\Microsoft.Windows.ContentDeliveryManager_cw5n1h2txyewy\\Application","modified":"2017-03-24 02:24:20.2228057","executed":"No","path_size":176}
+{"position":301,"path":"0000000b\t000a00003ad20000\t000a00003ad20000\t8664\tMicrosoft.Windows.ShellExperienceHost\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":214}
+{"position":302,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\57.0.2987.98\\Installer\\chrmstp.exe","modified":"2017-03-10 14:35:33.4522172","executed":"No","path_size":166}
+{"position":303,"path":"00000009\t0003001a5dc20000\t000a000037ec0000\t8664\tMicrosoft.Messaging\t8wekyb3d8bbwe\t","modified":"","executed":"Yes","path_size":164}
+{"position":304,"path":"C:\\WINDOWS\\system32\\AUDIODG.EXE","modified":"2017-03-18 20:57:05.3866128","executed":"No","path_size":62}
+{"position":305,"path":"C:\\WINDOWS\\system32\\ClipRenew.exe","modified":"2017-03-19 02:31:02.6418521","executed":"No","path_size":66}
+{"position":306,"path":"C:\\WINDOWS\\system32\\oobe\\FirstLogonAnim.exe","modified":"2017-03-18 20:58:29.6124879","executed":"No","path_size":86}
+{"position":307,"path":"C:\\WINDOWS\\Explorer.EXE","modified":"2017-03-18 20:58:23.8620010","executed":"No","path_size":46}
+{"position":308,"path":"C:\\Windows\\system32\\userinit.exe","modified":"2017-03-18 20:58:21.9087106","executed":"No","path_size":64}
+{"position":309,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\PROCEXP64.exe","modified":"2017-03-24 21:02:23.2819287","executed":"No","path_size":92}
+{"position":310,"path":"C:\\Users\\eric\\AppData\\Local\\NVIDIA\\NvBackend\\ApplicationOntology\\NvOAWrapperCache.exe","modified":"2017-03-24 10:16:20.0000000","executed":"No","path_size":170}
+{"position":311,"path":"C:\\Users\\eric\\AppData\\Local\\NVIDIA\\NvBackend\\ApplicationOntology\\OAWrapper.exe","modified":"2017-03-24 10:16:18.0000000","executed":"No","path_size":156}
+{"position":312,"path":"C:\\Program Files (x86)\\TeamViewer\\tv_x64.exe","modified":"2016-12-15 10:37:41.5895885","executed":"Yes","path_size":88}
+{"position":313,"path":"C:\\Program Files (x86)\\TeamViewer\\tv_w32.exe","modified":"2016-12-15 10:37:40.4606440","executed":"Yes","path_size":88}
+{"position":314,"path":"D:\\SYNC\\!SOFTWARE\\PROCESSEXPLORER\\PROCEXP.EXE","modified":"2017-02-02 16:45:18.0000000","executed":"No","path_size":90}
+{"position":315,"path":"00000009\t2db503e9005c0000\t000a000038390000\t8664\tMicrosoft.WindowsStore\t8wekyb3d8bbwe\t","modified":"","executed":"Yes","path_size":170}
+{"position":316,"path":"00000009\t00111f54a5890000\t000a00003aa90000\t8664\tmicrosoft.windowscommunicationsapps\t8wekyb3d8bbwe\t","modified":"","executed":"Yes","path_size":196}
+{"position":317,"path":"C:\\Program Files (x86)\\TeamViewer\\TeamViewer.exe","modified":"2016-12-15 11:55:37.9100044","executed":"No","path_size":96}
+{"position":318,"path":"0000000b\t000a00003ad20000\t000a000000000000\t8664\tMicrosoft.Windows.ContentDeliveryManager\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":220}
+{"position":319,"path":"0000000b\t00010008000c3ad2\t000a00003ad20000\t8664\tMicrosoft.Windows.Cortana\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":190}
+{"position":320,"path":"C:\\WINDOWS\\system32\\MDMAgent.exe","modified":"2017-03-18 20:57:05.0584604","executed":"No","path_size":64}
+{"position":321,"path":"c:\\windows\\system32\\sihost.exe","modified":"2017-03-18 20:58:10.2202209","executed":"No","path_size":60}
+{"position":322,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\NvContainer\\nvcontainer.exe","modified":"2017-02-23 18:34:00.3751610","executed":"No","path_size":138}
+{"position":323,"path":"C:\\WINDOWS\\system32\\gpscript.exe","modified":"2017-03-19 02:30:57.1028416","executed":"No","path_size":64}
+{"position":324,"path":"C:\\WINDOWS\\System32\\sihclient.exe","modified":"2017-03-18 20:58:03.9228131","executed":"No","path_size":66}
+{"position":325,"path":"C:\\WINDOWS\\system32\\schtasks.exe","modified":"2017-03-18 20:58:03.5946599","executed":"No","path_size":64}
+{"position":326,"path":"C:\\Program Files\\Common Files\\Microsoft Shared\\ClickToRun\\OfficeC2RClient.exe","modified":"2017-02-19 00:28:52.0000000","executed":"No","path_size":154}
+{"position":327,"path":"C:\\WINDOWS\\TEMP\\BD4621BF-468A-4654-A174-7BEAA3C46009\\dismhost.exe","modified":"2017-03-18 11:40:21.3746142","executed":"No","path_size":130}
+{"position":328,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio\\2017\\Professional\\Common7\\IDE\\VSHiveStub.exe","modified":"2017-03-16 15:06:47.9870636","executed":"Yes","path_size":182}
+{"position":329,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio\\2017\\Professional\\Common7\\IDE\\VSIXAutoUpdate.exe","modified":"2017-03-16 15:06:47.9870636","executed":"Yes","path_size":190}
+{"position":330,"path":"C:\\WINDOWS\\system32\\usoclient.exe","modified":"2017-03-18 20:58:01.1257009","executed":"No","path_size":66}
+{"position":331,"path":"C:\\WINDOWS\\System32\\vds.exe","modified":"2017-03-18 20:57:08.2618566","executed":"No","path_size":54}
+{"position":332,"path":"C:\\WINDOWS\\System32\\vdsldr.exe","modified":"2017-03-18 20:57:08.2618566","executed":"No","path_size":60}
+{"position":333,"path":"C:\\WINDOWS\\system32\\wbengine.exe","modified":"2017-03-18 21:00:01.0420976","executed":"No","path_size":64}
+{"position":334,"path":"C:\\WINDOWS\\system32\\msiexec.exe","modified":"2017-03-18 20:57:05.2616030","executed":"Yes","path_size":62}
+{"position":335,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\VSIXAutoUpdate.exe","modified":"2016-06-20 21:45:20.0000000","executed":"Yes","path_size":164}
+{"position":336,"path":"C:\\Program Files (x86)\\Microsoft Office\\root\\vfs\\ProgramFilesCommonx86\\Microsoft Shared\\Office16\\OLicenseHeartbeat.exe","modified":"2017-02-19 06:18:51.3760906","executed":"Yes","path_size":236}
+{"position":337,"path":"C:\\WINDOWS\\System32\\wsqmcons.exe","modified":"2017-03-18 20:58:35.3004691","executed":"No","path_size":64}
+{"position":338,"path":"C:\\WINDOWS\\system32\\speech_onecore\\common\\SpeechModelDownload.exe","modified":"2017-03-18 20:58:10.0639581","executed":"No","path_size":130}
+{"position":339,"path":"c:\\windows\\system32\\gpupdate.exe","modified":"2017-03-18 20:57:24.6538695","executed":"No","path_size":64}
+{"position":340,"path":"C:\\WINDOWS\\system32\\defrag.exe","modified":"2017-03-18 20:58:04.0009463","executed":"No","path_size":60}
+{"position":341,"path":"C:\\Program Files\\Bitdefender\\Bitdefender 2017\\installer\\genptch.exe","modified":"2015-07-03 21:18:30.9640000","executed":"No","path_size":134}
+{"position":342,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\mscorsvw.exe","modified":"2017-03-18 21:00:01.1671081","executed":"No","path_size":116}
+{"position":343,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\mscorsvw.exe","modified":"2017-03-18 20:59:42.2748835","executed":"No","path_size":120}
+{"position":344,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\ngen.exe","modified":"2017-03-18 20:59:46.0408270","executed":"No","path_size":112}
+{"position":345,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\ngen.exe","modified":"2017-03-18 21:00:02.7922457","executed":"No","path_size":108}
+{"position":346,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\NGenTask.exe","modified":"2017-03-18 20:59:43.9625256","executed":"No","path_size":120}
+{"position":347,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\NGenTask.exe","modified":"2017-03-18 21:00:01.2921191","executed":"No","path_size":116}
+{"position":348,"path":"C:\\Program Files\\Bitdefender\\Bitdefender 2017\\downloader.exe","modified":"2017-03-13 14:20:30.5598979","executed":"Yes","path_size":120}
+{"position":349,"path":"C:\\WINDOWS\\System32\\SLUI.exe","modified":"2017-03-18 20:57:29.6699196","executed":"No","path_size":56}
+{"position":350,"path":"C:\\WINDOWS\\system32\\SppExtComObj.exe","modified":"2017-03-18 20:57:29.4980297","executed":"No","path_size":72}
+{"position":351,"path":"\\\\?\\C:\\WINDOWS\\system32\\wbem\\WMIADAP.EXE","modified":"2017-03-18 20:57:50.9685980","executed":"No","path_size":80}
+{"position":352,"path":"C:\\WINDOWS\\system32\\RAServer.exe","modified":"2017-03-18 20:59:52.6663884","executed":"No","path_size":64}
+{"position":353,"path":"C:\\WINDOWS\\system32\\LogonUI.exe","modified":"2017-03-18 20:57:29.6230407","executed":"No","path_size":62}
+{"position":354,"path":"C:\\WINDOWS\\System32\\dsregcmd.exe","modified":"2017-03-18 20:57:25.0445284","executed":"No","path_size":64}
+{"position":355,"path":"C:\\WINDOWS\\system32\\devicecensus.exe","modified":"2017-03-18 20:58:21.9399629","executed":"No","path_size":72}
+{"position":356,"path":"c:\\windows\\system32\\taskhostw.exe","modified":"2017-03-18 20:57:57.9535619","executed":"No","path_size":66}
+{"position":357,"path":"C:\\WINDOWS\\system32\\wermgr.exe","modified":"2017-03-18 20:57:50.5466877","executed":"No","path_size":60}
+{"position":358,"path":"C:\\$WINDOWS.~BT\\Sources\\SetupHost.Exe","modified":"2017-03-18 02:57:34.0000000","executed":"No","path_size":74}
+{"position":359,"path":"C:\\WINDOWS\\system32\\SearchFilterHost.exe","modified":"2017-03-18 20:58:18.9240833","executed":"No","path_size":80}
+{"position":360,"path":"C:\\WINDOWS\\system32\\SearchProtocolHost.exe","modified":"2017-03-18 20:58:18.9084570","executed":"No","path_size":84}
+{"position":361,"path":"C:\\WINDOWS\\system32\\mcbuilder.exe","modified":"2017-03-18 20:57:20.3878853","executed":"No","path_size":66}
+{"position":362,"path":"C:\\WINDOWS\\system32\\oobe\\msoobe.exe","modified":"2017-03-18 20:58:25.8777967","executed":"No","path_size":70}
+{"position":363,"path":"C:\\WINDOWS\\system32\\oobe\\oobeldr.exe","modified":"2017-03-18 20:57:53.8125884","executed":"No","path_size":72}
+{"position":364,"path":"C:\\WINDOWS\\system32\\vssvc.exe","modified":"2017-03-18 20:57:08.3868668","executed":"No","path_size":58}
+{"position":365,"path":"C:\\WINDOWS\\system32\\SearchIndexer.exe","modified":"2017-03-18 20:58:21.4711736","executed":"No","path_size":74}
+{"position":366,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\57.0.2987.98\\Installer\\setup.exe","modified":"2017-03-10 14:35:33.4522172","executed":"No","path_size":162}
+{"position":367,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.32.7\\GoogleCrashHandler64.exe","modified":"2016-12-17 00:30:01.1602628","executed":"No","path_size":140}
+{"position":368,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.32.7\\GoogleCrashHandler.exe","modified":"2016-12-17 00:30:00.7996852","executed":"No","path_size":136}
+{"position":369,"path":"C:\\Program Files (x86)\\Google\\Update\\GoogleUpdate.exe","modified":"2016-08-30 19:27:59.9909839","executed":"No","path_size":106}
+{"position":370,"path":"C:\\Program Files (x86)\\Dropbox\\Update\\1.3.61.1\\DropboxCrashHandler.exe","modified":"2016-11-22 20:28:56.8539229","executed":"Yes","path_size":140}
+{"position":371,"path":"C:\\Program Files (x86)\\Dropbox\\Update\\DropboxUpdate.exe","modified":"2016-08-30 22:26:49.1609036","executed":"Yes","path_size":110}
+{"position":372,"path":"C:\\Program Files\\Windows Defender\\NisSrv.exe","modified":"2017-03-18 20:56:44.4785933","executed":"No","path_size":88}
+{"position":373,"path":"C:\\Program Files\\Windows Defender\\MpCmdRun.exe","modified":"2017-03-18 20:56:44.4473406","executed":"No","path_size":92}
+{"position":374,"path":"C:\\Program Files\\Windows Defender\\MsMpEng.exe","modified":"2017-03-18 20:56:44.4473406","executed":"No","path_size":90}
+{"position":375,"path":"C:\\WINDOWS\\system32\\Clipup.exe","modified":"2017-03-18 20:57:50.8435874","executed":"No","path_size":60}
+{"position":376,"path":"00000009\t000a3ef02d510000\t000a00003aa10000\t8664\tMicrosoft.ZuneVideo\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":164}
+{"position":377,"path":"00000009\t000a3edc28470000\t000a000037dc0000\t8664\tMicrosoft.ZuneVideo\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":164}
+{"position":378,"path":"00000009\t000a3ef02d650000\t000a00003aa10000\t8664\tMicrosoft.ZuneMusic\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":164}
+{"position":379,"path":"00000009\t000a3edc28470000\t000a000037dc0000\t8664\tMicrosoft.ZuneMusic\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":164}
+{"position":380,"path":"00000009\t2db503e900570000\t000a000038390000\t8664\tMicrosoft.WindowsStore\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":170}
+{"position":381,"path":"00000009\t000a06a6012d0000\t000a000038390000\t8664\tMicrosoft.WindowsSoundRecorder\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":186}
+{"position":382,"path":"00000009\t0005064b28990000\t000a000037cd0000\t8664\tMicrosoft.WindowsMaps\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":168}
+{"position":383,"path":"00000009\t0001064c28480000\t000a00003a8b0000\t8664\tMicrosoft.WindowsFeedbackHub\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":182}
+{"position":384,"path":"00000009\t00111ee2a5110000\t000a0000383a0000\t8664\tmicrosoft.windowscommunicationsapps\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":196}
+{"position":385,"path":"00000009\t07e1007d00280000\t000a000028000000\t8664\tMicrosoft.WindowsCamera\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":172}
+{"position":386,"path":"00000009\t000a06a6014d0000\t000a000038390000\t8664\tMicrosoft.WindowsAlarms\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":172}
+{"position":387,"path":"00000009\t001001ff224c0000\t000a0000295a0000\t8664\tMicrosoft.Windows.Photos\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":174}
+{"position":388,"path":"00000009\t000a000129230000\t000a00003a9b0000\t8664\tMicrosoft.People\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":158}
+{"position":389,"path":"00000009\t00111df4e2d70000\t000a000038200000\t8664\tMicrosoft.Office.OneNote\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":174}
+{"position":390,"path":"00000009\t000106a66d710000\t000a000039d00000\t8664\tMicrosoft.MSPaint\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":160}
+{"position":391,"path":"00000009\t0001000400650000\t000a00003a9a0000\t8664\tMicrosoft.MicrosoftStickyNotes\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":186}
+{"position":392,"path":"00000009\t0003000e049d0000\t000a000028000000\t8664\tMicrosoft.MicrosoftSolitaireCollection\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":202}
+{"position":393,"path":"00000009\t00111f4a17260000\t000a000037b10000\t8664\tMicrosoft.MicrosoftOfficeHub\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":182}
+{"position":394,"path":"00000009\t000106a6522f0000\t000a000039d00000\t8664\tMicrosoft.Microsoft3DViewer\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":180}
+{"position":395,"path":"00000009\t0004000500060000\t000a000038390000\t8664\tMicrosoft.Getstarted\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":166}
+{"position":396,"path":"00000009\t0004001200380000\t000a000038390000\t8664\tMicrosoft.BingWeather\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":168}
+{"position":397,"path":"00000000\t000a000006450000\t000a000028000000\t8664\tMicrosoft.Advertising.Xaml\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":178}
+{"position":398,"path":"C:\\WINDOWS\\SysWOW64\\ByteCodeGenerator.exe","modified":"2017-03-18 20:58:46.8639482","executed":"No","path_size":82}
+{"position":399,"path":"00000009\t000a000006450000\t000a000028000000\t8664\tMicrosoft.Advertising.Xaml\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":178}
+{"position":400,"path":"C:\\WINDOWS\\system32\\ByteCodeGenerator.exe","modified":"2017-03-18 20:58:01.1257009","executed":"No","path_size":82}
+{"position":401,"path":"0000000b\t000a00003ad70000\t000a000000000000\t8664\tWindows.ContactSupport\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":184}
+{"position":402,"path":"0000000b\t03e83ad700000000\t000a000000000000\t8664\tMicrosoft.XboxGameCallableUI\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":196}
+{"position":403,"path":"0000000b\t000a00003ad70000\t000a00003ad70000\t8664\tMicrosoft.Windows.ShellExperienceHost\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":214}
+{"position":404,"path":"0000000b\t000a00003ad70000\t000a000000000000\t8664\tMicrosoft.Windows.SecureAssessmentBrowser\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":222}
+{"position":405,"path":"0000000b\t000a00003ad70000\t000a00003a6103e8\t8664\tMicrosoft.Windows.SecHealthUI\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":184}
+{"position":406,"path":"0000000b\t03e83ad700000000\t03e83ad700000000\t8664\tMicrosoft.Windows.ModalSharePickerHost\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":216}
+{"position":407,"path":"0000000b\t00010008000c3ad7\t000a00003ad70000\t8664\tMicrosoft.Windows.Cortana\tcw5n1h2txyewy\tneutral","modified":"","executed":"Yes","path_size":190}
+{"position":408,"path":"0000000b\t000a00003ad70000\t000a000000000000\t8664\tMicrosoft.Windows.ContentDeliveryManager\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":220}
+{"position":409,"path":"0000000b\t000a00003ad70000\t000b000000000000\t8664\tMicrosoft.Windows.CloudExperienceHost\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":214}
+{"position":410,"path":"0000000b\t000a00003ad70000\t000a000000000000\t8664\tMicrosoft.PPIProjection\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":186}
+{"position":411,"path":"0000000b\t00283ad700000000\t000c000000000000\t8664\tMicrosoft.MicrosoftEdge\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":172}
+{"position":412,"path":"0000000b\t000a00003ad70000\t000a000000000000\t8664\tMicrosoft.BioEnrollment\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":172}
+{"position":413,"path":"0000000b\t000a00003ad70000\t000a00003ad70000\t8664\tMicrosoft.AccountsControl\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":176}
+{"position":414,"path":"0000000b\t03e83ad700000000\t000a0000295b0000\t8664\tMicrosoft.AAD.BrokerPlugin\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":192}
+{"position":415,"path":"0000000b\t000a00003ad70000\t000a000029360000\t8664\tHoloShell\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":144}
+{"position":416,"path":"0000000b\t03e83ad700000000\t000a000000000000\t8664\tDesktopLearning\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":156}
+{"position":417,"path":"0000000b\t000a00003ad70000\t000a000029360000\t8664\tCortanaListenUIApp\tcw5n1h2txyewy\t","modified":"","executed":"No","path_size":162}
+{"position":418,"path":"C:\\WINDOWS\\System32\\msdtc.exe","modified":"2017-03-18 20:57:20.6066534","executed":"No","path_size":58}
+{"position":419,"path":"C:\\WINDOWS\\system32\\PrintIsolationHost.exe","modified":"2017-03-18 20:58:24.0182646","executed":"No","path_size":84}
+{"position":420,"path":"C:\\Program Files\\Bitdefender\\Bitdefender 2017\\installer\\installer.exe","modified":"2017-03-13 14:20:26.5531420","executed":"Yes","path_size":138}
+{"position":421,"path":"C:\\WINDOWS\\system32\\wbem\\wmiprvse.exe","modified":"2017-03-18 20:58:01.0944479","executed":"No","path_size":74}
+{"position":422,"path":"C:\\Program Files\\Common Files\\Microsoft Shared\\Microsoft Online Services\\MSOIDSvcm.exe","modified":"2013-12-10 16:56:42.0000000","executed":"Yes","path_size":172}
+{"position":423,"path":"C:\\Program Files (x86)\\TeamViewer\\TeamViewer_Service.exe","modified":"2016-12-15 11:55:38.6936599","executed":"No","path_size":112}
+{"position":424,"path":"C:\\Program Files (x86)\\DisplayFusion\\DisplayFusionService.exe","modified":"2016-12-23 17:54:26.0000000","executed":"No","path_size":122}
+{"position":425,"path":"C:\\Program Files\\Microsoft SQL Server\\90\\Shared\\sqlwriter.exe","modified":"2016-04-30 16:11:08.0000000","executed":"Yes","path_size":122}
+{"position":426,"path":"C:\\Windows\\SysWoW64\\vmnat.exe","modified":"2016-11-12 04:22:40.0000000","executed":"Yes","path_size":58}
+{"position":427,"path":"C:\\Program Files (x86)\\Common Files\\TechSmith Shared\\Uploader\\UploaderService.exe","modified":"2015-09-14 21:51:48.0000000","executed":"Yes","path_size":162}
+{"position":428,"path":"C:\\Program Files\\Bitdefender Agent\\ProductAgentService.exe","modified":"2017-02-22 18:16:03.4380000","executed":"Yes","path_size":116}
+{"position":429,"path":"C:\\Program Files\\Bitdefender\\Bitdefender 2017\\vsservp.exe","modified":"2016-08-25 20:53:08.2320000","executed":"No","path_size":114}
+{"position":430,"path":"C:\\Program Files (x86)\\Common Files\\VMware\\USB\\vmware-usbarbitrator64.exe","modified":"2016-09-06 23:49:00.0000000","executed":"Yes","path_size":146}
+{"position":431,"path":"C:\\Program Files (x86)\\Skype\\Updater\\Updater.exe","modified":"2017-01-16 13:22:44.0000000","executed":"Yes","path_size":96}
+{"position":432,"path":"C:\\Program Files (x86)\\Synology\\CloudStation\\bin\\vss-service-x64.exe","modified":"2016-11-18 17:25:06.0000000","executed":"Yes","path_size":136}
+{"position":433,"path":"C:\\Program Files\\NVIDIA Corporation\\NvContainer\\nvcontainer.exe","modified":"2017-02-23 18:34:01.2602500","executed":"No","path_size":126}
+{"position":434,"path":"C:\\Program Files (x86)\\Common Files\\Red Gate\\Shared Client\\RedGate.Client.Service.exe","modified":"2016-08-31 00:06:37.5982437","executed":"Yes","path_size":170}
+{"position":435,"path":"C:\\Program Files\\Common Files\\Microsoft Shared\\Microsoft Online Services\\MSOIDSVC.EXE","modified":"2013-12-10 16:56:42.0000000","executed":"Yes","path_size":170}
+{"position":436,"path":"C:\\Windows\\SysWoW64\\vmnetdhcp.exe","modified":"2016-11-12 04:22:32.0000000","executed":"Yes","path_size":66}
+{"position":437,"path":"C:\\Program Files\\Common Files\\Microsoft Shared\\ClickToRun\\OfficeClickToRun.exe","modified":"2017-02-19 00:28:54.0000000","executed":"No","path_size":156}
+{"position":438,"path":"C:\\Program Files\\Bitdefender\\Bitdefender 2017\\updatesrv.exe","modified":"2017-03-13 14:20:52.0140051","executed":"Yes","path_size":118}
+{"position":439,"path":"C:\\Program Files (x86)\\NVIDIA Corporation\\NvTelemetry\\NvTelemetryContainer.exe","modified":"2017-02-23 18:34:03.4584690","executed":"No","path_size":156}
+{"position":440,"path":"C:\\Program Files (x86)\\VMware\\VMware Workstation\\vmware-authd.exe","modified":"2016-11-12 04:05:36.0000000","executed":"Yes","path_size":130}
+{"position":441,"path":"C:\\Program Files (x86)\\Common Files\\AppLifeUpdateService2\\kjsausvc.exe","modified":"2012-04-18 17:13:52.0000000","executed":"Yes","path_size":140}
+{"position":442,"path":"c:\\program files\\openvpn\\bin\\openvpnserv.exe","modified":"2017-02-18 11:49:14.0000000","executed":"Yes","path_size":88}
+{"position":443,"path":"C:\\Program Files (x86)\\Dokan\\DokanLibrary\\mounter.exe","modified":"2015-08-21 15:11:08.0000000","executed":"Yes","path_size":106}
+{"position":444,"path":"C:\\WINDOWS\\system32\\RAPID\\SamsungRapidSvc.exe","modified":"2016-11-19 00:04:08.0000000","executed":"Yes","path_size":90}
+{"position":445,"path":"C:\\Program Files (x86)\\ASUS\\AsSysCtrlService\\1.00.22\\AsSysCtrlService.exe","modified":"2014-04-24 21:29:24.0000000","executed":"Yes","path_size":146}
+{"position":446,"path":"C:\\WINDOWS\\system32\\DbxSvc.exe","modified":"2017-03-22 20:15:02.0000000","executed":"Yes","path_size":60}
+{"position":447,"path":"C:\\Program Files (x86)\\ASUS\\AXSP\\1.02.00\\atkexComSvc.exe","modified":"2015-05-08 21:26:50.0000000","executed":"Yes","path_size":112}
+{"position":448,"path":"C:\\Windows\\system32\\usboesrv.exe","modified":"2016-12-15 20:19:24.0294790","executed":"Yes","path_size":64}
+{"position":449,"path":"C:\\Program Files (x86)\\Stardock\\Start10\\Start10_64.exe","modified":"2016-09-12 18:44:42.0000000","executed":"Yes","path_size":108}
+{"position":450,"path":"C:\\Program Files (x86)\\Stardock\\Start10\\Start10Srv.exe","modified":"2015-02-03 15:24:20.0000000","executed":"Yes","path_size":108}
+{"position":451,"path":"C:\\WINDOWS\\system32\\dashost.exe","modified":"2017-03-18 20:57:46.8276224","executed":"No","path_size":62}
+{"position":452,"path":"C:\\Program Files\\Common Files\\Bitdefender\\Bitdefender Firewall\\driverctrl.exe","modified":"2016-09-22 21:44:43.1056218","executed":"Yes","path_size":154}
+{"position":453,"path":"C:\\Program Files\\Bitdefender\\Bitdefender 2017\\vsserv.exe","modified":"2017-03-17 13:05:43.1402726","executed":"No","path_size":112}
+{"position":454,"path":"C:\\WINDOWS\\system32\\compattelrunner.exe","modified":"2017-03-18 20:57:16.2625340","executed":"No","path_size":78}
+{"position":455,"path":"C:\\WINDOWS\\winsxs\\amd64_microsoft-windows-servicingstack_31bf3856ad364e35_10.0.15063.0_none_1a733a82001933cc\\TiWorker.exe","modified":"2017-03-18 11:40:23.9530080","executed":"No","path_size":242}
+{"position":456,"path":"C:\\WINDOWS\\microsoft.net\\framework64\\v2.0.50727\\ngen.exe","modified":"2017-03-18 01:53:20.0000000","executed":"No","path_size":112}
+{"position":457,"path":"C:\\WINDOWS\\microsoft.net\\framework\\v2.0.50727\\ngen.exe","modified":"2017-03-04 04:10:16.0000000","executed":"No","path_size":108}
+{"position":458,"path":"C:\\Windows\\System32\\ie4uinit.exe","modified":"2017-03-18 20:56:50.5572322","executed":"No","path_size":64}
+{"position":459,"path":"C:\\WINDOWS\\system32\\unregmp2.exe","modified":"2017-03-18 04:54:52.0000000","executed":"No","path_size":64}
+{"position":460,"path":"C:\\WINDOWS\\system32\\regsvr32.exe","modified":"2017-03-18 20:58:48.5359647","executed":"No","path_size":64}
+{"position":461,"path":"C:\\WINDOWS\\system32\\DllHost.exe","modified":"2017-03-18 20:58:21.9087106","executed":"No","path_size":62}
+{"position":462,"path":"C:\\$WINDOWS.~BT\\Sources\\mighost.exe","modified":"2017-03-18 02:41:42.0000000","executed":"No","path_size":70}
+{"position":463,"path":"C:\\WINDOWS\\Microsoft.NET\\Framework64\\v2.0.50727\\aspnet_regiis.exe","modified":"2017-03-18 01:53:16.0000000","executed":"No","path_size":130}
+{"position":464,"path":"C:\\WINDOWS\\Microsoft.NET\\Framework\\v2.0.50727\\aspnet_regiis.exe","modified":"2017-03-04 04:10:14.0000000","executed":"No","path_size":126}
+{"position":465,"path":"C:\\WINDOWS\\WinSxS\\amd64_netfx35linq-linqwebconfig_31bf3856ad364e35_10.0.15063.0_none_68208ee220d71dc1\\LinqWebConfig.exe","modified":"2017-02-10 18:24:48.0000000","executed":"No","path_size":238}
+{"position":466,"path":"C:\\WINDOWS\\WinSxS\\x86_netfx35linq-linqwebconfig_31bf3856ad364e35_10.0.15063.0_none_0c01f35e6879ac8b\\LinqWebConfig.exe","modified":"2017-02-10 18:19:54.0000000","executed":"No","path_size":234}
+{"position":467,"path":"C:\\WINDOWS\\WinSxS\\amd64_netfx35cdf-csd_cdf_installer_31bf3856ad364e35_10.0.15063.0_none_696ff17e64c42bbd\\WFServicesReg.exe","modified":"2017-02-10 18:24:46.0000000","executed":"No","path_size":244}
+{"position":468,"path":"C:\\WINDOWS\\WinSxS\\x86_netfx35cdf-csd_cdf_installer_31bf3856ad364e35_10.0.15063.0_none_0d5155faac66ba87\\WFServicesReg.exe","modified":"2017-02-10 18:19:50.0000000","executed":"No","path_size":240}
+{"position":469,"path":"C:\\WINDOWS\\Microsoft.NET\\Framework64\\v3.0\\Windows Communication Foundation\\SMConfigInstaller.exe","modified":"2017-03-19 03:21:45.3071894","executed":"No","path_size":192}
+{"position":470,"path":"C:\\WINDOWS\\Microsoft.NET\\Framework\\v3.0\\Windows Communication Foundation\\SMConfigInstaller.exe","modified":"2017-03-19 03:21:50.9479743","executed":"No","path_size":188}
+{"position":471,"path":"c:\\windows\\system32\\NetCfgNotifyObjectHost.exe","modified":"2017-03-18 20:58:00.3287596","executed":"No","path_size":92}
+{"position":472,"path":"C:\\Program Files (x86)\\Razer\\RzWizard\\RzWizard.exe","modified":"2016-03-23 02:50:38.0000000","executed":"Yes","path_size":100}
+{"position":473,"path":"C:\\WINDOWS\\SysWOW64\\regsvr32.exe","modified":"2017-03-18 20:58:48.5359647","executed":"Yes","path_size":64}
+{"position":474,"path":"C:\\Program Files (x86)\\Razer\\RzWizard\\Razer_DevInfo_Drv_v1.00.00.exe","modified":"2016-03-16 03:42:50.0000000","executed":"Yes","path_size":136}
+{"position":475,"path":"C:\\Program Files (x86)\\Razer\\RzWizard\\RzWizardService.exe","modified":"2016-03-23 02:50:54.0000000","executed":"No","path_size":114}
+{"position":476,"path":"C:\\Program Files (x86)\\Razer\\RzWizardPkg\\RzWizardPkg.exe","modified":"2016-04-12 14:21:50.0000000","executed":"Yes","path_size":112}
+{"position":477,"path":"C:\\WINDOWS\\system32\\BtwRSupportService.exe","modified":"2015-10-12 20:48:24.0000000","executed":"Yes","path_size":84}
+{"position":478,"path":"C:\\Program Files\\NVIDIA Corporation\\Installer2\\InstallerCore\\SETUP.EXE","modified":"2017-02-23 08:43:24.8005293","executed":"Yes","path_size":140}
+{"position":479,"path":"C:\\Windows\\System32\\WUDFHost.exe","modified":"2017-03-18 20:57:38.8894506","executed":"No","path_size":64}
+{"position":480,"path":"C:\\Program Files\\NVIDIA Corporation\\Display\\nvtray.exe","modified":"2017-02-23 08:28:46.9656929","executed":"Yes","path_size":108}
+{"position":481,"path":"C:\\WINDOWS\\system32\\RunDll32.EXE","modified":"2017-03-18 20:58:29.7218721","executed":"Yes","path_size":64}
+{"position":482,"path":"C:\\Program Files\\NVIDIA Corporation\\Display\\nvxdsync.exe","modified":"2017-03-16 23:16:11.8676410","executed":"Yes","path_size":112}
+{"position":483,"path":"C:\\Temp\\NVIDIA\\ControlPanelInstallerTemp\\setup.exe","modified":"2017-03-16 23:16:12.2396782","executed":"Yes","path_size":100}
+{"position":484,"path":"C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\nv_dispi.inf_amd64_2a6e383a1adc0e24\\NVCPLSetupInt.exe","modified":"2017-02-23 10:32:10.0000000","executed":"Yes","path_size":200}
+{"position":485,"path":"C:\\Program Files\\NVIDIA Corporation\\Display.NvContainer\\NVDisplay.Container.exe","modified":"2017-03-16 23:31:06.5588104","executed":"No","path_size":158}
+{"position":486,"path":"C:\\WINDOWS\\system32\\sc.exe","modified":"2017-03-18 20:57:46.7963693","executed":"Yes","path_size":52}
+{"position":487,"path":"C:\\WINDOWS\\system32\\taskkill.exe","modified":"2017-03-18 20:58:37.7069228","executed":"Yes","path_size":64}
+{"position":488,"path":"C:\\Temp\\NVIDIA\\NvDisplayContainerInstallerTemp\\setup.exe","modified":"2017-03-16 23:31:01.4422988","executed":"Yes","path_size":112}
+{"position":489,"path":"C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\nv_dispi.inf_amd64_2a6e383a1adc0e24\\NvContainerSetup.exe","modified":"2017-02-23 10:32:10.0000000","executed":"Yes","path_size":206}
+{"position":490,"path":"C:\\Program Files\\NVIDIA Corporation\\DRS\\DBInstaller.exe","modified":"2017-03-17 01:01:06.0000000","executed":"Yes","path_size":110}
+{"position":491,"path":"C:\\WINDOWS\\syswow64\\WOWReg32.exe","modified":"2017-03-18 20:58:39.6289610","executed":"No","path_size":64}
+{"position":492,"path":"C:\\WINDOWS\\system32\\DrvInst.exe","modified":"2017-03-18 20:57:11.9340429","executed":"No","path_size":62}
+{"position":493,"path":"C:\\WINDOWS\\system32\\SecurityHealthService.exe","modified":"2017-03-18 20:56:44.4004616","executed":"No","path_size":90}
+{"position":494,"path":"C:\\WINDOWS\\System32\\spoolsv.exe","modified":"2017-03-18 20:58:24.1589015","executed":"No","path_size":62}
+{"position":495,"path":"C:\\WINDOWS\\servicing\\TrustedInstaller.exe","modified":"2017-03-18 11:40:21.4214941","executed":"No","path_size":82}
+{"position":496,"path":"C:\\WINDOWS\\system32\\secinit.exe","modified":"2017-03-18 20:57:05.5741294","executed":"No","path_size":62}
+{"position":497,"path":"C:\\WINDOWS\\system32\\oobe\\setup.exe","modified":"2017-03-18 20:57:19.1690301","executed":"No","path_size":68}
+{"position":498,"path":"C:\\$WINDOWS.~BT\\Sources\\SetupPlatform.exe","modified":"2017-03-18 02:56:32.0000000","executed":"No","path_size":82}
+{"position":499,"path":"C:\\WINDOWS\\system32\\oobe\\windeploy.exe","modified":"2017-03-18 20:57:53.8125884","executed":"No","path_size":76}
+{"position":500,"path":"C:\\WINDOWS\\system32\\dwm.exe","modified":"2017-03-18 20:58:21.8462049","executed":"Yes","path_size":54}
+{"position":501,"path":"C:\\WINDOWS\\system32\\sppsvc.exe","modified":"2017-03-18 20:57:29.4511511","executed":"No","path_size":60}
+{"position":502,"path":"C:\\WINDOWS\\system32\\fontdrvhost.exe","modified":"2017-03-18 20:57:35.3891539","executed":"No","path_size":70}
+{"position":503,"path":"c:\\windows\\system32\\svchost.exe","modified":"2017-03-18 20:58:21.9399629","executed":"No","path_size":62}
+{"position":504,"path":"C:\\WINDOWS\\system32\\lsass.exe","modified":"2017-03-18 20:57:36.0298331","executed":"No","path_size":58}
+{"position":505,"path":"C:\\WINDOWS\\system32\\services.exe","modified":"2017-03-18 20:57:39.2019775","executed":"No","path_size":64}

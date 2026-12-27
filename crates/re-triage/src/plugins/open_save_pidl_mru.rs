@@ -81,7 +81,7 @@ impl RegistryPlugin for OpenSavePidlMru {
 
             for v in sub.value_iter() {
                 let name = v.get_pretty_name();
-                let (content, _) = v.get_content();
+                let content = triage_registry::value::value_content(&v);
                 let raw = extract_raw(&content);
                 if name == "MRUListEx" {
                     mru_raw = Some(raw);
@@ -112,9 +112,12 @@ impl RegistryPlugin for OpenSavePidlMru {
                 let opened_on = if mru_pos == 0 { Some(sub_lw) } else { None };
 
                 // Parse PIDL bytes directly (raw IS the PIDL for OpenSavePidlMRU).
-                let items = triage_shellitems::parse_id_list(raw);
+                // RECmd 2026.10 renders shell items with ExtensionBlocks 2026.10.
+                let items = triage_shellitems::parse_id_list_opts(
+                    raw,
+                    &triage_shellitems::ParseOptions::ez2026_10(1252),
+                );
                 let abs_path = triage_shellitems::absolute_path(&items);
-
                 let opened_on_iso = opened_on.map(dt_to_iso8601).unwrap_or_default();
                 let opened_on_recmd = opened_on.map(dt_to_recmd_literal).unwrap_or_default();
 

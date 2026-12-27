@@ -1,0 +1,105 @@
+{"os":"Windows80_Windows2012","entries":104,"errors":[]}
+{"position":0,"path":"SYSVOL\\Windows\\System32\\LogonUI.exe","modified":"2012-07-26 03:20:49.0940000","executed":"Yes","path_size":70}
+{"position":1,"path":"SYSVOL\\Program Files\\Winamp\\UninstWA.exe","modified":"2015-04-20 19:59:39.5189224","executed":"No","path_size":80}
+{"position":2,"path":"SYSVOL\\Program Files\\Just Great Software\\EditPad Lite 7\\EditPadLite7.exe","modified":"2015-02-23 13:37:00.0000000","executed":"Yes","path_size":144}
+{"position":3,"path":"SYSVOL\\Program Files\\Winamp\\winamp.exe","modified":"2013-12-13 02:47:54.0000000","executed":"Yes","path_size":76}
+{"position":4,"path":"SYSVOL\\Windows\\System32\\dllhost.exe","modified":"2012-07-26 03:20:45.3810000","executed":"Yes","path_size":70}
+{"position":5,"path":"SYSVOL\\Windows\\System32\\rundll32.exe","modified":"2012-07-26 03:20:55.2720000","executed":"Yes","path_size":72}
+{"position":6,"path":"SYSVOL\\Program Files\\Winamp\\Elevator.exe","modified":"2013-12-13 02:47:54.0000000","executed":"Yes","path_size":80}
+{"position":7,"path":"SYSVOL\\Windows\\System32\\consent.exe","modified":"2012-07-26 03:39:13.6920703","executed":"Yes","path_size":70}
+{"position":8,"path":"SYSVOL\\Windows\\System32\\svchost.exe","modified":"2012-07-26 03:20:58.6880000","executed":"Yes","path_size":70}
+{"position":9,"path":"SYSVOL\\Windows\\System32\\VSSVC.exe","modified":"2012-07-26 03:21:00.4820000","executed":"Yes","path_size":66}
+{"position":10,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\nsmADEC.tmp\\d3dx9_31_42_x86\\DXSETUP.exe","modified":"2009-09-05 01:01:08.0000000","executed":"Yes","path_size":152}
+{"position":11,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\nsm6910.tmp\\wadxsetup.exe","modified":"2015-04-20 19:59:35.3848999","executed":"Yes","path_size":124}
+{"position":12,"path":"SYSVOL\\Windows\\System32\\PING.EXE","modified":"2012-07-26 03:20:52.4790000","executed":"Yes","path_size":64}
+{"position":13,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\nsm6910.tmp\\nsA18E.tmp","modified":"2015-04-20 19:59:32.2647210","executed":"Yes","path_size":118}
+{"position":14,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\nsm6910.tmp\\PrimoRedist\\pxsetup.exe","modified":"2011-03-04 19:44:14.0000000","executed":"Yes","path_size":144}
+{"position":15,"path":"SYSVOL\\Windows\\System32\\netsh.exe","modified":"2012-07-26 03:20:51.8860000","executed":"Yes","path_size":66}
+{"position":16,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Microsoft\\Windows\\Temporary Internet Files\\Content.IE5\\Y0W4DPM7\\winamp5666_full_en-us_redux.exe","modified":"2015-04-20 19:59:16.4663458","executed":"Yes","path_size":254}
+{"position":17,"path":"SYSVOL\\Windows\\System32\\SearchFilterHost.exe","modified":"2012-07-26 03:20:55.6150000","executed":"Yes","path_size":88}
+{"position":18,"path":"SYSVOL\\Program Files\\Internet Explorer\\iexplore.exe","modified":"2012-07-26 03:36:56.6085378","executed":"Yes","path_size":102}
+{"position":19,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\SetupEditPadLite.exe","modified":"2015-04-20 19:58:33.7406321","executed":"Yes","path_size":114}
+{"position":20,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Microsoft\\Windows\\Temporary Internet Files\\Content.IE5\\Y0W4DPM7\\SetupEditPadLite.exe","modified":"2015-04-20 19:58:33.3197304","executed":"Yes","path_size":232}
+{"position":21,"path":"SYSVOL\\Windows\\System32\\audiodg.exe","modified":"2012-07-26 03:34:26.7362805","executed":"No","path_size":70}
+{"position":22,"path":"SYSVOL\\Windows\\System32\\Macromed\\Flash\\FlashUtil_ActiveX.exe","modified":"2012-07-19 02:00:54.1040666","executed":"Yes","path_size":120}
+{"position":23,"path":"SYSVOL\\Windows\\System32\\SearchProtocolHost.exe","modified":"2012-07-26 03:20:55.7240000","executed":"Yes","path_size":92}
+{"position":24,"path":"SYSVOL\\Windows\\System32\\ie4uinit.exe","modified":"2012-07-26 03:20:47.3780000","executed":"Yes","path_size":72}
+{"position":25,"path":"SYSVOL\\Windows\\System32\\wbem\\WmiPrvSE.exe","modified":"2012-07-26 03:21:02.2450000","executed":"Yes","path_size":82}
+{"position":26,"path":"SYSVOL\\Windows\\System32\\wbem\\WMIADAP.exe","modified":"2012-07-26 03:21:02.1510000","executed":"Yes","path_size":80}
+{"position":27,"path":"SYSVOL\\Windows\\System32\\wsqmcons.exe","modified":"2012-07-26 03:21:03.4150000","executed":"Yes","path_size":72}
+{"position":28,"path":"SYSVOL\\Windows\\System32\\taskhostex.exe","modified":"2012-07-26 03:20:59.2810000","executed":"Yes","path_size":76}
+{"position":29,"path":"SYSVOL\\Windows\\System32\\sdclt.exe","modified":"2012-07-26 03:20:55.5530000","executed":"Yes","path_size":66}
+{"position":30,"path":"SYSVOL\\Windows\\System32\\sppsvc.exe","modified":"2012-07-26 03:20:53.6490000","executed":"No","path_size":68}
+{"position":31,"path":"SYSVOL\\Windows\\System32\\ThumbnailExtractionHost.exe","modified":"2012-07-26 03:20:59.5150000","executed":"Yes","path_size":102}
+{"position":32,"path":"SYSVOL\\Program Files\\VMware\\VMware Tools\\vmtoolsd.exe","modified":"2015-02-06 20:52:56.0000000","executed":"Yes","path_size":106}
+{"position":33,"path":"SYSVOL\\Windows\\System32\\taskhost.exe","modified":"2012-07-26 03:20:59.2650000","executed":"Yes","path_size":72}
+{"position":34,"path":"SYSVOL\\Windows\\System32\\SearchIndexer.exe","modified":"2012-07-26 03:20:55.6930000","executed":"Yes","path_size":82}
+{"position":35,"path":"SYSVOL\\Windows\\System32\\msdtc.exe","modified":"2012-07-26 03:20:50.7940000","executed":"Yes","path_size":66}
+{"position":36,"path":"SYSVOL\\Program Files\\VMware\\VMware Tools\\TPAutoConnect.exe","modified":"2015-02-06 20:00:06.0000000","executed":"Yes","path_size":116}
+{"position":37,"path":"SYSVOL\\Program Files\\VMware\\VMware Tools\\TPAutoConnSvc.exe","modified":"2015-02-06 20:00:08.0000000","executed":"Yes","path_size":116}
+{"position":38,"path":"SYSVOL\\Windows\\System32\\net1.exe","modified":"2012-07-26 03:20:51.8550000","executed":"Yes","path_size":64}
+{"position":39,"path":"SYSVOL\\Windows\\System32\\WUDFHost.exe","modified":"2012-07-26 03:21:03.5090000","executed":"Yes","path_size":72}
+{"position":40,"path":"SYSVOL\\Windows\\System32\\net.exe","modified":"2012-07-26 03:20:51.8400000","executed":"Yes","path_size":62}
+{"position":41,"path":"SYSVOL\\Program Files\\Windows Defender\\MsMpEng.exe","modified":"2012-07-26 03:30:33.2995258","executed":"Yes","path_size":98}
+{"position":42,"path":"SYSVOL\\Windows\\explorer.exe","modified":"2012-07-26 03:50:01.3016550","executed":"Yes","path_size":54}
+{"position":43,"path":"SYSVOL\\Windows\\System32\\userinit.exe","modified":"2012-07-26 03:21:00.0300000","executed":"Yes","path_size":72}
+{"position":44,"path":"SYSVOL\\Windows\\System32\\spoolsv.exe","modified":"2012-07-26 03:20:58.3290000","executed":"Yes","path_size":70}
+{"position":45,"path":"SYSVOL\\Windows\\System32\\dwm.exe","modified":"2012-07-26 03:20:45.6460000","executed":"Yes","path_size":62}
+{"position":46,"path":"SYSVOL\\Windows\\System32\\lsass.exe","modified":"2012-07-26 04:17:16.5782950","executed":"Yes","path_size":66}
+{"position":47,"path":"SYSVOL\\Windows\\System32\\services.exe","modified":"2012-07-26 04:17:18.3255062","executed":"Yes","path_size":72}
+{"position":48,"path":"SYSVOL\\Program Files\\Common Files\\VMware\\Drivers\\vss\\comreg.exe","modified":"2015-02-06 20:55:48.0000000","executed":"Yes","path_size":126}
+{"position":49,"path":"SYSVOL\\Windows\\System32\\OpenWith.exe","modified":"2012-07-26 03:50:01.0520694","executed":"Yes","path_size":72}
+{"position":50,"path":"SYSVOL\\Windows\\System32\\drvinst.exe","modified":"2012-07-26 03:20:45.4900000","executed":"Yes","path_size":70}
+{"position":51,"path":"SYSVOL\\Program Files\\VMware\\VMware Tools\\TPVCGateway.exe","modified":"2015-02-06 20:00:06.0000000","executed":"Yes","path_size":112}
+{"position":52,"path":"SYSVOL\\Windows\\System32\\printui.exe","modified":"2012-07-26 03:20:52.8380000","executed":"Yes","path_size":70}
+{"position":53,"path":"SYSVOL\\Windows\\System32\\msiexec.exe","modified":"2012-07-26 03:20:50.8410000","executed":"Yes","path_size":70}
+{"position":54,"path":"SYSVOL\\Windows\\System32\\SrTasks.exe","modified":"2012-07-26 03:20:58.6100000","executed":"Yes","path_size":70}
+{"position":55,"path":"SYSVOL\\Windows\\System32\\SettingSyncHost.exe","modified":"2012-07-26 03:20:55.8490000","executed":"Yes","path_size":86}
+{"position":56,"path":"SYSVOL\\Windows\\System32\\RuntimeBroker.exe","modified":"2012-07-26 03:30:19.9296865","executed":"Yes","path_size":82}
+{"position":57,"path":"SYSVOL\\Windows\\System32\\WWAHost.exe","modified":"2012-07-26 03:21:03.6650000","executed":"No","path_size":70}
+{"position":58,"path":"SYSVOL\\Windows\\System32\\WWAHost.exe","modified":"2012-07-26 03:21:03.6650000","executed":"No","path_size":70}
+{"position":59,"path":"SYSVOL\\Windows\\System32\\WWAHost.exe","modified":"2012-07-26 03:21:03.6650000","executed":"No","path_size":70}
+{"position":60,"path":"SYSVOL\\Windows\\System32\\WWAHost.exe","modified":"2012-07-26 03:21:03.6650000","executed":"No","path_size":70}
+{"position":61,"path":"SYSVOL\\Windows\\System32\\WWAHost.exe","modified":"2012-07-26 03:21:03.6650000","executed":"No","path_size":70}
+{"position":62,"path":"SYSVOL\\Windows\\System32\\WWAHost.exe","modified":"2012-07-26 03:21:03.6650000","executed":"No","path_size":70}
+{"position":63,"path":"SYSVOL\\Program Files\\WindowsApps\\Microsoft.BingWeather_1.2.0.135_x86__8wekyb3d8bbwe","modified":"2015-04-20 19:51:46.6374136","executed":"Yes","path_size":166}
+{"position":64,"path":"SYSVOL\\Windows\\System32\\WWAHost.exe","modified":"2012-07-26 03:21:03.6650000","executed":"No","path_size":70}
+{"position":65,"path":"SYSVOL\\Program Files\\WindowsApps\\Microsoft.BingFinance_1.2.0.135_x86__8wekyb3d8bbwe","modified":"2015-04-20 19:51:41.7539980","executed":"Yes","path_size":166}
+{"position":66,"path":"SYSVOL\\Program Files\\WindowsApps\\Microsoft.Bing_1.2.0.137_x86__8wekyb3d8bbwe","modified":"2015-04-20 19:51:47.2605533","executed":"Yes","path_size":152}
+{"position":67,"path":"SYSVOL\\Program Files\\WindowsApps\\microsoft.windowsphotos_16.4.4204.712_x86__8wekyb3d8bbwe","modified":"2015-04-20 19:51:50.1468456","executed":"Yes","path_size":178}
+{"position":68,"path":"SYSVOL\\Program Files\\WindowsApps\\Microsoft.BingTravel_1.2.0.145_x86__8wekyb3d8bbwe","modified":"2015-04-20 19:51:45.6849419","executed":"Yes","path_size":164}
+{"position":69,"path":"SYSVOL\\Program Files\\WindowsApps\\Microsoft.BingNews_1.2.0.135_x86__8wekyb3d8bbwe","modified":"2015-04-20 19:51:44.2809570","executed":"Yes","path_size":160}
+{"position":70,"path":"SYSVOL\\Program Files\\WindowsApps\\Microsoft.BingSports_1.2.0.135_x86__8wekyb3d8bbwe","modified":"2015-04-20 19:51:44.8426068","executed":"Yes","path_size":164}
+{"position":71,"path":"SYSVOL\\Program Files\\WindowsApps\\microsoft.windowscommunicationsapps_16.4.4206.722_x86__8wekyb3d8bbwe\\LiveComm.exe","modified":"2012-07-26 06:51:24.6177917","executed":"No","path_size":228}
+{"position":72,"path":"SYSVOL\\Program Files\\WindowsApps\\microsoft.windowscommunicationsapps_16.4.4206.722_x86__8wekyb3d8bbwe","modified":"2015-04-20 19:51:48.5242834","executed":"Yes","path_size":202}
+{"position":73,"path":"SYSVOL\\Windows\\WinSxS\\x86_microsoft-windows-servicingstack_31bf3856ad364e35_6.2.9200.16384_none_060a6d2998b13f25\\TiWorker.exe","modified":"2012-07-26 04:18:47.8544801","executed":"Yes","path_size":250}
+{"position":74,"path":"SYSVOL\\Windows\\System32\\regsvr32.exe","modified":"2012-07-26 03:20:54.6010000","executed":"Yes","path_size":72}
+{"position":75,"path":"SYSVOL\\Windows\\System32\\unregmp2.exe","modified":"2012-07-26 03:20:59.9670000","executed":"Yes","path_size":72}
+{"position":76,"path":"SYSVOL\\Program Files\\Windows Mail\\WinMail.exe","modified":"2012-07-26 03:21:01.6370000","executed":"Yes","path_size":90}
+{"position":77,"path":"SYSVOL\\41903394f6876197b79f\\install.exe","modified":"2009-07-12 09:55:40.0000000","executed":"Yes","path_size":78}
+{"position":78,"path":"SYSVOL\\Windows\\System32\\reg.exe","modified":"2012-07-26 03:20:54.4920000","executed":"Yes","path_size":62}
+{"position":79,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\{DA0AF8D3-3625-45E7-8F5E-631AB1F92273}~setup\\vcredist_x86.exe","modified":"2015-04-20 19:52:11.9089776","executed":"Yes","path_size":196}
+{"position":80,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware-eric\\000036c5\\setup.exe","modified":"2015-04-20 19:52:07.5563092","executed":"Yes","path_size":134}
+{"position":81,"path":"SYSVOL\\Windows\\System32\\cscript.exe","modified":"2012-07-26 03:20:44.4920000","executed":"Yes","path_size":70}
+{"position":82,"path":"SYSVOL\\Windows\\System32\\powercfg.exe","modified":"2012-07-26 03:20:52.6350000","executed":"Yes","path_size":72}
+{"position":83,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\upgrader.exe","modified":"2015-04-20 19:46:10.0000000","executed":"Yes","path_size":98}
+{"position":84,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\storePwd.exe","modified":"2015-04-20 19:46:10.0000000","executed":"Yes","path_size":98}
+{"position":85,"path":"SYSVOL\\Windows\\System32\\cmd.exe","modified":"2012-07-26 03:20:44.2420000","executed":"Yes","path_size":62}
+{"position":86,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\unattend.cmd","modified":"2015-04-20 19:46:10.0000000","executed":"No","path_size":98}
+{"position":87,"path":"SYSVOL\\Windows\\System32\\runonce.exe","modified":"2012-07-26 03:20:55.2870000","executed":"Yes","path_size":70}
+{"position":88,"path":"SYSVOL\\Windows\\System32\\ByteCodeGenerator.exe","modified":"2012-07-26 03:20:43.6340000","executed":"Yes","path_size":90}
+{"position":89,"path":"SYSVOL\\Windows\\System32\\slui.exe","modified":"2012-07-26 03:20:58.5950000","executed":"Yes","path_size":64}
+{"position":90,"path":"SYSVOL\\Windows\\System32\\oobe\\msoobe.exe","modified":"2012-07-26 03:20:50.9040000","executed":"Yes","path_size":78}
+{"position":91,"path":"SYSVOL\\Windows\\System32\\GenValObj.exe","modified":"2012-07-26 03:20:53.7900000","executed":"No","path_size":74}
+{"position":92,"path":"SYSVOL\\Windows\\System32\\SppExtComObj.Exe","modified":"2012-07-26 03:20:58.3450000","executed":"Yes","path_size":80}
+{"position":93,"path":"SYSVOL\\Windows\\servicing\\TrustedInstaller.exe","modified":"2012-07-26 04:17:16.9370973","executed":"Yes","path_size":90}
+{"position":94,"path":"SYSVOL\\Windows\\System32\\oobe\\oobeldr.exe","modified":"2012-07-26 03:20:52.1990000","executed":"Yes","path_size":80}
+{"position":95,"path":"SYSVOL\\Windows\\System32\\oobe\\windeploy.exe","modified":"2012-07-26 03:21:01.4030000","executed":"Yes","path_size":84}
+{"position":96,"path":"SYSVOL\\Windows\\System32\\setupugc.exe","modified":"2012-07-26 03:20:56.1770000","executed":"Yes","path_size":72}
+{"position":97,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\ngen.exe","modified":"2012-07-12 02:02:02.0860771","executed":"Yes","path_size":116}
+{"position":98,"path":"SYSVOL\\Windows\\System32\\vds.exe","modified":"2012-07-26 03:21:00.1390000","executed":"Yes","path_size":62}
+{"position":99,"path":"SYSVOL\\Windows\\System32\\vdsldr.exe","modified":"2012-07-26 03:21:00.1390000","executed":"Yes","path_size":68}
+{"position":100,"path":"SYSVOL\\Windows\\System32\\oobe\\Setup.exe","modified":"2012-07-26 03:49:09.2360099","executed":"Yes","path_size":76}
+{"position":101,"path":"SYSVOL\\Windows\\System32\\WWAHost.exe","modified":"2012-07-26 03:21:03.6650000","executed":"No","path_size":70}
+{"position":102,"path":"SYSVOL\\Windows\\System32\\ntvdm.exe","modified":"2012-07-26 03:20:52.0890000","executed":"No","path_size":66}
+{"position":103,"path":"SYSVOL\\Windows\\System32\\FlashPlayerApp.exe","modified":"2012-07-19 02:00:54.0260666","executed":"No","path_size":84}

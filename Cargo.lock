@@ -10,6 +10,7 @@ dependencies = [
  "chrono",
  "clap",
  "csv",
+ "flate2",
  "notatin",
  "predicates",
  "serde",
@@ -2296,6 +2297,8 @@ dependencies = [
  "chrono",
  "clap",
  "csv",
+ "encoding_rs",
+ "flate2",
  "notatin",
  "predicates",
  "serde",
@@ -3268,6 +3271,7 @@ name = "triage-appcompat"
 version = "0.4.0"
 dependencies = [
  "chrono",
+ "serde_json",
  "triage-testkit",
 ]
 
@@ -3445,6 +3449,7 @@ dependencies = [
  "notatin",
  "regex",
  "serde",
+ "sha2",
  "tempfile",
  "triage-core",
  "triage-testkit",
@@ -3457,6 +3462,7 @@ dependencies = [
  "chrono",
  "encoding_rs",
  "thiserror 2.0.18",
+ "triage-guidmap",
  "triage-testkit",
 ]
 

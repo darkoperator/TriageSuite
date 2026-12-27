@@ -174,7 +174,7 @@ impl RegistryPlugin for TypedURLs {
         if let Some(sibling) = hive.get_key(&sibling_path) {
             for v in sibling.value_iter() {
                 // TypedURLsTime values are REG_BINARY containing 8-byte FILETIMEs.
-                let (content, _) = v.get_content();
+                let content = triage_registry::value::value_content(&v);
                 let raw = plugin_raw_bytes(&content);
                 if !raw.is_empty() {
                     time_map.insert(v.get_pretty_name(), raw);

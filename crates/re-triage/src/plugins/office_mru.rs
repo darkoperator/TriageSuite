@@ -213,7 +213,7 @@ impl RegistryPlugin for OfficeMru {
                     // Read the "File Path" value from each Reading Location subkey.
                     for v in sub.value_iter() {
                         if v.get_pretty_name().eq_ignore_ascii_case("File Path") {
-                            let (content, _) = v.get_content();
+                            let content = triage_registry::value::value_content(&v);
                             let file_path = triage_registry::value::render_value_data(&content);
                             let lw = sub.last_key_written_date_and_time();
                             reading_loc_map.insert(file_path, lw);

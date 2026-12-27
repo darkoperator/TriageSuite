@@ -1,0 +1,92 @@
+{"os":"Windows7x86","entries":91,"errors":[]}
+{"position":0,"path":"C:\\Windows\\system32\\LogonUI.exe","modified":"2009-07-14 01:14:22.8760000","executed":"Yes","path_size":70}
+{"position":1,"path":"C:\\Windows\\system32\\SearchFilterHost.exe","modified":"2009-07-14 01:14:35.6830000","executed":"Yes","path_size":88}
+{"position":2,"path":"C:\\Windows\\system32\\SearchProtocolHost.exe","modified":"2009-07-14 01:14:35.8860000","executed":"Yes","path_size":92}
+{"position":3,"path":"C:\\Program Files\\Windows NT\\Accessories\\wordpad.exe","modified":"2009-07-14 01:14:49.6920000","executed":"No","path_size":110}
+{"position":4,"path":"C:\\Windows\\system32\\WindowsAnytimeUpgradeUI.exe","modified":"2009-07-14 01:14:45.4330000","executed":"No","path_size":102}
+{"position":5,"path":"C:\\WINDOWS\\SYSTEM32\\RUNDLL32.EXE","modified":"2009-07-14 01:14:31.7050000","executed":"Yes","path_size":72}
+{"position":6,"path":"C:\\Program Files\\foobar2000\\foobar2000.exe","modified":"2015-03-26 07:45:52.0000000","executed":"Yes","path_size":92}
+{"position":7,"path":"C:\\Program Files\\VideoLAN\\VLC\\vlc.exe","modified":"2015-04-13 13:57:12.0000000","executed":"Yes","path_size":82}
+{"position":8,"path":"C:\\Program Files\\Windows Media Player\\wmplayer.exe","modified":"2009-07-14 01:14:47.5700000","executed":"No","path_size":108}
+{"position":9,"path":"C:\\Windows\\Explorer.EXE","modified":"2009-07-14 01:14:20.1460000","executed":"Yes","path_size":54}
+{"position":10,"path":"C:\\Program Files\\Internet Explorer\\iexplore.exe","modified":"2009-07-14 01:17:29.0558817","executed":"Yes","path_size":102}
+{"position":11,"path":"C:\\Windows\\System32\\shdocvw.dll","modified":"2009-07-14 01:16:14.4930000","executed":"No","path_size":70}
+{"position":12,"path":"C:\\Windows\\System32\\ntshrui.dll","modified":"2009-07-14 01:16:11.7630000","executed":"No","path_size":70}
+{"position":13,"path":"C:\\Windows\\System32\\EhStorShell.dll","modified":"2009-07-14 01:15:14.4960000","executed":"No","path_size":78}
+{"position":14,"path":"C:\\Windows\\System32\\regsvr32.exe","modified":"2009-07-14 01:14:30.5040000","executed":"Yes","path_size":72}
+{"position":15,"path":"C:\\Windows\\system32\\DllHost.exe","modified":"2009-07-14 01:14:18.2430000","executed":"Yes","path_size":70}
+{"position":16,"path":"C:\\Windows\\System32\\ieframe.dll","modified":"2009-07-14 01:15:28.0520000","executed":"No","path_size":70}
+{"position":17,"path":"C:\\Program Files\\foobar2000\\foobar2000 Shell Associations Updater.exe","modified":"2013-04-03 09:24:08.0000000","executed":"Yes","path_size":146}
+{"position":18,"path":"C:\\Users\\eric\\AppData\\Local\\Microsoft\\Windows\\Temporary Internet Files\\Content.IE5\\78U5PFQT\\foobar2000_v1.3.8[1].exe","modified":"2015-04-21 16:37:12.6580829","executed":"Yes","path_size":240}
+{"position":19,"path":"C:\\Windows\\system32\\consent.exe","modified":"2009-07-14 01:26:21.3831612","executed":"Yes","path_size":70}
+{"position":20,"path":"C:\\Program Files\\VideoLAN\\VLC\\vlc-cache-gen.exe","modified":"2015-04-13 14:00:22.0000000","executed":"Yes","path_size":102}
+{"position":21,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\nsiCC36.tmp\\ns47EB.tmp","modified":"2015-04-21 16:38:50.5994776","executed":"Yes","path_size":118}
+{"position":22,"path":"C:\\Users\\eric\\AppData\\Local\\Microsoft\\Windows\\Temporary Internet Files\\Content.IE5\\B7PVQ79U\\vlc-2.2.1-win32[1].exe","modified":"2015-04-21 16:37:21.3472981","executed":"Yes","path_size":236}
+{"position":23,"path":"C:\\Users\\eric\\AppData\\Local\\Microsoft\\Windows\\Temporary Internet Files\\Content.IE5\\B7PVQ79U\\vlc-2.2.1-win32[1].exe","modified":"2015-04-21 16:37:21.1132977","executed":"Yes","path_size":236}
+{"position":24,"path":"C:\\Users\\eric\\AppData\\Local\\Microsoft\\Windows\\Temporary Internet Files\\Content.IE5\\78U5PFQT\\foobar2000_v1.3.8[1].exe","modified":"2015-04-21 16:37:01.7692638","executed":"Yes","path_size":240}
+{"position":25,"path":"C:\\Windows\\system32\\taskhost.exe","modified":"2009-07-14 01:14:42.2980000","executed":"Yes","path_size":72}
+{"position":26,"path":"C:\\Windows\\System32\\ie4uinit.exe","modified":"2009-07-14 01:14:21.4560000","executed":"Yes","path_size":72}
+{"position":27,"path":"C:\\Windows\\System32\\gameux.dll","modified":"2009-07-14 01:15:22.2650000","executed":"No","path_size":68}
+{"position":28,"path":"c:\\40b363bc419c8834f4\\MpSigStub.exe","modified":"2015-02-24 10:23:36.0000000","executed":"Yes","path_size":78}
+{"position":29,"path":"C:\\Windows\\SoftwareDistribution\\Download\\Install\\mpas-fe.exe","modified":"2015-04-21 05:34:07.0000000","executed":"Yes","path_size":128}
+{"position":30,"path":"C:\\Windows\\system32\\wuauclt.exe","modified":"2009-07-14 01:14:50.5500000","executed":"Yes","path_size":70}
+{"position":31,"path":"C:\\Windows\\System32\\svchost.exe","modified":"2009-07-14 01:14:41.9540000","executed":"Yes","path_size":70}
+{"position":32,"path":"C:\\Windows\\system32\\DrvInst.exe","modified":"2009-07-14 01:14:18.5700000","executed":"Yes","path_size":70}
+{"position":33,"path":"C:\\Windows\\system32\\defrag.exe","modified":"2009-07-14 01:14:16.6360000","executed":"Yes","path_size":68}
+{"position":34,"path":"C:\\Windows\\system32\\aitagent.EXE","modified":"2009-07-14 01:14:11.9250000","executed":"Yes","path_size":72}
+{"position":35,"path":"C:\\Windows\\system32\\vssvc.exe","modified":"2009-07-14 01:14:43.9820000","executed":"Yes","path_size":66}
+{"position":36,"path":"c:\\program files\\windows defender\\MpCmdRun.exe","modified":"2009-07-14 01:14:24.6850000","executed":"Yes","path_size":100}
+{"position":37,"path":"C:\\Windows\\system32\\winsat.exe","modified":"2009-07-14 01:14:46.6340000","executed":"Yes","path_size":68}
+{"position":38,"path":"C:\\Windows\\system32\\wermgr.exe","modified":"2009-07-14 01:14:44.9500000","executed":"Yes","path_size":68}
+{"position":39,"path":"C:\\Windows\\System32\\wsqmcons.exe","modified":"2009-07-14 01:14:49.9880000","executed":"Yes","path_size":72}
+{"position":40,"path":"C:\\Windows\\System32\\sdclt.exe","modified":"2009-07-14 01:14:35.6520000","executed":"Yes","path_size":66}
+{"position":41,"path":"C:\\Windows\\system32\\sc.exe","modified":"2009-07-14 01:14:35.1060000","executed":"Yes","path_size":60}
+{"position":42,"path":"C:\\Windows\\system32\\wbem\\WMIADAP.EXE","modified":"2009-07-14 01:14:46.8220000","executed":"Yes","path_size":80}
+{"position":43,"path":"C:\\Program Files\\Common Files\\System\\wab32.dll","modified":"2009-07-14 01:16:17.6910000","executed":"No","path_size":100}
+{"position":44,"path":"C:\\Windows\\System32\\mf.dll","modified":"2009-07-14 01:15:38.3010000","executed":"No","path_size":60}
+{"position":45,"path":"C:\\Windows\\System32\\PhotoMetadataHandler.dll","modified":"2009-07-14 01:16:12.4810000","executed":"No","path_size":96}
+{"position":46,"path":"C:\\Windows\\system32\\wbem\\wmiprvse.exe","modified":"2009-07-14 01:14:47.0710000","executed":"Yes","path_size":82}
+{"position":47,"path":"C:\\Windows\\system32\\sppsvc.exe","modified":"2009-07-14 01:14:29.4430000","executed":"Yes","path_size":68}
+{"position":48,"path":"C:\\Windows\\system32\\SearchIndexer.exe","modified":"2009-07-14 01:14:35.8550000","executed":"Yes","path_size":82}
+{"position":49,"path":"C:\\Windows\\System32\\prnfldr.dll","modified":"2009-07-14 01:16:12.7150000","executed":"No","path_size":70}
+{"position":50,"path":"C:\\Windows\\System32\\SyncCenter.dll","modified":"2009-07-14 01:16:15.5230000","executed":"No","path_size":76}
+{"position":51,"path":"C:\\Windows\\System32\\networkexplorer.dll","modified":"2009-07-14 01:16:03.1360000","executed":"No","path_size":86}
+{"position":52,"path":"C:\\Program Files\\VMware\\VMware Tools\\vmtoolsd.exe","modified":"2015-02-06 20:52:56.0000000","executed":"Yes","path_size":106}
+{"position":53,"path":"C:\\Program Files\\VMware\\VMware Tools\\TPAutoConnect.exe","modified":"2015-02-06 20:00:06.0000000","executed":"Yes","path_size":116}
+{"position":54,"path":"C:\\Windows\\System32\\msdtc.exe","modified":"2009-07-14 01:14:25.1850000","executed":"Yes","path_size":66}
+{"position":55,"path":"C:\\Program Files\\VMware\\VMware Tools\\TPAutoConnSvc.exe","modified":"2015-02-06 20:00:08.0000000","executed":"Yes","path_size":116}
+{"position":56,"path":"C:\\Windows\\system32\\net1.exe","modified":"2009-07-14 01:14:27.4310000","executed":"Yes","path_size":64}
+{"position":57,"path":"C:\\Windows\\System32\\net.exe","modified":"2009-07-14 01:14:27.3690000","executed":"Yes","path_size":62}
+{"position":58,"path":"C:\\Windows\\system32\\Dwm.exe","modified":"2009-07-14 01:14:19.1470000","executed":"Yes","path_size":62}
+{"position":59,"path":"C:\\Windows\\system32\\userinit.exe","modified":"2009-07-14 01:14:43.1400000","executed":"Yes","path_size":72}
+{"position":60,"path":"C:\\Windows\\System32\\spoolsv.exe","modified":"2009-07-14 01:14:41.4240000","executed":"Yes","path_size":70}
+{"position":61,"path":"C:\\Windows\\System32\\lsm.exe","modified":"2009-07-14 01:14:23.0790000","executed":"Yes","path_size":62}
+{"position":62,"path":"C:\\Windows\\System32\\lsass.exe","modified":"2009-07-14 01:14:23.0160000","executed":"Yes","path_size":66}
+{"position":63,"path":"C:\\Windows\\System32\\services.exe","modified":"2009-07-14 01:14:36.0420000","executed":"Yes","path_size":72}
+{"position":64,"path":"C:\\Program Files\\Common Files\\VMware\\Drivers\\vss\\comreg.exe","modified":"2015-02-06 20:55:48.0000000","executed":"Yes","path_size":126}
+{"position":65,"path":"C:\\Program Files\\VMware\\VMware Tools\\TPVCGateway.exe","modified":"2015-02-06 20:00:06.0000000","executed":"Yes","path_size":112}
+{"position":66,"path":"C:\\Windows\\system32\\printui.exe","modified":"2009-07-14 01:14:29.0530000","executed":"Yes","path_size":70}
+{"position":67,"path":"C:\\Windows\\system32\\msiexec.exe","modified":"2009-07-14 01:14:25.2310000","executed":"Yes","path_size":70}
+{"position":68,"path":"C:\\Program Files\\Windows Sidebar\\sidebar.exe","modified":"2009-07-14 01:14:38.8190000","executed":"Yes","path_size":96}
+{"position":69,"path":"C:\\Windows\\System32\\mctadmin.exe","modified":"2009-07-14 01:14:23.7490000","executed":"Yes","path_size":72}
+{"position":70,"path":"C:\\Windows\\System32\\DeviceCenter.dll","modified":"2009-07-14 01:15:10.8920000","executed":"No","path_size":80}
+{"position":71,"path":"C:\\Windows\\System32\\unregmp2.exe","modified":"2009-07-14 01:14:43.0620000","executed":"Yes","path_size":72}
+{"position":72,"path":"C:\\Program Files\\Windows Mail\\WinMail.exe","modified":"2009-07-14 01:14:45.6050000","executed":"Yes","path_size":90}
+{"position":73,"path":"C:\\Windows\\System32\\cscript.exe","modified":"2009-07-14 01:14:16.1520000","executed":"Yes","path_size":70}
+{"position":74,"path":"c:\\cdf17446e31948949c55e7850efa\\install.exe","modified":"2009-07-12 09:55:40.0000000","executed":"Yes","path_size":94}
+{"position":75,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\{DA0AF8D3-3625-45E7-8F5E-631AB1F92273}~setup\\vcredist_x86.exe","modified":"2015-04-21 16:15:16.4532684","executed":"Yes","path_size":196}
+{"position":76,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\vmware-eric\\00005ef2\\setup.exe","modified":"2015-04-21 16:15:13.5828634","executed":"Yes","path_size":134}
+{"position":77,"path":"C:\\Windows\\System32\\powercfg.exe","modified":"2009-07-14 01:14:28.7570000","executed":"Yes","path_size":72}
+{"position":78,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\upgrader.exe","modified":"2015-04-21 16:06:52.0000000","executed":"Yes","path_size":98}
+{"position":79,"path":"C:\\Windows\\system32\\PING.EXE","modified":"2009-07-14 01:14:28.6320000","executed":"Yes","path_size":64}
+{"position":80,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\storePwd.exe","modified":"2015-04-21 16:06:52.0000000","executed":"Yes","path_size":98}
+{"position":81,"path":"C:\\Windows\\System32\\cmd.exe","modified":"2009-07-14 01:14:15.6060000","executed":"Yes","path_size":62}
+{"position":82,"path":"C:\\Users\\eric\\AppData\\Local\\Temp\\unattend.cmd","modified":"2015-04-21 16:06:52.0000000","executed":"No","path_size":98}
+{"position":83,"path":"C:\\Windows\\system32\\runonce.exe","modified":"2009-07-14 01:14:31.7370000","executed":"Yes","path_size":70}
+{"position":84,"path":"C:\\Windows\\system32\\mcbuilder.exe","modified":"2009-07-14 01:14:23.6400000","executed":"Yes","path_size":74}
+{"position":85,"path":"C:\\Windows\\system32\\oobe\\msoobe.exe","modified":"2009-07-14 01:14:25.9180000","executed":"Yes","path_size":78}
+{"position":86,"path":"C:\\Windows\\system32\\oobe\\oobeldr.exe","modified":"2009-07-14 01:14:28.1950000","executed":"Yes","path_size":80}
+{"position":87,"path":"C:\\Windows\\servicing\\TrustedInstaller.exe","modified":"2009-07-14 01:14:42.6720000","executed":"Yes","path_size":90}
+{"position":88,"path":"C:\\Windows\\System32\\oobe\\windeploy.exe","modified":"2009-07-14 01:14:45.3080000","executed":"Yes","path_size":84}
+{"position":89,"path":"C:\\WINDOWS\\SYSTEM32\\reg.exe","modified":"2009-07-14 01:14:30.3640000","executed":"Yes","path_size":62}
+{"position":90,"path":"C:\\WINDOWS\\SYSTEM32\\SETUPUGC.EXE","modified":"2009-07-14 01:14:37.2280000","executed":"Yes","path_size":72}

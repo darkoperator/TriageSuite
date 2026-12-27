@@ -33,7 +33,13 @@ use std::collections::{HashMap, HashSet};
 use triage_core::timestamp::WinTimestamp;
 use triage_registry::hive::Hive;
 use triage_registry::value::raw_bytes;
-use triage_shellitems::items::parse_item_cp;
+use triage_shellitems::items::parse_item;
+use triage_shellitems::{ParseOptions, ShellItem};
+
+/// SBECmd 2026.10 parses shell items with ExtensionBlocks 2026.10.
+fn parse_sbe_item(body: &[u8]) -> ShellItem {
+    parse_item(body, &ParseOptions::ez2026_10(1252))
+}
 
 /// Render an optional chrono UTC datetime to the standalone ISO column form
 /// (empty when `None`); the compat harness normalizes SBECmd's form to match.
@@ -311,19 +317,10 @@ fn walk_inner(
 
     for (slot, value_bytes) in &slots {
         let body = item_body(value_bytes);
-        let item = parse_item_cp(body, 1252);
-        // SBETriage: prefer primary_name (always pieces[0], never a @shell32.dll
-        // resource ref) over item.value, which for 2+-string items would be the
-        // unresolvable LocalisedName that JLECmd/LECmd emit verbatim but SBECmd
-        // resolves to the real display name — we use primary_name as the closest
-        // cross-platform approximation of that resolved value.
-        let sbe_value: String = item
-            .extension
-            .as_ref()
-            .and_then(|b| b.primary_name.as_deref())
-            .filter(|s| !s.trim_matches('\0').is_empty())
-            .map(|s| s.trim_matches('\0').to_string())
-            .unwrap_or_else(|| item.value.clone());
+        let item = parse_sbe_item(body);
+        // ExtensionBlocks 2026.10 renders a Beef0004 item from its first
+        // string, the real folder/file name, which is what SBECmd shows.
+        let sbe_value: String = item.value.clone();
         let abs = join_abs(parent_abs, &sbe_value);
         let bb = item.extension.as_ref();
 
@@ -455,15 +452,8 @@ fn walk_inner(
                 .iter()
                 .find(|(s, _)| *s == slot)
                 .map(|(_, vb)| {
-                    let child_item = parse_item_cp(item_body(vb), 1252);
-                    let child_val = child_item
-                        .extension
-                        .as_ref()
-                        .and_then(|b| b.primary_name.as_deref())
-                        .filter(|s| !s.trim_matches('\0').is_empty())
-                        .map(|s| s.trim_matches('\0').to_string())
-                        .unwrap_or_else(|| child_item.value.clone());
-                    join_abs(parent_abs, &child_val)
+                    let child_item = parse_sbe_item(item_body(vb));
+                    join_abs(parent_abs, &child_item.value)
                 })
                 .unwrap_or_else(|| parent_abs.to_string());
             let child_bag_path = format!("{bag_path}\\{slot}");

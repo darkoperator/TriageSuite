@@ -11,6 +11,11 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ### Added
 
+- **RETriage: 52 plugins** (from 34), adding USBSTOR, USB, WindowsPortableDevices, SWD, MountedDevices,
+  SAM/SAMBuiltin, RunMRU, TerminalServerClient, RecentApps, FeatureUsage, BluetoothServicesBthPort,
+  AppCompatFlags (CIT), the 7-Zip histories and DsrmAdminLogonBehavior.
+- **AppCompatTriage reads every ShimCache layout from Windows XP to 11**, and entries left in the
+  value's slack (`FromSlack=True`, a new last column).
 - **MFTriage reads `$LogFile` (39 columns), `$SDS` (13) and `$I30` with slack entries (16)**, and has
   MFTECmd's `--dr` resident-data, `--de` record, `--ds` security-descriptor and `--dd` record dumps.
   `$LogFile` is read whole: plan for about 12 times its size in memory.
@@ -20,6 +25,12 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ### Changed
 
+- RETriage recovers deleted keys and values by RECmd 2026.10's own rules, so the `Deleted=True` rows of
+  an old case can differ. `--recover false` still gives the live tree alone.
+- Transaction logs are replayed as Registry 2026.10 does, checked byte for byte against its output, for
+  every registry tool. Logs left from before a hive was reorganized are skipped, with a note.
+- Registry string values keep the text after a NUL, as RECmd shows them, so a payload hidden there is
+  visible, and so is junk left after a terminator.
 - MFTriage prints booleans as `True`/`False` in CSV, as MFTECmd does. JSON keeps real booleans.
 - MFTriage `$J`: a reason bit with no name is kept, as hex after the known names
   (`FileCreate|Close|0x1000000`). It was dropped before.

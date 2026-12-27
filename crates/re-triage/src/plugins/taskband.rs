@@ -124,15 +124,17 @@ fn render_lnk_name(item: &[u8]) -> (String, bool) {
                 .unwrap_or_default();
             (name, false)
         }
+        // ExtensionBlocks 2026.10's Beef0004 LongName is always the first
+        // string (`primary_name`), even when a localized name follows.
         0x31 => {
             // Directory: Beef0004 LongName only.
             let b4 = triage_shellitems::extension::parse_beef0004(body);
-            (b4.long_name.unwrap_or_default(), true)
+            (b4.primary_name.unwrap_or_default(), true)
         }
         0x32 => {
             // File: Beef0004 LongName only (no LocalisedName/short-name fallback).
             let b4 = triage_shellitems::extension::parse_beef0004(body);
-            (b4.long_name.unwrap_or_default(), false)
+            (b4.primary_name.unwrap_or_default(), false)
         }
         0x00 => {
             // Property-view item: value of integer property ID 10.
@@ -421,8 +423,10 @@ mod tests {
     }
 
     #[test]
-    fn file_item_two_string_beef0004_renders_empty() {
-        // Beef0004 carrying TWO strings -> LongName empty -> Taskband Value "".
+    fn file_item_two_string_beef0004_renders_its_first_string() {
+        // Beef0004 carrying TWO strings: ExtensionBlocks 2026.10's LongName is
+        // the first string (2026.5 left it empty when a localized name
+        // followed), so RECmd 2026.10's Taskband Value is "File Explorer.lnk".
         let mut body = vec![0x32u8, 0x00];
         body.extend_from_slice(&[0u8; 10]);
         let mut b4 = vec![0u8, 0];
@@ -450,7 +454,11 @@ mod tests {
 
         let item = size_prefixed(&body);
         let (lnk, _) = render_lnk_name(&item);
-        assert_eq!(lnk, "", "two-string beef0004 -> empty Taskband Value");
+        assert_eq!(lnk, "File Explorer.lnk");
+        // A directory item takes the same LongName.
+        body[0] = 0x31;
+        let (lnk, is_dir) = render_lnk_name(&size_prefixed(&body));
+        assert_eq!((lnk.as_str(), is_dir), ("File Explorer.lnk", true));
     }
 
     #[test]

@@ -1,0 +1,351 @@
+{"os":"Windows10","entries":350,"errors":[]}
+{"position":0,"path":"C:\\WINDOWS\\System32\\vds.exe","modified":"2015-03-14 08:51:44.9113068","executed":"No","path_size":54}
+{"position":1,"path":"C:\\WINDOWS\\System32\\msdtc.exe","modified":"2015-03-14 08:51:54.9114775","executed":"No","path_size":58}
+{"position":2,"path":"C:\\$Windows.~BT\\Work\\81859520-B46E-4FE3-9566-E56BD110C270\\DismHost.exe","modified":"2015-03-14 07:39:04.8837702","executed":"Yes","path_size":140}
+{"position":3,"path":"C:\\$Windows.~BT\\Work\\FDAA346E-BA9D-420F-9BC6-DEC3E9A20583\\DismHost.exe","modified":"2015-03-26 06:47:26.9403909","executed":"Yes","path_size":140}
+{"position":4,"path":"C:\\$Windows.~BT\\Work\\46E6F081-B127-4DD5-9F47-63E02679507B\\DismHost.exe","modified":"2015-03-14 07:39:04.8837702","executed":"Yes","path_size":140}
+{"position":5,"path":"C:\\$Windows.~BT\\Work\\13A559E1-8FE1-4014-9BBE-7BA068A2CC01\\DismHost.exe","modified":"2015-03-26 06:47:26.9403909","executed":"Yes","path_size":140}
+{"position":6,"path":"C:\\WINDOWS\\system32\\wimserv.exe","modified":"2015-03-14 08:51:47.1769699","executed":"No","path_size":62}
+{"position":7,"path":"C:\\WINDOWS\\system32\\mstsc.exe","modified":"2015-03-14 08:53:53.6635034","executed":"No","path_size":58}
+{"position":8,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\6234DD12-17A9-46BF-9940-2F3E8BE76687\\dismhost.exe","modified":"2015-03-14 07:39:04.8837702","executed":"Yes","path_size":172}
+{"position":9,"path":"C:\\WINDOWS\\System32\\vdsldr.exe","modified":"2015-03-14 08:51:44.9113068","executed":"No","path_size":60}
+{"position":10,"path":"C:\\$Windows.~BT\\Sources\\SetupHost.Exe","modified":"2015-03-26 05:47:44.0000000","executed":"No","path_size":74}
+{"position":11,"path":"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\PowerShell.exe","modified":"2015-03-14 08:55:44.4935195","executed":"No","path_size":114}
+{"position":12,"path":"C:\\WINDOWS\\SoftwareDistribution\\Download\\0f5f91def7110078b4c9c91d0e94ca76\\WindowsStoreSetupBox.exe","modified":"2015-03-26 06:49:25.0000000","executed":"No","path_size":196}
+{"position":13,"path":"C:\\WINDOWS\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.195.901.0.exe","modified":"2015-03-30 20:06:38.0000000","executed":"Yes","path_size":158}
+{"position":14,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\9336C276-1E29-4743-8D17-2F8E3F5671B0\\dismhost.exe","modified":"2015-03-14 07:39:04.8837702","executed":"Yes","path_size":172}
+{"position":15,"path":"C:\\WINDOWS\\ImmersiveControlPanel\\SystemSettings.exe","modified":"2015-03-14 08:55:22.8994016","executed":"No","path_size":102}
+{"position":16,"path":"C:\\Windows\\ImmersiveControlPanel\\Application","modified":"2015-03-19 22:28:36.1179196","executed":"No","path_size":88}
+{"position":17,"path":"0000000b\t0006000200000000\t000a000000000000\t8664\twindows.immersivecontrolpanel\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":198}
+{"position":18,"path":"C:\\WINDOWS\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.195.840.0.exe","modified":"2015-03-30 05:05:15.0000000","executed":"Yes","path_size":158}
+{"position":19,"path":"C:\\WINDOWS\\System32\\Narrator.exe","modified":"2015-03-14 08:52:27.4745330","executed":"No","path_size":64}
+{"position":20,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\4E3330BB-DC9B-4735-9F67-C1917B53AA8C\\dismhost.exe","modified":"2015-03-14 07:39:04.8837702","executed":"Yes","path_size":172}
+{"position":21,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\{C188E966-9EC4-43C0-B18C-959B4D59C1E6}\\ISBEW64.exe","modified":"2011-08-22 08:05:40.0000000","executed":"Yes","path_size":174}
+{"position":22,"path":"C:\\Program Files (x86)\\InstallShield Installation Information\\{0A6AA615-5321-43A0-AFAE-97BF95013EA0}\\setup.exe","modified":"2015-03-27 14:10:52.0000000","executed":"Yes","path_size":220}
+{"position":23,"path":"C:\\WINDOWS\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.195.618.0.exe","modified":"2015-03-28 07:23:27.0000000","executed":"Yes","path_size":158}
+{"position":24,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\{D90EF39A-B8F5-466C-A014-31165899FE9B}\\{0A6AA615-5321-43A0-AFAE-97BF95013EA0}\\SetAppUserModelId-x64.exe","modified":"2015-03-27 13:14:40.0000000","executed":"Yes","path_size":280}
+{"position":25,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\{D90EF39A-B8F5-466C-A014-31165899FE9B}\\ISBEW64.exe","modified":"2011-08-22 08:05:40.0000000","executed":"Yes","path_size":174}
+{"position":26,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\Directory Opus Updates\\DOpusInstall-x64-b000d-0.exe","modified":"2015-03-28 02:06:19.3437760","executed":"Yes","path_size":176}
+{"position":27,"path":"C:\\WINDOWS\\Installer\\MSI2DE3.tmp","modified":"2015-03-28 00:55:46.6986791","executed":"Yes","path_size":64}
+{"position":28,"path":"C:\\WINDOWS\\Installer\\MSI17D2.tmp","modified":"2015-03-28 00:55:41.0635181","executed":"Yes","path_size":64}
+{"position":29,"path":"C:\\Program Files (x86)\\SumatraPDF\\SumatraPDF.exe","modified":"2014-10-19 02:32:52.8428909","executed":"Yes","path_size":96}
+{"position":30,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\7FB51BEA-2FCE-4C24-889E-27D8E08AA17A\\dismhost.exe","modified":"2015-03-14 07:39:04.8837702","executed":"Yes","path_size":172}
+{"position":31,"path":"C:\\WINDOWS\\SysWOW64\\BRRBTOOL.EXE","modified":"2015-01-05 02:03:13.5830179","executed":"Yes","path_size":64}
+{"position":32,"path":"C:\\WINDOWS\\splwow64.exe","modified":"2015-03-14 08:53:07.7252200","executed":"No","path_size":46}
+{"position":33,"path":"C:\\Users\\eric.ZIM\\AppData\\Roaming\\Dropbox\\bin\\DropboxUninstaller.exe","modified":"2015-03-26 23:50:56.0000000","executed":"No","path_size":136}
+{"position":34,"path":"C:\\Users\\eric.ZIM\\AppData\\Roaming\\Dropbox\\bin\\update\\Dropbox.exe","modified":"2015-03-26 23:46:14.0000000","executed":"No","path_size":128}
+{"position":35,"path":"D:\\Dropbox\\.dropbox.cache\\dropbox-upgrade-3.4.0.exe","modified":"2015-03-27 13:32:47.3696726","executed":"Yes","path_size":102}
+{"position":36,"path":"C:\\WINDOWS\\SysWOW64\\regsvr32.exe","modified":"2015-03-14 08:54:52.6957612","executed":"Yes","path_size":64}
+{"position":37,"path":"C:\\WINDOWS\\system32\\regsvr32.exe","modified":"2015-03-14 08:54:08.6168840","executed":"Yes","path_size":64}
+{"position":38,"path":"C:\\WINDOWS\\TEMP\\nsm4722.tmp\\TvUpdateInfo.exe","modified":"2015-03-02 11:10:40.0000000","executed":"No","path_size":88}
+{"position":39,"path":"C:\\WINDOWS\\SysWOW64\\schtasks.exe","modified":"2015-03-14 08:54:10.3669135","executed":"No","path_size":64}
+{"position":40,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\TeamViewer\\update.exe","modified":"2015-03-25 19:16:28.0000000","executed":"Yes","path_size":116}
+{"position":41,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\A5D5E8CF-64FB-4ECA-B4B9-99C01A5F0C2B\\dismhost.exe","modified":"2015-03-14 07:39:04.8837702","executed":"Yes","path_size":172}
+{"position":42,"path":"C:\\WINDOWS\\system32\\PING.EXE","modified":"2015-03-14 08:50:44.4571501","executed":"No","path_size":56}
+{"position":43,"path":"C:\\WINDOWS\\system32\\w32tm.exe","modified":"2015-03-14 08:52:21.7556850","executed":"No","path_size":58}
+{"position":44,"path":"C:\\WINDOWS\\System32\\sdiagnhost.exe","modified":"2015-03-14 08:55:44.7435238","executed":"No","path_size":68}
+{"position":45,"path":"C:\\WINDOWS\\system32\\tzsync.exe","modified":"2015-03-14 08:51:48.0363598","executed":"No","path_size":60}
+{"position":46,"path":"00000009\t07df000300050000\t0006000400000000\t8664\tMicrosoft.WindowsStore\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":170}
+{"position":47,"path":"00000009\t07df000300140000\t0006000400000000\t8664\tMicrosoft.WindowsStore\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":170}
+{"position":48,"path":"00000009\t001000000e8e03ee\t0006000400000000\t8664\tMicrosoft.Office.OneNote\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":174}
+{"position":49,"path":"C:\\Program Files\\WindowsApps\\Microsoft.AAD.BrokerPlugin_10.0.10041.0_x64__8wekyb3d8bbwe\\Application","modified":"2015-03-19 22:29:10.3808770","executed":"No","path_size":198}
+{"position":50,"path":"00000009\t000a000027390000\t0006000300000000\t8664\tMicrosoft.AAD.BrokerPlugin\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":178}
+{"position":51,"path":"C:\\Program Files\\WindowsApps\\Microsoft.CloudExperienceHost_1.0.0.0_neutral__8wekyb3d8bbwe\\Application","modified":"2015-03-19 17:11:06.0189256","executed":"No","path_size":202}
+{"position":52,"path":"0000000b\t0001000000000000\t0006000300000000\t8664\tMicrosoft.CloudExperienceHost\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":184}
+{"position":53,"path":"C:\\Program Files (x86)\\Common Files\\Steam\\SteamServiceTmp.exe","modified":"2015-03-24 04:22:24.0000000","executed":"No","path_size":122}
+{"position":54,"path":"C:\\WINDOWS\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.195.307.0.exe","modified":"2015-03-26 15:25:36.0000000","executed":"Yes","path_size":158}
+{"position":55,"path":"C:\\WINDOWS\\SoftwareDistribution\\Download\\Install\\NIS_Base.exe","modified":"2015-03-25 16:18:19.0000000","executed":"Yes","path_size":122}
+{"position":56,"path":"C:\\WINDOWS\\SoftwareDistribution\\Download\\Install\\NIS_Engine.exe","modified":"2015-03-25 16:18:14.0000000","executed":"Yes","path_size":126}
+{"position":57,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\1C1C1D50-E906-4DA3-B5BD-FC77950400A1\\dismhost.exe","modified":"2015-03-14 07:39:04.8837702","executed":"Yes","path_size":172}
+{"position":58,"path":"C:\\WINDOWS\\system32\\MpSigStub.exe","modified":"2015-03-03 13:17:35.0000000","executed":"Yes","path_size":66}
+{"position":59,"path":"C:\\WINDOWS\\SoftwareDistribution\\Download\\Install\\AM_Delta.exe","modified":"2015-03-29 21:12:37.0000000","executed":"No","path_size":122}
+{"position":60,"path":"C:\\WINDOWS\\SoftwareDistribution\\Download\\Install\\NIS_Delta_Patch.exe","modified":"2015-03-25 16:18:24.0000000","executed":"No","path_size":136}
+{"position":61,"path":"C:\\WINDOWS\\SoftwareDistribution\\Download\\Install\\AM_Base_Patch1.exe","modified":"2015-03-23 12:07:57.0000000","executed":"Yes","path_size":134}
+{"position":62,"path":"C:\\WINDOWS\\SoftwareDistribution\\Download\\Install\\AM_Engine_Patch_1.1.11400.0.exe","modified":"2015-03-23 12:06:29.0000000","executed":"Yes","path_size":160}
+{"position":63,"path":"C:\\WINDOWS\\system32\\wuauclt.exe","modified":"2015-03-14 08:52:27.5214100","executed":"No","path_size":62}
+{"position":64,"path":"C:\\WINDOWS\\system32\\srtasks.exe","modified":"2015-03-14 08:55:39.4778091","executed":"No","path_size":62}
+{"position":65,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\44614632-91AC-44FC-8779-010D447522AE\\dismhost.exe","modified":"2015-03-14 07:39:04.8837702","executed":"Yes","path_size":172}
+{"position":66,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\mscorsvw.exe","modified":"2015-03-14 08:55:33.7589622","executed":"No","path_size":120}
+{"position":67,"path":"C:\\WINDOWS\\system32\\usoclient.exe","modified":"2015-03-14 08:52:27.3339055","executed":"No","path_size":66}
+{"position":68,"path":"C:\\WINDOWS\\system32\\NetCfgDiagnostics.exe","modified":"2015-03-14 08:50:43.0977521","executed":"No","path_size":82}
+{"position":69,"path":"C:\\WINDOWS\\system32\\SnippingTool.exe","modified":"2015-03-14 09:50:51.4014829","executed":"Yes","path_size":72}
+{"position":70,"path":"C:\\Windows\\Installer\\{BCD4C446-A778-4B65-B9BC-2360ED5AA5E3}\\SnagitIcon.exe","modified":"2015-03-19 16:26:59.3412090","executed":"No","path_size":148}
+{"position":71,"path":"D:\\temp\\osTriage2RunToExtract.exe","modified":"2014-09-18 15:06:06.0000000","executed":"No","path_size":66}
+{"position":72,"path":"D:\\temp\\eMuleParser.exe","modified":"2014-10-08 18:50:18.1183364","executed":"No","path_size":46}
+{"position":73,"path":"C:\\Program Files\\7-Zip\\7zG.exe","modified":"2015-01-04 06:25:22.0000000","executed":"Yes","path_size":60}
+{"position":74,"path":"D:\\cmder\\vendor\\msysgit\\bin\\ls.exe","modified":"2014-06-12 14:10:17.9804269","executed":"Yes","path_size":68}
+{"position":75,"path":"C:\\Windows\\Installer\\{BCD4C446-A778-4B65-B9BC-2360ED5AA5E3}\\SnagitEditorIcon.exe","modified":"2015-03-19 16:26:59.3572126","executed":"No","path_size":160}
+{"position":76,"path":"C:\\Users\\eric.ZIM\\Source\\Repos\\Registry\\ExampleApp\\bin\\Release\\ExampleApp.vshost.exe","modified":"2015-03-24 02:15:16.3905764","executed":"No","path_size":168}
+{"position":77,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\PrivateAssemblies\\ScriptedSandbox64.exe","modified":"2015-02-09 06:59:20.0000000","executed":"Yes","path_size":206}
+{"position":78,"path":"C:\\Program Files (x86)\\Common Files\\Microsoft Shared\\VsHub\\1.0.0.0\\Microsoft.VsHub.Server.HttpHostx64.exe","modified":"2015-02-09 06:59:22.0000000","executed":"No","path_size":210}
+{"position":79,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Team Tools\\DiagnosticsHub\\Collector\\StandardCollector.Service.exe","modified":"2015-02-09 06:59:20.0000000","executed":"Yes","path_size":234}
+{"position":80,"path":"C:\\WINDOWS\\system32\\taskmgr.exe","modified":"2015-03-14 08:51:44.4581737","executed":"No","path_size":62}
+{"position":81,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\Extensions\\Remco Software\\NCrunch for Visual Studio 2015\\nCrunch.TestHost451.x86.exe","modified":"2015-02-06 17:13:34.0000000","executed":"Yes","path_size":296}
+{"position":82,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\Packages\\Debugger\\Services\\VsEtwService.exe","modified":"2015-02-09 06:59:22.0000000","executed":"Yes","path_size":206}
+{"position":83,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\CommonExtensions\\Microsoft\\IntelliTrace\\14.0.0\\IntelliTrace.exe","modified":"2015-02-09 06:46:36.0000000","executed":"Yes","path_size":254}
+{"position":84,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\Remote Debugger\\x64\\msvsmon.exe","modified":"2015-02-09 06:59:20.0000000","executed":"Yes","path_size":190}
+{"position":85,"path":"C:\\Users\\eric.ZIM\\Source\\Repos\\Registry\\ExampleApp\\bin\\Debug\\ExampleApp.vshost.exe","modified":"2015-03-24 02:48:41.3789453","executed":"No","path_size":164}
+{"position":86,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\Extensions\\Remco Software\\NCrunch for Visual Studio 2015\\nCrunch.TaskRunner40.x64.exe","modified":"2015-02-06 17:13:32.0000000","executed":"Yes","path_size":298}
+{"position":87,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\Extensions\\Remco Software\\NCrunch for Visual Studio 2015\\nCrunch.BuildHost453.x86.exe","modified":"2015-02-06 17:13:34.0000000","executed":"Yes","path_size":298}
+{"position":88,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\Extensions\\Remco Software\\NCrunch for Visual Studio 2015\\nCrunch.EngineHost453.x64.exe","modified":"2015-02-06 17:13:34.0000000","executed":"Yes","path_size":300}
+{"position":89,"path":"C:\\Users\\eric.ZIM\\Source\\Repos\\Registry\\ExampleApp\\bin\\Debug\\ExampleApp.exe","modified":"2015-03-24 02:53:10.0134300","executed":"No","path_size":150}
+{"position":90,"path":"D:\\cmder\\vendor\\conemu-maximus5\\ConEmu\\ConEmuC.exe","modified":"2014-07-08 21:32:09.8949090","executed":"Yes","path_size":100}
+{"position":91,"path":"D:\\cmder\\vendor\\msysgit\\bin\\git.exe","modified":"2014-06-12 14:10:18.4394532","executed":"Yes","path_size":70}
+{"position":92,"path":"C:\\Windows\\System32\\doskey.exe","modified":"2015-03-14 08:51:23.1609352","executed":"No","path_size":60}
+{"position":93,"path":"D:\\cmder\\vendor\\clink\\clink_x64.exe","modified":"2015-02-25 01:13:41.6861846","executed":"Yes","path_size":70}
+{"position":94,"path":"D:\\cmder\\vendor\\conemu-maximus5\\ConEmu\\ConEmuC64.exe","modified":"2014-07-08 21:32:10.0479191","executed":"Yes","path_size":104}
+{"position":95,"path":"D:\\cmder\\vendor\\conemu-maximus5\\ConEmu.exe","modified":"2014-07-08 21:32:09.7198991","executed":"Yes","path_size":84}
+{"position":96,"path":"C:\\Program Files (x86)\\qBittorrent\\qbittorrent.exe","modified":"2015-02-22 23:00:44.0000000","executed":"Yes","path_size":100}
+{"position":97,"path":"C:\\WINDOWS\\system32\\atbroker.exe","modified":"2015-03-14 08:52:31.3495996","executed":"No","path_size":64}
+{"position":98,"path":"C:\\Program Files\\CrashPlan\\jre\\bin\\java.exe","modified":"2013-12-04 23:47:23.2417323","executed":"Yes","path_size":86}
+{"position":99,"path":"C:\\WINDOWS\\system32\\wscui.cpl","modified":"2015-03-14 08:55:17.5086849","executed":"No","path_size":58}
+{"position":100,"path":"C:\\WINDOWS\\system32\\utilman.exe","modified":"2015-03-14 08:52:31.5058525","executed":"No","path_size":62}
+{"position":101,"path":"C:\\WINDOWS\\system32\\OpenWith.exe","modified":"2015-03-14 08:53:14.0378275","executed":"No","path_size":64}
+{"position":102,"path":"C:\\Program Files (x86)\\MSBuild\\14.0\\bin\\VBCSCompiler.exe","modified":"2015-01-29 23:08:50.0000000","executed":"Yes","path_size":112}
+{"position":103,"path":"C:\\Program Files (x86)\\MSBuild\\14.0\\bin\\csc2.exe","modified":"2015-01-29 23:08:50.0000000","executed":"Yes","path_size":96}
+{"position":104,"path":"C:\\Program Files (x86)\\MSBuild\\14.0\\bin\\MSBuild.exe","modified":"2015-02-09 06:46:36.0000000","executed":"Yes","path_size":102}
+{"position":105,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\mscorsvw.exe","modified":"2015-03-14 08:55:50.0248642","executed":"No","path_size":116}
+{"position":106,"path":"C:\\WINDOWS\\SysWOW64\\WerFault.exe","modified":"2015-03-14 08:54:49.8207125","executed":"No","path_size":64}
+{"position":107,"path":"C:\\Windows\\Microsoft.NET\\assembly\\GAC_32\\Microsoft.Alm.Shared.Remoting.RemoteContainer\\v4.0_14.0.0.0__b03f5f7f11d50a3a\\Microsoft.Alm.Shared.Remoting.RemoteContainer.dll","modified":"2015-03-19 17:11:56.3645890","executed":"Yes","path_size":336}
+{"position":108,"path":"D:\\VMware-workstation-full-10.0.1-1379776.exe","modified":"2013-12-07 22:05:41.5114234","executed":"No","path_size":90}
+{"position":109,"path":"D:\\UserBenchMark.exe","modified":"2014-12-31 00:36:11.6754881","executed":"No","path_size":40}
+{"position":110,"path":"D:\\rufus-1.4.12.exe","modified":"2015-01-25 00:17:23.5634211","executed":"No","path_size":38}
+{"position":111,"path":"C:\\WINDOWS\\SysWOW64\\DllHost.exe","modified":"2015-03-14 08:54:21.8358593","executed":"No","path_size":62}
+{"position":112,"path":"C:\\Program Files (x86)\\Siber Systems\\AI RoboForm\\Identities.exe","modified":"2015-01-23 00:02:40.1254310","executed":"Yes","path_size":126}
+{"position":113,"path":"C:\\Program Files (x86)\\Common Files\\Microsoft Shared\\VsHub\\1.0.0.0\\Microsoft.VsHub.Server.HttpHost.exe","modified":"2015-02-09 06:46:36.0000000","executed":"No","path_size":204}
+{"position":114,"path":"C:\\Program Files (x86)\\Common Files\\Microsoft Shared\\VsHub\\1.0.0.0\\vshub.exe","modified":"2015-02-09 06:46:36.0000000","executed":"No","path_size":152}
+{"position":115,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\JetBrains\\Installations\\ReSharperPlatformVs14\\JetBrains.dotCover.WorkspaceHost.exe","modified":"2015-03-20 21:05:27.2954692","executed":"Yes","path_size":228}
+{"position":116,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\PerfWatson2.exe","modified":"2015-02-09 06:46:36.0000000","executed":"No","path_size":158}
+{"position":117,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\Blend.exe","modified":"2015-02-09 06:46:36.0000000","executed":"No","path_size":146}
+{"position":118,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\devenv.exe","modified":"2015-02-09 06:46:36.0000000","executed":"No","path_size":148}
+{"position":119,"path":"C:\\Program Files (x86)\\Microsoft Visual Studio 12.0\\Common7\\IDE\\devenv.exe","modified":"2014-11-01 08:46:50.0000000","executed":"No","path_size":148}
+{"position":120,"path":"C:\\Program Files\\WindowsApps\\Microsoft.WindowsCalculator_6.4.15.11_x64__8wekyb3d8bbwe\\Application","modified":"2015-03-19 22:29:15.5373227","executed":"No","path_size":194}
+{"position":121,"path":"00000009\t00060004000f000b\t0006000300000000\t8664\tMicrosoft.WindowsCalculator\t8wekyb3d8bbwe\t","modified":"","executed":"Yes","path_size":180}
+{"position":122,"path":"C:\\WINDOWS\\system32\\WFS.exe","modified":"2015-03-14 08:55:39.3996829","executed":"No","path_size":54}
+{"position":123,"path":"C:\\Windows\\System32\\fsquirt.exe","modified":"2015-03-14 08:49:01.6272698","executed":"No","path_size":62}
+{"position":124,"path":"C:\\WINDOWS\\SYSTEM32\\explorer.exe","modified":"2015-03-14 08:54:46.7894109","executed":"No","path_size":64}
+{"position":125,"path":"C:\\Windows\\SysWOW64\\explorer.exe","modified":"2015-03-14 08:54:46.7894109","executed":"Yes","path_size":64}
+{"position":126,"path":"C:\\Program Files (x86)\\IDM Computer Solutions\\UltraEdit\\Uedit32.exe","modified":"2015-03-21 01:00:00.0000000","executed":"Yes","path_size":134}
+{"position":127,"path":"C:\\Program Files (x86)\\AutoHotkey\\AU3_Spy.exe","modified":"2006-01-29 23:28:34.0000000","executed":"No","path_size":90}
+{"position":128,"path":"C:\\Program Files (x86)\\AutoHotkey\\AutoScriptWriter\\AutoScriptWriter.exe","modified":"2004-05-01 12:15:32.0000000","executed":"No","path_size":142}
+{"position":129,"path":"C:\\WINDOWS\\SysWOW64\\notepad.exe","modified":"2015-03-14 08:54:46.7581601","executed":"No","path_size":62}
+{"position":130,"path":"C:\\WINDOWS\\SYSTEM32\\notepad.exe","modified":"2015-03-14 08:54:46.7581601","executed":"No","path_size":62}
+{"position":131,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\JetBrains\\Installations\\dotMemory02\\dotMemory64.exe","modified":"2015-03-20 21:06:40.5237847","executed":"No","path_size":166}
+{"position":132,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\JetBrains\\Installations\\dotCover02\\dotCover.Shell.exe","modified":"2015-03-20 21:06:15.1176820","executed":"No","path_size":170}
+{"position":133,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\JetBrains\\Installations\\dotPeek02\\dotPeek64.exe","modified":"2015-03-20 21:06:03.0495327","executed":"No","path_size":158}
+{"position":134,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\cvtres.exe","modified":"2015-03-14 08:55:47.3060681","executed":"No","path_size":112}
+{"position":135,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe","modified":"2015-03-14 08:55:50.0717400","executed":"No","path_size":106}
+{"position":136,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\{014478E7-4B2B-403C-8A1A-5BDE76E9078F}\\ISBEW64.exe","modified":"2015-03-20 21:05:40.8126533","executed":"Yes","path_size":174}
+{"position":137,"path":"C:\\Users\\eric.ZIM\\Desktop\\ue_english.exe","modified":"2015-03-20 21:05:02.2748128","executed":"Yes","path_size":80}
+{"position":138,"path":"C:\\Users\\eric.ZIM\\Desktop\\ReSharperAndToolsPacked02Eap7.exe","modified":"2015-03-20 21:04:16.3260929","executed":"No","path_size":118}
+{"position":139,"path":"C:\\WINDOWS\\system32\\sc.exe","modified":"2015-03-14 08:51:38.5674481","executed":"No","path_size":52}
+{"position":140,"path":"C:\\WINDOWS\\system32\\dashost.exe","modified":"2015-03-14 08:51:44.8644310","executed":"No","path_size":62}
+{"position":141,"path":"C:\\Program Files\\WindowsApps\\Microsoft.WindowsDefaultLockScreen_1.0.0.0_x64_NorthAmerica_8wekyb3d8bbwe\\Application","modified":"2015-03-19 22:29:16.2248488","executed":"No","path_size":228}
+{"position":142,"path":"00000009\t0001000000000000\t0006000300000000\t8664\tMicrosoft.WindowsDefaultLockScreen\t8wekyb3d8bbwe\tNorthAmerica","modified":"","executed":"No","path_size":218}
+{"position":143,"path":"C:\\Windows\\System32\\LockAppHost.exe","modified":"2015-03-14 08:53:12.9284337","executed":"No","path_size":70}
+{"position":144,"path":"c:\\program files (x86)\\teamviewer\\TeamViewer_Desktop.exe","modified":"2015-03-25 11:16:31.9345919","executed":"No","path_size":112}
+{"position":145,"path":"C:\\WINDOWS\\system32\\gpupdate.exe","modified":"2015-03-14 08:52:13.8805513","executed":"No","path_size":64}
+{"position":146,"path":"C:\\Windows\\system32\\Mystify.scr","modified":"2015-03-14 08:55:21.1806222","executed":"No","path_size":62}
+{"position":147,"path":"C:\\WINDOWS\\system32\\AitStatic.exe","modified":"2015-03-14 08:51:36.5049134","executed":"No","path_size":66}
+{"position":148,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\519E9B02-7EDE-459A-BEFD-25D788860AE5\\dismhost.exe","modified":"2015-03-14 07:39:04.8837702","executed":"Yes","path_size":172}
+{"position":149,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\NGenTask.exe","modified":"2015-03-14 08:55:34.1652187","executed":"No","path_size":120}
+{"position":150,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\NGenTask.exe","modified":"2015-03-14 08:55:46.1654235","executed":"No","path_size":116}
+{"position":151,"path":"C:\\WINDOWS\\system32\\MRT.exe","modified":"2015-02-27 03:14:44.0000000","executed":"Yes","path_size":54}
+{"position":152,"path":"C:\\WINDOWS\\system32\\cleanmgr.exe","modified":"2015-03-14 08:55:23.0087780","executed":"No","path_size":64}
+{"position":153,"path":"C:\\WINDOWS\\system32\\dmclient.exe","modified":"2015-03-14 08:51:46.3488315","executed":"No","path_size":64}
+{"position":154,"path":"C:\\WINDOWS\\system32\\disksnapshot.exe","modified":"2015-03-14 08:51:23.1140594","executed":"No","path_size":72}
+{"position":155,"path":"C:\\WINDOWS\\system32\\aitagent.EXE","modified":"2015-03-14 08:51:23.1609352","executed":"No","path_size":64}
+{"position":156,"path":"C:\\WINDOWS\\system32\\defrag.exe","modified":"2015-03-14 08:51:37.3330525","executed":"No","path_size":60}
+{"position":157,"path":"C:\\WINDOWS\\system32\\WerFault.exe","modified":"2015-03-14 08:54:08.3668801","executed":"No","path_size":64}
+{"position":158,"path":"C:\\Program Files\\Microsoft Office 15\\Root\\Office15\\WINWORD.EXE","modified":"2015-02-10 09:59:01.3155685","executed":"Yes","path_size":124}
+{"position":159,"path":"D:\\Dropbox\\dotNetFx451_Full_x86_x64.exe","modified":"2014-08-23 17:13:59.0000000","executed":"No","path_size":78}
+{"position":160,"path":"D:\\Dropbox\\Installer.exe","modified":"2014-09-17 20:03:34.0000000","executed":"No","path_size":48}
+{"position":161,"path":"D:\\Dropbox\\dotNetFx40_Full_x86_x64.exe","modified":"2011-04-21 18:27:15.0000000","executed":"No","path_size":76}
+{"position":162,"path":"C:\\Windows\\System32\\SystemSettingsBroker.exe","modified":"2015-03-14 08:53:39.1945068","executed":"No","path_size":88}
+{"position":163,"path":"C:\\WINDOWS\\System32\\ThumbnailExtractionHost.exe","modified":"2015-03-14 08:53:48.8821719","executed":"No","path_size":94}
+{"position":164,"path":"C:\\Windows\\System32\\conhost.exe","modified":"2015-03-14 08:52:39.2559840","executed":"No","path_size":62}
+{"position":165,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\{764F7EBB-D180-4CDE-B14E-72568F6924F6}.bat","modified":"2015-03-28 00:54:19.9214887","executed":"No","path_size":158}
+{"position":166,"path":"C:\\WINDOWS\\Installer\\MSI8A2A.tmp","modified":"2015-03-20 18:09:45.1244952","executed":"Yes","path_size":64}
+{"position":167,"path":"C:\\WINDOWS\\Installer\\MSI74D4.tmp","modified":"2015-03-20 18:09:39.6803390","executed":"Yes","path_size":64}
+{"position":168,"path":"C:\\Windows\\syswow64\\MsiExec.exe","modified":"2015-03-14 08:54:10.0544087","executed":"Yes","path_size":62}
+{"position":169,"path":"C:\\WINDOWS\\system32\\msiexec.exe","modified":"2015-03-14 08:51:08.1606796","executed":"Yes","path_size":62}
+{"position":170,"path":"C:\\ProgramData\\Mailbird\\Updates\\Mailbird\\MailbirdSetup.exe","modified":"2015-03-28 00:55:21.4734109","executed":"No","path_size":116}
+{"position":171,"path":"C:\\Program Files\\Microsoft Office 15\\root\\vfs\\ProgramFilesCommonx86\\Microsoft Shared\\OFFICE15\\OLicenseHeartbeat.exe","modified":"2015-02-10 09:59:12.8597905","executed":"Yes","path_size":230}
+{"position":172,"path":"C:\\Program Files (x86)\\Mailbird\\CefSharp.BrowserSubprocess.exe","modified":"2015-03-20 09:19:20.0000000","executed":"Yes","path_size":124}
+{"position":173,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Temp\\e2d11a8b62499a8a5f031f77ea6609e8\\MailbirdUpdater.exe","modified":"2015-03-20 23:03:14.0000000","executed":"No","path_size":178}
+{"position":174,"path":"C:\\Program Files\\Internet Explorer\\IELowutil.exe","modified":"2015-03-14 08:54:55.3989327","executed":"No","path_size":96}
+{"position":175,"path":"D:\\gs_mngr_v3.1.442.0\\bin\\7z.exe","modified":"2011-04-19 00:35:16.0000000","executed":"Yes","path_size":64}
+{"position":176,"path":"C:\\WINDOWS\\system32\\MusNotification.exe","modified":"2015-03-14 08:50:08.0815289","executed":"No","path_size":78}
+{"position":177,"path":"C:\\Program Files\\Microsoft Office 15\\ClientX64\\OfficeC2RClient.exe","modified":"2015-02-10 09:55:48.0000000","executed":"Yes","path_size":132}
+{"position":178,"path":"C:\\WINDOWS\\system32\\schtasks.exe","modified":"2015-03-14 08:51:14.3639100","executed":"No","path_size":64}
+{"position":179,"path":"C:\\WINDOWS\\system32\\msfeedssync.exe","modified":"2015-03-14 08:54:55.6489369","executed":"No","path_size":70}
+{"position":180,"path":"C:\\WINDOWS\\System32\\wsqmcons.exe","modified":"2015-03-14 08:55:23.1806560","executed":"No","path_size":64}
+{"position":181,"path":"C:\\Windows\\System32\\InstallAgent.exe","modified":"2015-03-14 08:52:43.7404358","executed":"No","path_size":72}
+{"position":182,"path":"C:\\Windows\\System32\\wuapihost.exe","modified":"2015-03-14 08:52:27.6932869","executed":"No","path_size":66}
+{"position":183,"path":"C:\\WINDOWS\\system32\\wermgr.exe","modified":"2015-03-14 08:54:04.0074304","executed":"No","path_size":60}
+{"position":184,"path":"C:\\Program Files (x86)\\Common Files\\TechSmith Shared\\Updater\\TSCUpdClt.exe","modified":"2014-07-31 17:59:14.0000000","executed":"Yes","path_size":148}
+{"position":185,"path":"C:\\Program Files\\Microsoft Office 15\\Root\\Office15\\MsoSync.exe","modified":"2015-02-10 09:59:00.2703484","executed":"Yes","path_size":124}
+{"position":186,"path":"C:\\Windows\\System32\\DataExchangeHost.exe","modified":"2015-03-14 08:53:13.0534363","executed":"No","path_size":80}
+{"position":187,"path":"\\\\?\\C:\\WINDOWS\\system32\\wbem\\WMIADAP.EXE","modified":"2015-03-14 08:51:17.2077094","executed":"No","path_size":80}
+{"position":188,"path":"D:\\temp\\RegistryExplorer\\RegistryExplorer.exe","modified":"2015-03-24 02:50:23.0000000","executed":"No","path_size":90}
+{"position":189,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 12\\snagiteditor.exe","modified":"2015-03-05 21:11:02.0000000","executed":"Yes","path_size":118}
+{"position":190,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\41.0.2272.101\\nacl64.exe","modified":"2015-03-14 10:12:34.0197224","executed":"No","path_size":146}
+{"position":191,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 12\\TSCHelp.exe","modified":"2014-10-28 17:53:30.0000000","executed":"Yes","path_size":108}
+{"position":192,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 12\\SnagPriv.exe","modified":"2015-03-05 21:11:02.0000000","executed":"Yes","path_size":110}
+{"position":193,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 12\\Snagit32.exe","modified":"2015-03-05 21:11:02.0000000","executed":"Yes","path_size":110}
+{"position":194,"path":"C:\\Program Files\\CrashPlan\\CrashPlanTray.exe","modified":"2014-11-20 16:15:39.4196548","executed":"Yes","path_size":88}
+{"position":195,"path":"C:\\Program Files (x86)\\Common Files\\Steam\\SteamService.exe","modified":"2015-03-24 04:22:24.0000000","executed":"No","path_size":116}
+{"position":196,"path":"C:\\Program Files (x86)\\Steam\\bin\\steamwebhelper.exe","modified":"2015-03-24 04:22:24.0000000","executed":"No","path_size":102}
+{"position":197,"path":"C:\\Program Files (x86)\\VMware\\VMware Workstation\\vmware-tray.exe","modified":"2013-10-18 19:46:24.0000000","executed":"Yes","path_size":128}
+{"position":198,"path":"C:\\Program Files (x86)\\AutoHotkey\\AutoHotkey.exe","modified":"2009-09-25 18:57:38.0000000","executed":"Yes","path_size":96}
+{"position":199,"path":"C:\\WINDOWS\\SysWOW64\\runonce.exe","modified":"2015-03-14 08:54:37.5861292","executed":"No","path_size":62}
+{"position":200,"path":"D:\\Dropbox\\!Software\\cmder\\vendor\\conemu-maximus5\\ConEmu\\ConEmuC64.exe","modified":"2014-07-08 21:32:10.0479191","executed":"Yes","path_size":140}
+{"position":201,"path":"D:\\Dropbox\\!Software\\cmder\\vendor\\conemu-maximus5\\ConEmu.exe","modified":"2014-07-08 21:32:09.7198991","executed":"Yes","path_size":120}
+{"position":202,"path":"C:\\Program Files (x86)\\DisplayFusion\\DisplayFusionHookAppWIN6064.exe","modified":"2015-01-25 23:07:36.0000000","executed":"No","path_size":136}
+{"position":203,"path":"C:\\Program Files (x86)\\DisplayFusion\\DisplayFusionHookAppWIN6032.exe","modified":"2015-01-25 23:07:34.0000000","executed":"No","path_size":136}
+{"position":204,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\41.0.2272.101\\delegate_execute.exe","modified":"2015-03-14 10:12:26.8323144","executed":"Yes","path_size":166}
+{"position":205,"path":"C:\\WINDOWS\\system32\\consent.exe","modified":"2015-03-14 08:52:04.1928854","executed":"No","path_size":62}
+{"position":206,"path":"C:\\WINDOWS\\system32\\AUDIODG.EXE","modified":"2015-03-14 08:52:38.2090919","executed":"No","path_size":62}
+{"position":207,"path":"C:\\Users\\eric.ZIM\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe","modified":"2015-03-19 22:29:19.9906167","executed":"No","path_size":126}
+{"position":208,"path":"C:\\Program Files (x86)\\Siber Systems\\AI RoboForm\\robotaskbaricon.exe","modified":"2015-01-23 00:02:40.1104281","executed":"Yes","path_size":136}
+{"position":209,"path":"C:\\Program Files (x86)\\Steam\\steamerrorreporter.exe","modified":"2015-03-24 04:22:30.0000000","executed":"No","path_size":102}
+{"position":210,"path":"C:\\Program Files (x86)\\Siber Systems\\AI RoboForm\\Chrome\\rf-chrome-nm-host.exe","modified":"2015-01-23 00:02:41.1696294","executed":"Yes","path_size":154}
+{"position":211,"path":"C:\\WINDOWS\\SysWOW64\\cmd.exe","modified":"2015-03-14 08:54:13.4763414","executed":"Yes","path_size":54}
+{"position":212,"path":"C:\\Program Files\\Realtek\\Audio\\HDA\\RAVBg64.exe","modified":"2015-02-16 16:30:44.0857370","executed":"Yes","path_size":92}
+{"position":213,"path":"C:\\Program Files\\Realtek\\Audio\\HDA\\RtkNGUI64.exe","modified":"2015-02-16 16:30:44.7398883","executed":"Yes","path_size":96}
+{"position":214,"path":"C:\\Program Files\\Windows Defender\\MpCmdRun.exe","modified":"2015-03-14 08:50:25.1286949","executed":"No","path_size":92}
+{"position":215,"path":"C:\\Program Files\\Windows Defender\\MSASCui.exe","modified":"2015-03-14 08:50:25.4412000","executed":"No","path_size":90}
+{"position":216,"path":"C:\\Program Files\\GPSoftware\\Directory Opus\\dopusrt.exe","modified":"2015-03-27 13:36:34.0000000","executed":"Yes","path_size":108}
+{"position":217,"path":"C:\\Program Files (x86)\\DisplayFusion\\DisplayFusion.exe","modified":"2015-03-04 00:02:30.0000000","executed":"No","path_size":108}
+{"position":218,"path":"C:\\Program Files\\Just Great Software\\EditPad Pro 7\\EditPadPro7.exe","modified":"2015-02-23 14:37:00.0000000","executed":"No","path_size":132}
+{"position":219,"path":"C:\\WINDOWS\\system32\\icacls.exe","modified":"2015-03-14 08:51:35.2236417","executed":"No","path_size":60}
+{"position":220,"path":"C:\\Program Files (x86)\\ImgBurn\\ImgBurn.exe","modified":"2013-05-24 09:59:32.0000000","executed":"No","path_size":84}
+{"position":221,"path":"C:\\program files (x86)\\stardock\\fences\\Fences.exe","modified":"2014-10-03 16:16:49.0000000","executed":"Yes","path_size":98}
+{"position":222,"path":"C:\\Program Files (x86)\\Beyond Compare 4\\BCompare.exe","modified":"2015-03-03 21:48:36.0000000","executed":"No","path_size":104}
+{"position":223,"path":"C:\\Program Files (x86)\\Skype\\Phone\\Skype.exe","modified":"2015-02-26 18:16:24.0000000","executed":"No","path_size":88}
+{"position":224,"path":"C:\\Program Files (x86)\\Mailbird\\Mailbird.exe","modified":"2015-03-26 23:08:20.0000000","executed":"Yes","path_size":88}
+{"position":225,"path":"C:\\xwf\\xwforensics.exe","modified":"2015-03-23 00:01:02.0000000","executed":"No","path_size":44}
+{"position":226,"path":"C:\\xwf\\xwforensics64.exe","modified":"2015-03-23 00:01:02.0000000","executed":"No","path_size":48}
+{"position":227,"path":"C:\\WINDOWS\\System32\\mobsync.exe","modified":"2015-03-14 08:55:21.2118730","executed":"No","path_size":62}
+{"position":228,"path":"D:\\xwfim\\XWFIM.exe","modified":"2015-02-04 14:59:32.8043709","executed":"Yes","path_size":36}
+{"position":229,"path":"C:\\Program Files (x86)\\Mailbird\\MailbirdUpdater.exe","modified":"2015-03-26 23:08:52.0000000","executed":"Yes","path_size":102}
+{"position":230,"path":"C:\\Program Files (x86)\\Samsung\\Samsung Magician\\Samsung Magician.exe","modified":"2014-09-29 02:06:44.0000000","executed":"No","path_size":136}
+{"position":231,"path":"C:\\Windows\\Installer\\{24991BA0-F0EE-44AD-9CC8-5EC50AECF6B7}\\SkypeIcon.exe","modified":"2015-03-20 16:48:39.9746122","executed":"No","path_size":146}
+{"position":232,"path":"C:\\Program Files (x86)\\Steam\\Steam.exe","modified":"2015-03-24 04:22:22.0000000","executed":"No","path_size":76}
+{"position":233,"path":"D:\\cmder\\Cmder.exe","modified":"2014-08-31 11:30:14.2220544","executed":"Yes","path_size":36}
+{"position":234,"path":"C:\\Users\\eric.ZIM\\AppData\\Roaming\\Dropbox\\bin\\Dropbox.exe","modified":"2015-03-26 23:46:14.0000000","executed":"No","path_size":114}
+{"position":235,"path":"C:\\WINDOWS\\WinStore\\WSHost.exe","modified":"2015-03-14 08:54:59.9927619","executed":"No","path_size":60}
+{"position":236,"path":"C:\\Program Files (x86)\\VideoLAN\\VLC\\vlc.exe","modified":"2014-07-22 23:29:12.0000000","executed":"Yes","path_size":86}
+{"position":237,"path":"C:\\WINDOWS\\system32\\fontdrvhost.exe","modified":"2015-03-14 08:52:38.9278538","executed":"No","path_size":70}
+{"position":238,"path":"C:\\Program Files (x86)\\VMware\\VMware Workstation\\vmware.exe","modified":"2013-10-18 19:45:46.0000000","executed":"No","path_size":118}
+{"position":239,"path":"C:\\Program Files\\010 Editor\\010Editor.exe","modified":"2015-01-28 20:14:52.0000000","executed":"No","path_size":82}
+{"position":240,"path":"D:\\gs_mngr_v3.1.442.0\\gs_mngr_3.exe","modified":"2014-03-30 14:44:48.0000000","executed":"Yes","path_size":70}
+{"position":241,"path":"C:\\Program Files\\GPSoftware\\Directory Opus\\dopus.exe","modified":"2015-03-27 13:36:34.0000000","executed":"No","path_size":104}
+{"position":242,"path":"C:\\Windows\\System32\\RuntimeBroker.exe","modified":"2015-03-14 08:51:56.0052459","executed":"No","path_size":74}
+{"position":243,"path":"C:\\Program Files\\WindowsApps\\Microsoft.Cortana_1.4.2.152_x64__8wekyb3d8bbwe\\Application","modified":"2015-03-19 22:28:37.3054627","executed":"No","path_size":174}
+{"position":244,"path":"00000009\t0001000400020098\t000a000000000000\t8664\tMicrosoft.Cortana\t8wekyb3d8bbwe\t","modified":"","executed":"No","path_size":160}
+{"position":245,"path":"C:\\WINDOWS\\system32\\ApplicationFrameHost.exe","modified":"2015-03-14 08:53:47.3508963","executed":"No","path_size":88}
+{"position":246,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe","modified":"2015-03-14 10:12:39.7383992","executed":"Yes","path_size":118}
+{"position":247,"path":"C:\\Program Files\\Internet Explorer\\iexplore.exe","modified":"2015-03-14 08:54:52.8520142","executed":"No","path_size":94}
+{"position":248,"path":"C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\Application","modified":"2015-03-19 22:28:35.3210143","executed":"No","path_size":134}
+{"position":249,"path":"0000000b\t000a000027390000\t0006000400000000\t8664\tMicrosoft.Windows.ShellExperienceHost\tcw5n1h2txyewy\tneutral","modified":"","executed":"No","path_size":214}
+{"position":250,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.26.9\\GoogleCrashHandler64.exe","modified":"2015-02-04 10:07:38.2164027","executed":"No","path_size":140}
+{"position":251,"path":"C:\\Program Files (x86)\\TeamViewer\\tv_x64.exe","modified":"2015-03-25 10:54:18.5142167","executed":"No","path_size":88}
+{"position":252,"path":"C:\\Program Files (x86)\\TeamViewer\\tv_w32.exe","modified":"2015-03-25 10:54:17.6534912","executed":"No","path_size":88}
+{"position":253,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\41.0.2272.101\\Installer\\chrmstp.exe","modified":"2015-03-20 02:12:55.7224492","executed":"No","path_size":168}
+{"position":254,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.26.9\\GoogleCrashHandler.exe","modified":"2015-02-04 10:07:38.0213617","executed":"Yes","path_size":136}
+{"position":255,"path":"C:\\Program Files (x86)\\TeamViewer\\TeamViewer.exe","modified":"2015-03-25 11:16:31.0418393","executed":"No","path_size":96}
+{"position":256,"path":"C:\\Program Files (x86)\\Google\\Update\\GoogleUpdate.exe","modified":"2015-01-04 05:02:44.2105161","executed":"Yes","path_size":106}
+{"position":257,"path":"C:\\WINDOWS\\system32\\taskeng.exe","modified":"2015-03-14 08:51:14.7232918","executed":"No","path_size":62}
+{"position":258,"path":"C:\\WINDOWS\\system32\\ROUTE.EXE","modified":"2015-03-14 08:50:32.4881950","executed":"No","path_size":58}
+{"position":259,"path":"C:\\WINDOWS\\SYSTEM32\\netstat.exe","modified":"2015-03-14 08:50:32.5038223","executed":"No","path_size":62}
+{"position":260,"path":"C:\\WINDOWS\\system32\\PrintIsolationHost.exe","modified":"2015-03-14 08:53:06.8502054","executed":"No","path_size":84}
+{"position":261,"path":"C:\\WINDOWS\\system32\\wbem\\WmiApSrv.exe","modified":"2015-03-14 08:51:17.2233345","executed":"No","path_size":74}
+{"position":262,"path":"C:\\WINDOWS\\sysWOW64\\wbem\\wmiprvse.exe","modified":"2015-03-14 08:54:09.1168925","executed":"No","path_size":74}
+{"position":263,"path":"C:\\Program Files (x86)\\VMware\\VMware Workstation\\vmware-hostd.exe","modified":"2013-10-18 19:10:34.0000000","executed":"Yes","path_size":130}
+{"position":264,"path":"C:\\Program Files (x86)\\Common Files\\VMware\\USB\\vmware-usbarbitrator64.exe","modified":"2013-10-09 15:04:16.0000000","executed":"Yes","path_size":146}
+{"position":265,"path":"C:\\Program Files (x86)\\VMware\\VMware Workstation\\vmware-authd.exe","modified":"2013-10-18 18:52:30.0000000","executed":"Yes","path_size":130}
+{"position":266,"path":"C:\\Program Files (x86)\\Common Files\\TechSmith Shared\\Uploader\\UploaderService.exe","modified":"2015-01-26 15:48:10.0000000","executed":"Yes","path_size":162}
+{"position":267,"path":"C:\\Program Files (x86)\\TeamViewer\\TeamViewer_Service.exe","modified":"2015-03-25 11:16:31.4972236","executed":"No","path_size":112}
+{"position":268,"path":"C:\\Program Files\\Microsoft SQL Server\\90\\Shared\\sqlwriter.exe","modified":"2014-02-21 12:25:30.0000000","executed":"Yes","path_size":122}
+{"position":269,"path":"C:\\Program Files\\Microsoft Office 15\\ClientX64\\OfficeClickToRun.exe","modified":"2015-02-10 09:55:42.0000000","executed":"Yes","path_size":134}
+{"position":270,"path":"C:\\Program Files (x86)\\Skype\\Updater\\Updater.exe","modified":"2015-01-03 02:45:12.0000000","executed":"Yes","path_size":96}
+{"position":271,"path":"C:\\Program Files (x86)\\Common Files\\Microsoft Shared\\Phone Tools\\CoreCon\\11.0\\bin\\IpOverUsbSvc.exe","modified":"2014-10-16 02:28:42.0000000","executed":"Yes","path_size":196}
+{"position":272,"path":"C:\\Program Files (x86)\\Coupons\\CouponPrinterService.exe","modified":"2014-10-15 21:15:07.0000000","executed":"Yes","path_size":110}
+{"position":273,"path":"C:\\Program Files (x86)\\DisplayFusion\\DisplayFusionService.exe","modified":"2015-03-04 00:02:34.0000000","executed":"No","path_size":122}
+{"position":274,"path":"C:\\Program Files\\CrashPlan\\CrashPlanService.exe","modified":"2014-11-20 16:15:39.3572580","executed":"Yes","path_size":94}
+{"position":275,"path":"C:\\WINDOWS\\system32\\atieclxx.exe","modified":"2015-03-19 17:26:35.9583662","executed":"Yes","path_size":64}
+{"position":276,"path":"C:\\WINDOWS\\microsoft.net\\framework64\\v2.0.50727\\ngen.exe","modified":"2015-03-11 01:32:16.0000000","executed":"No","path_size":112}
+{"position":277,"path":"C:\\WINDOWS\\microsoft.net\\framework\\v2.0.50727\\ngen.exe","modified":"2015-02-18 07:15:52.0000000","executed":"No","path_size":108}
+{"position":278,"path":"C:\\Windows\\System32\\ie4uinit.exe","modified":"2015-03-14 08:54:55.3833073","executed":"No","path_size":64}
+{"position":279,"path":"C:\\WINDOWS\\system32\\unregmp2.exe","modified":"2015-03-14 08:55:36.7121368","executed":"No","path_size":64}
+{"position":280,"path":"C:\\$Windows.~BT\\Sources\\mighost.exe","modified":"2015-03-26 04:47:48.8263978","executed":"No","path_size":70}
+{"position":281,"path":"C:\\WINDOWS\\system32\\provtool.exe","modified":"2015-03-14 08:51:20.9421480","executed":"No","path_size":64}
+{"position":282,"path":"C:\\WINDOWS\\Microsoft.NET\\Framework64\\v2.0.50727\\aspnet_regiis.exe","modified":"2015-03-11 01:32:08.0000000","executed":"No","path_size":130}
+{"position":283,"path":"C:\\WINDOWS\\Microsoft.NET\\Framework\\v2.0.50727\\aspnet_regiis.exe","modified":"2015-02-18 07:15:50.0000000","executed":"No","path_size":126}
+{"position":284,"path":"C:\\WINDOWS\\WinSxS\\amd64_netfx35linq-linqwebconfig_31bf3856ad364e35_10.0.10041.0_none_da38363da0842a16\\LinqWebConfig.exe","modified":"2015-03-11 01:32:54.0000000","executed":"No","path_size":238}
+{"position":285,"path":"C:\\WINDOWS\\WinSxS\\x86_netfx35linq-linqwebconfig_31bf3856ad364e35_10.0.10041.0_none_7e199ab9e826b8e0\\LinqWebConfig.exe","modified":"2015-02-18 07:15:54.0000000","executed":"No","path_size":234}
+{"position":286,"path":"C:\\WINDOWS\\WinSxS\\amd64_netfx35cdf-csd_cdf_installer_31bf3856ad364e35_10.0.10041.0_none_db8798d9e4713812\\WFServicesReg.exe","modified":"2015-03-11 01:32:50.0000000","executed":"No","path_size":244}
+{"position":287,"path":"C:\\WINDOWS\\WinSxS\\x86_netfx35cdf-csd_cdf_installer_31bf3856ad364e35_10.0.10041.0_none_7f68fd562c13c6dc\\WFServicesReg.exe","modified":"2015-02-18 07:15:52.0000000","executed":"No","path_size":240}
+{"position":288,"path":"C:\\WINDOWS\\Microsoft.NET\\Framework64\\v3.0\\Windows Communication Foundation\\SMConfigInstaller.exe","modified":"2015-03-19 19:03:35.2686684","executed":"No","path_size":192}
+{"position":289,"path":"C:\\WINDOWS\\Microsoft.NET\\Framework\\v3.0\\Windows Communication Foundation\\SMConfigInstaller.exe","modified":"2015-03-19 19:03:36.6959034","executed":"No","path_size":188}
+{"position":290,"path":"C:\\WINDOWS\\system32\\ByteCodeGenerator.exe","modified":"2015-03-14 08:51:12.7857585","executed":"No","path_size":82}
+{"position":291,"path":"C:\\WINDOWS\\SysWOW64\\ByteCodeGenerator.exe","modified":"2015-03-14 08:54:10.0387825","executed":"No","path_size":82}
+{"position":292,"path":"C:\\AMD\\WU-CCC2\\ccc2_install\\Support64\\CCC2App64.exe","modified":"2014-03-13 08:24:24.0000000","executed":"Yes","path_size":102}
+{"position":293,"path":"C:\\AMD\\WU-CCC2\\ccc2_install\\WULaunchApp.exe","modified":"2014-07-03 11:01:14.0000000","executed":"Yes","path_size":86}
+{"position":294,"path":"C:\\WINDOWS\\system32\\atiesrxx.exe","modified":"2015-03-19 17:26:35.9739903","executed":"No","path_size":64}
+{"position":295,"path":"C:\\PROGRA~1\\AMD\\CCC2\\Install\\CCC2_Install.exe","modified":"2015-02-20 23:21:38.3718647","executed":"No","path_size":90}
+{"position":296,"path":"C:\\Program Files\\AMD\\CCC2\\Install\\CCC2_Install.exe","modified":"2015-02-20 23:21:38.3718647","executed":"Yes","path_size":100}
+{"position":297,"path":"C:\\Program Files\\Realtek\\Audio\\HDA\\DTSAudioService64.exe","modified":"2015-02-16 16:30:42.2863640","executed":"Yes","path_size":112}
+{"position":298,"path":"C:\\WINDOWS\\syswow64\\WOWReg32.exe","modified":"2015-03-14 08:54:16.8670320","executed":"No","path_size":64}
+{"position":299,"path":"C:\\Windows\\System32\\WUDFHost.exe","modified":"2015-03-14 08:53:02.2563762","executed":"No","path_size":64}
+{"position":300,"path":"C:\\$Windows.~BT\\Sources\\SetupPlatform.exe","modified":"2015-03-14 05:20:15.6217415","executed":"Yes","path_size":82}
+{"position":301,"path":"C:\\Program Files\\Windows Mail\\WinMail.exe","modified":"2015-03-14 08:55:20.1962305","executed":"No","path_size":82}
+{"position":302,"path":"C:\\Windows\\System32\\Shutdown.exe","modified":"2015-03-14 08:52:13.4430437","executed":"No","path_size":64}
+{"position":303,"path":"C:\\Windows\\system32\\lpremove.exe","modified":"2015-03-14 08:53:13.8034483","executed":"No","path_size":64}
+{"position":304,"path":"C:\\Windows\\system32\\SearchFilterHost.exe","modified":"2015-03-14 08:55:39.4309333","executed":"No","path_size":80}
+{"position":305,"path":"C:\\Windows\\system32\\SearchProtocolHost.exe","modified":"2015-03-14 08:55:39.4153079","executed":"No","path_size":84}
+{"position":306,"path":"C:\\Windows\\System32\\SLUI.exe","modified":"2015-03-14 08:52:11.5680124","executed":"No","path_size":56}
+{"position":307,"path":"C:\\Windows\\system32\\SppExtComObj.exe","modified":"2015-03-14 08:52:21.8025616","executed":"No","path_size":72}
+{"position":308,"path":"C:\\Windows\\System32\\Sysprep\\Sysprep.exe","modified":"2015-03-14 08:51:44.7706797","executed":"No","path_size":78}
+{"position":309,"path":"C:\\Windows\\system32\\net1.exe","modified":"2015-03-14 08:52:03.9116307","executed":"No","path_size":56}
+{"position":310,"path":"C:\\Windows\\system32\\net.exe","modified":"2015-03-14 08:52:09.4898512","executed":"No","path_size":54}
+{"position":311,"path":"C:\\Windows\\system32\\cscript.exe","modified":"2015-03-14 08:52:31.9589856","executed":"No","path_size":62}
+{"position":312,"path":"C:\\Windows\\system32\\find.exe","modified":"2015-03-14 08:51:23.1765606","executed":"No","path_size":56}
+{"position":313,"path":"C:\\Windows\\System32\\Wbem\\WMIC.exe","modified":"2015-03-14 08:51:14.9576703","executed":"No","path_size":66}
+{"position":314,"path":"C:\\Windows\\System32\\cmd.exe","modified":"2015-03-14 08:54:13.4763414","executed":"No","path_size":54}
+{"position":315,"path":"C:\\Program Files\\Windows Defender\\NisSrv.exe","modified":"2015-03-14 08:50:25.3318237","executed":"No","path_size":88}
+{"position":316,"path":"C:\\Windows\\system32\\runonce.exe","modified":"2015-03-14 08:52:39.3341103","executed":"No","path_size":62}
+{"position":317,"path":"C:\\Windows\\Explorer.EXE","modified":"2015-03-14 08:53:14.3503327","executed":"Yes","path_size":46}
+{"position":318,"path":"C:\\Windows\\system32\\userinit.exe","modified":"2015-03-14 08:52:13.6461721","executed":"No","path_size":64}
+{"position":319,"path":"C:\\Windows\\System32\\taskhostex.exe","modified":"2015-03-14 08:51:07.3637910","executed":"No","path_size":68}
+{"position":320,"path":"C:\\Windows\\System32\\sihost.exe","modified":"2015-03-14 08:52:39.3184849","executed":"No","path_size":60}
+{"position":321,"path":"C:\\Windows\\system32\\DllHost.exe","modified":"2015-03-14 08:51:56.2083747","executed":"Yes","path_size":62}
+{"position":322,"path":"C:\\Windows\\system32\\SearchIndexer.exe","modified":"2015-03-14 08:55:39.4465583","executed":"No","path_size":74}
+{"position":323,"path":"C:\\Windows\\system32\\oobe\\FirstLogonAnim.exe","modified":"2015-03-14 08:53:21.2879516","executed":"No","path_size":86}
+{"position":324,"path":"C:\\Windows\\system32\\wbem\\wmiprvse.exe","modified":"2015-03-14 08:51:08.2231805","executed":"No","path_size":74}
+{"position":325,"path":"C:\\Windows\\system32\\LogonUI.exe","modified":"2015-03-14 08:52:09.5523521","executed":"No","path_size":62}
+{"position":326,"path":"C:\\Windows\\System32\\taskhostw.exe","modified":"2015-03-14 08:51:07.3481663","executed":"No","path_size":66}
+{"position":327,"path":"C:\\Windows\\system32\\ClipUp.exe","modified":"2015-03-14 08:52:20.9119220","executed":"No","path_size":60}
+{"position":328,"path":"C:\\Program Files\\Windows Defender\\MsMpEng.exe","modified":"2015-03-14 08:50:25.1443199","executed":"No","path_size":90}
+{"position":329,"path":"C:\\Windows\\System32\\spoolsv.exe","modified":"2015-03-14 08:53:07.7252200","executed":"No","path_size":62}
+{"position":330,"path":"C:\\Windows\\winsxs\\amd64_microsoft-windows-servicingstack_31bf3856ad364e35_10.0.10041.0_none_8c8ae1dd7fc64021\\TiWorker.exe","modified":"2015-03-14 07:41:39.1676524","executed":"No","path_size":242}
+{"position":331,"path":"C:\\Windows\\servicing\\TrustedInstaller.exe","modified":"2015-03-14 07:39:00.8837023","executed":"No","path_size":82}
+{"position":332,"path":"C:\\Windows\\system32\\oobe\\msoobe.exe","modified":"2015-03-14 08:55:23.0244030","executed":"No","path_size":70}
+{"position":333,"path":"C:\\WINDOWS\\SYSTEM32\\RUNDLL32.EXE","modified":"2015-03-14 08:53:30.6162362","executed":"No","path_size":64}
+{"position":334,"path":"C:\\Windows\\system32\\oobe\\oobeldr.exe","modified":"2015-03-14 08:51:49.3020077","executed":"No","path_size":72}
+{"position":335,"path":"C:\\WINDOWS\\SYSTEM32\\REG.exe","modified":"2015-03-14 08:51:49.3488824","executed":"No","path_size":54}
+{"position":336,"path":"C:\\WINDOWS\\SYSTEM32\\SETUPUGC.EXE","modified":"2015-03-14 08:51:44.5675505","executed":"No","path_size":64}
+{"position":337,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\Ngen.exe","modified":"2015-03-14 08:55:30.7432852","executed":"No","path_size":112}
+{"position":338,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\Ngen.exe","modified":"2015-03-14 08:55:47.3060681","executed":"No","path_size":108}
+{"position":339,"path":"C:\\Windows\\System32\\netcfg.exe","modified":"2015-03-14 08:51:22.6296763","executed":"No","path_size":60}
+{"position":340,"path":"C:\\Windows\\system32\\DrvInst.exe","modified":"2015-03-14 08:51:49.4113836","executed":"No","path_size":62}
+{"position":341,"path":"C:\\Windows\\system32\\secinit.exe","modified":"2015-03-14 08:51:38.2861941","executed":"No","path_size":62}
+{"position":342,"path":"C:\\Windows\\system32\\oobe\\setup.exe","modified":"2015-03-14 08:51:36.3642859","executed":"No","path_size":68}
+{"position":343,"path":"C:\\Windows\\system32\\oobe\\windeploy.exe","modified":"2015-03-14 08:51:49.2863807","executed":"No","path_size":76}
+{"position":344,"path":"C:\\Windows\\system32\\dwm.exe","modified":"2015-03-14 08:52:38.7716009","executed":"Yes","path_size":54}
+{"position":345,"path":"C:\\Windows\\system32\\vssvc.exe","modified":"2015-03-14 08:51:47.2394711","executed":"No","path_size":58}
+{"position":346,"path":"C:\\Windows\\system32\\sppsvc.exe","modified":"2015-03-14 08:52:21.1931756","executed":"No","path_size":60}
+{"position":347,"path":"C:\\Windows\\system32\\svchost.exe","modified":"2015-03-14 08:51:46.4425832","executed":"No","path_size":62}
+{"position":348,"path":"C:\\Windows\\system32\\lsass.exe","modified":"2015-03-14 08:52:48.3498889","executed":"No","path_size":58}
+{"position":349,"path":"C:\\Windows\\system32\\services.exe","modified":"2015-03-14 08:52:48.2717630","executed":"No","path_size":64}

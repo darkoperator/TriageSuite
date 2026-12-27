@@ -53,10 +53,31 @@ const SIGNATURE: [u8; 4] = [0x04, 0x00, 0xEF, 0xBE];
 /// True when a beef0004 signature (`04 00 EF BE`) is present far enough into the
 /// item body that its 4-byte block header precedes it.
 pub fn has_beef0004(item_body: &[u8]) -> bool {
+    find_beef0004(item_body, 4).is_some()
+}
+
+/// Position of the first beef0004 signature at or after body offset
+/// `min_sig` (never before 4, where its block header would not fit).
+/// ExtensionBlocks 2026.10 searches from body[16] in a 0x31-family item and
+/// from body[12] in a 0x32, so a header byte pattern is never taken for a block.
+pub(crate) fn find_beef0004(item_body: &[u8], min_sig: usize) -> Option<usize> {
+    let min_sig = min_sig.max(4);
     item_body
+        .get(min_sig..)?
         .windows(4)
         .position(|w| w == SIGNATURE)
-        .is_some_and(|p| p >= 4)
+        .map(|p| p + min_sig)
+}
+
+/// Decode a FILETIME (100 ns ticks since 1601) to UTC. `None` for zero,
+/// negative or out-of-range values, as `Utils.FromFileTime` gives MinValue.
+pub(crate) fn filetime(ticks: i64) -> Option<chrono::DateTime<chrono::Utc>> {
+    if ticks <= 0 {
+        return None;
+    }
+    let secs = (ticks / 10_000_000).checked_sub(11_644_473_600)?;
+    let nanos = u32::try_from((ticks % 10_000_000) * 100).ok()?;
+    chrono::DateTime::from_timestamp(secs, nanos)
 }
 
 /// Offset of the trailing name multistring within the block, relative to the
@@ -150,15 +171,17 @@ pub(crate) fn fat_datetime(bytes: &[u8]) -> Option<chrono::DateTime<chrono::Utc>
 /// Locate and parse a beef0004 block within a file/dir item body. Returns
 /// Default (all None) when absent. Never panics (every read bounds-checked).
 pub fn parse_beef0004(item_body: &[u8]) -> Beef0004 {
+    parse_beef0004_from(item_body, 4)
+}
+
+/// [`parse_beef0004`] with the signature searched from body offset `min_sig`
+/// (see [`find_beef0004`]).
+pub(crate) fn parse_beef0004_from(item_body: &[u8], min_sig: usize) -> Beef0004 {
     let mut out = Beef0004::default();
 
     // The signature is `04 00 EF BE` and sits 4 bytes into the block, so the
     // block starts 4 bytes before the signature.
-    let Some(sig_pos) = item_body
-        .windows(4)
-        .position(|w| w == SIGNATURE)
-        .filter(|&p| p >= 4)
-    else {
+    let Some(sig_pos) = find_beef0004(item_body, min_sig) else {
         return out;
     };
     let blk = sig_pos - 4;

@@ -40,7 +40,7 @@ fn filetime_str(value_data: &str) -> Option<chrono::DateTime<chrono::Utc>> {
 fn get_str_value(key: &CellKeyNode, name: &str) -> String {
     for v in key.value_iter() {
         if v.get_pretty_name() == name {
-            let (content, _) = v.get_content();
+            let content = triage_registry::value::value_content(&v);
             return triage_registry::value::render_value_data(&content);
         }
     }

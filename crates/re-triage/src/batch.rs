@@ -53,16 +53,21 @@ fn dotnet_bool(b: bool) -> String {
 
 // ─── Batch engine ───────────────────────────────────────────────────────────
 
+use crate::plugins::key_snapshot::{plugin_value, recovered_plugin_value};
 use crate::plugins::plugins_to_activate;
 use crate::reb::KeyEntry;
 use notatin::cell_key_node::CellKeyNode;
+use notatin::cell_key_value::CellKeyValue;
 use notatin::cell_key_value::CellKeyValueDataTypes;
 use triage_core::error::TriageError;
 use triage_core::output::layout::SideCarReference;
 use triage_core::timestamp::WinTimestamp;
+use triage_registry::deleted::{RecoveredContent, RecoveredKey, RecoveredValue, Recovery};
 use triage_registry::hive::Hive;
 use triage_registry::plugin::{PluginRow, PluginValue, RegistryPlugin};
-use triage_registry::value::{apply_binary_convert, render, BinaryConvert};
+use triage_registry::value::{
+    apply_binary_convert, data_type_from_raw, render, render_value_data, BinaryConvert,
+};
 
 /// One hive as the batch engine sees it: the path that goes into the
 /// `HivePath` column, the stem this hive's per-plugin detail side-cars are
@@ -102,16 +107,26 @@ pub struct HiveSource<'a> {
 /// ProcessBatchKey/BatchDumpKey/BuildBatchCsvOut.
 ///
 /// `plugins`      — the full plugin registry (see `crate::plugins::registry()`).
+/// `recovery`     — the hive's recovery overlay (`--recover`, RECmd's
+///                  default), or `None`. With it, the tree walked is the one
+///                  Registry builds with `RecoverDeleted` on: a live key's
+///                  values are followed by its extra values and its subkeys
+///                  by the deleted keys hung under it.
 /// `sink`         — receives each `BatchRecord`.
 /// `detail_sink`  — receives `(plugin_name, PluginRow)` for per-plugin detail
 ///                  CSVs. Wired to a per-plugin CSV writer in `RegistryTool::parse`
 ///                  (implemented in Task 9). Each unique `plugin_name` gets its
 ///                  own `<PluginName>_<source.detail_stem>.csv` side-car file.
+// The engine's inputs and its two sinks: `Batch` bundles the four inputs the
+// recursion threads through unchanged, and the public entry point takes
+// them one by one so its callers need no knowledge of that bundle.
+#[allow(clippy::too_many_arguments)]
 pub fn process_entry(
     hive: &mut Hive,
     source: &HiveSource<'_>,
     entry: &KeyEntry,
     plugins: &[Box<dyn RegistryPlugin>],
+    recovery: Option<&Recovery>,
     sink: &mut dyn FnMut(BatchRecord) -> Result<(), TriageError>,
     detail_sink: &mut dyn FnMut(&str, PluginRow) -> Result<(), TriageError>,
 ) -> Result<(), TriageError> {
@@ -119,9 +134,15 @@ pub fn process_entry(
     if hive.hive_type() != entry.hive_type {
         return Ok(());
     }
+    let batch = Batch {
+        source,
+        entry,
+        plugins,
+        recovery,
+    };
     if entry.key_path == "*" {
         if let Some(root) = hive.root() {
-            process_key(hive, source, entry, root, plugins, sink, detail_sink)?;
+            process_key(hive, &batch, Node::Live(root), sink, detail_sink)?;
         }
         return Ok(());
     }
@@ -132,49 +153,202 @@ pub fn process_entry(
         // If the value is NOT found, RECmd does `continue` — skipping that key AND
         // ALL its descendants. This differs from the non-wildcard path (line 2080)
         // which calls ProcessBatchKey unconditionally. Mirror this guard here.
-        for start in expand_key_path(hive, &entry.key_path) {
+        for start in expand_key_path(hive, &entry.key_path, recovery) {
             if let Some(vn) = &entry.value_name {
                 let has_value = start
-                    .value_iter()
-                    .any(|v| v.get_pretty_name().eq_ignore_ascii_case(vn));
+                    .values(recovery)
+                    .iter()
+                    .any(|v| v.name.eq_ignore_ascii_case(vn));
                 if !has_value {
                     // RECmd `continue`: skip this expanded key and all its subkeys.
                     continue;
                 }
             }
-            process_key(hive, source, entry, start, plugins, sink, detail_sink)?;
+            process_key(hive, &batch, start, sink, detail_sink)?;
         }
     } else {
         // Non-wildcard path (RECmd Program.cs lines 2070-2081):
         // GetKey returns the exact key; ProcessBatchKey is called directly
         // without a prior value-existence check. ProcessBatchKey internally
         // decides whether to emit (based on value_name) and recurses regardless.
-        if let Some(start) = hive.get_key(&entry.key_path) {
-            process_key(hive, source, entry, start, plugins, sink, detail_sink)?;
+        // Registry's `_keyPathKeyMap` holds the live paths first, so a
+        // recovered key is found only at a path no live key has.
+        let start = match hive.get_key(&entry.key_path) {
+            Some(live) => Some(Node::Live(live)),
+            None => recovered_by_path(hive, &entry.key_path, recovery).map(Node::Recovered),
+        };
+        if let Some(start) = start {
+            process_key(hive, &batch, start, sink, detail_sink)?;
         }
     }
     Ok(())
 }
 
-/// ProcessBatchKey: emit this key (or one value), then recurse if Recursive.
-// Six of the seven parameters are the batch context threaded unchanged through
-// the recursion; bundling them would add a struct that exists only to be
-// destructured again at every call, and this pair mirrors RECmd's
-// ProcessBatchKey/BatchDumpKey signatures line for line.
-#[allow(clippy::too_many_arguments)]
-fn process_key(
+/// What every key of one entry's walk shares.
+struct Batch<'a> {
+    source: &'a HiveSource<'a>,
+    entry: &'a KeyEntry,
+    plugins: &'a [Box<dyn RegistryPlugin>],
+    recovery: Option<&'a Recovery>,
+}
+
+/// A key the batch walks: one notatin reads from the live tree, or one the
+/// recovery hung under it (`Deleted=True`).
+// Nodes are held only on the walk's stack and in one key's child list;
+// boxing every live key (nearly all of them) to shrink the rare recovered
+// one would add an allocation per key and save nothing that lives long.
+#[allow(clippy::large_enum_variant)]
+enum Node<'r> {
+    Live(CellKeyNode),
+    Recovered(&'r RecoveredKey),
+}
+
+/// One value of a key as `BuildBatchCsvOut` reads it.
+struct BatchValue {
+    name: String,
+    value_type: String,
+    /// `ValueData` before BinaryConvert: notatin's rendering for a live
+    /// value; for a recovered one its decoded content's, or the block's hex
+    /// where Registry's `ValueData` is the block.
+    rendered: String,
+    /// `ValueDataRaw`, what BinaryConvert reads.
+    raw: Vec<u8>,
+    /// `None` for a type notatin's enum does not name.
+    data_type: Option<CellKeyValueDataTypes>,
+}
+
+impl BatchValue {
+    fn live(v: &CellKeyValue) -> BatchValue {
+        let rendered = render(v);
+        BatchValue {
+            name: v.get_pretty_name(),
+            value_type: rendered.value_type,
+            rendered: rendered.value_data,
+            raw: triage_registry::value::raw_bytes(v),
+            data_type: Some(v.data_type),
+        }
+    }
+
+    fn recovered(v: &RecoveredValue) -> BatchValue {
+        let block = v.block();
+        let rendered = match v.content_of(&block) {
+            RecoveredContent::Value(content) => render_value_data(&content),
+            RecoveredContent::Hex(hex) => hex,
+        };
+        BatchValue {
+            name: v.name.clone(),
+            value_type: v.value_type(),
+            rendered,
+            raw: v.raw_of(&block),
+            data_type: data_type_from_raw(v.data_type_raw),
+        }
+    }
+}
+
+impl<'r> Node<'r> {
+    /// notatin's path form, `\ROOT\...`.
+    fn path(&self) -> &str {
+        match self {
+            Node::Live(key) => &key.path,
+            Node::Recovered(key) => &key.path,
+        }
+    }
+
+    /// `KeyPath`: RECmd's has no leading separator (`ROOT\...`).
+    fn key_path(&self) -> String {
+        self.path().trim_start_matches('\\').to_string()
+    }
+
+    /// `LastWriteTimestamp`; empty for a recovered key whose FILETIME is out
+    /// of range.
+    fn last_write(&self) -> String {
+        match self {
+            Node::Live(key) => {
+                let kw = key.last_key_written_date_and_time();
+                WinTimestamp::from_unix_nanos(kw.timestamp(), kw.timestamp_subsec_nanos())
+                    .to_string()
+            }
+            Node::Recovered(key) => key
+                .last_write()
+                .map_or_else(WinTimestamp::none, |kw| {
+                    WinTimestamp::from_unix_nanos(kw.timestamp(), kw.timestamp_subsec_nanos())
+                })
+                .to_string(),
+        }
+    }
+
+    /// `Deleted` (`NkRecord.IsDeleted`): a recovered key's rows only. notatin
+    /// reads the live tree with its own recovery off, so its cell state is
+    /// never deleted there.
+    fn deleted(&self) -> bool {
+        match self {
+            Node::Live(key) => key.cell_state.is_deleted(),
+            Node::Recovered(_) => true,
+        }
+    }
+
+    /// `key.Values`: a live key's values, then its extra values; a recovered
+    /// key's recovered values.
+    fn values(&self, recovery: Option<&Recovery>) -> Vec<BatchValue> {
+        match self {
+            Node::Live(key) => key
+                .value_iter()
+                .map(|v| BatchValue::live(&v))
+                .chain(
+                    recovery
+                        .map_or(&[][..], |r| r.extra_values_of(key))
+                        .iter()
+                        .map(BatchValue::recovered),
+                )
+                .collect(),
+            Node::Recovered(key) => key.values.iter().map(BatchValue::recovered).collect(),
+        }
+    }
+
+    /// `key.SubKeys`: a live key's subkeys, then the deleted keys hung under
+    /// it; a recovered key's recovered subkeys.
+    fn sub_keys(&mut self, hive: &mut Hive, recovery: Option<&'r Recovery>) -> Vec<Node<'r>> {
+        match self {
+            Node::Live(key) => {
+                let deleted = recovery.map_or(&[][..], |r| r.deleted_sub_keys_of(key));
+                hive.sub_keys(key)
+                    .into_iter()
+                    .map(Node::Live)
+                    .chain(deleted.iter().map(Node::Recovered))
+                    .collect()
+            }
+            Node::Recovered(key) => key.sub_keys.iter().map(Node::Recovered).collect(),
+        }
+    }
+}
+
+/// Registry's `GetKey(path)` over the paths recovery added: the path as
+/// given, then under the root's name.
+fn recovered_by_path<'r>(
     hive: &mut Hive,
-    source: &HiveSource<'_>,
-    entry: &KeyEntry,
-    mut key: CellKeyNode,
-    plugins: &[Box<dyn RegistryPlugin>],
+    key_path: &str,
+    recovery: Option<&'r Recovery>,
+) -> Option<&'r RecoveredKey> {
+    let recovery = recovery?;
+    let trimmed = key_path.trim_matches(|c| c == '\\' || c == '/');
+    recovery.by_path(&format!("\\{trimmed}")).or_else(|| {
+        let root = hive.root()?;
+        recovery.by_path(&format!("{}\\{trimmed}", root.path))
+    })
+}
+
+/// ProcessBatchKey: emit this key (or one value), then recurse if Recursive.
+fn process_key<'r>(
+    hive: &mut Hive,
+    batch: &Batch<'r>,
+    mut node: Node<'r>,
     sink: &mut dyn FnMut(BatchRecord) -> Result<(), TriageError>,
     detail_sink: &mut dyn FnMut(&str, PluginRow) -> Result<(), TriageError>,
 ) -> Result<(), TriageError> {
-    dump_key(hive, source, entry, &mut key, plugins, sink, detail_sink)?;
-    if entry.recursive {
-        for sub in hive.sub_keys(&mut key) {
-            process_key(hive, source, entry, sub, plugins, sink, detail_sink)?;
+    dump_key(hive, batch, &mut node, sink, detail_sink)?;
+    if batch.entry.recursive {
+        for sub in node.sub_keys(hive, batch.recovery) {
+            process_key(hive, batch, sub, sink, detail_sink)?;
         }
     }
     Ok(())
@@ -184,50 +358,44 @@ fn process_key(
 /// the plugin path (RECmd: `if (plugins.Count > 0) {...} else {...}`). When
 /// any plugin activates, emit `(plugin)` batch rows and collect detail rows,
 /// then skip the default dump. Otherwise fall through to the default path.
-// Same batch context as process_key above, which is its only caller.
-#[allow(clippy::too_many_arguments)]
+/// Plugins run on live keys only; a recovered key always takes the default
+/// dump.
 fn dump_key(
     hive: &mut Hive,
-    source: &HiveSource<'_>,
-    entry: &KeyEntry,
-    key: &mut CellKeyNode,
-    plugins: &[Box<dyn RegistryPlugin>],
+    batch: &Batch<'_>,
+    node: &mut Node<'_>,
     sink: &mut dyn FnMut(BatchRecord) -> Result<(), TriageError>,
     detail_sink: &mut dyn FnMut(&str, PluginRow) -> Result<(), TriageError>,
 ) -> Result<(), TriageError> {
+    let entry = batch.entry;
+    let source = batch.source;
     // ── Plugin dispatch (RECmd BatchDumpKey, "if plugins.Count > 0" branch) ──
-    if !entry.disable_plugin {
+    if let (false, Node::Live(key)) = (entry.disable_plugin, &mut *node) {
         // Use get_pretty_path() (root-stripped) because plugin `key_paths`
         // patterns are root-stripped (e.g. "ControlSet00*\Services\bam\...").
         // RECmd calls Helpers.StripRootKeyNameFromKeyPath before matching;
         // notatin's equivalent is get_pretty_path(). Passing key.path (which
         // includes the root segment, e.g. "\SYSTEM\ControlSet001\...") would
         // cause plugin matching to never fire on real hives.
-        let matched =
-            plugins_to_activate(plugins, key.get_pretty_path(), entry.value_name.as_deref());
+        let matched = plugins_to_activate(
+            batch.plugins,
+            key.get_pretty_path(),
+            entry.value_name.as_deref(),
+        );
         if !matched.is_empty() {
             // RECmd BatchDumpKey semantic (Program.cs): "if pluginsToActivate.Count > 0"
             // takes the plugin path; the default path is skipped. This is independent
             // of whether any plugin rows are actually emitted — RECmd returns early
             // after the plugin loop even when all matched plugins yielded zero rows.
             //
-            // Build PluginValues from the key's values once (shared by all matched plugins).
+            // The key's values as plugins see them (Registry's `key.Values`):
+            // the live ones, then the extra values recovery found. Built
+            // once, shared by all matched plugins.
+            let extra = batch.recovery.map_or(&[][..], |r| r.extra_values_of(key));
             let plugin_values: Vec<PluginValue> = key
                 .value_iter()
-                .map(|v| {
-                    let name = v.get_pretty_name();
-                    let data_type = v.data_type;
-                    // Call get_content() once; derive both raw bytes and value_data from it.
-                    let (content, _) = v.get_content();
-                    let value_data = triage_registry::value::render_value_data(&content);
-                    let raw = triage_registry::value::plugin_raw_bytes(&content);
-                    PluginValue {
-                        name,
-                        raw,
-                        value_data,
-                        data_type,
-                    }
-                })
+                .map(|v| plugin_value(&v))
+                .chain(extra.iter().map(recovered_plugin_value))
                 .collect();
 
             for plugin in &matched {
@@ -244,11 +412,12 @@ fn dump_key(
                 // file ends up with. See `HiveSource::detail_reference`.
                 let detail_reference = source.detail_reference.for_file(&detail_basename);
 
-                // Use process_with_hive so plugins that need subkey iteration
-                // (AppPaths, UnInstall, ProfileList, Products) can access them.
-                // BamDam and other value-only plugins fall back via the default
-                // process_with_hive impl which delegates to process().
-                let rows = plugin.process_with_hive(key, &plugin_values, hive);
+                // process_with_recovery defaults to process_with_hive, which
+                // defaults to process(): plugins that need subkey iteration
+                // (AppPaths, UnInstall, ProfileList, Products) override one of
+                // them, and those that must see recovered subkeys (UnInstall,
+                // UserAccounts) override the first.
+                let rows = plugin.process_with_recovery(key, &plugin_values, hive, batch.recovery);
                 for row in rows {
                     // Emit one batch record per plugin row (ValueType = "(plugin)").
                     let kw = key.last_key_written_date_and_time();
@@ -289,7 +458,7 @@ fn dump_key(
     }
 
     // ── Default dump (no-plugin path) ────────────────────────────────────────
-    let values: Vec<_> = key.value_iter().collect();
+    let values = node.values(batch.recovery);
     if let Some(vn) = &entry.value_name {
         // WATCH-POINT (Task 8): the default value's name is matched using
         // get_pretty_name(), which notatin returns as "(default)". RECmd uses
@@ -298,36 +467,40 @@ fn dump_key(
         // "" for the default value, switch to the raw value name here and at
         // the value_name assignment in build_record. Do not change without a
         // fixture.
-        if let Some(v) = values
-            .iter()
-            .find(|v| v.get_pretty_name().eq_ignore_ascii_case(vn))
-        {
-            sink(build_record(source.path, entry, key, Some(v)))?;
+        if let Some(v) = first_named(&values, vn, |v| v.name.clone()) {
+            sink(build_record(source.path, entry, node, Some(v)))?;
         }
         return Ok(());
     }
     if values.is_empty() {
-        sink(build_record(source.path, entry, key, None))?;
+        sink(build_record(source.path, entry, node, None))?;
     }
     for v in &values {
-        sink(build_record(source.path, entry, key, Some(v)))?;
+        sink(build_record(source.path, entry, node, Some(v)))?;
     }
     Ok(())
+}
+
+/// The value a batch entry's `ValueName` selects: the first whose name matches
+/// case-insensitively. A key can hold the same name twice; RECmd 2026.10 takes
+/// the first (`FirstOrDefault`; 2026.5's `SingleOrDefault` threw).
+fn first_named<'a, T>(
+    values: &'a [T],
+    name: &str,
+    name_of: impl Fn(&T) -> String,
+) -> Option<&'a T> {
+    values
+        .iter()
+        .find(|v| name_of(v).eq_ignore_ascii_case(name))
 }
 
 /// BuildBatchCsvOut: construct one BatchRecord for a key/value pair.
 fn build_record(
     hive_path: &str,
     entry: &KeyEntry,
-    key: &CellKeyNode,
-    value: Option<&notatin::cell_key_value::CellKeyValue>,
+    node: &Node<'_>,
+    value: Option<&BatchValue>,
 ) -> BatchRecord {
-    let kw = key.last_key_written_date_and_time();
-    // notatin gives a chrono DateTime<Utc>; convert via from_unix_nanos (no direct ctor).
-    let last_write =
-        WinTimestamp::from_unix_nanos(kw.timestamp(), kw.timestamp_subsec_nanos()).to_string();
-    let deleted = key.cell_state.is_deleted();
-
     // HiveType column: RECmd's HiveType.ToString() yields the enum member name
     // (NtUser, Software, UsrClass, System, ...). Rust Debug for our HiveType
     // enum yields the same variant names. This is fixture-pinned in Task 8.
@@ -341,7 +514,7 @@ fn build_record(
         // RESOLVED (Task 8): RECmd emits KeyPath as "ROOT\..." (no leading backslash).
         // notatin's key.path is "\ROOT\..." (leading backslash). Strip the leading
         // separator so our output matches RECmd (verified against DFIRBatch.reb fixtures).
-        key_path: key.path.trim_start_matches('\\').to_string(),
+        key_path: node.key_path(),
         value_name: String::new(),
         value_type: String::new(),
         value_data: String::new(),
@@ -349,8 +522,8 @@ fn build_record(
         value_data3: String::new(),
         comment: entry.comment.clone(),
         recursive: dotnet_bool(entry.recursive),
-        deleted: dotnet_bool(deleted),
-        last_write_timestamp: last_write,
+        deleted: dotnet_bool(node.deleted()),
+        last_write_timestamp: node.last_write(),
         plugin_detail_file: String::new(),
     };
 
@@ -361,11 +534,9 @@ fn build_record(
         // ""). If Task 8 fixtures show RECmd emits "" for the default value,
         // switch to the raw value name here and at the match site in dump_key.
         // Do not change without a fixture.
-        rec.value_name = v.get_pretty_name();
-        let rendered = render(v);
-        rec.value_type = rendered.value_type.clone();
-        let raw = triage_registry::value::raw_bytes(v);
-        rec.value_data = compute_value_data(v.data_type, &rendered.value_data, entry, &raw);
+        rec.value_name = v.name.clone();
+        rec.value_type = v.value_type.clone();
+        rec.value_data = compute_value_data(v.data_type, &v.rendered, entry, &v.raw);
     }
 
     rec
@@ -378,12 +549,12 @@ fn build_record(
 /// Sid have no case in RECmd's non-binary switch (Program.cs ~line 2573)
 /// and fall through to the rendered string unchanged.
 fn compute_value_data(
-    dt: CellKeyValueDataTypes,
+    dt: Option<CellKeyValueDataTypes>,
     rendered: &str,
     entry: &KeyEntry,
     raw: &[u8],
 ) -> String {
-    if dt == CellKeyValueDataTypes::REG_BIN {
+    if dt == Some(CellKeyValueDataTypes::REG_BIN) {
         if !entry.include_binary {
             return "(Binary data)".to_string();
         }
@@ -409,33 +580,62 @@ fn compute_value_data(
 
 /// Expand a KeyPath that may contain `*` wildcards into concrete start keys.
 /// No wildcard → at most one GetKey result. With `*`, walk segment-by-segment
-/// matching subkey names (RECmd ExpandKeyPath).
-fn expand_key_path(hive: &mut Hive, key_path: &str) -> Vec<CellKeyNode> {
+/// matching subkey names (RECmd ExpandKeyPath), then add the paths recovery
+/// gave `_keyPathKeyMap` that match the same pattern, in the order Registry
+/// added them (after every live path, as in the map).
+fn expand_key_path<'r>(
+    hive: &mut Hive,
+    key_path: &str,
+    recovery: Option<&'r Recovery>,
+) -> Vec<Node<'r>> {
     if !key_path.contains('*') {
-        return hive.get_key(key_path).into_iter().collect();
+        return hive.get_key(key_path).into_iter().map(Node::Live).collect();
     }
     let Some(root) = hive.root() else {
         return Vec::new();
     };
+    let root_name = root.key_name.clone();
     let segments: Vec<&str> = key_path.split('\\').collect();
     let mut frontier = vec![root];
-    for seg in segments {
+    for seg in &segments {
         let mut next = Vec::new();
         for mut node in frontier {
             for mut sub in hive.sub_keys(&mut node) {
-                let matches = if seg.contains('*') {
-                    wildcard_match(&seg.to_lowercase(), &sub.key_name.to_lowercase())
-                } else {
-                    sub.key_name.eq_ignore_ascii_case(seg)
-                };
-                if matches {
+                if segment_matches(seg, &sub.key_name) {
                     next.push(std::mem::take(&mut sub));
                 }
             }
         }
         frontier = next;
     }
-    frontier
+    let mut starts: Vec<Node<'r>> = frontier.into_iter().map(Node::Live).collect();
+    if let Some(recovery) = recovery {
+        let pattern: Vec<&str> = std::iter::once(root_name.as_str())
+            .chain(segments.iter().copied())
+            .collect();
+        for path in recovery.paths() {
+            let names: Vec<&str> = path.trim_start_matches('\\').split('\\').collect();
+            let matches = names.len() == pattern.len()
+                && pattern
+                    .iter()
+                    .zip(&names)
+                    .all(|(seg, name)| segment_matches(seg, name));
+            if matches {
+                starts.extend(recovery.by_path(path).map(Node::Recovered));
+            }
+        }
+    }
+    starts
+}
+
+/// One path segment against one key name: `*`-glob or exact, both
+/// case-insensitive.
+fn segment_matches(seg: &str, name: &str) -> bool {
+    if seg.contains('*') {
+        wildcard_match(&seg.to_lowercase(), &name.to_lowercase())
+    } else {
+        name.eq_ignore_ascii_case(seg)
+    }
 }
 
 /// Simple `*`-glob match (no `?`), matching RECmd's wildcard semantics.
@@ -500,6 +700,7 @@ mod engine_tests {
                 },
                 e,
                 &plugins,
+                None,
                 &mut |r| {
                     rows.push(r);
                     Ok(())
@@ -517,11 +718,325 @@ mod engine_tests {
     }
 }
 
+// ─── Recovery (Task 23.3) ───────────────────────────────────────────────────
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use crate::reb::KeyEntry;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use triage_registry::hivetype::HiveType;
+    use triage_testkit::regf::{DeletedKey, Parent, RegfBuilder, Vk, VkData, VkName};
+
+    const RECENT: i64 = 0x01DC_0000_0000_0000;
+
+    fn dword(name: &str, v: u32) -> Vk {
+        Vk {
+            name: VkName::Latin1(name.as_bytes().to_vec()),
+            data_type: 4,
+            data: VkData::Resident {
+                len: 4,
+                field: v.to_le_bytes(),
+            },
+            cell_slack: Vec::new(),
+        }
+    }
+
+    fn entry(key_path: &str, value_name: Option<&str>, recursive: bool) -> KeyEntry {
+        KeyEntry {
+            description: "d".into(),
+            hive_type: HiveType::NtUser,
+            category: "c".into(),
+            key_path: key_path.into(),
+            value_name: value_name.map(str::to_owned),
+            recursive,
+            disable_plugin: false,
+            include_binary: false,
+            binary_convert: BinaryConvert::None,
+            comment: String::new(),
+        }
+    }
+
+    /// `image` opened as an NTUSER.DAT with notatin's recovery off.
+    fn open(image: &[u8]) -> (tempfile::TempDir, Hive) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("NTUSER.DAT");
+        std::fs::write(&path, image).expect("write hive");
+        let hive = Hive::open(&path, &[], false).expect("open synthetic hive");
+        (dir, hive)
+    }
+
+    /// The batch rows of `entry` over `image` and the plugin rows, with
+    /// recovery when `recover`.
+    fn run_with(
+        image: &[u8],
+        e: &KeyEntry,
+        recover: bool,
+        plugins: &[Box<dyn RegistryPlugin>],
+    ) -> (Vec<BatchRecord>, Vec<(String, PluginRow)>) {
+        let (_dir, mut hive) = open(image);
+        let recovery = recover.then(|| Recovery::build(&mut hive));
+        let reference = SideCarReference::new(None, triage_core::attribution::Identity::System);
+        let mut rows = Vec::new();
+        let mut details = Vec::new();
+        process_entry(
+            &mut hive,
+            &HiveSource {
+                path: "NTUSER.DAT",
+                detail_stem: "NTUSER.DAT",
+                detail_reference: &reference,
+            },
+            e,
+            plugins,
+            recovery.as_ref(),
+            &mut |r| {
+                rows.push(r);
+                Ok(())
+            },
+            &mut |name, row| {
+                details.push((name.to_owned(), row));
+                Ok(())
+            },
+        )
+        .expect("process_entry");
+        (rows, details)
+    }
+
+    fn run(image: &[u8], e: &KeyEntry) -> Vec<BatchRecord> {
+        run_with(image, e, true, &[]).0
+    }
+
+    /// (KeyPath, ValueName, ValueType, ValueData, Deleted) of each row.
+    fn cells(rows: &[BatchRecord]) -> Vec<[&str; 5]> {
+        rows.iter()
+            .map(|r| {
+                [
+                    r.key_path.as_str(),
+                    r.value_name.as_str(),
+                    r.value_type.as_str(),
+                    r.value_data.as_str(),
+                    r.deleted.as_str(),
+                ]
+            })
+            .collect()
+    }
+
+    fn free_value_image() -> Vec<u8> {
+        RegfBuilder::new()
+            .value(dword("v", 1))
+            .free_value(dword("Gone", 5))
+            .build()
+    }
+
+    fn deleted_key_image() -> Vec<u8> {
+        let mut gone = DeletedKey::new(b"Gone", Parent::Root, RECENT);
+        gone.values = vec![dword("a", 7)];
+        RegfBuilder::new().deleted_key(gone).build()
+    }
+
+    #[test]
+    fn extra_value_is_dumped_with_deleted_false() {
+        let rows = run(&free_value_image(), &entry("*", None, false));
+        // An entry naming the root itself: notatin resolves `ROOT` through
+        // the root, so the live key is found by path.
+        assert_eq!(
+            cells(&rows),
+            [
+                ["ROOT", "v", "RegDword", "1", "False"],
+                ["ROOT", "Gone", "RegDword", "5", "False"],
+            ]
+        );
+    }
+
+    #[test]
+    fn deleted_subkey_is_dumped_by_a_recursive_entry() {
+        let rows = run(&deleted_key_image(), &entry("*", None, true));
+        let gone: Vec<_> = cells(&rows)
+            .into_iter()
+            .filter(|c| c[0] == r"ROOT\Gone")
+            .collect();
+        assert_eq!(gone, [[r"ROOT\Gone", "a", "RegDword", "7", "True"]]);
+        let row = rows.iter().find(|r| r.key_path == r"ROOT\Gone").unwrap();
+        let expected = triage_core::timestamp::filetime_to_datetime(i128::from(RECENT))
+            .map(triage_core::timestamp::dt_to_iso8601)
+            .unwrap();
+        assert_eq!(row.last_write_timestamp, expected);
+    }
+
+    #[test]
+    fn value_named_entry_finds_an_extra_value() {
+        let rows = run(&free_value_image(), &entry("*", Some("Gone"), false));
+        assert_eq!(cells(&rows), [["ROOT", "Gone", "RegDword", "5", "False"]]);
+    }
+
+    #[test]
+    fn exact_path_entry_reaches_a_recovered_key() {
+        let rows = run(&deleted_key_image(), &entry("Gone", None, false));
+        assert_eq!(cells(&rows), [[r"ROOT\Gone", "a", "RegDword", "7", "True"]]);
+    }
+
+    #[test]
+    fn wildcard_entry_reaches_a_recovered_key() {
+        let rows = run(&deleted_key_image(), &entry("G*", None, false));
+        assert_eq!(cells(&rows), [[r"ROOT\Gone", "a", "RegDword", "7", "True"]]);
+    }
+
+    /// Review Focus 1: a deleted key named as a live sibling is dumped with
+    /// it, but a lookup by that path finds the live one (`_keyPathKeyMap`
+    /// keeps the first path).
+    #[test]
+    fn recovered_namesake_is_dumped_but_not_looked_up() {
+        let mut twin = DeletedKey::new(b"Twin", Parent::Root, RECENT);
+        twin.values = vec![dword("d", 2)];
+        let image = RegfBuilder::new()
+            .sub_key(b"Twin")
+            .deleted_key(twin)
+            .build();
+
+        let looked_up = run(&image, &entry("Twin", None, false));
+        assert_eq!(cells(&looked_up), [[r"ROOT\Twin", "", "", "", "False"]]);
+        // A wildcard expands over `_keyPathKeyMap`, which holds the path
+        // once, for the live key: still only the live row.
+        let expanded = run(&image, &entry("T*", None, false));
+        assert_eq!(cells(&expanded), [[r"ROOT\Twin", "", "", "", "False"]]);
+
+        let dumped = run(&image, &entry("*", None, true));
+        let twins: Vec<_> = cells(&dumped)
+            .into_iter()
+            .filter(|c| c[0] == r"ROOT\Twin")
+            .collect();
+        assert_eq!(
+            twins,
+            [
+                [r"ROOT\Twin", "", "", "", "False"],
+                [r"ROOT\Twin", "d", "RegDword", "2", "True"],
+            ]
+        );
+    }
+
+    /// Review Focus 5: without a recovery the output is the live tree's,
+    /// as for a hive with no free cells.
+    #[test]
+    fn recover_false_emits_no_recovered_rows() {
+        let entries = [
+            entry("*", None, true),
+            entry("*", Some("Gone"), false),
+            entry("Gone", None, false),
+            entry("G*", None, false),
+        ];
+        // Each image with what recovery reads, and the same live tree
+        // without it.
+        let pairs = [
+            (
+                free_value_image(),
+                RegfBuilder::new().value(dword("v", 1)).build(),
+            ),
+            (deleted_key_image(), RegfBuilder::new().build()),
+        ];
+        let rows = |rows: &[BatchRecord]| -> Vec<String> {
+            rows.iter()
+                .map(|r| {
+                    format!(
+                        "{:?} {}",
+                        cells(std::slice::from_ref(r)),
+                        r.last_write_timestamp
+                    )
+                })
+                .collect()
+        };
+        for (image, live_only) in &pairs {
+            for e in &entries {
+                let without = run_with(image, e, false, &[]).0;
+                let baseline = run_with(live_only, e, false, &[]).0;
+                assert_eq!(rows(&without), rows(&baseline), "entry {}", e.key_path);
+            }
+        }
+    }
+
+    /// A plugin that records what the batch engine hands it.
+    struct Probe {
+        paths: &'static [&'static str],
+        seen: Rc<RefCell<Vec<String>>>,
+    }
+
+    impl RegistryPlugin for Probe {
+        fn plugin_name(&self) -> &'static str {
+            "Probe"
+        }
+
+        fn key_paths(&self) -> &[&'static str] {
+            self.paths
+        }
+
+        fn process_with_recovery(
+            &self,
+            key: &mut CellKeyNode,
+            values: &[PluginValue],
+            _hive: &mut Hive,
+            recovery: Option<&Recovery>,
+        ) -> Vec<PluginRow> {
+            let mut seen = self.seen.borrow_mut();
+            seen.push(key.path.clone());
+            seen.extend(
+                values
+                    .iter()
+                    .map(|v| format!("{}={}", v.name, v.value_data)),
+            );
+            seen.push(format!("recovery={}", recovery.is_some()));
+            Vec::new()
+        }
+    }
+
+    /// A live plugin key's extra values reach the plugin after its live
+    /// ones, with the recovery itself; a deleted key never runs one, and
+    /// takes the default dump.
+    #[test]
+    fn plugins_see_extra_values_and_never_run_on_a_deleted_key() {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let plugins: Vec<Box<dyn RegistryPlugin>> = vec![Box::new(Probe {
+            // The root (whose pretty path is `\ROOT`) and anything ending
+            // in `one`, as `ROOT\Gone` does.
+            paths: &["*oot", "*one"],
+            seen: Rc::clone(&seen),
+        })];
+        let (rows, _) = run_with(
+            &free_value_image(),
+            &entry("*", None, false),
+            true,
+            &plugins,
+        );
+        assert!(rows.is_empty(), "the plugin path skips the default dump");
+        assert_eq!(*seen.borrow(), [r"\ROOT", "v=1", "Gone=5", "recovery=true"]);
+
+        seen.borrow_mut().clear();
+        let (rows, _) = run_with(
+            &deleted_key_image(),
+            &entry("Gone", None, false),
+            true,
+            &plugins,
+        );
+        assert!(seen.borrow().is_empty(), "{:?}", seen.borrow());
+        assert_eq!(cells(&rows), [[r"ROOT\Gone", "a", "RegDword", "7", "True"]]);
+    }
+}
+
 // ─── Existing header test ────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RECmd 2026.10 (`FirstOrDefault`, was `SingleOrDefault`): a key that
+    /// holds the same value name twice yields the first, compared
+    /// case-insensitively.
+    #[test]
+    fn a_repeated_value_name_takes_the_first_match() {
+        let values = [("Other", 1), ("Run", 2), ("RUN", 3), ("run", 4)];
+        let found = first_named(&values, "run", |v| v.0.to_string());
+        assert_eq!(found, Some(&("Run", 2)));
+        assert_eq!(first_named(&values, "Missing", |v| v.0.to_string()), None);
+    }
 
     /// Guard: the emitted CSV header must match RECmd's BatchCsvOut header exactly.
     /// Any field rename or reorder will break compat with RECmd consumers.

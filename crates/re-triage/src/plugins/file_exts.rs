@@ -36,7 +36,7 @@ pub struct FileExts;
 fn read_string_value(key: &CellKeyNode, name: &str) -> Option<String> {
     key.value_iter().find_map(|v| {
         if v.get_pretty_name().eq_ignore_ascii_case(name) {
-            let (content, _) = v.get_content();
+            let content = triage_registry::value::value_content(&v);
             Some(triage_registry::value::render_value_data(&content))
         } else {
             None

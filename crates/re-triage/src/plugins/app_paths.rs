@@ -37,7 +37,7 @@ fn row_from_subkey(sub_key: &CellKeyNode, sub_path: &str) -> PluginRow {
     let mut path2 = String::new();
     for v in sub_key.value_iter() {
         let name = v.get_pretty_name();
-        let (content, _) = v.get_content();
+        let content = triage_registry::value::value_content(&v);
         let data = triage_registry::value::render_value_data(&content);
         if name == "(default)" {
             path1 = data;

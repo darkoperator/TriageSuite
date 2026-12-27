@@ -26,7 +26,7 @@ pub struct Services;
 fn get_str_value(key: &CellKeyNode, name: &str) -> String {
     for v in key.value_iter() {
         if v.get_pretty_name().eq_ignore_ascii_case(name) {
-            let (content, _) = v.get_content();
+            let content = triage_registry::value::value_content(&v);
             return triage_registry::value::render_value_data(&content);
         }
     }
@@ -38,7 +38,7 @@ fn get_str_value(key: &CellKeyNode, name: &str) -> String {
 fn get_u32_value(key: &CellKeyNode, name: &str) -> Option<u32> {
     for v in key.value_iter() {
         if v.get_pretty_name().eq_ignore_ascii_case(name) {
-            let (content, _) = v.get_content();
+            let content = triage_registry::value::value_content(&v);
             if let notatin::cell_value::CellValue::U32(n) = content {
                 return Some(n);
             }

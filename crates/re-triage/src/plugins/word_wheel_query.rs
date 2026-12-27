@@ -73,7 +73,7 @@ fn decode_utf16le(raw: &[u8]) -> String {
 /// and String (search terms encoded as UTF-16LE in the registry).
 /// Delegates to `plugin_raw_bytes` which centralises the string re-encoding logic.
 fn raw_bytes_for_mru(v: &notatin::cell_key_value::CellKeyValue) -> Vec<u8> {
-    let (content, _) = v.get_content();
+    let content = triage_registry::value::value_content(v);
     plugin_raw_bytes(&content)
 }
 

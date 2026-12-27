@@ -92,3 +92,69 @@ fn captures_produce_batch_rows() {
         .code(predicate::in_iter([0i32, 1]))
         .stderr(predicate::str::contains("Records emitted:"));
 }
+
+/// Every `.csv` under `root`, concatenated.
+fn all_csv_text(root: &Path) -> String {
+    let mut stack = vec![root.to_path_buf()];
+    let mut text = String::new();
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "csv") {
+                text.push_str(&std::fs::read_to_string(&p).unwrap());
+            }
+        }
+    }
+    text
+}
+
+/// `--sk gon` over a hive whose only `Gone` key is deleted, with `--recover`
+/// as given; the search CSVs' text.
+fn search_deleted_key(recover: &str) -> String {
+    use triage_testkit::regf::{DeletedKey, Parent, RegfBuilder};
+    let dir = tempfile::tempdir().unwrap();
+    let hive = dir.path().join("NTUSER.DAT");
+    let image = RegfBuilder::new()
+        .deleted_key(DeletedKey::new(
+            b"Gone",
+            Parent::Root,
+            0x01DC_0000_0000_0000,
+        ))
+        .build();
+    std::fs::write(&hive, image).unwrap();
+    let out = tempfile::tempdir().unwrap();
+    cmd()
+        .arg("-f")
+        .arg(&hive)
+        .arg("--csv")
+        .arg(out.path())
+        .arg("--sk")
+        .arg("gon")
+        .arg("--recover")
+        .arg(recover)
+        .assert()
+        .code(predicate::in_iter([0i32, 1]));
+    all_csv_text(out.path())
+}
+
+/// Search covers the recovered tree at the default `--recover true`, as
+/// RECmd's does, and only the live tree under `--recover false`.
+#[test]
+fn search_covers_recovered_keys_only_with_recover() {
+    let with = search_deleted_key("true");
+    assert!(
+        with.lines()
+            .any(|l| l.contains("KeyName") && l.contains("Gone") && l.contains("true")),
+        "a deleted KeyName hit on Gone; got:\n{with}"
+    );
+    let without = search_deleted_key("false");
+    assert!(
+        !without.contains("Gone"),
+        "no recovered hit under --recover false; got:\n{without}"
+    );
+}
