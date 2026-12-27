@@ -570,8 +570,7 @@ fn refused_commands_are_refused_over_the_bridge() {
 }
 
 /// Whether the app closed `s` without a byte of answer.
-fn closed_unanswered(mut s: TcpStream, limit: Duration) -> bool {
-    s.set_read_timeout(Some(limit)).unwrap();
+fn closed_unanswered(mut s: TcpStream) -> bool {
     let mut got = Vec::new();
     match s.read_to_end(&mut got) {
         Ok(_) => got.is_empty(),
@@ -586,8 +585,7 @@ fn closed_unanswered(mut s: TcpStream, limit: Duration) -> bool {
 }
 
 /// The one envelope and the exit code the app answered on `s`.
-fn answered(mut s: TcpStream, limit: Duration) -> (u8, Value) {
-    s.set_read_timeout(Some(limit)).unwrap();
+fn answered(mut s: TcpStream) -> (u8, Value) {
     let mut out = Vec::new();
     let mut code = None;
     while let Some((kind, bytes)) = read_frame(&mut s).unwrap() {
@@ -603,8 +601,13 @@ fn answered(mut s: TcpStream, limit: Duration) -> (u8, Value) {
     (code.expect("the answer ends with EXIT"), v)
 }
 
-fn connect(d: &Discovery) -> TcpStream {
-    TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], d.port))).unwrap()
+/// A connection to the app whose reads give up after `limit`. The timeout is
+/// set here, before anything is sent: once the app has reset a connection,
+/// macOS refuses `set_read_timeout` on it with EINVAL.
+fn connect(d: &Discovery, limit: Duration) -> TcpStream {
+    let s = TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], d.port))).unwrap();
+    s.set_read_timeout(Some(limit)).unwrap();
+    s
 }
 
 fn request(version: &str, args: Vec<String>) -> Request {
@@ -640,7 +643,7 @@ fn the_hostile_wire_runs_nothing() {
     let limit = Duration::from_secs(10);
 
     // A wrong token, well-formed.
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     let wrong = "0".repeat(64);
     assert_ne!(wrong, disc.token);
     write_request(
@@ -649,17 +652,17 @@ fn the_hostile_wire_runs_nothing() {
         &request(oxl_cli::bridge::VERSION, mark.clone()),
     )
     .unwrap();
-    assert!(closed_unanswered(s, limit), "wrong token");
+    assert!(closed_unanswered(s), "wrong token");
 
     // A token line of 10 MB.
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     let _ = s.write_all(&vec![b'a'; 10 << 20]);
-    assert!(closed_unanswered(s, limit), "10 MB token line");
+    assert!(closed_unanswered(s), "10 MB token line");
 
     // The right token: what follows is answered `invalid` with exit 2, as
     // the CLI answers a usage error, and runs nothing (ruling R7-1).
     let invalid = |s: TcpStream, what: &str, has: &str| {
-        let (code, v) = answered(s, limit);
+        let (code, v) = answered(s);
         assert_eq!(code, 2, "{what}: {v}");
         assert_eq!(
             (v["ok"].as_bool(), v["error"]["code"].as_str()),
@@ -671,7 +674,7 @@ fn the_hostile_wire_runs_nothing() {
     };
 
     // A request line over 1 MiB.
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     let mut long = format!("{}\n", disc.token).into_bytes();
     long.extend(std::iter::repeat_n(
         b'x',
@@ -682,14 +685,14 @@ fn the_hostile_wire_runs_nothing() {
     invalid(s, "request line over 1 MiB", "the request line is too long");
 
     // Invalid JSON.
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     s.write_all(format!("{}\n{{\"version\": 1,\n", disc.token).as_bytes())
         .unwrap();
     invalid(s, "invalid JSON", "the request is not valid");
 
     // The token, then silence past HANDSHAKE.
     let start = Instant::now();
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     s.write_all(format!("{}\n", disc.token).as_bytes()).unwrap();
     invalid(s, "silence after the token", "reading the request failed");
     let took = start.elapsed();
@@ -699,8 +702,8 @@ fn the_hostile_wire_runs_nothing() {
     );
     // Silence past HANDSHAKE.
     let start = Instant::now();
-    let s = connect(&disc);
-    assert!(closed_unanswered(s, limit), "silence");
+    let s = connect(&disc, limit);
+    assert!(closed_unanswered(s), "silence");
     let took = start.elapsed();
     assert!(
         took >= Duration::from_millis(2500) && took < Duration::from_secs(8),
@@ -708,9 +711,9 @@ fn the_hostile_wire_runs_nothing() {
     );
 
     // A version mismatch is answered, and runs nothing.
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     write_request(&mut s, &disc.token, &request("0.0.0-other", mark.clone())).unwrap();
-    let (code, v) = answered(s, limit);
+    let (code, v) = answered(s);
     assert_eq!(code, 4);
     assert_eq!(v["error"]["code"], "refused", "{v}");
     assert_eq!(
@@ -722,13 +725,13 @@ fn the_hostile_wire_runs_nothing() {
     );
 
     // Eight silent connections wait; a ninth is closed at once.
-    let waiting: Vec<TcpStream> = (0..8).map(|_| connect(&disc)).collect();
+    let waiting: Vec<TcpStream> = (0..8).map(|_| connect(&disc, limit)).collect();
     wait_until(limit, "eight connections waiting", || {
         state.bridge_load().is_some_and(|(_, queued)| queued == 8)
     });
     let start = Instant::now();
-    let ninth = connect(&disc);
-    assert!(closed_unanswered(ninth, limit), "a ninth connection");
+    let ninth = connect(&disc, limit);
+    assert!(closed_unanswered(ninth), "a ninth connection");
     assert!(
         start.elapsed() < Duration::from_secs(2),
         "{:?}",
