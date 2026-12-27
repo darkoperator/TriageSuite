@@ -9,5 +9,8 @@ description = "Windows Recycle Bin $I and INFO2 metadata parser"
 [dependencies]
 thiserror.workspace = true
 
+[dev-dependencies]
+triage-testkit = { path = "../triage-testkit" }
+
 [lints]
 workspace = true

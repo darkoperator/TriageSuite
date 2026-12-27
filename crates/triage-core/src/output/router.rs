@@ -477,6 +477,22 @@ impl OutputRouter {
         result
     }
 
+    /// The open dynamic dataset of the current identity whose basename
+    /// equals `basename` ignoring case, as (its basename, its headers).
+    /// Dynamic datasets live for the whole run, so a tool that names them
+    /// from the evidence asks here rather than keeping its own per-call
+    /// record, and so never reuses a name with other headers.
+    pub fn dynamic_dataset_ignore_case(&self, basename: &str) -> Option<(&str, &[String])> {
+        let wanted = basename.to_lowercase();
+        self.dynamic
+            .iter()
+            .filter(|((identity, name), _)| {
+                *identity == self.identity && name.to_lowercase() == wanted
+            })
+            .map(|((_, name), files)| (name.as_str(), files.headers.as_slice()))
+            .min_by_key(|(name, _)| *name)
+    }
+
     /// CSV-only form of [`Self::write_dynamic_row`].
     pub fn write_dynamic_csv_row(
         &mut self,
@@ -1435,6 +1451,23 @@ mod tests {
             .is_err());
         assert!(r.finish().into_outcome().is_err());
         assert!(!tmp.path().join("csv/Runtime_system.csv").exists());
+    }
+
+    #[test]
+    fn dynamic_dataset_lookup_ignores_case_and_other_identities() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut r = OutputRouter::new("T", &[], opts(tmp.path())).unwrap();
+        r.set_identity(Identity::System);
+        assert_eq!(r.dynamic_dataset_ignore_case("Runtime"), None);
+        let headers = vec!["A".to_string()];
+        r.write_dynamic_row("Runtime", &headers, &["1".into()])
+            .unwrap();
+        assert_eq!(
+            r.dynamic_dataset_ignore_case("RUNTIME"),
+            Some(("Runtime", headers.as_slice()))
+        );
+        r.set_identity(Identity::User("alice".into()));
+        assert_eq!(r.dynamic_dataset_ignore_case("Runtime"), None);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use triage_registry::hive::Hive;
 
 use crate::values::{self, ValueMap};
 
-/// ProgramEntries row — 26 columns, exact AmcacheParser header order.
+/// ProgramEntries row — 29 columns, exact AmcacheParser 2026.10 header order.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProgramRecord {
     #[serde(rename = "ProgramId")]
@@ -65,10 +65,20 @@ pub struct ProgramRecord {
     pub uninstall_string: String,
     #[serde(rename = "Manufacturer")]
     pub manufacturer: String,
+    #[serde(rename = "KeyName")]
+    pub key_name: String,
+    #[serde(rename = "UserSid")]
+    pub user_sid: String,
+    #[serde(rename = "MsiInstallDate")]
+    pub msi_install_date: String,
 }
 
-/// Build one ProgramRecord from a subkey's last-write + values.
-pub fn build_program_record(key_last_write: DateTime<Utc>, vm: &ValueMap) -> ProgramRecord {
+/// Build one ProgramRecord from a subkey's name, last-write + values.
+pub fn build_program_record(
+    key_name: &str,
+    key_last_write: DateTime<Utc>,
+    vm: &ValueMap,
+) -> ProgramRecord {
     ProgramRecord {
         program_id: vm.str("ProgramId"),
         key_last_write: values::ts_string(key_last_write),
@@ -103,6 +113,9 @@ pub fn build_program_record(key_last_write: DateTime<Utc>, vm: &ValueMap) -> Pro
         store_app_type: vm.str("StoreAppType"),
         uninstall_string: vm.str("UninstallString"),
         manufacturer: vm.str("Manufacturer"),
+        key_name: key_name.to_string(),
+        user_sid: vm.str("UserSid"),
+        msi_install_date: values::ts_opt(values::parse_dotnet_date(&vm.str("MsiInstallDate"))),
     }
 }
 
@@ -121,7 +134,7 @@ pub fn emit_program_entries(
     for sub in hive.sub_keys(&mut root) {
         let lw = values::key_last_write(&sub);
         let vm = ValueMap::from_key(&sub);
-        let rec = build_program_record(lw, &vm);
+        let rec = build_program_record(&sub.key_name, lw, &vm);
         if !rec.program_id.is_empty() {
             names.insert(rec.program_id.clone(), rec.name.clone());
         }
@@ -131,7 +144,7 @@ pub fn emit_program_entries(
     Ok((count, names))
 }
 
-/// FileEntries row — 21 columns (Unassociated & Associated share this schema).
+/// FileEntries row — 27 columns (Unassociated & Associated share this schema).
 #[derive(Debug, Clone, Serialize)]
 pub struct FileEntryRecord {
     #[serde(rename = "ApplicationName")]
@@ -176,11 +189,24 @@ pub struct FileEntryRecord {
     pub language: String,
     #[serde(rename = "Description")]
     pub description: String,
+    #[serde(rename = "OriginalFileName")]
+    pub original_file_name: String,
+    #[serde(rename = "Publisher")]
+    pub publisher: String,
+    #[serde(rename = "Sha256")]
+    pub sha256: String,
+    #[serde(rename = "KeyName")]
+    pub key_name: String,
+    #[serde(rename = "AppxPackageFullName")]
+    pub appx_package_full_name: String,
+    #[serde(rename = "AppxPackageRelativeId")]
+    pub appx_package_relative_id: String,
 }
 
 /// Faithful cross-platform port of .NET Path.GetExtension for Windows paths:
 /// last '.' after the final '\\' or '/'; includes the dot; empty if none or trailing dot.
-fn dotnet_get_extension(p: &str) -> String {
+/// Shared with the old format (`old_format::dotnet_get_extension`, Ruling R17).
+pub fn dotnet_get_extension(p: &str) -> String {
     for (i, ch) in p.char_indices().rev() {
         match ch {
             '.' => {
@@ -207,10 +233,11 @@ fn file_extension(full_path: &str, name: &str) -> String {
     }
 }
 
-/// Build one FileEntryRecord from a subkey's last-write + values.
+/// Build one FileEntryRecord from a subkey's name, last-write + values.
 /// `program_name`: Some(name) when the entry's ProgramId is associated to a
 /// known program (ApplicationName = that name); None → "Unassociated".
 pub fn build_file_entry_record(
+    key_name: &str,
     sub_last_write: DateTime<Utc>,
     vm: &ValueMap,
     program_name: Option<&str>,
@@ -251,6 +278,12 @@ pub fn build_file_entry_record(
         usn: values::parse_usn(&vm.str("Usn")),
         language: values::parse_int(&vm.str("Language")).to_string(),
         description: vm.str("Description"),
+        original_file_name: vm.str("OriginalFileName"),
+        publisher: vm.str("Publisher"),
+        sha256: vm.str("Sha256"),
+        key_name: key_name.to_string(),
+        appx_package_full_name: vm.str("AppxPackageFullName"),
+        appx_package_relative_id: vm.str("AppxPackageRelativeId"),
     }
 }
 
@@ -270,7 +303,7 @@ pub fn emit_file_entries(
         let vm = ValueMap::from_key(&sub);
         let pid = vm.str("ProgramId");
         let program_name = program_names.get(&pid).map(|s| s.as_str());
-        let rec = build_file_entry_record(lw, &vm, program_name);
+        let rec = build_file_entry_record(&sub.key_name, lw, &vm, program_name);
         if program_name.is_some() {
             out.write("associated_file_entries", &rec)?;
         } else {
@@ -281,7 +314,7 @@ pub fn emit_file_entries(
     Ok(count)
 }
 
-/// ShortCuts row — KeyName, LnkName, KeyLastWriteTimestamp.
+/// ShortCuts row — 6 columns.
 #[derive(Debug, Clone, Serialize)]
 pub struct ShortcutRecord {
     #[serde(rename = "KeyName")]
@@ -290,6 +323,30 @@ pub struct ShortcutRecord {
     pub lnk_name: String,
     #[serde(rename = "KeyLastWriteTimestamp")]
     pub key_last_write: String,
+    #[serde(rename = "ShortcutTargetPath")]
+    pub shortcut_target_path: String,
+    #[serde(rename = "ShortcutAumid")]
+    pub shortcut_aumid: String,
+    #[serde(rename = "ShortcutProgramId")]
+    pub shortcut_program_id: String,
+}
+
+/// Build one ShortcutRecord. `lnk_name` is the key's first value (AmcacheNew
+/// AddShortcuts); the 2026.10 columns are looked up by name, empty if absent.
+pub fn build_shortcut_record(
+    key_name: &str,
+    key_last_write: DateTime<Utc>,
+    lnk_name: String,
+    vm: &ValueMap,
+) -> ShortcutRecord {
+    ShortcutRecord {
+        key_name: key_name.to_string(),
+        lnk_name,
+        key_last_write: values::ts_string(key_last_write),
+        shortcut_target_path: vm.str("ShortcutTargetPath"),
+        shortcut_aumid: vm.str("ShortcutAumid"),
+        shortcut_program_id: vm.str("ShortcutProgramId"),
+    }
 }
 
 /// Walk Root\InventoryApplicationShortcut subkeys; emit ShortCuts.
@@ -306,22 +363,19 @@ pub fn emit_shortcuts(hive: &mut Hive, out: &mut OutputRouter) -> Result<u64, Tr
             .value_iter()
             .next()
             .map(|v| {
-                let (c, _) = v.get_content();
+                let c = triage_registry::value::value_content(&v);
                 triage_registry::value::render_value_data(&c)
             })
             .unwrap_or_default();
-        let rec = ShortcutRecord {
-            key_name: sub.key_name.clone(),
-            lnk_name,
-            key_last_write: values::ts_string(lw),
-        };
+        let vm = ValueMap::from_key(&sub);
+        let rec = build_shortcut_record(&sub.key_name, lw, lnk_name, &vm);
         out.write("shortcuts", &rec)?;
         count += 1;
     }
     Ok(count)
 }
 
-/// DriveBinaries row — 20 columns.
+/// DriverBinaries row — 20 columns.
 #[derive(Debug, Clone, Serialize)]
 pub struct DriverBinaryRecord {
     #[serde(rename = "KeyName")]
@@ -398,8 +452,8 @@ pub fn build_driver_binary_record(
     }
 }
 
-/// Walk Root\InventoryDriverBinary subkeys; emit DriveBinaries.
-pub fn emit_drive_binaries(hive: &mut Hive, out: &mut OutputRouter) -> Result<u64, TriageError> {
+/// Walk Root\InventoryDriverBinary subkeys; emit DriverBinaries.
+pub fn emit_driver_binaries(hive: &mut Hive, out: &mut OutputRouter) -> Result<u64, TriageError> {
     let mut count = 0u64;
     let Some(mut root) = hive.get_key(r"Root\InventoryDriverBinary") else {
         return Ok(0);
@@ -408,7 +462,7 @@ pub fn emit_drive_binaries(hive: &mut Hive, out: &mut OutputRouter) -> Result<u6
         let lw = values::key_last_write(&sub);
         let vm = ValueMap::from_key(&sub);
         let rec = build_driver_binary_record(sub.key_name.clone(), lw, &vm);
-        out.write("drive_binaries", &rec)?;
+        out.write("driver_binaries", &rec)?;
         count += 1;
     }
     Ok(count)
@@ -496,7 +550,7 @@ pub fn emit_device_containers(hive: &mut Hive, out: &mut OutputRouter) -> Result
     Ok(count)
 }
 
-/// DriverPackages row — 12 columns.
+/// DriverPackages row — 17 columns.
 #[derive(Debug, Clone, Serialize)]
 pub struct DriverPackageRecord {
     #[serde(rename = "KeyName")]
@@ -523,6 +577,16 @@ pub struct DriverPackageRecord {
     pub sysfile: String,
     #[serde(rename = "Version")]
     pub version: String,
+    #[serde(rename = "ClassGuid")]
+    pub class_guid: String,
+    #[serde(rename = "DriverPackageStrongName")]
+    pub driver_package_strong_name: String,
+    #[serde(rename = "FlightIds")]
+    pub flight_ids: String,
+    #[serde(rename = "RecoveryIds")]
+    pub recovery_ids: String,
+    #[serde(rename = "IsActive")]
+    pub is_active: String,
 }
 
 /// Build one DriverPackageRecord from a subkey's name, last-write + values.
@@ -544,6 +608,11 @@ pub fn build_driver_package_record(
         submission_id: vm.str("SubmissionId"),
         sysfile: vm.str("SYSFILE"),
         version: vm.str("Version"),
+        class_guid: vm.str("ClassGuid"),
+        driver_package_strong_name: vm.str("DriverPackageStrongName"),
+        flight_ids: vm.str("FlightIds"),
+        recovery_ids: vm.str("RecoveryIds"),
+        is_active: vm.str("IsActive"),
     }
 }
 
@@ -563,7 +632,8 @@ pub fn emit_driver_packages(hive: &mut Hive, out: &mut OutputRouter) -> Result<u
     Ok(count)
 }
 
-/// DevicePnps row — 25 columns.
+/// DevicePnps row — 35 columns. The 2026.10 ones are raw value text
+/// (InstallDate is `MM-dd-yyyy`, not parsed).
 #[derive(Debug, Clone, Serialize)]
 pub struct DevicePnpRecord {
     #[serde(rename = "KeyName")]
@@ -616,6 +686,26 @@ pub struct DevicePnpRecord {
     pub service: String,
     #[serde(rename = "Stackid")]
     pub stackid: String,
+    #[serde(rename = "DeviceState")]
+    pub device_state: String,
+    #[serde(rename = "InstallDate")]
+    pub install_date: String,
+    #[serde(rename = "FirstInstallDate")]
+    pub first_install_date: String,
+    #[serde(rename = "ExtendedInfs")]
+    pub extended_infs: String,
+    #[serde(rename = "UpperClassFilters")]
+    pub upper_class_filters: String,
+    #[serde(rename = "LowerClassFilters")]
+    pub lower_class_filters: String,
+    #[serde(rename = "UpperFilters")]
+    pub upper_filters: String,
+    #[serde(rename = "LowerFilters")]
+    pub lower_filters: String,
+    #[serde(rename = "DeviceInterfaceClasses")]
+    pub device_interface_classes: String,
+    #[serde(rename = "LocationPaths")]
+    pub location_paths: String,
 }
 
 /// Build one DevicePnpRecord from a subkey's name, last-write + values.
@@ -650,6 +740,16 @@ pub fn build_device_pnp_record(
         provider: vm.str("Provider"),
         service: vm.str("Service"),
         stackid: vm.str("STACKID"),
+        device_state: vm.str("DeviceState"),
+        install_date: vm.str("InstallDate"),
+        first_install_date: vm.str("FirstInstallDate"),
+        extended_infs: vm.str("ExtendedInfs"),
+        upper_class_filters: vm.str("UpperClassFilters"),
+        lower_class_filters: vm.str("LowerClassFilters"),
+        upper_filters: vm.str("UpperFilters"),
+        lower_filters: vm.str("LowerFilters"),
+        device_interface_classes: vm.str("DeviceInterfaceClasses"),
+        location_paths: vm.str("LocationPaths"),
     }
 }
 
@@ -684,19 +784,19 @@ mod tests {
         let lw = chrono::DateTime::parse_from_rfc3339("2026-02-12T18:09:31Z")
             .unwrap()
             .with_timezone(&Utc);
-        let rec = build_program_record(lw, &vm);
+        let rec = build_program_record("k1", lw, &vm);
         let mut w = csv::Writer::from_writer(vec![]);
         w.serialize(&rec).unwrap();
         let out = String::from_utf8(w.into_inner().unwrap()).unwrap();
         let header = out.lines().next().unwrap();
-        assert_eq!(header, "ProgramId,KeyLastWriteTimestamp,Name,Version,Publisher,InstallDateArpLastModified,InstallDate,InstallDateMsi,OSVersionAtInstallTime,InstallDateFromLinkFile,BundleManifestPath,HiddenArp,InboxModernApp,Language,ManifestPath,MsiPackageCode,MsiProductCode,PackageFullName,ProgramInstanceId,RegistryKeyPath,RootDirPath,Type,Source,StoreAppType,UninstallString,Manufacturer");
+        assert_eq!(header, "ProgramId,KeyLastWriteTimestamp,Name,Version,Publisher,InstallDateArpLastModified,InstallDate,InstallDateMsi,OSVersionAtInstallTime,InstallDateFromLinkFile,BundleManifestPath,HiddenArp,InboxModernApp,Language,ManifestPath,MsiPackageCode,MsiProductCode,PackageFullName,ProgramInstanceId,RegistryKeyPath,RootDirPath,Type,Source,StoreAppType,UninstallString,Manufacturer,KeyName,UserSid,MsiInstallDate");
     }
 
     #[test]
     fn program_record_language_empty_becomes_zero() {
         let vm = ValueMap::from_pairs(vec![("ProgramId", s("abc"))]);
         let lw = Utc::now();
-        let rec = build_program_record(lw, &vm);
+        let rec = build_program_record("k1", lw, &vm);
         assert_eq!(rec.language, "0");
         assert_eq!(rec.hidden_arp, "False");
     }
@@ -712,20 +812,20 @@ mod tests {
         ]);
         let lw = Utc::now();
         // Unassociated (no program):
-        let un = build_file_entry_record(lw, &vm, None);
+        let un = build_file_entry_record("k1", lw, &vm, None);
         assert_eq!(un.application_name, "Unassociated");
         assert_eq!(un.sha1, "6ed68cc4acf8062b33da67d0246d04d5c454cbaa");
         assert_eq!(un.file_extension, ".exe");
         assert_eq!(un.size, "1468320");
         // Associated:
-        let a = build_file_entry_record(lw, &vm, Some("My App"));
+        let a = build_file_entry_record("k1", lw, &vm, Some("My App"));
         assert_eq!(a.application_name, "My App");
         // Header:
         let mut w = csv::Writer::from_writer(vec![]);
         w.serialize(&un).unwrap();
         let out = String::from_utf8(w.into_inner().unwrap()).unwrap();
         assert_eq!(out.lines().next().unwrap(),
-            "ApplicationName,ProgramId,FileKeyLastWriteTimestamp,SHA1,IsOsComponent,FullPath,Name,FileExtension,LinkDate,ProductName,Size,Version,ProductVersion,LongPathHash,BinaryType,IsPeFile,BinFileVersion,BinProductVersion,Usn,Language,Description");
+            "ApplicationName,ProgramId,FileKeyLastWriteTimestamp,SHA1,IsOsComponent,FullPath,Name,FileExtension,LinkDate,ProductName,Size,Version,ProductVersion,LongPathHash,BinaryType,IsPeFile,BinFileVersion,BinProductVersion,Usn,Language,Description,OriginalFileName,Publisher,Sha256,KeyName,AppxPackageFullName,AppxPackageRelativeId");
     }
 
     #[test]
@@ -772,17 +872,14 @@ mod tests {
 
     #[test]
     fn shortcut_header() {
-        let rec = ShortcutRecord {
-            key_name: "k".into(),
-            lnk_name: "x.lnk".into(),
-            key_last_write: "".into(),
-        };
+        let vm = ValueMap::from_pairs(vec![]);
+        let rec = build_shortcut_record("k", Utc::now(), "x.lnk".into(), &vm);
         let mut w = csv::Writer::from_writer(vec![]);
         w.serialize(&rec).unwrap();
         let out = String::from_utf8(w.into_inner().unwrap()).unwrap();
         assert_eq!(
             out.lines().next().unwrap(),
-            "KeyName,LnkName,KeyLastWriteTimestamp"
+            "KeyName,LnkName,KeyLastWriteTimestamp,ShortcutTargetPath,ShortcutAumid,ShortcutProgramId"
         );
     }
 
@@ -816,7 +913,7 @@ mod tests {
         w.serialize(&rec).unwrap();
         let out = String::from_utf8(w.into_inner().unwrap()).unwrap();
         assert_eq!(out.lines().next().unwrap(),
-            "KeyName,KeyLastWriteTimestamp,Date,Class,Directory,DriverInBox,Hwids,Inf,Provider,SubmissionId,SYSFILE,Version");
+            "KeyName,KeyLastWriteTimestamp,Date,Class,Directory,DriverInBox,Hwids,Inf,Provider,SubmissionId,SYSFILE,Version,ClassGuid,DriverPackageStrongName,FlightIds,RecoveryIds,IsActive");
     }
 
     #[test]
@@ -828,6 +925,142 @@ mod tests {
         w.serialize(&rec).unwrap();
         let out = String::from_utf8(w.into_inner().unwrap()).unwrap();
         assert_eq!(out.lines().next().unwrap(),
-            "KeyName,KeyLastWriteTimestamp,BusReportedDescription,Class,ClassGuid,Compid,ContainerId,Description,DriverId,DriverPackageStrongName,DriverName,DriverVerDate,DriverVerVersion,Enumerator,HWID,Inf,InstallState,Manufacturer,MatchingId,Model,ParentId,ProblemCode,Provider,Service,Stackid");
+            "KeyName,KeyLastWriteTimestamp,BusReportedDescription,Class,ClassGuid,Compid,ContainerId,Description,DriverId,DriverPackageStrongName,DriverName,DriverVerDate,DriverVerVersion,Enumerator,HWID,Inf,InstallState,Manufacturer,MatchingId,Model,ParentId,ProblemCode,Provider,Service,Stackid,DeviceState,InstallDate,FirstInstallDate,ExtendedInfs,UpperClassFilters,LowerClassFilters,UpperFilters,LowerFilters,DeviceInterfaceClasses,LocationPaths");
+    }
+
+    #[test]
+    fn file_entry_new_columns() {
+        let vm = ValueMap::from_pairs(vec![
+            ("OriginalFileName", s("accesschk.exe")),
+            ("Publisher", s("sysinternals - www.sysinternals.com")),
+            ("Sha256", s("")),
+            (
+                "AppxPackageFullName",
+                s("Microsoft.WindowsTerminal_1.22.12111.0_x64__8wekyb3d8bbwe"),
+            ),
+            ("AppxPackageRelativeId", s("App")),
+        ]);
+        let r = build_file_entry_record("accesschk.exe|49fbd4aca66990cf", Utc::now(), &vm, None);
+        assert_eq!(r.original_file_name, "accesschk.exe");
+        assert_eq!(r.publisher, "sysinternals - www.sysinternals.com");
+        assert_eq!(r.sha256, "");
+        assert_eq!(r.key_name, "accesschk.exe|49fbd4aca66990cf");
+        assert_eq!(
+            r.appx_package_full_name,
+            "Microsoft.WindowsTerminal_1.22.12111.0_x64__8wekyb3d8bbwe"
+        );
+        assert_eq!(r.appx_package_relative_id, "App");
+    }
+
+    #[test]
+    fn program_new_columns() {
+        let vm = ValueMap::from_pairs(vec![
+            ("UserSid", s("S-1-5-21-1")),
+            ("MsiInstallDate", s("06/27/2024 00:00:00")),
+        ]);
+        let r = build_program_record("0000073fff47c727", Utc::now(), &vm);
+        assert_eq!(r.key_name, "0000073fff47c727");
+        assert_eq!(r.user_sid, "S-1-5-21-1");
+        assert!(
+            r.msi_install_date.starts_with("2024-06-27T00:00:00"),
+            "{}",
+            r.msi_install_date
+        );
+    }
+
+    #[test]
+    fn shortcut_new_columns_by_name_empty_when_absent() {
+        let vm = ValueMap::from_pairs(vec![(
+            "ShortcutTargetPath",
+            s(r"C:\WINDOWS\system32\domain.msc"),
+        )]);
+        let r = build_shortcut_record("k1", Utc::now(), "first".into(), &vm);
+        assert_eq!(r.lnk_name, "first");
+        assert_eq!(r.shortcut_target_path, r"C:\WINDOWS\system32\domain.msc");
+        assert_eq!(r.shortcut_aumid, "");
+        assert_eq!(r.shortcut_program_id, "");
+    }
+
+    #[test]
+    fn device_pnp_new_columns_are_raw_text() {
+        let vm = ValueMap::from_pairs(vec![
+            ("DeviceState", s("32")),
+            ("InstallDate", s("02-02-2025")),
+            ("FirstInstallDate", s("02-01-2025")),
+            ("ExtendedInfs", s("ext.inf")),
+            ("UpperClassFilters", s("mouclass")),
+            ("LowerClassFilters", s("ehstorclass")),
+            ("UpperFilters", s("indirectkmd")),
+            ("LowerFilters", s("ndistapi")),
+            ("DeviceInterfaceClasses", s("{guid}")),
+            ("LocationPaths", s("acpi(_sb_)#acpi(vmod)")),
+        ]);
+        let r = build_device_pnp_record("k".into(), Utc::now(), &vm);
+        assert_eq!(r.device_state, "32");
+        assert_eq!(r.install_date, "02-02-2025");
+        assert_eq!(r.first_install_date, "02-01-2025");
+        assert_eq!(r.extended_infs, "ext.inf");
+        assert_eq!(r.upper_class_filters, "mouclass");
+        assert_eq!(r.lower_class_filters, "ehstorclass");
+        assert_eq!(r.upper_filters, "indirectkmd");
+        assert_eq!(r.lower_filters, "ndistapi");
+        assert_eq!(r.device_interface_classes, "{guid}");
+        assert_eq!(r.location_paths, "acpi(_sb_)#acpi(vmod)");
+    }
+
+    #[test]
+    fn driver_package_new_columns_are_raw_text() {
+        let vm = ValueMap::from_pairs(vec![
+            ("ClassGuid", s("{4d36e972-e325-11ce-bfc1-08002be10318}")),
+            ("DriverPackageStrongName", s("net.inf_amd64_1")),
+            ("FlightIds", s("f1")),
+            ("RecoveryIds", s("r1")),
+            ("IsActive", s("1")),
+        ]);
+        let r = build_driver_package_record("k".into(), Utc::now(), &vm);
+        assert_eq!(r.class_guid, "{4d36e972-e325-11ce-bfc1-08002be10318}");
+        assert_eq!(r.driver_package_strong_name, "net.inf_amd64_1");
+        assert_eq!(r.flight_ids, "f1");
+        assert_eq!(r.recovery_ids, "r1");
+        assert_eq!(r.is_active, "1");
+    }
+
+    /// AmcacheNew.ParseDate (2026.10): a date a program wrote badly (Discord:
+    /// 53/16/2024) is left empty and the entry kept.
+    #[test]
+    fn invalid_dates_are_blank_and_keep_the_entry() {
+        let bad = "53/16/2024";
+        let vm = ValueMap::from_pairs(vec![
+            ("ProgramId", s("p1")),
+            ("InstallDate", s(bad)),
+            ("InstallDateMsi", s(bad)),
+            ("MsiInstallDate", s(bad)),
+        ]);
+        let p = build_program_record("k", Utc::now(), &vm);
+        assert_eq!(p.program_id, "p1");
+        assert_eq!(p.install_date, "");
+        assert_eq!(p.install_date_msi, "");
+        assert_eq!(p.msi_install_date, "");
+
+        let vm = ValueMap::from_pairs(vec![
+            ("DriverName", s("x.sys")),
+            ("DriverLastWriteTime", s(bad)),
+        ]);
+        let d = build_driver_binary_record("k".into(), Utc::now(), &vm);
+        assert_eq!(d.driver_name, "x.sys");
+        assert_eq!(d.driver_last_write_time, "");
+
+        let vm = ValueMap::from_pairs(vec![("Inf", s("oem1.inf")), ("Date", s(bad))]);
+        let pk = build_driver_package_record("k".into(), Utc::now(), &vm);
+        assert_eq!(pk.inf, "oem1.inf");
+        assert_eq!(pk.date, "");
+    }
+
+    /// LinkDate is not ParseDate upstream: a bad one is still DateTimeOffset.MinValue.
+    #[test]
+    fn link_date_invalid_stays_min_value() {
+        let vm = ValueMap::from_pairs(vec![("LinkDate", s("53/16/2024"))]);
+        let r = build_file_entry_record("k", Utc::now(), &vm, None);
+        assert_eq!(r.link_date, "0001-01-01T00:00:00.0000000Z");
     }
 }

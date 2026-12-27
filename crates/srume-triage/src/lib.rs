@@ -65,6 +65,35 @@ pub const DATASETS: &[DatasetSpec] = &[
         csv_only: false,
         override_suffix: Some("_vfuprov"),
     },
+    // The newer providers (Server 2022/2025): written only when they have rows.
+    DatasetSpec {
+        id: "processor_time",
+        default_basename: "SrumETriage_ProcessorTime_Output",
+        framing: JsonFraming::Ndjson,
+        csv_only: false,
+        override_suffix: Some("_ProcessorTime"),
+    },
+    DatasetSpec {
+        id: "size_in_bytes",
+        default_basename: "SrumETriage_SizeInBytes_Output",
+        framing: JsonFraming::Ndjson,
+        csv_only: false,
+        override_suffix: Some("_SizeInBytes"),
+    },
+    DatasetSpec {
+        id: "total_used",
+        default_basename: "SrumETriage_TotalUsed_Output",
+        framing: JsonFraming::Ndjson,
+        csv_only: false,
+        override_suffix: Some("_TotalUsed"),
+    },
+    DatasetSpec {
+        id: "network_bytes",
+        default_basename: "SrumETriage_NetworkBytes_Output",
+        framing: JsonFraming::Ndjson,
+        csv_only: false,
+        override_suffix: Some("_NetworkBytes"),
+    },
 ];
 
 /// Declared SQL types for the DuckDB view layer.
@@ -479,6 +508,46 @@ pub const COLUMN_TYPES: &[DatasetColumnTypes] = &[
                 sql_type: SqlType::BigInt,
                 time_semantics: None,
             },
+            ColumnType {
+                column: "InFocusS",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "PsmForegroundS",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "UserInputS",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "KeyboardInputS",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "MouseInputS",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "DisplayRequiredS",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "AudioInS",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "AudioOutS",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
         ],
     },
     DatasetColumnTypes {
@@ -521,6 +590,161 @@ pub const COLUMN_TYPES: &[DatasetColumnTypes] = &[
             },
             ColumnType {
                 column: "Flags",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+        ],
+    },
+    DatasetColumnTypes {
+        dataset_id: "processor_time",
+        columns: &[
+            ColumnType {
+                column: "Id",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "Timestamp",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "ExeTimestamp",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "UserId",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "AppId",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "ProcessorTime",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+        ],
+    },
+    DatasetColumnTypes {
+        dataset_id: "size_in_bytes",
+        columns: &[
+            ColumnType {
+                column: "Id",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "Timestamp",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "ExeTimestamp",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "UserId",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "AppId",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "SizeInBytes",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+        ],
+    },
+    DatasetColumnTypes {
+        dataset_id: "total_used",
+        columns: &[
+            ColumnType {
+                column: "Id",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "Timestamp",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "ExeTimestamp",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "UserId",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "AppId",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "Total",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "Used",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+        ],
+    },
+    DatasetColumnTypes {
+        dataset_id: "network_bytes",
+        columns: &[
+            ColumnType {
+                column: "Id",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "Timestamp",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "ExeTimestamp",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "UserId",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "AppId",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "BytesInBound",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "BytesOutBound",
+                sql_type: SqlType::BigInt,
+                time_semantics: None,
+            },
+            ColumnType {
+                column: "BytesTotal",
                 sql_type: SqlType::BigInt,
                 time_semantics: None,
             },
@@ -673,6 +897,25 @@ impl Tool for SrumeTool {
                 out.write("vfuprov", &rec)?;
                 count += 1;
             }
+        }
+
+        // 8-11. The newer providers (SrumECmd 2026.10); a missing table reads
+        // as no rows.
+        for rec in datasets::read_processor_time(&db, &maps, &users) {
+            out.write("processor_time", &rec)?;
+            count += 1;
+        }
+        for rec in datasets::read_size_in_bytes(&db, &maps, &users) {
+            out.write("size_in_bytes", &rec)?;
+            count += 1;
+        }
+        for rec in datasets::read_total_used(&db, &maps, &users) {
+            out.write("total_used", &rec)?;
+            count += 1;
+        }
+        for rec in datasets::read_network_bytes(&db, &maps, &users) {
+            out.write("network_bytes", &rec)?;
+            count += 1;
         }
 
         Ok(count)

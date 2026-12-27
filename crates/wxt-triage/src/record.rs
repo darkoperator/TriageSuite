@@ -15,7 +15,7 @@ impl Serialize for TitleCaseBool {
     }
 }
 
-/// `Activity` table -> 22 columns.
+/// `Activity` table -> 24 columns.
 #[derive(Debug, Serialize)]
 pub struct ActivityRecord {
     #[serde(rename = "Id")]
@@ -62,9 +62,14 @@ pub struct ActivityRecord {
     pub device_platform: String,
     #[serde(rename = "TimeZone")]
     pub time_zone: String,
+    #[serde(rename = "AppActivityId")]
+    pub app_activity_id: String,
+    /// The text formats of ClipboardPayload, decoded (WxTCmd 2026.10).
+    #[serde(rename = "ClipboardText")]
+    pub clipboard_text: String,
 }
 
-/// `ActivityOperation` table -> 23 columns.
+/// `ActivityOperation` table -> 25 columns.
 #[derive(Debug, Serialize)]
 pub struct ActivityOperationRecord {
     #[serde(rename = "Id")]
@@ -113,6 +118,11 @@ pub struct ActivityOperationRecord {
     pub device_platform: String,
     #[serde(rename = "TimeZone")]
     pub time_zone: String,
+    #[serde(rename = "AppActivityId")]
+    pub app_activity_id: String,
+    /// The text formats of ClipboardPayload, decoded (WxTCmd 2026.10).
+    #[serde(rename = "ClipboardText")]
+    pub clipboard_text: String,
 }
 
 /// `Activity_PackageId` table -> 5 columns.
@@ -166,13 +176,15 @@ mod tests {
             platform_device_id: String::new(),
             device_platform: String::new(),
             time_zone: String::new(),
+            app_activity_id: String::new(),
+            clipboard_text: String::new(),
         };
         assert_eq!(
             headers(&r),
             "Id,ActivityTypeOrg,ActivityType,Executable,DisplayText,ContentInfo,Payload,\
 ClipboardPayload,StartTime,EndTime,Duration,LastModifiedTime,LastModifiedOnClient,\
 OriginalLastModifiedOnClient,ExpirationTime,CreatedInCloud,IsLocalOnly,ETag,PackageIdHash,\
-PlatformDeviceId,DevicePlatform,TimeZone"
+PlatformDeviceId,DevicePlatform,TimeZone,AppActivityId,ClipboardText"
         );
     }
 
@@ -202,13 +214,15 @@ PlatformDeviceId,DevicePlatform,TimeZone"
             platform_device_id: String::new(),
             device_platform: String::new(),
             time_zone: String::new(),
+            app_activity_id: String::new(),
+            clipboard_text: String::new(),
         };
         assert_eq!(
             headers(&r),
             "Id,ActivityTypeOrg,ActivityType,Executable,DisplayText,ContentInfo,Payload,\
 ClipboardPayload,StartTime,EndTime,Duration,LastModifiedTime,LastModifiedTimeOnClient,\
 CreatedTime,ExpirationTime,OperationExpirationTime,OperationOrder,AppId,OperationType,\
-Description,PlatformDeviceId,DevicePlatform,TimeZone"
+Description,PlatformDeviceId,DevicePlatform,TimeZone,AppActivityId,ClipboardText"
         );
     }
 

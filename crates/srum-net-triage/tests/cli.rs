@@ -75,6 +75,35 @@ fn rolls_up_network_usage_and_connection_csvs() {
 }
 
 #[test]
+fn negative_tz_offset_is_accepted_as_a_separate_argument() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input_dir = tmp.path().join("prior_srumetriage_output");
+    std::fs::create_dir_all(&input_dir).unwrap();
+    std::fs::write(
+        input_dir.join("SrumETriage_NetworkUsages_Output.csv"),
+        "Id,Timestamp,ExeInfo,ExeInfoDescription,ExeTimestamp,SidType,Sid,UserName,UserId,AppId,BytesReceived,BytesSent,InterfaceLuid,InterfaceType,L2ProfileFlags,L2ProfileId,ProfileName\n\
+         1,2024-06-29T10:00:00.0000000Z,chrome.exe,,,,,alice,1,1,500,1000,0,Wired80211,0,1,\n",
+    )
+    .unwrap();
+    let out = tmp.path().join("out");
+    cmd()
+        .arg("-d")
+        .arg(&input_dir)
+        .arg("--csv")
+        .arg(&out)
+        .arg("--tz")
+        .arg("-05:00")
+        .arg("-q")
+        .assert()
+        .code(0);
+    let hourly = find_output(&out, "SrumNetTriage_HourlyFingerprint_Output.csv")
+        .expect("HourlyFingerprint output");
+    let content = std::fs::read_to_string(hourly).unwrap();
+    // 10:00 UTC - 5h = hour 5 local.
+    assert!(content.contains(",5,"), "{content}");
+}
+
+#[test]
 fn explicit_tz_overrides_bad_system_hive_and_still_succeeds() {
     let tmp = tempfile::tempdir().unwrap();
     let input_dir = tmp.path().join("prior_srumetriage_output");

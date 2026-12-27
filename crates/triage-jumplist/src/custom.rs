@@ -21,6 +21,9 @@
 
 use crate::ParseError;
 
+/// Size of the file header that opens the first chunk only.
+const FILE_HEADER_SIZE: usize = 12;
+
 /// The footer signature `0xBABFFBAB` as little-endian bytes.
 const FOOTER: [u8; 4] = [0xAB, 0xFB, 0xBF, 0xBA];
 
@@ -97,9 +100,17 @@ pub fn parse(data: &[u8], codepage: u16) -> Result<CustomDestination, ParseError
             break;
         }
         let chunk = &data[chunk_start..chunk_end];
+        // The first chunk starts with the 12-byte file header (version,
+        // number of categories, unknown); later chunks start with their
+        // category (JumpList 2026.10).
+        let category_offset = if chunk_start == 0 {
+            FILE_HEADER_SIZE
+        } else {
+            0
+        };
         // The reference skips chunks <= 30 bytes (no real category payload).
         if chunk.len() > 30 {
-            parse_category(chunk, codepage, &mut entries);
+            parse_category(chunk, codepage, category_offset, &mut entries);
         }
         chunk_start = chunk_end;
     }
@@ -109,45 +120,55 @@ pub fn parse(data: &[u8], codepage: u16) -> Result<CustomDestination, ParseError
 
 /// Parse one footer-delimited category chunk, appending one [`CustomEntry`] per
 /// embedded LNK. A malformed LNK is skipped; parsing continues with the rest.
-fn parse_category(chunk: &[u8], codepage: u16, out: &mut Vec<CustomEntry>) {
-    // Category header: Unknown0 (u32@0), Rank (f32@4), Unknown2 (u32@8),
-    // HeaderType (u32@12). When HeaderType == 0 a UTF-16 display name follows:
-    // nameLen (i16@16) characters at offset 18.
-    let header_type = read_u32(chunk, 12).unwrap_or(u32::MAX);
+fn parse_category(chunk: &[u8], codepage: u16, category_offset: usize, out: &mut Vec<CustomEntry>) {
+    // Category: CategoryType (u32 at `category_offset`). Type 0 carries a
+    // UTF-16 display name: nameLen (i16) characters right after the type,
+    // clamped to what the chunk holds. Types 1 (known category) and 2 have
+    // no name.
+    let category_type = read_u32(chunk, category_offset).unwrap_or(u32::MAX);
+    let name_offset = category_offset + 4;
     let mut name = String::new();
-    if header_type == 0 {
-        if let Some(name_len) = read_u16(chunk, 16) {
-            let char_count = name_len as usize;
-            let byte_len = char_count.saturating_mul(2);
-            let start = 18usize;
-            if let Some(name_bytes) = chunk.get(start..start.saturating_add(byte_len)) {
+    if category_type == 0 {
+        if let Some(name_len) = read_u16(chunk, name_offset) {
+            let available = chunk.len().saturating_sub(name_offset + 2) / 2;
+            let char_count = (name_len as i16).max(0) as usize;
+            let start = name_offset + 2;
+            if let Some(name_bytes) = chunk.get(start..start + 2 * char_count.min(available)) {
                 name = utf16le_until_nul(name_bytes);
             }
         }
     }
 
-    // Locate every embedded LNK header signature within the chunk.
+    // The footer position bounds the final LNK; LNK signatures past it are
+    // not entries.
+    let footer_pos = byte_search(chunk, &FOOTER, 0).unwrap_or(chunk.len());
+
+    // Locate every embedded LNK header signature before the footer.
     let mut lnk_offsets = Vec::new();
     let mut index = 0usize;
     while index < chunk.len() {
         match byte_search(chunk, &LNK_HEADER, index) {
-            Some(lo) => {
+            Some(lo) if lo < footer_pos => {
                 lnk_offsets.push(lo);
                 index = lo + 1; // advance by 1 so we don't re-hit the same offset
             }
-            None => break,
+            _ => break,
         }
     }
-
-    // The footer position bounds the final LNK.
-    let footer_pos = byte_search(chunk, &FOOTER, 0).unwrap_or(chunk.len());
 
     let last = lnk_offsets.len().saturating_sub(1);
     for (i, &start) in lnk_offsets.iter().enumerate() {
         let end = if i == last {
             footer_pos
         } else {
-            lnk_offsets[i + 1]
+            // The next shell object starts with its 16-byte class id, which is
+            // not part of this LNK (JumpList 2026.10).
+            let next = lnk_offsets[i + 1];
+            let class_id = &LNK_HEADER[4..];
+            match next.checked_sub(class_id.len()) {
+                Some(cut) if cut > start && chunk.get(cut..next) == Some(class_id) => cut,
+                _ => next,
+            }
         };
         if end <= start {
             continue;
@@ -195,4 +216,79 @@ fn read_u32(d: &[u8], off: usize) -> Option<u32> {
 fn read_u16(d: &[u8], off: usize) -> Option<u16> {
     d.get(off..off.checked_add(2)?)
         .map(|b| u16::from_le_bytes(b.try_into().unwrap()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A minimal LNK (header only, no flags) plus its ExtraData terminal.
+    fn lnk() -> Vec<u8> {
+        let mut b = LNK_HEADER.to_vec();
+        b.resize(0x4C, 0);
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b
+    }
+
+    /// A category of type 0 named `name`, holding `n` entries, each one the
+    /// 16-byte LNK class id followed by an LNK, then the footer.
+    fn category(name: &str, n: u32) -> Vec<u8> {
+        let mut b = 0u32.to_le_bytes().to_vec();
+        let units: Vec<u16> = name.encode_utf16().collect();
+        b.extend_from_slice(&(units.len() as u16).to_le_bytes());
+        for u in units {
+            b.extend_from_slice(&u.to_le_bytes());
+        }
+        b.extend_from_slice(&n.to_le_bytes());
+        for _ in 0..n {
+            b.extend_from_slice(&LNK_HEADER[4..]);
+            b.extend(lnk());
+        }
+        b.extend_from_slice(&FOOTER);
+        b
+    }
+
+    /// JumpList 2026.10 (c3eeea6d): only the first chunk starts with the
+    /// 12-byte file header; later chunks start with their category, so the
+    /// second category keeps its name.
+    #[test]
+    fn categories_after_the_first_keep_their_name() {
+        let mut file = vec![2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]; // version, categories, unknown
+        file.extend(category("Tasks", 2));
+        file.extend(category("Frequent", 1));
+        let cd = parse(&file, 1252).unwrap();
+        let names: Vec<&str> = cd.entries.iter().map(|e| e.entry_name.as_str()).collect();
+        assert_eq!(names, ["Tasks", "Tasks", "Frequent"]);
+    }
+
+    /// Category offsets, name lengths and LNK boundaries come from the file:
+    /// every truncation and every name length must parse or error, never panic.
+    #[test]
+    fn custom_parse_is_total() {
+        use triage_testkit::boundary::{assert_total, EXTREME_U32};
+        let mut file = vec![2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0];
+        file.extend(category("Tasks", 2));
+        file.extend(category("Frequent", 1));
+        let lens: Vec<usize> = (0..=file.len()).collect();
+        assert_total("custom truncation", &lens, |n| {
+            parse(&file[..n], 1252).is_ok()
+        });
+        for at in [12usize, 16] {
+            assert_total("custom category field", EXTREME_U32, |v| {
+                let mut f = file.clone();
+                f[at..at + 4].copy_from_slice(&v.to_le_bytes());
+                parse(&f, 1252).is_ok()
+            });
+        }
+    }
+
+    /// A name length past the end of the chunk is clamped, not trusted.
+    #[test]
+    fn oversized_category_name_length_is_clamped() {
+        let mut file = vec![2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+        let mut cat = category("Tasks", 1);
+        cat[4..6].copy_from_slice(&0x7FFFu16.to_le_bytes());
+        file.extend(cat);
+        let _ = parse(&file, 1252).unwrap();
+    }
 }

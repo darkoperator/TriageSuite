@@ -6,6 +6,26 @@
 //! worth a `Notes` entry.
 
 use serde_json::Value;
+use std::path::Path;
+use triage_core::error::TriageError;
+
+/// Read and parse a browser's JSON file. `label` prefixes a parse error so
+/// the failure names the artifact (`Preferences: ...`).
+///
+/// A leading UTF-8 byte-order mark is dropped first: Edge writes one on the
+/// `Preferences` copies under `Snapshots/`, and serde_json rejects U+FEFF as
+/// "expected value at line 1 column 1".
+pub fn document(path: &Path, label: &str) -> Result<Value, TriageError> {
+    let text = std::fs::read_to_string(path).map_err(|e| TriageError::Artifact {
+        path: path.to_path_buf(),
+        message: e.to_string(),
+    })?;
+    let body = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    serde_json::from_str(body).map_err(|e| TriageError::Artifact {
+        path: path.to_path_buf(),
+        message: format!("{label}: {e}"),
+    })
+}
 
 /// A string field. A JSON number or bool renders to its text rather than
 /// vanishing, because Chromium stores several numeric fields as strings and

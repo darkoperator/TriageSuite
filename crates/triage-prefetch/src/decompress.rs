@@ -1,4 +1,15 @@
 //! MAM (LZXPRESS Huffman) decompression for Win10/11 prefetch files.
+//!
+//! The container header follows PECmd 2026.10 (`PrefetchFile.Decompress`):
+//! - bytes 0..3: `MAM`
+//! - byte 3: the low nibble is the compression format and must be 4
+//!   (XPRESS Huffman); bit 0x80 means a CRC32 follows the size. Other bits
+//!   are ignored, as upstream ignores them.
+//! - bytes 4..8: little-endian u32 decompressed size, read in full (no bits
+//!   are masked off) and rejected above 64 MiB
+//! - bytes 8..12: the CRC32, only when bit 0x80 is set. It is skipped and
+//!   never verified, as upstream skips it.
+//! - then the LZXPRESS-Huffman payload ([MS-XCA] section 2.2.4)
 
 /// Errors from MAM decompression.
 #[derive(Debug, thiserror::Error)]
@@ -7,19 +18,61 @@ pub enum DecompressError {
     NotMam,
     #[error("truncated or corrupt compressed data: {0}")]
     Corrupt(&'static str),
+    #[error("unsupported MAM compression format {0}")]
+    UnsupportedFormat(u8),
+}
+
+/// The decoded MAM container header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MamHeader {
+    /// Low nibble of byte 3; always 4 in a header that decoded.
+    pub format: u8,
+    /// Byte 3 bit 0x80: a CRC32 sits between the size and the payload.
+    pub has_crc: bool,
+    /// The full declared decompressed size, at most 64 MiB.
+    pub declared: u32,
+    /// Where the compressed payload starts: 12 with a CRC, 8 without.
+    pub data_offset: usize,
+}
+
+/// Real prefetch files decompress to a few MB at most; this ceiling (upstream's
+/// `MaxDecompressedSize`) stops allocation-bomb inputs.
+const MAX_DECOMPRESSED: u32 = 64 * 1024 * 1024;
+
+/// Decode and check the MAM header, in upstream's order: signature, format,
+/// size cap, then the header length the CRC flag implies.
+pub fn mam_header(data: &[u8]) -> Result<MamHeader, DecompressError> {
+    let (Some(b"MAM"), Some(&byte3), Some(size)) = (data.get(..3), data.get(3), data.get(4..8))
+    else {
+        return Err(DecompressError::NotMam);
+    };
+    let format = byte3 & 0x0F;
+    if format != 4 {
+        return Err(DecompressError::UnsupportedFormat(format));
+    }
+    let has_crc = byte3 & 0x80 != 0;
+    let declared = u32::from_le_bytes([size[0], size[1], size[2], size[3]]);
+    if declared > MAX_DECOMPRESSED {
+        return Err(DecompressError::Corrupt(
+            "declared size exceeds prefetch maximum",
+        ));
+    }
+    let data_offset = if has_crc { 12 } else { 8 };
+    if data.len() < data_offset {
+        return Err(DecompressError::Corrupt("compressed file is truncated"));
+    }
+    Ok(MamHeader {
+        format,
+        has_crc,
+        declared,
+        data_offset,
+    })
 }
 
 /// Decompress a MAM-wrapped (Win10/11) prefetch file to raw SCCA bytes.
-/// Input: full file content starting with `MAM\x04`. Output is exactly the
-/// declared decompressed size; streams that terminate early are zero-padded
-/// (matching RtlDecompressBufferEx).
-///
-/// MAM container layout:
-/// - bytes 0..4: signature `MAM\x04` (plain LZXPRESS-Huffman; the `MAM\x84`
-///   CRC variant is rejected as [`DecompressError::NotMam`])
-/// - bytes 4..8: little-endian u32 decompressed size; bit 31 is a flag in some
-///   variants, so only the low 30 bits are taken as the size
-/// - bytes 8.. : LZXPRESS-Huffman payload ([MS-XCA] section 2.2.4)
+/// Input: full file content starting with `MAM` (see the module doc for the
+/// header). Output is exactly the declared decompressed size; streams that
+/// terminate early are zero-padded (matching RtlDecompressBufferEx).
 ///
 /// The payload itself is decoded by the `xpress-huffman` crate (pure Rust,
 /// `forbid(unsafe_code)`, every untrusted read bounds-checked): per 64 KiB
@@ -29,26 +82,11 @@ pub enum DecompressError {
 /// refills, and performs LZ77 match copies byte-by-byte so overlapping
 /// sources replicate correctly.
 pub fn decompress_mam(data: &[u8]) -> Result<Vec<u8>, DecompressError> {
-    // Signature check: exactly `MAM\x04`. Anything else (including the
-    // `MAM\x84` CRC variant, which carries an extra checksum field this
-    // decoder does not handle) is not ours to decode.
-    if data.len() < 8 || &data[..4] != b"MAM\x04" {
-        return Err(DecompressError::NotMam);
-    }
-
-    // Declared decompressed size: LE u32 at offset 4, low 30 bits only
-    // (bit 31 flags a CRC variant in some MAM containers; mask it off).
-    let declared =
-        (u32::from_le_bytes([data[4], data[5], data[6], data[7]]) & 0x3FFF_FFFF) as usize;
-
-    /// Real prefetch files decompress to a few MB at most; this ceiling stops
-    /// allocation-bomb inputs (a 16-byte file can otherwise declare ~1 GiB).
-    const MAX_DECOMPRESSED: usize = 64 * 1024 * 1024;
-    if declared > MAX_DECOMPRESSED {
-        return Err(DecompressError::Corrupt(
-            "declared size exceeds prefetch maximum",
-        ));
-    }
+    let h = mam_header(data)?;
+    let declared = h.declared as usize;
+    let payload = data
+        .get(h.data_offset..)
+        .ok_or(DecompressError::Corrupt("compressed file is truncated"))?;
 
     // Decode the LZXPRESS-Huffman payload. The decoder stops at `declared`
     // bytes or stream end, whichever comes first; structural problems
@@ -61,7 +99,7 @@ pub fn decompress_mam(data: &[u8]) -> Result<Vec<u8>, DecompressError> {
     // builds a fresh Vec; no shared mutable state is touched, so
     // AssertUnwindSafe is sound here.
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        xpress_huffman::decompress(&data[8..], declared)
+        xpress_huffman::decompress(payload, declared)
     }));
     let mut out = match result {
         Ok(Ok(v)) => v,
@@ -225,6 +263,114 @@ mod tests {
             Err(DecompressError::Corrupt(_)) => {}
             other => panic!("expected Corrupt, got {other:?}"),
         }
+    }
+
+    /// `MAM` + byte 3 + LE size, then `extra` bytes.
+    fn header(byte3: u8, size: u32, extra: &[u8]) -> Vec<u8> {
+        let mut d = b"MAM".to_vec();
+        d.push(byte3);
+        d.extend(size.to_le_bytes());
+        d.extend_from_slice(extra);
+        d
+    }
+
+    #[test]
+    fn mam84_header_has_crc_and_data_at_12() {
+        let mut d = b"MAM\x84".to_vec();
+        d.extend(0x1000u32.to_le_bytes());
+        d.extend([0xEF, 0xBE, 0xAD, 0xDE]);
+        d.extend([0u8; 4]);
+        let h = mam_header(&d).unwrap();
+        assert_eq!(
+            (h.format, h.has_crc, h.declared, h.data_offset),
+            (4, true, 0x1000, 12)
+        );
+    }
+
+    #[test]
+    fn mam04_header_has_data_at_8() {
+        let h = mam_header(&header(0x04, 0x2345, &[0u8; 4])).unwrap();
+        assert_eq!(
+            (h.format, h.has_crc, h.declared, h.data_offset),
+            (4, false, 0x2345, 8)
+        );
+    }
+
+    #[test]
+    fn low_nibble_4_with_other_bits_is_accepted() {
+        let h = mam_header(&header(0x14, 0x10, &[])).unwrap();
+        assert_eq!(
+            (h.format, h.has_crc, h.declared, h.data_offset),
+            (4, false, 0x10, 8)
+        );
+    }
+
+    #[test]
+    fn unsupported_format_is_rejected() {
+        match mam_header(&header(0x02, 0x10, &[0u8; 8])) {
+            Err(DecompressError::UnsupportedFormat(2)) => {}
+            other => panic!("expected UnsupportedFormat(2), got {other:?}"),
+        }
+        // decompress_mam reports the same error rather than NotMam.
+        match decompress_mam(&header(0x82, 0x10, &[0u8; 8])) {
+            Err(DecompressError::UnsupportedFormat(2)) => {}
+            other => panic!("expected UnsupportedFormat(2), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn mam84_truncated_header_is_corrupt() {
+        let d = header(0x84, 0x1000, &[0xEF, 0xBE]);
+        assert_eq!(d.len(), 10);
+        match mam_header(&d) {
+            Err(DecompressError::Corrupt(_)) => {}
+            other => panic!("expected Corrupt, got {other:?}"),
+        }
+        match decompress_mam(&d) {
+            Err(DecompressError::Corrupt(_)) => {}
+            other => panic!("expected Corrupt, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn declared_size_high_bits_are_not_masked() {
+        // 0x8000_1000 masked to 30 bits would be a plausible 4 KiB; read as
+        // the full u32 it is over the 64 MiB cap (R5).
+        let d = header(0x04, 0x8000_1000, &[0u8; 8]);
+        match mam_header(&d) {
+            Err(DecompressError::Corrupt(_)) => {}
+            other => panic!("expected Corrupt, got {other:?}"),
+        }
+        match decompress_mam(&d) {
+            Err(DecompressError::Corrupt(_)) => {}
+            other => panic!("expected Corrupt, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn mam84_parses_like_mam04() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test captures");
+        if triage_testkit::skip_if_missing(&root, "MAM prefetch capture sample") {
+            return;
+        }
+        let raw = sample().expect("an MSEDGE.EXE-*.pf prefetch file under test captures");
+        assert_eq!(&raw[..4], b"MAM\x04");
+        let mut derived = raw[..3].to_vec();
+        derived.push(0x84);
+        derived.extend_from_slice(&raw[4..8]);
+        derived.extend([0xEF, 0xBE, 0xAD, 0xDE]);
+        derived.extend_from_slice(&raw[8..]);
+        assert_eq!(
+            decompress_mam(&derived).unwrap(),
+            decompress_mam(&raw).unwrap()
+        );
+        // The whole parse path (sniff included) accepts it too.
+        let a = crate::format::parse_file_bytes(&derived).unwrap();
+        let b = crate::format::parse_file_bytes(&raw).unwrap();
+        assert_eq!(
+            (a.executable_name, a.hash, a.run_count),
+            (b.executable_name, b.hash, b.run_count)
+        );
     }
 
     #[test]

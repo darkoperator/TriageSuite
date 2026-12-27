@@ -6,19 +6,19 @@ use std::collections::HashMap;
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use notatin::cell_key_node::CellKeyNode;
 use notatin::cell_value::CellValue;
-use triage_core::timestamp::WinTimestamp;
+use triage_core::timestamp::dotnet_dt_to_iso8601;
 use triage_registry::value::render_value_data;
 
 /// A subkey's values keyed by value name, each decoded to its `CellValue`.
 pub struct ValueMap(HashMap<String, CellValue>);
 
 impl ValueMap {
-    /// Decode every value on `key` once (get_content) into the map.
+    /// Decode every value on `key` once (`value_content`) into the map.
     pub fn from_key(key: &CellKeyNode) -> ValueMap {
         let mut m = HashMap::new();
         for v in key.value_iter() {
             let name = v.get_pretty_name();
-            let (content, _) = v.get_content();
+            let content = triage_registry::value::value_content(&v);
             m.insert(name, content);
         }
         ValueMap(m)
@@ -54,9 +54,13 @@ pub fn key_last_write(key: &CellKeyNode) -> DateTime<Utc> {
     key.last_key_written_date_and_time()
 }
 
-/// Render a UTC datetime as the suite ISO-8601 timestamp (7-digit, `…Z`).
+/// Render a UTC datetime as the suite ISO-8601 timestamp (7-digit, `…Z`),
+/// for any year .NET's `DateTimeOffset` holds (1 to 9999; empty outside).
+/// Inside 1601..=9999 this is `WinTimestamp`'s rendering; the earlier years
+/// reach the `_Databases` datasets, whose `LastModified` 0 is
+/// `DateTimeOffset.MinValue` (0001-01-01), which AmcacheParser prints.
 pub fn ts_string(dt: DateTime<Utc>) -> String {
-    WinTimestamp::from_unix_nanos(dt.timestamp(), dt.timestamp_subsec_nanos()).to_string()
+    dotnet_dt_to_iso8601(dt).unwrap_or_default()
 }
 
 /// Render an optional datetime; empty string when None.

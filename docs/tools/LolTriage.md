@@ -1,23 +1,140 @@
 # LolTriage
 
-Cross-references output already produced by `AmcacheTriage`, `AppCompatTriage`,
-`MFTriage`, `PETriage`, and `RBTriage` against two checked-in reference snapshots:
-[LOLDrivers](https://loldrivers.io) (vulnerable/malicious signed drivers, hash- and
-filename-matched) and [LOLRMM](https://lolrmm.io) (abused remote-management tools,
-filename-matched). Unlike every other tool in the suite, LolTriage's input is other
-tools' CSV output, not raw forensic artifacts — run it as a second pass after a
-`TriageSuite run` (or after running the individual tools it consumes) has produced
-output.
+**Run LolTriage after a triage pass to have it tell you which of the files you already parsed
+are known-abused tools: vulnerable signed drivers (LOLDrivers) and remote-management software
+attackers live off (LOLRMM).**
 
-## Flags
+Unlike every other tool in the suite, LolTriage's input is *other tools' CSV output*, not raw
+forensic artifacts. It reads what AmcacheTriage, AppCompatTriage, MFTriage, PETriage, and
+RBTriage produced, cross-references every path and hash against two checked-in reference
+snapshots — [LOLDrivers](https://loldrivers.io) and [LOLRMM](https://lolrmm.io) — and emits one
+row per match, with a confidence level and a MITRE ATT&CK ID where the reference data has one.
 
-Input (exactly one required):
+**It is a second pass.** Run a `TriageSuite run` (or the individual tools) first, then point
+LolTriage at the output.
+
+## What it's for
+
+- **BYOVD detection.** A vulnerable or malicious signed driver on the box — matched by SHA-1
+  where Amcache gave you one — is one of the highest-value findings in a triage, and easy to
+  miss by eye among thousands of driver rows.
+- **Finding the attacker's remote access.** LOLRMM covers the RMM tools (AnyDesk, ScreenConnect,
+  Atera, and dozens more) that ransomware crews install as legitimate-looking persistence. If
+  one is present and IT does not own it, you have found the access path.
+- **Turning volume into leads.** You do not read 40,000 Amcache rows. LolTriage reads them for
+  you and hands you the handful worth looking at.
+- **ATT&CK mapping for a report.** `MitreAttackId` comes straight from LOLDrivers.
+- **Working offline.** The reference snapshots are compiled into the binary, so it works on an
+  air-gapped analysis host with no flags at all.
+
+## Quick start
+
+Point it at the output directory of a prior triage pass:
+
+```bash
+LolTriage -d /path/to/prior-triagesuite-output --csv ./out
+```
+
+Specific CSVs only, quietly:
+
+```bash
+LolTriage -f ./AmcacheTriage_UnassociatedFileEntries_Output.csv \
+          -f ./AppCompatTriage_AppCompatCache_Output.csv --csv ./out -q
+```
+
+With newer reference data than the build has embedded:
+
+```bash
+LolTriage -d /path/to/prior-triagesuite-output --csv ./out --json ./out --refs ./custom-refdata
+```
+
+Refresh the embedded reference snapshots (needs network access, and a rebuild afterwards):
+
+```bash
+LolTriage --update-refs
+```
+
+## What to feed it
+
+LolTriage accepts a `.csv` only if its **header line** matches one of six known exact schemas.
+Matching is content-gated, never by filename, and anything else under `-d` is silently
+skipped — so pointing it at a whole output tree is safe and is the normal way to run it.
+
+The six accepted schemas, and what each contributes:
+
+| Source | What it brings |
+|---|---|
+| Amcache `FileEntries` | Paths **and SHA-1 hashes** — the only source that enables `High`-confidence hash matching |
+| Amcache `DriverBinaries` | Driver binaries, the primary LOLDrivers surface |
+| AppCompatCache (ShimCache) | Paths of binaries the OS evaluated, including deleted ones |
+| `$MFT` | Filenames present on the volume |
+| Prefetch | Filenames of binaries that actually executed |
+| Recycle Bin | Filenames of deleted files |
+
+The practical consequence: **collect Amcache if you want hash-confidence matches.** The other
+five sources can only support filename matching.
+
+## Reading the output
+
+One row per match. Read it in this order:
+
+1. **`Confidence`** — `High` means a hash matched (Amcache SHA-1 against LOLDrivers);
+   `Medium` means the filename matched and nothing more. Triage the `High` rows first.
+2. **`ReferenceList`** — `LOLDrivers` (a vulnerable/malicious driver) or `LOLRMM` (an abused
+   remote-management tool). Different investigations follow from each.
+3. **`ReferenceName`** and **`ReferenceCategory`** — what the thing is: `vulnerable driver`,
+   `RAT`, and so on.
+4. **`EvidencePath`** — where it was on the box. A LOLRMM hit under `\Program Files\` may be
+   IT's own tool; the same tool under `\Users\public\` or `\Temp\` is not.
+5. **`EvidenceTimestamp`** — when, best-effort per source. Your entry into the timeline.
+6. **`SourceTool`** / **`SourceDataset`** / **`SourceFile`** — which artifact said so, so you
+   can go back and read the full original row, which always has more context than the match
+   record.
+7. **`MitreAttackId`** — for the report; LOLDrivers only.
+8. **`EvidenceSha1`** — populated for Amcache-sourced rows only; take it to VirusTotal.
+
+What to do next with a hit:
+
+- **A `High`-confidence LOLDrivers match** → check whether the driver was actually loaded
+  (`DriverBinaries` signing/kernel-mode fields, System event log 7045 service installs) and
+  treat kernel-level compromise as the working hypothesis.
+- **A LOLRMM match** → ask IT whether they own it. If not, find the install time
+  (AmcacheTriage `ProgramEntries`, event logs) and treat it as the access vector. For AnyDesk
+  specifically, the suite has a dedicated trace-log tool.
+- **A `Medium` match on a real system path** → confirm the identity with a hash before you
+  report it. Filename matching alone is a lead.
+
+## Gotchas you will hit
+
+- **`Medium` is not a positive.** Filename matching is **basename-only** — no directory-path
+  or glob matching. A legitimate file that happens to share a name with a reference entry will
+  match. Confirm with a hash.
+- **Amcache's two file-entry datasets are indistinguishable to LolTriage.** AmcacheTriage
+  writes Associated and Unassociated entries through the identical header and schema, so both
+  report `SourceDataset` = `FileEntries`. Go back to the source file if the split matters.
+- **LOLRMM hashes are never used.** LOLRMM's code-signing SHA-256 values are vendored but
+  never compared, because none of the six source datasets record a SHA-256 — only Amcache's
+  SHA-1. All LOLRMM matches are therefore filename-based and `Medium`.
+- **Not wired into `TriageSuite run`.** It will not run itself; it is always an explicit second
+  pass.
+- **Reference data ages.** The snapshots are embedded at build time. On a long engagement, run
+  `--update-refs` (or pass `--refs`) so you are matching against current data.
+- **Absence of hits means very little.** LOLDrivers and LOLRMM cover known-abused tooling, not
+  malware generally. A clean LolTriage run says nothing about custom implants.
+
+## Reference
+
+### Flags
+
+Input — exactly one required:
+
 ```
 -d, --directory <DIR>         Recursively discover CSV output files under this directory
 -f, --file <FILE>             Explicit CSV output file (repeatable)
 ```
 
-Output (at least one required):
+Output — at least one required:
+
 ```
 --csv <DIR>                   Write CSV output beneath this directory
 --json <DIR>                  Write NDJSON output beneath this directory
@@ -29,6 +146,7 @@ Output (at least one required):
 ```
 
 LolTriage options:
+
 ```
 --refs <DIR>                  Scan mode: load loldrivers_refs.json/lolrmm_refs.json from
                                this directory instead of the copies embedded in the binary.
@@ -39,89 +157,20 @@ LolTriage options:
                                network access. Cannot be combined with -d/-f/--csv/--json.
 ```
 
-The reference snapshots are compiled into the `LolTriage` binary at build time, so the
-tool works with no `--refs` flag on any host you copy it to. Pass `--refs <DIR>` in a
-normal scan only to override that with different or more recent reference data on disk;
-the directory must contain both `loldrivers_refs.json` and `lolrmm_refs.json` in the
-reduced schema described below. See [Refreshing the reference
-data](#refreshing-the-reference-data) for `--update-refs`.
-
 Diagnostics:
+
 ```
 -q, --quiet                   Suppress per-file informational messages
 --debug                       Emit debug-level diagnostics to stderr
 --trace                       Emit trace-level diagnostics to stderr (implies --debug)
 ```
 
-## Output layout
+The reference snapshots are compiled into the binary at build time, so the tool works with no
+`--refs` on any host you copy it to. Pass `--refs <DIR>` in a normal scan only to override
+that with different or more recent data on disk; the directory must contain both
+`loldrivers_refs.json` and `lolrmm_refs.json` in the reduced schema.
 
-TriageSuite's default output layout is **flat**: every dataset file is written directly
-under the `--csv`/`--json` root, with a 14-digit `<yyyyMMddHHmmss>_` run-stamp prefix and
-the record's identity folded into the filename. LolTriage's `scope()` is `SystemWide`
-(findings are host-level, not per-user), so the identity label is `system`. Inferring the
-convention from `crates/triage-core/src/output/layout.rs` and the single dataset basename
-defined in `crates/lol-triage/src/lib.rs` (`LolTriage_Output`), a default run produces:
-
-```
-<out>/
-  system_<yyyyMMddHHmmss>_LolTriage_Output.csv
-  system_<yyyyMMddHHmmss>_LolTriage_Output.json   # NDJSON, if --json used
-```
-
-Pass `--nested-output` to instead get the legacy tree layout:
-
-```
-<out>/
-  LolTriage/
-    system/
-      LolTriage_Output.csv
-      LolTriage_Output.json
-```
-
-`--csvf`/`--jsonf` override the basename portion only; the run-stamp and identity folding
-still apply in flat mode. All findings from every input CSV file are written to a single
-output file (in flat mode) or dataset directory (in nested mode).
-
-### No Velo layout
-
-LolTriage is a standalone second-pass CLI, not wired into `TriageSuite run`'s tool registry
-(`ALL_KEYS` in `crates/triage-orchestrator/src/registry.rs` has no `lol` entry), and its own
-CLI only ever constructs `OutputLayoutMode::Flat` or `::Nested`
-(`crates/lol-triage/src/lib.rs`) -- there is no `--layout` flag on standalone LolTriage and no
-`velo` mode it can select. `--layout velo` therefore has no effect on LolTriage: run it as a
-second pass over a Velo-layout `TriageSuite run` output tree exactly as shown above, pointing
-`--csv`/`--json` (or whichever inputs it consumes) at the appropriate category directories.
-
-**The bundled Timeline Explorer sessions already expect this output.** The
-`Execution_Analysis` session in `resources/velo/TimelineExplorerSessions.json` names
-`ThreatHunting/*_LolTriage_results.csv`, which no `TriageSuite run` can produce -- the session
-is written without it, and an empty-looking result there means the second pass has not been
-run, not that the pattern is wrong. To land output the pattern matches, write into the
-`ThreatHunting/` category with a `--csvf` basename carrying a 14-digit run-stamp prefix:
-
-```bash
-C=<out>/Processed-<HOST>-<stamp>
-LolTriage -d "$C" --csv "$C/ThreatHunting" \
-    --csvf "<yyyyMMddHHmmss>_LolTriage_results.csv"   # -> system_<stamp>_LolTriage_results.csv
-```
-
-The stamp prefix is what makes the flat layout put the identity label in front rather than
-before the extension (`OutputLayout::flat_filename`); the default `--csvf` gives
-`system_<stamp>_LolTriage_Output.csv`, which that pattern does not match. See "Timeline
-Explorer sessions" in `docs/tools/TriageSuite.md`.
-
-## What it reads
-
-A `.csv` file is accepted only if its header line matches one of six known exact
-schemas (content-gated, never by filename): Amcache `FileEntries`, Amcache
-`DriveBinaries`, AppCompatCache, `$MFT`, Prefetch, Recycle Bin. Anything else under `-d`
-is silently skipped.
-
-AmcacheTriage writes its Associated and Unassociated file entries through the identical
-header and schema, so LolTriage cannot tell which of the two files a row came from; both
-are reported as `SourceDataset` = `FileEntries`.
-
-## Output fields
+### Output fields
 
 | Field | Notes |
 |---|---|
@@ -138,51 +187,72 @@ are reported as `SourceDataset` = `FileEntries`.
 | `MitreAttackId` | LOLDrivers' MITRE ATT&CK technique ID; empty for LOLRMM |
 | `Confidence` | `High` (hash match) or `Medium` (filename-only match) |
 
-## Examples
+### Output layout
 
-Cross-reference output from a prior `TriageSuite run`, emitting CSV only:
+The default layout is flat: every dataset file directly under the `--csv`/`--json` root, with a
+14-digit `<yyyyMMddHHmmss>_` run stamp and the identity folded into the filename. LolTriage is
+system-scoped (findings are host-level), so the identity is `system`:
 
-```bash
-LolTriage -d /path/to/prior-triagesuite-output --csv ./out
+```
+<out>/
+  system_<yyyyMMddHHmmss>_LolTriage_Output.csv
+  system_<yyyyMMddHHmmss>_LolTriage_Output.json   # NDJSON, if --json used
 ```
 
-Cross-reference output from a prior `TriageSuite run`, emitting both CSV and NDJSON with
-custom reference data:
+`--nested-output` gives the legacy tree:
 
-```bash
-LolTriage -d /path/to/prior-triagesuite-output --csv ./out --json ./out --refs ./custom-refdata
+```
+<out>/
+  LolTriage/
+    system/
+      LolTriage_Output.csv
+      LolTriage_Output.json
 ```
 
-Cross-reference specific CSV files, emitting CSV with quiet mode:
+`--csvf`/`--jsonf` override the basename only; the run stamp and identity folding still apply
+in flat mode. All findings from every input CSV go to a single output file (flat) or dataset
+directory (nested).
+
+#### No Velo layout — and what that means for Timeline Explorer
+
+LolTriage is a standalone second-pass CLI, not part of `TriageSuite run`'s tool registry, and
+its CLI only ever builds a flat or nested layout. There is no `--layout` flag on it and no
+`velo` mode, so `--layout velo` has no effect. Run it as a second pass over a Velo-layout
+output tree, pointing `--csv`/`--json` at the appropriate category directory.
+
+**The bundled Timeline Explorer sessions already expect its output.** The
+`Execution_Analysis` session in `resources/velo/TimelineExplorerSessions.json` names
+`ThreatHunting/*_LolTriage_results.csv`, which no `TriageSuite run` can produce — the session
+is written in anticipation of the second pass, and an empty-looking result there means the
+second pass has not been run, not that the pattern is wrong. To land output the pattern
+matches, write into the `ThreatHunting/` category with a `--csvf` basename carrying a 14-digit
+run-stamp prefix:
 
 ```bash
-LolTriage -f ./AmcacheTriage_UnassociatedFileEntries_Output.csv -f ./AppCompatTriage_AppCompatCache_Output.csv --csv ./out -q
+C=<out>/Processed-<HOST>-<stamp>
+LolTriage -d "$C" --csv "$C/ThreatHunting" \
+    --csvf "<yyyyMMddHHmmss>_LolTriage_results.csv"   # -> system_<stamp>_LolTriage_results.csv
 ```
 
-## Refreshing the reference data
+The stamp prefix is what makes the flat layout put the identity label in front rather than
+before the extension; the default `--csvf` gives `system_<stamp>_LolTriage_Output.csv`, which
+that pattern does not match. See "Timeline Explorer sessions" in `docs/tools/TriageSuite.md`.
+
+### Refreshing the reference data
 
 ```bash
 LolTriage --update-refs
 ```
 
-Fetches `loldrivers.io`/`lolrmm.io`, reduces each to the schema above, and overwrites
-`crates/lol-triage/refdata/loldrivers_refs.json`/`lolrmm_refs.json` in this source
-checkout (the same files `include_str!`'d into the binary at build time). Run it
-manually from a checkout with network access and commit the result — it is never
-invoked automatically, and rebuilding `LolTriage` afterward is required to pick up the
-refreshed data into the embedded default.
+Fetches `loldrivers.io` / `lolrmm.io`, reduces each to the schema above, and overwrites
+`crates/lol-triage/refdata/loldrivers_refs.json` / `lolrmm_refs.json` in this source checkout —
+the same files embedded into the binary at build time. Run it manually from a checkout with
+network access and commit the result; it is never invoked automatically, and `LolTriage` must be
+rebuilt afterwards to pick up the refreshed data as the embedded default.
 
-Pass `--refs <DIR>` alongside `--update-refs` to write elsewhere instead of this source
-checkout (e.g. to inspect the fetched data before deciding whether to commit it):
+Pass `--refs <DIR>` alongside `--update-refs` to write elsewhere instead — e.g. to inspect the
+fetched data before deciding whether to commit it:
 
 ```bash
 LolTriage --update-refs --refs /tmp/lol-refs-preview
 ```
-
-## Known limitations
-
-- Filename matching is basename-only (no directory-path or glob matching), so it is
-  a `Medium`-confidence signal, not a hard positive.
-- LOLRMM's code-signing SHA-256 hashes are vendored but never compared: none of the
-  five source datasets record a SHA-256, only Amcache's SHA-1.
-- Not wired into `TriageSuite run` automatically — run it as an explicit second pass.

@@ -9,8 +9,30 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ## [Unreleased]
 
+### Breaking
+
+- **AmcacheTriage: `_DriveBinaries` is now `_DriverBinaries`**, as in AmcacheParser 2026.10, and the
+  DuckDB view is `amcachetriage_driver_binaries`. Queries on the old view name fail. OxideLens and
+  LolTriage accept both.
+- **PETriage: `FullPath` and `PathValidated` are inserted after `ExecutableName`**, so every later column
+  moves two places. The timeline's `ExecutableName` is now the resolved path.
+- **AmcacheTriage columns follow AmcacheParser 2026.10's order**, including ones it used to skip. An
+  invalid date is blank instead of dropping the entry.
+- **Columns added at the end of a row:** LETriage (`Name`, `IconLocation`, `ShowWindow`,
+  `EnvironmentVariables`, the droids, `Anomalies`), RBTriage (`Removed`), SrumETriage (eight
+  `AppTimelineProvider` columns), SumETriage (`SystemIdentInfo`), WxTTriage (`AppActivityId`,
+  `ClipboardText`).
+
 ### Added
 
+- **PcaTriage** (`pca`): the Windows 11 Program Compatibility Assistant launch logs.
+- **RecentFileCacheTriage** (`rfc`): `RecentFileCache.bcf` from Windows 7 and Server 2008 R2. Both new
+  tools run by default.
+- **AmcacheTriage** reads the Windows 8 format (`_OldFormat_*`) and the Windows 11 26H1 `Inventory*.db`
+  databases (`_Databases_*`).
+- **LETriage and JLETriage** decode the PropertyStore, KnownFolder, Darwin, SpecialFolder, Console and
+  ConsoleFE blocks. JLETriage `--user` adds a leading `User` column.
+- **PETriage** reads `MAM\x84` compressed prefetch files.
 - **RETriage: 52 plugins** (from 34), adding USBSTOR, USB, WindowsPortableDevices, SWD, MountedDevices,
   SAM/SAMBuiltin, RunMRU, TerminalServerClient, RecentApps, FeatureUsage, BluetoothServicesBthPort,
   AppCompatFlags (CIT), the 7-Zip histories and DsrmAdminLogonBehavior.
@@ -37,6 +59,10 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ### Fixed
 
+- **Transaction logs from before a hive was reorganized were replayed over it**, which could empty a key:
+  one Amcache.hve gave 0 records and now gives 2,418. Re-run registry tools on such hives; the run
+  names each skipped log.
+- The system-info report could take a value from a `RegBack` hive copy instead of the live hive.
 - **MFTriage `$MFT` columns that were wrong.** `SecurityId` and `UpdateSequenceNumber` were read from
   the NTFS 1.x offsets, so `SecurityId` was wrong on every row; `Copied` used the wrong rule;
   `ReferenceCount`, `uSecZeros` and `SiFlags` differed from MFTECmd; `ReparseTarget`,

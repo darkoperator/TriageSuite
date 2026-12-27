@@ -20,10 +20,10 @@ pub fn guid_from_blob(b: &[u8]) -> Option<String> {
 }
 
 /// Convert a Unix epoch-SECONDS value (as WxTCmd reads these columns) to a
-/// `WinTimestamp`. A value of 0 (or negative) is treated as "no timestamp"
-/// (empty), matching WxTCmd's `val == 0 -> null`.
+/// `WinTimestamp`. 0 is "no timestamp" (WxTCmd 2026.10 `Row.Time`); a value
+/// before 1970 is a time; one out of range is empty.
 pub fn epoch_ts(secs: i64) -> WinTimestamp {
-    if secs <= 0 {
+    if secs == 0 {
         WinTimestamp::none()
     } else {
         WinTimestamp::from_unix(secs)
@@ -31,33 +31,34 @@ pub fn epoch_ts(secs: i64) -> WinTimestamp {
 }
 
 /// Format a duration (end - start) in .NET `TimeSpan` constant ("c") form:
-/// `[d.]hh:mm:ss` (the Timeline stores whole seconds, so no fractional part).
-/// Returns an empty string when `end` is absent, equal to `start`, or has a
-/// year <= 1970 — matching WxTCmd's guard.
+/// `[-][d.]hh:mm:ss` (the Timeline stores whole seconds, so no fractional
+/// part). Empty when either time is absent (0 or out of range), they are
+/// equal, or the end's year is <= 1970 — WxTCmd's `Durations.Between`.
 pub fn duration_str(start_secs: i64, end_secs: Option<i64>) -> String {
     let Some(end) = end_secs else {
         return String::new();
     };
-    if end == start_secs {
+    if epoch_ts(start_secs).is_none() || epoch_ts(end).is_none() || end == start_secs {
         return String::new();
     }
     // year > 1970 guard: 1971-01-01T00:00:00Z = 31_536_000.
     if end < 31_536_000 {
         return String::new();
     }
+    // Both are within 1601..9999, so neither the difference nor its
+    // magnitude can overflow.
     let total = end - start_secs;
-    if total <= 0 {
-        return String::new();
-    }
+    let sign = if total < 0 { "-" } else { "" };
+    let total = total.abs();
     let days = total / 86_400;
     let rem = total % 86_400;
     let hh = rem / 3_600;
     let mm = (rem % 3_600) / 60;
     let ss = rem % 60;
     if days > 0 {
-        format!("{days}.{hh:02}:{mm:02}:{ss:02}")
+        format!("{sign}{days}.{hh:02}:{mm:02}:{ss:02}")
     } else {
-        format!("{hh:02}:{mm:02}:{ss:02}")
+        format!("{sign}{hh:02}:{mm:02}:{ss:02}")
     }
 }
 
@@ -121,6 +122,28 @@ mod tests {
         assert_eq!(duration_str(1_681_999_196, None), "");
         // end year <= 1970 -> empty.
         assert_eq!(duration_str(0, Some(100)), "");
+        // no start time (0) -> empty.
+        assert_eq!(duration_str(0, Some(1_681_999_209)), "");
+        // end before start: a negative TimeSpan.
+        assert_eq!(
+            duration_str(1_681_999_209, Some(1_681_999_204)),
+            "-00:00:05"
+        );
+    }
+
+    #[test]
+    fn epoch_times_before_1970_are_times_and_out_of_range_is_empty() {
+        assert_eq!(epoch_ts(-1).to_string(), "1969-12-31T23:59:59.0000000Z");
+        assert_eq!(epoch_ts(i64::MAX).to_string(), "");
+        assert_eq!(epoch_ts(i64::MIN).to_string(), "");
+    }
+
+    #[test]
+    fn decoders_are_total() {
+        use triage_testkit::boundary::{assert_total, assert_total2, EXTREME_I64};
+        assert_total("epoch_ts", EXTREME_I64, epoch_ts);
+        let ends: Vec<Option<i64>> = EXTREME_I64.iter().map(|&v| Some(v)).collect();
+        assert_total2("duration_str", EXTREME_I64, &ends, duration_str);
     }
 
     #[test]

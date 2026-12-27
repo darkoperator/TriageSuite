@@ -36,14 +36,7 @@ pub fn parse(
     out: &mut OutputRouter,
     timeline: &mut Timeline<'_>,
 ) -> Result<u64, TriageError> {
-    let text = std::fs::read_to_string(path).map_err(|e| TriageError::Artifact {
-        path: path.to_path_buf(),
-        message: e.to_string(),
-    })?;
-    let document: Value = serde_json::from_str(&text).map_err(|e| TriageError::Artifact {
-        path: path.to_path_buf(),
-        message: format!("Bookmarks: {e}"),
-    })?;
+    let document = json::document(path, "Bookmarks")?;
 
     let Some(roots) = document.get("roots").and_then(Value::as_object) else {
         // A valid JSON document that is not a bookmarks file.

@@ -20,12 +20,15 @@ fn builtin() -> &'static HashMap<String, String> {
     T.get_or_init(|| APPIDS_TXT.lines().filter_map(parse_line).collect())
 }
 
-/// Built-in lookup (case-insensitive). Miss -> "".
+/// What JumpList 2026.10 returns for an id with no description.
+pub const UNKNOWN_APPID: &str = "Unknown AppId";
+
+/// Built-in lookup (case-insensitive). Miss -> [`UNKNOWN_APPID`].
 pub fn describe(appid: &str) -> String {
     builtin()
         .get(&appid.to_lowercase())
         .cloned()
-        .unwrap_or_default()
+        .unwrap_or_else(|| UNKNOWN_APPID.to_string())
 }
 
 /// A lookup table seeded from the built-in set, accepting user overrides
@@ -60,7 +63,7 @@ impl AppIdTable {
         self.map
             .get(&appid.to_lowercase())
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_else(|| UNKNOWN_APPID.to_string())
     }
 }
 
@@ -81,9 +84,15 @@ mod tests {
         assert!(!describe("0A1D19AFE5A80F80").is_empty());
     }
 
+    /// JumpList 2026.10 (c3eeea6d): an id with no description is
+    /// "Unknown AppId" (it used to come back null, an empty cell).
     #[test]
-    fn unknown_appid_is_empty() {
-        assert_eq!(describe("ffffffffffffffff"), "");
+    fn unknown_appid_is_described_as_unknown() {
+        assert_eq!(describe("ffffffffffffffff"), "Unknown AppId");
+        assert_eq!(
+            AppIdTable::with_builtin().describe("ffffffffffffffff"),
+            "Unknown AppId"
+        );
     }
 
     #[test]

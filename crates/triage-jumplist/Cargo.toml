@@ -13,6 +13,7 @@ triage-lnk = { path = "../triage-lnk" }
 triage-shellitems = { path = "../triage-shellitems" }
 
 [dev-dependencies]
+triage-testkit = { path = "../triage-testkit" }
 
 [lints]
 workspace = true

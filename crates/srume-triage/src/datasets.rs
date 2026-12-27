@@ -1068,7 +1068,11 @@ pub fn read_energy_usage(
 // 6. TimelineProvider  {5C8CF1C7-7257-4F13-B223-970EF5939312}
 //    Property declaration order:
 //    Id, Timestamp, ExeInfo, ExeInfoDescription, ExeTimestamp, SidType, Sid,
-//    UserName, UserId, AppId, EndTime, DurationMs
+//    UserName, UserId, AppId, EndTime, DurationMs, InFocusS, PsmForegroundS,
+//    UserInputS, KeyboardInputS, MouseInputS, DisplayRequiredS, AudioInS,
+//    AudioOutS
+//    The eight `*S` state columns are 2026.10 additions: nullable ints, empty
+//    when the cell is NULL or the table predates the column (Srum.cs IntOrNull).
 // ---------------------------------------------------------------------------
 
 pub const TIMELINE_PROVIDER_TABLE: &str = "{5C8CF1C7-7257-4F13-B223-970EF5939312}";
@@ -1099,6 +1103,22 @@ pub struct TimelineProviderRecord {
     pub end_time: WinTimestamp,
     #[serde(rename = "DurationMs")]
     pub duration_ms: i64,
+    #[serde(rename = "InFocusS")]
+    pub in_focus_s: Option<i64>,
+    #[serde(rename = "PsmForegroundS")]
+    pub psm_foreground_s: Option<i64>,
+    #[serde(rename = "UserInputS")]
+    pub user_input_s: Option<i64>,
+    #[serde(rename = "KeyboardInputS")]
+    pub keyboard_input_s: Option<i64>,
+    #[serde(rename = "MouseInputS")]
+    pub mouse_input_s: Option<i64>,
+    #[serde(rename = "DisplayRequiredS")]
+    pub display_required_s: Option<i64>,
+    #[serde(rename = "AudioInS")]
+    pub audio_in_s: Option<i64>,
+    #[serde(rename = "AudioOutS")]
+    pub audio_out_s: Option<i64>,
 }
 
 pub fn read_timeline_provider(
@@ -1128,6 +1148,14 @@ pub fn read_timeline_provider(
     let Some(idx_et) = pos("EndTime") else {
         return vec![];
     };
+    let idx_in_focus = pos("InFocusS");
+    let idx_psm_foreground = pos("PSMForegroundS");
+    let idx_user_input = pos("UserInputS");
+    let idx_keyboard_input = pos("KeyboardInputS");
+    let idx_mouse_input = pos("MouseInputS");
+    let idx_display_required = pos("DisplayRequiredS");
+    let idx_audio_in = pos("AudioInS");
+    let idx_audio_out = pos("AudioOutS");
 
     let Ok(rows) = db.rows(TIMELINE_PROVIDER_TABLE) else {
         return vec![];
@@ -1145,6 +1173,7 @@ pub fn read_timeline_provider(
         let duration_ms = row[idx_dur].as_i64().unwrap_or(0);
         let end_filetime = row[idx_et].as_i64().unwrap_or(0);
         let end_time = filetime_to_wints(end_filetime);
+        let state = |idx: Option<usize>| idx.and_then(|i| row.get(i)).and_then(|v| v.as_i64());
 
         let (exe_info, exe_info_description, exe_timestamp) = app_fields(maps, app_id);
         let sid = maps.sids.get(&user_id).cloned().unwrap_or_default();
@@ -1164,6 +1193,14 @@ pub fn read_timeline_provider(
             app_id,
             end_time,
             duration_ms,
+            in_focus_s: state(idx_in_focus),
+            psm_foreground_s: state(idx_psm_foreground),
+            user_input_s: state(idx_user_input),
+            keyboard_input_s: state(idx_keyboard_input),
+            mouse_input_s: state(idx_mouse_input),
+            display_required_s: state(idx_display_required),
+            audio_in_s: state(idx_audio_in),
+            audio_out_s: state(idx_audio_out),
         });
     }
     out
@@ -1337,6 +1374,278 @@ fn compute_duration(start_ft: i64, end_ft: i64) -> String {
 // ---------------------------------------------------------------------------
 // Tests: assert serde-serialized CSV header equals declaration-order header.
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// 8-11. The newer providers (SrumECmd 2026.10 `SrumRecord` subclasses; seen
+//    on Server 2022/2025). Each table has the common AutoIncId, TimeStamp,
+//    UserId and AppId columns plus its own Int64 values. What they measure is
+//    undocumented; SrumECmd names them after their columns. Column order:
+//    the common SrumRecord columns, then the table's own. SrumECmd writes a
+//    CSV for these only when the table has rows.
+// ---------------------------------------------------------------------------
+
+pub const PROCESSOR_TIME_TABLE: &str = "{DC3D3B50-BB90-5066-FA4E-A5F90DD8B677}";
+pub const SIZE_IN_BYTES_TABLE: &str = "{841A7317-3805-518B-C2EA-AD224CB4AF84}";
+pub const TOTAL_USED_TABLE: &str = "{17F4D97B-F26A-5E79-3A82-90040A47D13D}";
+pub const NETWORK_BYTES_TABLE: &str = "{EEE2F477-0659-5C47-EF03-6D6BEFD441B3}";
+
+/// The common SrumRecord columns of one row, plus its own values in the order
+/// asked for (0 when a column is missing or NULL, as SrumECmd's `r.Long`).
+struct ProviderRow {
+    id: i64,
+    timestamp: WinTimestamp,
+    exe_info: String,
+    exe_info_description: String,
+    exe_timestamp: WinTimestamp,
+    sid_type: String,
+    sid: String,
+    user_name: String,
+    user_id: i64,
+    app_id: i64,
+    values: Vec<i64>,
+}
+
+/// Every row of a provider table, or none when it is missing or lacks the
+/// common columns.
+fn read_provider(
+    db: &Database,
+    maps: &IdMaps,
+    users: &HashMap<String, String>,
+    table: &str,
+    value_columns: &[&str],
+) -> Vec<ProviderRow> {
+    let Ok(cols) = db.columns(table) else {
+        return vec![];
+    };
+    let pos = |n: &str| cols.iter().position(|c| c.name == n);
+    let (Some(idx_id), Some(idx_ts), Some(idx_user), Some(idx_app)) = (
+        pos("AutoIncId"),
+        pos("TimeStamp"),
+        pos("UserId"),
+        pos("AppId"),
+    ) else {
+        return vec![];
+    };
+    let idx_values: Vec<Option<usize>> = value_columns.iter().map(|c| pos(c)).collect();
+    let Ok(rows) = db.rows(table) else {
+        return vec![];
+    };
+    rows.iter()
+        .map(|row| {
+            let cell = |i: usize| row.get(i);
+            let app_id = cell(idx_app).and_then(|v| v.as_i64()).unwrap_or(0);
+            let user_id = cell(idx_user).and_then(|v| v.as_i64()).unwrap_or(0);
+            let (exe_info, exe_info_description, exe_timestamp) = app_fields(maps, app_id);
+            let sid = maps.sids.get(&user_id).cloned().unwrap_or_default();
+            let user_name = users.get(&sid).cloned().unwrap_or_default();
+            ProviderRow {
+                id: cell(idx_id).and_then(|v| v.as_i64()).unwrap_or(0),
+                timestamp: cell(idx_ts)
+                    .and_then(|v| v.as_timestamp())
+                    .copied()
+                    .unwrap_or_else(WinTimestamp::none),
+                exe_info,
+                exe_info_description,
+                exe_timestamp,
+                sid_type: sid_type(&sid),
+                sid,
+                user_name,
+                user_id,
+                app_id,
+                values: idx_values
+                    .iter()
+                    .map(|i| i.and_then(cell).and_then(|v| v.as_i64()).unwrap_or(0))
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct ProcessorTimeRecord {
+    #[serde(rename = "Id")]
+    pub id: i64,
+    #[serde(rename = "Timestamp")]
+    pub timestamp: WinTimestamp,
+    #[serde(rename = "ExeInfo")]
+    pub exe_info: String,
+    #[serde(rename = "ExeInfoDescription")]
+    pub exe_info_description: String,
+    #[serde(rename = "ExeTimestamp")]
+    pub exe_timestamp: WinTimestamp,
+    #[serde(rename = "SidType")]
+    pub sid_type: String,
+    #[serde(rename = "Sid")]
+    pub sid: String,
+    #[serde(rename = "UserName")]
+    pub user_name: String,
+    #[serde(rename = "UserId")]
+    pub user_id: i64,
+    #[serde(rename = "AppId")]
+    pub app_id: i64,
+    #[serde(rename = "ProcessorTime")]
+    pub processor_time: i64,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct SizeInBytesRecord {
+    #[serde(rename = "Id")]
+    pub id: i64,
+    #[serde(rename = "Timestamp")]
+    pub timestamp: WinTimestamp,
+    #[serde(rename = "ExeInfo")]
+    pub exe_info: String,
+    #[serde(rename = "ExeInfoDescription")]
+    pub exe_info_description: String,
+    #[serde(rename = "ExeTimestamp")]
+    pub exe_timestamp: WinTimestamp,
+    #[serde(rename = "SidType")]
+    pub sid_type: String,
+    #[serde(rename = "Sid")]
+    pub sid: String,
+    #[serde(rename = "UserName")]
+    pub user_name: String,
+    #[serde(rename = "UserId")]
+    pub user_id: i64,
+    #[serde(rename = "AppId")]
+    pub app_id: i64,
+    #[serde(rename = "SizeInBytes")]
+    pub size_in_bytes: i64,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct TotalUsedRecord {
+    #[serde(rename = "Id")]
+    pub id: i64,
+    #[serde(rename = "Timestamp")]
+    pub timestamp: WinTimestamp,
+    #[serde(rename = "ExeInfo")]
+    pub exe_info: String,
+    #[serde(rename = "ExeInfoDescription")]
+    pub exe_info_description: String,
+    #[serde(rename = "ExeTimestamp")]
+    pub exe_timestamp: WinTimestamp,
+    #[serde(rename = "SidType")]
+    pub sid_type: String,
+    #[serde(rename = "Sid")]
+    pub sid: String,
+    #[serde(rename = "UserName")]
+    pub user_name: String,
+    #[serde(rename = "UserId")]
+    pub user_id: i64,
+    #[serde(rename = "AppId")]
+    pub app_id: i64,
+    #[serde(rename = "Total")]
+    pub total: i64,
+    #[serde(rename = "Used")]
+    pub used: i64,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct NetworkBytesRecord {
+    #[serde(rename = "Id")]
+    pub id: i64,
+    #[serde(rename = "Timestamp")]
+    pub timestamp: WinTimestamp,
+    #[serde(rename = "ExeInfo")]
+    pub exe_info: String,
+    #[serde(rename = "ExeInfoDescription")]
+    pub exe_info_description: String,
+    #[serde(rename = "ExeTimestamp")]
+    pub exe_timestamp: WinTimestamp,
+    #[serde(rename = "SidType")]
+    pub sid_type: String,
+    #[serde(rename = "Sid")]
+    pub sid: String,
+    #[serde(rename = "UserName")]
+    pub user_name: String,
+    #[serde(rename = "UserId")]
+    pub user_id: i64,
+    #[serde(rename = "AppId")]
+    pub app_id: i64,
+    #[serde(rename = "BytesInBound")]
+    pub bytes_in_bound: i64,
+    #[serde(rename = "BytesOutBound")]
+    pub bytes_out_bound: i64,
+    #[serde(rename = "BytesTotal")]
+    pub bytes_total: i64,
+}
+
+/// A provider record: the row's common columns plus the given own columns.
+/// `$r.values` holds one entry per column passed to `read_provider`.
+macro_rules! provider_record {
+    ($ty:ident, $r:ident, { $($field:ident: $value:expr),* $(,)? }) => {
+        $ty {
+            id: $r.id,
+            timestamp: $r.timestamp,
+            exe_info: $r.exe_info,
+            exe_info_description: $r.exe_info_description,
+            exe_timestamp: $r.exe_timestamp,
+            sid_type: $r.sid_type,
+            sid: $r.sid,
+            user_name: $r.user_name,
+            user_id: $r.user_id,
+            app_id: $r.app_id,
+            $($field: $value),*
+        }
+    };
+}
+
+pub fn read_processor_time(
+    db: &Database,
+    maps: &IdMaps,
+    users: &HashMap<String, String>,
+) -> Vec<ProcessorTimeRecord> {
+    read_provider(db, maps, users, PROCESSOR_TIME_TABLE, &["ProcessorTime"])
+        .into_iter()
+        .map(|r| provider_record!(ProcessorTimeRecord, r, { processor_time: r.values[0] }))
+        .collect()
+}
+
+pub fn read_size_in_bytes(
+    db: &Database,
+    maps: &IdMaps,
+    users: &HashMap<String, String>,
+) -> Vec<SizeInBytesRecord> {
+    read_provider(db, maps, users, SIZE_IN_BYTES_TABLE, &["SizeInBytes"])
+        .into_iter()
+        .map(|r| provider_record!(SizeInBytesRecord, r, { size_in_bytes: r.values[0] }))
+        .collect()
+}
+
+pub fn read_total_used(
+    db: &Database,
+    maps: &IdMaps,
+    users: &HashMap<String, String>,
+) -> Vec<TotalUsedRecord> {
+    read_provider(db, maps, users, TOTAL_USED_TABLE, &["Total", "Used"])
+        .into_iter()
+        .map(|r| provider_record!(TotalUsedRecord, r, { total: r.values[0], used: r.values[1] }))
+        .collect()
+}
+
+pub fn read_network_bytes(
+    db: &Database,
+    maps: &IdMaps,
+    users: &HashMap<String, String>,
+) -> Vec<NetworkBytesRecord> {
+    read_provider(
+        db,
+        maps,
+        users,
+        NETWORK_BYTES_TABLE,
+        &["BytesInBound", "BytesOutBound", "BytesTotal"],
+    )
+    .into_iter()
+    .map(|r| {
+        provider_record!(NetworkBytesRecord, r, {
+            bytes_in_bound: r.values[0],
+            bytes_out_bound: r.values[1],
+            bytes_total: r.values[2],
+        })
+    })
+    .collect()
+}
 
 #[cfg(test)]
 mod tests {
@@ -1530,11 +1839,43 @@ ActiveDischargeTime,ActiveEnergy,CsAcTime,CsDcTime,CsDischargeTime,CsEnergy"
             app_id: 0,
             end_time: dummy_ts(),
             duration_ms: 0,
+            in_focus_s: None,
+            psm_foreground_s: None,
+            user_input_s: None,
+            keyboard_input_s: None,
+            mouse_input_s: None,
+            display_required_s: None,
+            audio_in_s: None,
+            audio_out_s: None,
         };
         assert_eq!(
             headers(&r),
             "Id,Timestamp,ExeInfo,ExeInfoDescription,ExeTimestamp,SidType,Sid,UserName,\
-UserId,AppId,EndTime,DurationMs"
+UserId,AppId,EndTime,DurationMs,InFocusS,PsmForegroundS,UserInputS,KeyboardInputS,\
+MouseInputS,DisplayRequiredS,AudioInS,AudioOutS"
+        );
+    }
+
+    const COMMON_HEADERS: &str =
+        "Id,Timestamp,ExeInfo,ExeInfoDescription,ExeTimestamp,SidType,Sid,UserName,UserId,AppId";
+
+    #[test]
+    fn server_provider_headers() {
+        assert_eq!(
+            headers(&ProcessorTimeRecord::default()),
+            format!("{COMMON_HEADERS},ProcessorTime")
+        );
+        assert_eq!(
+            headers(&SizeInBytesRecord::default()),
+            format!("{COMMON_HEADERS},SizeInBytes")
+        );
+        assert_eq!(
+            headers(&TotalUsedRecord::default()),
+            format!("{COMMON_HEADERS},Total,Used")
+        );
+        assert_eq!(
+            headers(&NetworkBytesRecord::default()),
+            format!("{COMMON_HEADERS},BytesInBound,BytesOutBound,BytesTotal")
         );
     }
 

@@ -20,6 +20,8 @@ pe-triage = { path = "../pe-triage" }
 jle-triage = { path = "../jle-triage" }
 le-triage = { path = "../le-triage" }
 rb-triage = { path = "../rb-triage" }
+pca-triage = { path = "../pca-triage" }
+rfc-triage = { path = "../rfc-triage" }
 re-triage = { path = "../re-triage" }
 sbe-triage = { path = "../sbe-triage" }
 sqle-triage = { path = "../sqle-triage" }

@@ -33,6 +33,37 @@ impl WinTimestamp {
         self.0.is_none()
     }
 
+    /// The instant, or `None` when unset.
+    pub fn datetime(&self) -> Option<DateTime<Utc>> {
+        self.0
+    }
+
+    /// From a file-system time (`std::fs::Metadata::created` and friends),
+    /// at full nanosecond precision. A time before 1970 borrows a second so
+    /// the nanoseconds stay non-negative; anything `from_unix_nanos` cannot
+    /// hold (before 1601, after 9999) maps to None.
+    pub fn from_system_time(t: std::time::SystemTime) -> Self {
+        match t.duration_since(std::time::SystemTime::UNIX_EPOCH) {
+            Ok(d) => match i64::try_from(d.as_secs()) {
+                Ok(secs) => Self::from_unix_nanos(secs, d.subsec_nanos()),
+                Err(_) => WinTimestamp(None),
+            },
+            Err(e) => {
+                let d = e.duration();
+                let Ok(secs) = i64::try_from(d.as_secs()) else {
+                    return WinTimestamp(None);
+                };
+                match d.subsec_nanos() {
+                    0 => Self::from_unix_nanos(secs.saturating_neg(), 0),
+                    n => Self::from_unix_nanos(
+                        secs.saturating_neg().saturating_sub(1),
+                        1_000_000_000 - n,
+                    ),
+                }
+            }
+        }
+    }
+
     /// From Windows FILETIME (100ns ticks since 1601-01-01). 0 is the
     /// conventional "unset" sentinel and maps to None, as does any value
     /// outside chrono's representable range.
@@ -796,6 +827,33 @@ mod tests {
             assert!(WinTimestamp::from_webkit_micros(extreme).is_none());
             assert!(WinTimestamp::from_unix_micros(extreme).is_none());
             assert!(WinTimestamp::from_unix_millis(extreme).is_none());
+        }
+    }
+
+    /// File-system times (the `Source*` columns of LE/JLE/PE/RFC): full
+    /// nanosecond precision, pre-1970 times included, out-of-range unset.
+    #[test]
+    fn system_time_keeps_nanoseconds_on_both_sides_of_1970() {
+        use std::time::{Duration, SystemTime};
+        let at = |t: SystemTime| WinTimestamp::from_system_time(t).to_string();
+        assert_eq!(at(SystemTime::UNIX_EPOCH), "1970-01-01T00:00:00.0000000Z");
+        assert_eq!(
+            at(SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700)),
+            "2023-11-14T22:13:20.1234567Z"
+        );
+        assert_eq!(
+            at(SystemTime::UNIX_EPOCH - Duration::new(1, 500_000_000)),
+            "1969-12-31T23:59:58.5000000Z"
+        );
+        assert_eq!(
+            at(SystemTime::UNIX_EPOCH - Duration::from_secs(86_400)),
+            "1969-12-31T00:00:00.0000000Z"
+        );
+        // Before 1601: unset, as every other constructor.
+        let before_1601 = SystemTime::UNIX_EPOCH
+            .checked_sub(Duration::from_secs(FILETIME_UNIX_OFFSET_SECS as u64 + 1));
+        if let Some(t) = before_1601 {
+            assert_eq!(WinTimestamp::from_system_time(t), WinTimestamp::none());
         }
     }
 

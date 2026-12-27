@@ -31,6 +31,7 @@ pub fn parse(data: &[u8]) -> Result<DeletedEntry, ParseError> {
         file_name,
         file_size,
         deleted_on,
+        removed: false,
     })
 }
 

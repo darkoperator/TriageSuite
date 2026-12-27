@@ -190,7 +190,7 @@ pub const SUMMARY: &[(&str, &[&str])] = &[
     ),
     ("amcachetriage_shortcuts", &["LnkName"]),
     (
-        "amcachetriage_drive_binaries",
+        "amcachetriage_driver_binaries",
         &["DriverName", "DriverCompany"],
     ),
     (
@@ -333,8 +333,13 @@ pub const LOCATOR: &[(&str, &str)] = &[
 /// The relation whose entries `relation` takes: for RETriage's copy of a
 /// dataset read from a hive's RegBack backup (`retriage_<dataset>_regback`),
 /// the dataset it copies, which the same plugin wrote with the same columns;
-/// for any other, `relation` itself.
+/// for AmcacheTriage's driver dataset under the name it had up to 0.4.0, its
+/// name now, so that a case loaded then reads the same; for any other,
+/// `relation` itself.
 fn base_relation(relation: &str) -> &str {
+    if relation == "amcachetriage_drive_binaries" {
+        return "amcachetriage_driver_binaries";
+    }
     match relation.strip_suffix("_regback") {
         Some(base) if base.starts_with("retriage_") => base,
         _ => relation,
@@ -403,6 +408,13 @@ mod tests {
         // the same way is its own relation.
         assert_eq!(base_relation("othertool_x_regback"), "othertool_x_regback");
         assert_eq!(base_relation("retriage_regback"), "retriage_regback");
+    }
+
+    #[test]
+    fn the_driver_dataset_keeps_its_entry_under_its_old_name() {
+        let now = summary_for("amcachetriage_driver_binaries");
+        assert_eq!(now, Some(&["DriverName", "DriverCompany"][..]));
+        assert_eq!(summary_for("amcachetriage_drive_binaries"), now);
     }
 
     #[test]

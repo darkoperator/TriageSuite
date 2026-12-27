@@ -132,7 +132,7 @@ const STAMP: &str = "2026-01-01T000000Z";
 fn dataset_backed_tools() -> Vec<(&'static str, Box<dyn Tool>)> {
     let mut tools: Vec<(&'static str, Box<dyn Tool>)> = Vec::new();
     for key in [
-        "pe", "jle", "le", "rb", "re", "sbe", "srum", "amc", "acc", "browser",
+        "pe", "jle", "le", "rb", "re", "sbe", "srum", "amc", "acc", "browser", "pca", "rfc",
     ] {
         let tool = triage_orchestrator::registry::tool_for_key(key)
             .unwrap_or_else(|| panic!("registry key {key} builds no tool"));
@@ -247,8 +247,8 @@ fn every_dataset_backed_tool_is_constructible() {
     let tools = dataset_backed_tools();
     assert_eq!(
         tools.len(),
-        12,
-        "expected exactly the 12 tools listed above"
+        14,
+        "expected exactly the 14 tools listed above"
     );
     let mut seen_datasets: HashMap<&str, usize> = HashMap::new();
     for (key, tool) in &tools {

@@ -194,7 +194,26 @@ pub struct Header {
     pub target_access: u64,
     pub target_write: u64,
     pub file_size: u32,
+    /// ShowCommand (offset 0x3C), read as Lnk's signed `ShowWindowOption`.
+    pub show_window: i32,
 }
+
+/// Lnk's `Header.ShowWindowOption` member names, by value.
+const SHOW_WINDOW_NAMES: &[(i32, &str)] = &[
+    (0, "SwHide"),
+    (1, "SwNormal"),
+    (2, "SwShowminimized"),
+    (3, "SwMaximize"),
+    (4, "SwShownoactivate"),
+    (5, "SwShow"),
+    (6, "SwMinimize"),
+    (7, "SwShowminnoactive"),
+    (8, "SwShowna"),
+    (9, "SwRestore"),
+    (10, "SwShowdefault"),
+    (11, "SwForceminimize"),
+    (0xcc, "SwNormalna"),
+];
 
 impl Header {
     /// Size of the fixed LNK header in bytes.
@@ -219,7 +238,18 @@ impl Header {
             target_access: read_u64(d, 0x24)?,
             target_write: read_u64(d, 0x2C)?,
             file_size: read_u32(d, 0x34)?,
+            show_window: read_u32(d, 0x3C)? as i32,
         })
+    }
+
+    /// `ShowWindow.ToString()`: the member name, or the decimal value when
+    /// Lnk's enum has none (C# renders an undefined enum value as its number).
+    pub fn show_window_string(&self) -> String {
+        SHOW_WINDOW_NAMES
+            .iter()
+            .find(|(v, _)| *v == self.show_window)
+            .map(|(_, n)| (*n).to_string())
+            .unwrap_or_else(|| self.show_window.to_string())
     }
 
     /// True if `flag` is set in the link's data flags.
@@ -230,8 +260,12 @@ impl Header {
 
     /// Render the set data flags the way C# `[Flags] Enum.ToString()` does:
     /// identifier names in ascending bit order, joined by `", "`. The
-    /// `Reserved0` / `Reserved1` bits are never emitted.
+    /// `Reserved0` / `Reserved1` bits are never emitted. No flags at all is
+    /// the literal `"0"`, as `DataFlag` has no zero-named member.
     pub fn header_flags_string(&self) -> String {
+        if self.data_flags == 0 {
+            return "0".to_string();
+        }
         Self::join_set_flags(self.data_flags, DATA_FLAG_TABLE)
     }
 
@@ -355,6 +389,49 @@ mod tests {
         assert!(!flags.is_empty());
         // attributes string is comma-joined identifiers or "0" when zero
         let _ = h.file_attributes_string();
+    }
+
+    fn minimal_header() -> Vec<u8> {
+        let mut raw = vec![0u8; Header::SIZE];
+        raw[0] = 0x4C;
+        raw[4..20].copy_from_slice(&CLASS_ID);
+        raw
+    }
+
+    /// `DataFlag` has no zero member, so `DataFlags.ToString()` of a link
+    /// with no data flags is `"0"` (LECmd 2026.10.2 / JLECmd 2026.10.1 on the
+    /// synthetic links of private/fixtures/lecmd/synthetic).
+    #[test]
+    fn no_data_flags_render_as_zero() {
+        let h = Header::parse(&minimal_header()).unwrap();
+        assert_eq!(h.header_flags_string(), "0");
+        let mut raw = minimal_header();
+        raw[0x14] = 0x01;
+        let h = Header::parse(&raw).unwrap();
+        assert_eq!(h.header_flags_string(), "HasTargetIdList");
+    }
+
+    /// LECmd 2026.10 `ShowWindow = lnk.Header.ShowWindow.ToString()`: the
+    /// i32 at 0x3C named by Lnk's ShowWindowOption, or its decimal value when
+    /// the enum has no member for it.
+    #[test]
+    fn show_window_renders_lnk_enum_names() {
+        for (value, name) in [
+            (0i32, "SwHide"),
+            (1, "SwNormal"),
+            (3, "SwMaximize"),
+            (7, "SwShowminnoactive"),
+            (11, "SwForceminimize"),
+            (0xcc, "SwNormalna"),
+            (12, "12"),
+            (-1, "-1"),
+        ] {
+            let mut raw = minimal_header();
+            raw[0x3C..0x40].copy_from_slice(&value.to_le_bytes());
+            let h = Header::parse(&raw).unwrap();
+            assert_eq!(h.show_window, value);
+            assert_eq!(h.show_window_string(), name);
+        }
     }
 
     /// LECmd: `FileAttributes = lnk.Header.FileAttributes.ToString()`.

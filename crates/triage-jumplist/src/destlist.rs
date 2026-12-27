@@ -523,6 +523,17 @@ mod tests {
             "::{26EE0668-A00A-44D7-9371-BEB064C98683}\\5\\::{BB06C0E4-D293-4F75-8A90-CB05B6477EEE} \
              ==> ControlPanelHome\\5\\System"
         );
+        // JumpList 2026.10 (c3eeea6d): only braces are stripped, so a bare or
+        // unknown GUID keeps its first and last character.
+        assert_eq!(
+            friendly_path("::00000000-1111-2222-3333-444444444444\\x"),
+            "::00000000-1111-2222-3333-444444444444\\x \
+             ==> 00000000-1111-2222-3333-444444444444\\x"
+        );
+        assert_eq!(
+            friendly_path("::{00000000-1111-2222-3333-444444444444}"),
+            "::{00000000-1111-2222-3333-444444444444} ==> 00000000-1111-2222-3333-444444444444"
+        );
         // ordinary scheme paths and filesystem paths pass through unchanged
         assert_eq!(
             friendly_path("ms-gamingoverlay:///"),

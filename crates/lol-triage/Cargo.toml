@@ -20,6 +20,19 @@ csv.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]
+# Producer schemas: tests/producer_schemas.rs feeds their real records through
+# sniff/from_record, so a column change in a producer fails here.
+acc-triage = { path = "../acc-triage" }
+amc-triage = { path = "../amc-triage" }
+pe-triage = { path = "../pe-triage" }
+rb-triage = { path = "../rb-triage" }
+triage-core = { path = "../triage-core" }
+triage-mft = { path = "../triage-mft" }
+# amc-triage builds its records from a notatin ValueMap.
+chrono.workspace = true
+notatin = "1.0.1"
+# amc-triage's _Databases cells are triage-sqlite values.
+triage-sqlite = { path = "../triage-sqlite" }
 assert_cmd.workspace = true
 predicates.workspace = true
 tempfile.workspace = true

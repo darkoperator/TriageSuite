@@ -337,7 +337,7 @@ pub fn parse(data: &[u8]) -> Result<PrefetchFile, ParseError> {
 
 /// Convenience: sniff MAM vs SCCA, decompress if needed, then parse.
 pub fn parse_file_bytes(data: &[u8]) -> Result<PrefetchFile, ParseError> {
-    if data.len() >= 8 && &data[..4] == b"MAM\x04" {
+    if data.len() >= 8 && &data[..3] == b"MAM" {
         let scca = crate::decompress::decompress_mam(data)?;
         return parse(&scca);
     }

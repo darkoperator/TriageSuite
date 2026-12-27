@@ -4,7 +4,6 @@ pub mod macvendor;
 
 use serde::Serialize;
 use std::path::Path;
-use std::time::SystemTime;
 use triage_core::error::TriageError;
 use triage_core::output::dataset::{DatasetSpec, JsonFraming};
 use triage_core::output::duckdb::types::{ColumnType, DatasetColumnTypes, SqlType, TimeSemantics};
@@ -16,8 +15,8 @@ use triage_lnk::LnkFile;
 /// `DRIVE_REMOVABLE` from the LinkInfo drive-type enum (used by `--removable-only`).
 const DRIVE_REMOVABLE: u32 = 2;
 
-/// One LECmd `CsvOut`-compatible record (the 27-column contract; column names
-/// and order are pinned to `tests/fixtures/lecmd/DESKTOP/lecmd.csv`). Optional
+/// One LECmd `CsvOut`-compatible record (the 36-column LECmd 2026.10 contract; column names
+/// and order are pinned to `private/fixtures/lecmd/DESKTOP/lecmd.csv`). Optional
 /// fields use `Option`/`WinTimestamp` so JSON null-omission (M1 convention)
 /// drops absent values, matching LECmd's `ToJson` nuke-nulls behavior. Fields
 /// LECmd always emits (`FileSize`, `TargetIDAbsolutePath`, `ExtraBlocksPresent`)
@@ -84,6 +83,79 @@ pub struct LnkRecord {
     /// cell is empty rather than absent.
     #[serde(rename = "ExtraBlocksPresent")]
     pub extra_blocks_present: Option<String>,
+    // The nine columns LECmd 2026.10 appends.
+    #[serde(rename = "Name")]
+    pub name: Option<String>,
+    #[serde(rename = "IconLocation")]
+    pub icon_location: Option<String>,
+    #[serde(rename = "ShowWindow")]
+    pub show_window: String,
+    /// The first EnvironmentVariableDataBlock's UTF-16 target, else its ANSI one.
+    #[serde(rename = "EnvironmentVariables")]
+    pub environment_variables: Option<String>,
+    #[serde(rename = "VolumeDroid")]
+    pub volume_droid: Option<String>,
+    #[serde(rename = "FileDroid")]
+    pub file_droid: Option<String>,
+    #[serde(rename = "VolumeDroidBirth")]
+    pub volume_droid_birth: Option<String>,
+    #[serde(rename = "FileDroidBirth")]
+    pub file_droid_birth: Option<String>,
+    /// Problems worth a look, joined with `" | "`; see [`argument_anomalies`].
+    #[serde(rename = "Anomalies")]
+    pub anomalies: Option<String>,
+}
+
+/// LECmd 2026.10 `GetAnomalies` argument checks: Arguments longer than the
+/// 260 characters the shortcut properties dialog shows, or a run of 32 or more
+/// whitespace characters, are known ways of hiding a payload. Lengths count
+/// UTF-16 units, as .NET's `string.Length` does.
+///
+/// LECmd also lists the Lnk library's parse errors here. We have no
+/// equivalent list, so only the argument checks are reproduced.
+fn argument_anomalies(args: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if args.is_empty() {
+        return out;
+    }
+    let len = args.encode_utf16().count();
+    if len > 260 {
+        out.push(format!(
+            "Arguments are {} characters long (the shortcut properties dialog shows 260)",
+            group_thousands(len)
+        ));
+    }
+    let (mut run, mut longest) = (0usize, 0usize);
+    for c in args.chars() {
+        run = if c.is_whitespace() { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    if longest >= 32 {
+        out.push(format!(
+            "Arguments contain {} consecutive whitespace characters",
+            group_thousands(longest)
+        ));
+    }
+    out
+}
+
+/// .NET `{n:N0}` under the invariant culture: comma thousands separators.
+fn group_thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// LECmd `IsTimeBasedGuid`: a version-1 UUID, i.e. the first hex digit of the
+/// third group is `1`. Only such a file droid encodes a MAC and a time.
+fn is_time_based_droid(droid: &str) -> bool {
+    droid.as_bytes().get(14) == Some(&b'1')
 }
 
 pub const DATASETS: &[DatasetSpec] = &[DatasetSpec {
@@ -163,38 +235,19 @@ fn target_filetime(ft: u64) -> WinTimestamp {
     ts
 }
 
-/// fs metadata SystemTime -> WinTimestamp (full nanosecond precision). Anything
-/// before the Unix epoch or otherwise unrepresentable maps to None.
-fn systemtime_to_ts(t: SystemTime) -> WinTimestamp {
-    match t.duration_since(SystemTime::UNIX_EPOCH) {
-        Ok(d) => WinTimestamp::from_unix_nanos(d.as_secs() as i64, d.subsec_nanos()),
-        // Pre-1970 timestamps: fall back to negative-seconds path.
-        Err(e) => {
-            let d = e.duration();
-            let secs = -(d.as_secs() as i64);
-            // Borrow a second to keep nanos non-negative for from_unix_nanos.
-            if d.subsec_nanos() == 0 {
-                WinTimestamp::from_unix_nanos(secs, 0)
-            } else {
-                WinTimestamp::from_unix_nanos(secs - 1, 1_000_000_000 - d.subsec_nanos())
-            }
-        }
-    }
-}
-
-/// Assemble the 27-column record from a parsed LNK plus its source path.
+/// Assemble the 36-column record from a parsed LNK plus its source path.
 fn build_record(source_file: String, path: &Path, lnk: &LnkFile) -> LnkRecord {
     // Source* = fs metadata of the LNK file itself; on metadata error, none.
     let (source_created, source_modified, source_accessed) = match std::fs::metadata(path) {
         Ok(md) => (
             md.created()
-                .map(systemtime_to_ts)
+                .map(WinTimestamp::from_system_time)
                 .unwrap_or_else(|_| WinTimestamp::none()),
             md.modified()
-                .map(systemtime_to_ts)
+                .map(WinTimestamp::from_system_time)
                 .unwrap_or_else(|_| WinTimestamp::none()),
             md.accessed()
-                .map(systemtime_to_ts)
+                .map(WinTimestamp::from_system_time)
                 .unwrap_or_else(|_| WinTimestamp::none()),
         ),
         Err(_) => (
@@ -222,7 +275,11 @@ fn build_record(source_file: String, path: &Path, lnk: &LnkFile) -> LnkRecord {
         .unwrap_or((None, None));
 
     let tracker = lnk.extra_data.tracker.as_ref();
-    let machine_mac_address = tracker.and_then(|t| t.mac_address.clone());
+    // LECmd 2026.10: the MAC address, its vendor and the creation time come
+    // only from a version-1 (time-based) file droid; any other droid encodes
+    // neither, so those cells stay empty.
+    let v1 = tracker.filter(|t| t.file_droid.as_deref().is_some_and(is_time_based_droid));
+    let machine_mac_address = v1.and_then(|t| t.mac_address.clone());
     // LECmd: MACVendor = GetVendorFromMac(tnbBlock?.MacAddress). With no
     // tracker the MAC is null and the resulting MACVendor cell is EMPTY
     // (verified: all 14 no-MAC fixture rows have empty MACVendor). So only
@@ -230,7 +287,7 @@ fn build_record(source_file: String, path: &Path, lnk: &LnkFile) -> LnkRecord {
     let mac_vendor = machine_mac_address
         .as_deref()
         .map(macvendor::vendor_for_mac);
-    let tracker_created_on = tracker
+    let tracker_created_on = v1
         .map(|t| WinTimestamp::from_filetime(t.created_on))
         .unwrap_or_else(WinTimestamp::none);
 
@@ -265,6 +322,24 @@ fn build_record(source_file: String, path: &Path, lnk: &LnkFile) -> LnkRecord {
         mac_vendor,
         tracker_created_on,
         extra_blocks_present: non_empty(lnk.extra_data.blocks_present.join(", ")),
+        name: lnk.string_data.name.clone(),
+        icon_location: lnk.string_data.icon_location.clone(),
+        show_window: lnk.header.show_window_string(),
+        environment_variables: lnk.extra_data.environment.as_ref().and_then(|e| {
+            non_empty(if e.unicode.is_empty() {
+                e.ansi.clone()
+            } else {
+                e.unicode.clone()
+            })
+        }),
+        volume_droid: tracker.and_then(|t| t.volume_droid.clone()),
+        file_droid: tracker.and_then(|t| t.file_droid.clone()),
+        volume_droid_birth: tracker.and_then(|t| t.volume_droid_birth.clone()),
+        file_droid_birth: tracker.and_then(|t| t.file_droid_birth.clone()),
+        anomalies: non_empty(
+            argument_anomalies(lnk.string_data.arguments.as_deref().unwrap_or_default())
+                .join(" | "),
+        ),
     }
 }
 
@@ -353,12 +428,14 @@ impl Tool for LeTool {
             path: path.to_path_buf(),
             message: e.to_string(),
         })?;
-        let lnk = triage_lnk::parse_with_codepage(&raw, self.codepage).map_err(|e| {
-            TriageError::Artifact {
+        // LECmd 2026.10 renders target IDs with ExtensionBlocks 2026.10's
+        // shell items.
+        let opts = triage_shellitems::ParseOptions::ez2026_10(self.codepage);
+        let lnk =
+            triage_lnk::parse_with_options(&raw, &opts).map_err(|e| TriageError::Artifact {
                 path: path.to_path_buf(),
                 message: e.to_string(),
-            }
-        })?;
+            })?;
 
         // `--removable-only`: skip links whose target volume is not removable
         // (LECmd returns null for these). drive_type_raw absent => not removable.
@@ -387,4 +464,55 @@ fn read_header_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
     let n = f.read(&mut buf)?;
     buf.truncate(n);
     Ok(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anomalies_flag_long_and_padded_arguments() {
+        assert!(argument_anomalies("").is_empty());
+        assert!(argument_anomalies("/c calc.exe").is_empty());
+        let long = "a".repeat(1234);
+        assert_eq!(
+            argument_anomalies(&long),
+            ["Arguments are 1,234 characters long (the shortcut properties dialog shows 260)"]
+        );
+        // Exactly 260 is what the dialog shows: not an anomaly.
+        assert!(argument_anomalies(&"a".repeat(260)).is_empty());
+        let padded = format!("/c{}calc.exe", " ".repeat(40));
+        assert_eq!(
+            argument_anomalies(&padded),
+            ["Arguments contain 40 consecutive whitespace characters"]
+        );
+        assert!(argument_anomalies(&format!("a{}b", " ".repeat(31))).is_empty());
+        // Length is counted in UTF-16 units, as .NET's string.Length is.
+        assert!(argument_anomalies(&"é".repeat(260)).is_empty());
+        assert_eq!(argument_anomalies(&"😀".repeat(131)).len(), 1);
+        // Tabs and newlines are whitespace too; both checks can fire.
+        let both = format!("{}{}", "\t".repeat(300), "x");
+        assert_eq!(
+            argument_anomalies(&both),
+            [
+                "Arguments are 301 characters long (the shortcut properties dialog shows 260)",
+                "Arguments contain 300 consecutive whitespace characters",
+            ]
+        );
+    }
+
+    #[test]
+    fn thousands_grouping_matches_dotnet_n0() {
+        assert_eq!(group_thousands(0), "0");
+        assert_eq!(group_thousands(999), "999");
+        assert_eq!(group_thousands(1000), "1,000");
+        assert_eq!(group_thousands(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn tracker_mac_and_time_only_for_v1_droids() {
+        assert!(is_time_based_droid("0f1aa496-35c4-11ef-a275-00155d7c0133"));
+        assert!(!is_time_based_droid("2969d890-75fc-43a4-8e2a-ea616f8b7071"));
+        assert!(!is_time_based_droid(""));
+    }
 }

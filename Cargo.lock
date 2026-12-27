@@ -59,14 +59,19 @@ dependencies = [
  "chrono",
  "clap",
  "csv",
+ "flate2",
  "notatin",
  "predicates",
+ "regex",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
+ "tracing",
  "triage-cli",
  "triage-core",
  "triage-registry",
+ "triage-sqlite",
  "triage-testkit",
 ]
 
@@ -1656,15 +1661,23 @@ checksum = "953f07c43838f8e6f9758cab68bf5bed85465e7587ebe0b823f1bcd81978ad3a"
 name = "lol-triage"
 version = "0.4.0"
 dependencies = [
+ "acc-triage",
+ "amc-triage",
  "assert_cmd",
+ "chrono",
  "clap",
  "csv",
+ "notatin",
+ "pe-triage",
  "predicates",
+ "rb-triage",
  "serde",
  "serde_json",
  "tempfile",
  "triage-cli",
  "triage-core",
+ "triage-mft",
+ "triage-sqlite",
  "ureq",
 ]
 
@@ -2042,6 +2055,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
+name = "pca-triage"
+version = "0.4.0"
+dependencies = [
+ "assert_cmd",
+ "chrono",
+ "clap",
+ "csv",
+ "encoding_rs",
+ "serde",
+ "tempfile",
+ "triage-cli",
+ "triage-core",
+ "triage-testkit",
+]
+
+[[package]]
 name = "pe-triage"
 version = "0.4.0"
 dependencies = [
@@ -2377,6 +2406,20 @@ name = "rend"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cadadef317c2f20755a64d7fdc48f9e7178ee6b0e1f7fce33fa60f1d68a276e6"
+
+[[package]]
+name = "rfc-triage"
+version = "0.4.0"
+dependencies = [
+ "assert_cmd",
+ "clap",
+ "csv",
+ "serde",
+ "tempfile",
+ "triage-cli",
+ "triage-core",
+ "triage-testkit",
+]
 
 [[package]]
 name = "ring"
@@ -3347,6 +3390,7 @@ dependencies = [
  "thiserror 2.0.18",
  "triage-lnk",
  "triage-shellitems",
+ "triage-testkit",
 ]
 
 [[package]]
@@ -3356,6 +3400,7 @@ dependencies = [
  "encoding_rs",
  "thiserror 2.0.18",
  "triage-shellitems",
+ "triage-testkit",
 ]
 
 [[package]]
@@ -3395,10 +3440,12 @@ dependencies = [
  "le-triage",
  "lol-triage",
  "mft-triage",
+ "pca-triage",
  "pe-triage",
  "predicates",
  "rb-triage",
  "re-triage",
+ "rfc-triage",
  "sbe-triage",
  "serde",
  "serde_json",
@@ -3428,6 +3475,7 @@ name = "triage-prefetch"
 version = "0.4.0"
 dependencies = [
  "thiserror 2.0.18",
+ "triage-testkit",
  "xpress-huffman",
 ]
 
@@ -3436,6 +3484,7 @@ name = "triage-recyclebin"
 version = "0.4.0"
 dependencies = [
  "thiserror 2.0.18",
+ "triage-testkit",
 ]
 
 [[package]]
@@ -4274,6 +4323,7 @@ name = "wxt-triage"
 version = "0.4.0"
 dependencies = [
  "assert_cmd",
+ "base64",
  "clap",
  "csv",
  "rusqlite",

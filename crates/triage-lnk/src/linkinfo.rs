@@ -78,11 +78,12 @@ fn parse_volume(vol: &[u8], codepage: u16, info: &mut LinkInfo) -> Result<(), Pa
     // LECmd formats the serial with "X8": uppercase, zero-padded to 8 digits.
     info.volume_serial_number = Some(format!("{serial:08X}"));
 
-    // VolumeLabelOffset > 16 indicates an extended (Unicode) label; otherwise
-    // the label is codepage-encoded at the offset (typically 0x10).
-    let label = if label_offset > 16 {
-        // Unicode label at the offset.
-        decode_utf16_cstr(vol, label_offset)
+    // VolumeLabelOffset == 0x14 means the ANSI offset is ignored and the
+    // Unicode label's offset follows at 0x10 (MS-SHLLINK; Lnk 2026.10).
+    // Any other offset holds a code-page label.
+    let label = if label_offset == 0x14 {
+        let uni = read_u32(vol, 0x10)? as usize;
+        decode_utf16_cstr(vol, uni)
     } else {
         let slice = vol.get(label_offset..).unwrap_or(&[]);
         decode_codepage_cstr(slice, codepage)
@@ -122,21 +123,38 @@ pub fn parse(data: &[u8], off: usize, codepage: u16) -> Result<(LinkInfo, usize)
     let local_path_offset = read_u32(block, 16)? as usize;
     let network_offset = read_u32(block, 20)? as usize;
 
-    // VolumeID + LocalBasePath
-    if vol_offset > 0 {
-        if let Some(vol_slice) = block.get(vol_offset..) {
-            let vsize = read_u32(block, vol_offset)? as usize;
-            if vsize > 0 {
-                if let Some(vol) = vol_slice.get(..vsize) {
-                    let _ = parse_volume(vol, codepage, &mut info);
+    // LocalBasePathOffsetUnicode / CommonPathSuffixOffsetUnicode exist only
+    // when the header is at least 0x24 bytes; 0 means "no Unicode form".
+    let (uni_local_offset, uni_common_offset) = if header_size >= 0x24 {
+        (
+            read_u32(block, 28).unwrap_or(0) as usize,
+            read_u32(block, 32).unwrap_or(0) as usize,
+        )
+    } else {
+        (0, 0)
+    };
+
+    // VolumeID + LocalBasePath, under their flag only.
+    if flags & VOLUME_ID_AND_LOCAL_BASE_PATH == VOLUME_ID_AND_LOCAL_BASE_PATH {
+        if vol_offset > 0 {
+            if let Some(vol_slice) = block.get(vol_offset..) {
+                let vsize = read_u32(block, vol_offset)? as usize;
+                // VolumeIDSize MUST be greater than 0x10.
+                if vsize > 0x10 {
+                    if let Some(vol) = vol_slice.get(..vsize) {
+                        let _ = parse_volume(vol, codepage, &mut info);
+                    }
                 }
             }
         }
-    }
-
-    if flags & VOLUME_ID_AND_LOCAL_BASE_PATH == VOLUME_ID_AND_LOCAL_BASE_PATH {
-        let slice = block.get(local_path_offset..).unwrap_or(&[]);
-        let lp = decode_codepage_cstr(slice, codepage);
+        let mut lp = String::new();
+        if local_path_offset > 0 {
+            let slice = block.get(local_path_offset..).unwrap_or(&[]);
+            lp = decode_codepage_cstr(slice, codepage);
+        }
+        if uni_local_offset > 0 {
+            lp = decode_utf16_cstr(block, uni_local_offset);
+        }
         info.local_path = if lp.is_empty() { None } else { Some(lp) };
     }
 
@@ -146,7 +164,8 @@ pub fn parse(data: &[u8], off: usize, codepage: u16) -> Result<(LinkInfo, usize)
     {
         if let Some(net_slice) = block.get(network_offset..) {
             let nsize = read_u32(block, network_offset)? as usize;
-            if nsize > 0 {
+            // CommonNetworkRelativeLinkSize MUST be at least 0x14.
+            if network_offset > 0 && nsize >= 0x14 {
                 if let Some(net) = net_slice.get(..nsize) {
                     let _ = parse_network(net, codepage, &mut info);
                 }
@@ -154,27 +173,19 @@ pub fn parse(data: &[u8], off: usize, codepage: u16) -> Result<(LinkInfo, usize)
         }
     }
 
-    // CommonPathSuffix (codepage) — requires the offset field at 24.
+    // CommonPathSuffix (code page), replaced by its Unicode form when that
+    // offset is non-zero. Requires the offset field at 24.
     if block.len() >= 28 {
         let common_offset = read_u32(block, 24)? as usize;
-        let slice = block.get(common_offset..).unwrap_or(&[]);
-        let cp = decode_codepage_cstr(slice, codepage);
+        let mut cp = String::new();
+        if common_offset > 0 {
+            let slice = block.get(common_offset..).unwrap_or(&[]);
+            cp = decode_codepage_cstr(slice, codepage);
+        }
+        if uni_common_offset > 0 {
+            cp = decode_utf16_cstr(block, uni_common_offset);
+        }
         info.common_path = if cp.is_empty() { None } else { Some(cp) };
-    }
-
-    // Unicode LocalBasePath / CommonPathSuffix override when the optional
-    // offsets are present (header size > 28 / > 32, i.e. >= 0x24 carries both).
-    if header_size > 28 {
-        if let Ok(uni_off) = read_u32(block, 28) {
-            let lp = decode_utf16_cstr(block, uni_off as usize);
-            info.local_path = if lp.is_empty() { None } else { Some(lp) };
-        }
-    }
-    if header_size > 32 {
-        if let Ok(uni_off) = read_u32(block, 32) {
-            let cp = decode_utf16_cstr(block, uni_off as usize);
-            info.common_path = if cp.is_empty() { None } else { Some(cp) };
-        }
     }
 
     Ok((info, total_size))
@@ -184,15 +195,142 @@ pub fn parse(data: &[u8], off: usize, codepage: u16) -> Result<(LinkInfo, usize)
 fn parse_network(net: &[u8], codepage: u16, info: &mut LinkInfo) -> Result<(), ParseError> {
     let net_name_offset = read_u32(net, 8)? as usize;
 
-    if net_name_offset > 20 {
-        // Unicode variants present: offsets at 20 (name) and 24 (device).
-        let uni_name_offset = read_u32(net, 20)? as usize;
-        let np = decode_utf16_cstr(net, uni_name_offset);
-        info.network_path = if np.is_empty() { None } else { Some(np) };
-    } else {
-        let slice = net.get(net_name_offset..).unwrap_or(&[]);
-        let np = decode_codepage_cstr(slice, codepage);
-        info.network_path = if np.is_empty() { None } else { Some(np) };
+    // The code-page name always; NetNameOffsetUnicode (at 0x14) exists only
+    // when NetNameOffset > 0x14, and replaces it when non-zero (Lnk 2026.10).
+    let slice = net.get(net_name_offset..).unwrap_or(&[]);
+    let mut np = decode_codepage_cstr(slice, codepage);
+    if net_name_offset > 0x14 {
+        let uni_name_offset = read_u32(net, 0x14)? as usize;
+        if uni_name_offset > 0 {
+            np = decode_utf16_cstr(net, uni_name_offset);
+        }
     }
+    info.network_path = if np.is_empty() { None } else { Some(np) };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 0x100-byte LinkInfo with a 0x24-byte header. Callers fill the
+    /// sections at the offsets they name.
+    fn link_info(
+        flags: u32,
+        vol: u32,
+        local: u32,
+        net: u32,
+        common: u32,
+        uni: (u32, u32),
+    ) -> Vec<u8> {
+        let mut b = vec![0u8; 0x100];
+        for (off, v) in [
+            (0, 0x100),
+            (4, 0x24),
+            (8, flags),
+            (12, vol),
+            (16, local),
+            (20, net),
+            (24, common),
+            (28, uni.0),
+            (32, uni.1),
+        ] {
+            b[off..off + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        b
+    }
+
+    fn put_u32(b: &mut [u8], off: usize, v: u32) {
+        b[off..off + 4].copy_from_slice(&v.to_le_bytes());
+    }
+
+    fn put(b: &mut [u8], off: usize, bytes: &[u8]) {
+        b[off..off + bytes.len()].copy_from_slice(bytes);
+    }
+
+    fn utf16z(s: &str) -> Vec<u8> {
+        s.encode_utf16()
+            .chain([0])
+            .flat_map(|u| u.to_le_bytes())
+            .collect()
+    }
+
+    /// A VolumeID at 0x40: size 0x30, fixed drive, serial, label offset.
+    fn volume(b: &mut [u8], label_offset: u32) {
+        put_u32(b, 0x40, 0x30);
+        put_u32(b, 0x44, 3);
+        put_u32(b, 0x48, 0xDEAD_BEEF);
+        put_u32(b, 0x4C, label_offset);
+    }
+
+    /// Lnk df991488: VolumeLabelOffset == 0x14 means the ANSI offset is
+    /// ignored and a Unicode label offset follows at 0x10. Any other offset
+    /// is an ANSI label, even past 0x10.
+    #[test]
+    fn volume_label_is_unicode_only_at_offset_0x14() {
+        let mut b = link_info(1, 0x40, 0x80, 0, 0, (0, 0));
+        volume(&mut b, 0x14);
+        put_u32(&mut b, 0x50, 0x18);
+        put(&mut b, 0x58, &utf16z("Données"));
+        let (info, _) = parse(&b, 0, 1252).unwrap();
+        assert_eq!(info.volume_label.as_deref(), Some("Données"));
+
+        let mut b = link_info(1, 0x40, 0x80, 0, 0, (0, 0));
+        volume(&mut b, 0x18);
+        put(&mut b, 0x58, b"DATA\0");
+        let (info, _) = parse(&b, 0, 1252).unwrap();
+        assert_eq!(info.volume_label.as_deref(), Some("DATA"));
+    }
+
+    /// The VolumeID is read only under VolumeIDAndLocalBasePath, and only
+    /// when its size is over 0x10.
+    #[test]
+    fn volume_id_needs_its_flag_and_size() {
+        let mut b = link_info(0, 0x40, 0, 0, 0, (0, 0));
+        volume(&mut b, 0x10);
+        assert!(parse(&b, 0, 1252).unwrap().0.drive_type.is_none());
+        let mut b = link_info(1, 0x40, 0x80, 0, 0, (0, 0));
+        volume(&mut b, 0x10);
+        put_u32(&mut b, 0x40, 0x10);
+        assert!(parse(&b, 0, 1252).unwrap().0.drive_type.is_none());
+    }
+
+    /// A zero Unicode offset means "no Unicode form": the ANSI local path and
+    /// suffix stand (the old code decoded UTF-16 at the block start).
+    #[test]
+    fn zero_unicode_offsets_keep_ansi_paths() {
+        let mut b = link_info(1, 0x40, 0x80, 0, 0x90, (0, 0));
+        volume(&mut b, 0x10);
+        put(&mut b, 0x80, b"C:\\Tools\0");
+        put(&mut b, 0x90, b"x.exe\0");
+        let (info, _) = parse(&b, 0, 1252).unwrap();
+        assert_eq!(info.local_path.as_deref(), Some("C:\\Tools"));
+        assert_eq!(info.common_path.as_deref(), Some("x.exe"));
+
+        let mut b = link_info(1, 0x40, 0x80, 0, 0x90, (0xA0, 0xC0));
+        volume(&mut b, 0x10);
+        put(&mut b, 0x80, b"C:\\Tools\0");
+        put(&mut b, 0xA0, &utf16z("C:\\Outils"));
+        put(&mut b, 0xC0, &utf16z("été.exe"));
+        let (info, _) = parse(&b, 0, 1252).unwrap();
+        assert_eq!(info.local_path.as_deref(), Some("C:\\Outils"));
+        assert_eq!(info.common_path.as_deref(), Some("été.exe"));
+    }
+
+    /// CommonNetworkRelativeLink: the ANSI name always; the Unicode one only
+    /// when NetNameOffset > 0x14 and its own offset is non-zero.
+    #[test]
+    fn network_name_unicode_needs_nonzero_offset() {
+        let mut b = link_info(2, 0, 0, 0x40, 0, (0, 0));
+        put_u32(&mut b, 0x40, 0x60); // size
+        put_u32(&mut b, 0x48, 0x1C); // NetNameOffset > 0x14
+        put(&mut b, 0x40 + 0x1C, b"\\\\SRV\\share\0");
+        let (info, _) = parse(&b, 0, 1252).unwrap();
+        assert_eq!(info.network_path.as_deref(), Some("\\\\SRV\\share"));
+
+        put_u32(&mut b, 0x40 + 0x14, 0x2C);
+        put(&mut b, 0x40 + 0x2C, &utf16z("\\\\SRV\\partagé"));
+        let (info, _) = parse(&b, 0, 1252).unwrap();
+        assert_eq!(info.network_path.as_deref(), Some("\\\\SRV\\partagé"));
+    }
 }

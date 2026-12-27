@@ -49,6 +49,11 @@ struct Cli {
     /// Code page for legacy (non-Unicode) strings
     #[arg(long, default_value_t = 1252)]
     cp: u16,
+
+    /// Username to include in the output (e.g. the owner of the jump lists);
+    /// adds a leading User column, as JLECmd's --user does
+    #[arg(long)]
+    user: Option<String>,
 }
 
 fn main() {
@@ -80,6 +85,8 @@ fn main() {
         with_dir: cli.with_dir,
         codepage: cli.cp,
         app_ids,
+        // JLECmd treats an empty --user as not given.
+        user: cli.user.filter(|u| !u.is_empty()),
     };
     let code = triage_cli::runner::run(&tool, &cli.common, env!("CARGO_PKG_VERSION"));
     std::process::exit(code);

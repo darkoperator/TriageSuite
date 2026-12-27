@@ -31,10 +31,10 @@ pub enum Layout {
 /// to match.
 pub fn category_for_key(key: &str) -> &'static str {
     match key {
-        "mft" | "pe" | "le" | "jle" | "rb" => "FileSystem",
+        "mft" | "pe" | "le" | "jle" | "rb" | "rfc" => "FileSystem",
         "re" | "sbe" | "amc" | "acc" => "Registry",
         "evtx" => "EventLogs",
-        "srum" | "sum" | "wxt" | "srumnet" => "SystemActivity",
+        "srum" | "sum" | "wxt" | "srumnet" | "pca" => "SystemActivity",
         "browser" => "BrowserActivity",
         "lol" => "ThreatHunting",
         "anydesk" => "RemoteAccess",
@@ -159,6 +159,7 @@ mod tests {
         assert_eq!(category_for_key("le"), "FileSystem");
         assert_eq!(category_for_key("jle"), "FileSystem");
         assert_eq!(category_for_key("rb"), "FileSystem");
+        assert_eq!(category_for_key("rfc"), "FileSystem");
         assert_eq!(category_for_key("re"), "Registry");
         assert_eq!(category_for_key("sbe"), "Registry");
         assert_eq!(category_for_key("amc"), "Registry");

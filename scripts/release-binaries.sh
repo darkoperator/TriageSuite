@@ -10,12 +10,14 @@ SUITE_PACKAGES=(
   jle-triage le-triage pe-triage rb-triage re-triage
   sbe-triage sqle-triage srume-triage sum-triage wxt-triage
   mft-triage evtx-triage amc-triage acc-triage lol-triage
+  pca-triage rfc-triage
   srum-net-triage browser-triage iis-triage triage-orchestrator
 )
 SUITE_BINARIES=(
   JLETriage LETriage PETriage RBTriage RETriage
   SBETriage SQLETriage SrumETriage SumETriage WxTTriage
   MFTriage EvtxTriage AmcacheTriage AppCompatTriage LolTriage
+  PcaTriage RecentFileCacheTriage
   SrumNetTriage BrowserTriage IISTriage TriageSuite
 )
 
