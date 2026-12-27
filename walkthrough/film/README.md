@@ -39,7 +39,7 @@ rendering: `bash walkthrough/film/render.sh --check <mp4> <gif>`.
 
 ```bash
 cd walkthrough/film
-npm test                            # timing, captions, and render.sh's checks
+npm test                            # timing, captions, reading a recording, and render.sh's checks
 npm run typecheck
 node render.mjs --stills 12.5,31    # frames at these seconds, in target/walkthrough/film-work/still/project
 npm run edit                        # Motion Canvas's editor, on 127.0.0.1
@@ -53,5 +53,28 @@ All versions are exact. Motion Canvas and Vite are MIT; puppeteer-core, which on
 none, and TypeScript are Apache-2.0. The fonts, Inter and JetBrains Mono, are under the SIL Open Font License 1.1. The
 ffmpeg and ffprobe programs that `@motion-canvas/ffmpeg` brings are GPL; they run here and are never committed.
 
-Motion Canvas 3.17.2 needs Vite 4 or 5, for which `npm audit` lists holes in the development server without a fix. The
-server listens on 127.0.0.1 only, serves only this repository, and runs only while you render or edit.
+### Known holes
+
+Motion Canvas 3.17.2 needs Vite 4 or 5, for which `npm audit` lists the advisories below without a fix. The server
+listens on 127.0.0.1 only, serves only this repository, and runs only while you render or edit. That keeps other
+computers out, but not a web page in your own browser, which can send requests to 127.0.0.1.
+
+**So open no other websites while you render or edit**, above all on Windows, where three of the advisories apply.
+
+As of 2026-12-27, for vite 5.4.21 and esbuild 0.21.5. The conditions are those the advisories give.
+
+| Advisory | Package | Severity | Condition | Here |
+|---|---|---|---|---|
+| [GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7) | vite | critical | The server is exposed to the network. It then runs code from a request. | No: 127.0.0.1 only. |
+| [GHSA-587h-7wmj-h5pm](https://github.com/advisories/GHSA-587h-7wmj-h5pm) | vite | high | Windows. A crafted path passes the check that a file exists before the editor is started; with the next one this can run a command. | **Yes, on Windows:** Vite's `/__open-in-editor` is on. |
+| [GHSA-698v-4r3x-3vcv](https://github.com/advisories/GHSA-698v-4r3x-3vcv) | vite | moderate | Windows, and a file with a crafted name, which the one above makes unnecessary. `%` reaches `cmd` unescaped. | **Yes, on Windows**, with the one above. |
+| [GHSA-v6wh-96g9-6wx3](https://github.com/advisories/GHSA-v6wh-96g9-6wx3) | vite | moderate | Windows with NTLM on, and a visit to the attacker's website while the server runs. It gives away the NTLMv2 hash of your password. | **Yes, on Windows.** |
+| [GHSA-r825-w8mm-5pxw](https://github.com/advisories/GHSA-r825-w8mm-5pxw) | vite | moderate | WSL, one of Vim, Emacs or Notepad++, and a file whose name starts with `+` or `-` in the working folder. | No, unless you work in WSL with such an editor and such a file. |
+| [GHSA-4w7w-66w2-5vf9](https://github.com/advisories/GHSA-4w7w-66w2-5vf9) | vite | moderate | The server is exposed to the network, and there are sensitive `.map` files at a known path. | No: 127.0.0.1 only. |
+| [GHSA-fx2h-pf6j-xcff](https://github.com/advisories/GHSA-fx2h-pf6j-xcff) | vite | moderate | The server is exposed to the network, and sensitive files are in the folders it serves, on Windows or NTFS. | No: 127.0.0.1 only. |
+| [GHSA-rq7h-c2jc-7f22](https://github.com/advisories/GHSA-rq7h-c2jc-7f22) | vite | moderate | The server is exposed to the network, is not on Windows, and an imported file's path is also that of a system file. | No: 127.0.0.1 only. |
+| [GHSA-9jrq-w75r-8gcw](https://github.com/advisories/GHSA-9jrq-w75r-8gcw) | vite | low | A program passes the browser's address unchanged to `transformIndexHtml`. | No: neither `render.mjs` nor Motion Canvas calls it. |
+| [GHSA-67mh-4wv8-2f99](https://github.com/advisories/GHSA-67mh-4wv8-2f99) | esbuild | moderate | esbuild's own development server runs. | No: Vite uses esbuild only to convert code. |
+
+The audit counts four packages, because it also lists `@motion-canvas/vite-plugin` and `@motion-canvas/ffmpeg`, which
+depend on Vite.

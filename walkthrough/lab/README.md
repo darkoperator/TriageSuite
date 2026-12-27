@@ -174,11 +174,13 @@ pfSense's.
    every step:
 
    ```powershell
-   ssh @ssh -i $keys/triagelab_atk01 -l labops 10.200.200.71 'bash stage.sh | tee stage.log'
+   ssh @ssh -i $keys/triagelab_atk01 -l labops 10.200.200.71 "bash -o pipefail -c 'bash stage.sh | tee stage.log'"
+   if ($LASTEXITCODE -ne 0) { throw "Staging failed: exit code $LASTEXITCODE. Do not collect; start again at '3. Reset WEB01'." }
    ```
 
-   The script stops with an error if a step does not work. If the tool or the task is the one that fails, look in
-   WEB01's Windows Security for a Defender block: setup excludes only the tool's folders.
+   The script stops with an error if a step does not work, and the second line then says that staging failed. If the
+   tool or the task is the one that fails, look in WEB01's Windows Security for a Defender block: setup excludes only
+   the tool's folders.
 4. Wait for the WEB01 script to finish, sign out, and sign in as `webadmin`, which runs the persistence task.
 
 ## 5. Collect

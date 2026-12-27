@@ -88,7 +88,7 @@ a terminal; choose one.
 
 1. Open the **Processing** tab.
 2. Click **Choose output folder…** and choose a new folder, `C:\Cases\acme\runs`.
-3. Click **Add .zip…** and choose the capture.
+3. Click **Add .zip…**, or **Add folder…** if your capture is a folder, and choose the capture.
 4. Click **Run queue**. When the run ends, OxideLens loads it into the case. Its results are in *Output folder of this run*, in
    the folder `out`.
 

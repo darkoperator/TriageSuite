@@ -1,5 +1,6 @@
 import { Line, Node, Rect, Txt } from "@motion-canvas/2d";
 import { createRef, createSignal, easeOutCubic, linear, waitFor, type ThreadGenerator } from "@motion-canvas/core";
+import { statusLine, type CastLine } from "./cast";
 import { MONO_FONT, STAGE, UI_FONT, token } from "./theme";
 
 /** A piece of a terminal line in one colour. */
@@ -173,34 +174,20 @@ export class Terminal {
   }
 }
 
-export interface CastLine {
-  at: number;
-  text: string;
-}
-
-/** The lines of an asciicast v2 recording with the time each was printed. */
-export function readCast(raw: string): CastLine[] {
-  return raw
-    .trim()
-    .split("\n")
-    .slice(1)
-    .map((event) => JSON.parse(event) as [number, string, string])
-    .filter(([, kind]) => kind === "o")
-    .flatMap(([at, , text]) => text.split("\r\n").filter(Boolean).map((line) => ({ at, text: line })));
-}
-
 /** A colour for each kind of line TriageSuite prints; the words stay as recorded. */
 function tint(text: string): Run[] {
-  const [first] = text;
-  if (first === "✔" || first === "✘") {
-    const color = token(first === "✔" ? "--ok" : "--danger");
-    const [, name, rest] = /^. (\S+)(.*)$/.exec(text)!;
+  const status = statusLine(text);
+  if (status) {
+    const { mark, name, rest } = status;
+    const color = token(mark === "✔" ? "--ok" : "--danger");
     return [
-      { text: `${first} `, color },
+      { text: `${mark} `, color },
       { text: name, color: token("--text") },
-      { text: rest, color: first === "✔" ? token("--muted") : color },
+      { text: rest, color: mark === "✔" ? token("--muted") : color },
     ];
   }
+  if (text.startsWith("✔")) return [{ text, color: token("--ok") }];
+  if (text.startsWith("✘")) return [{ text, color: token("--danger") }];
   if (text.includes("WARNING")) return [{ text, color: token("--suspicious") }];
   return [{ text, color: token("--accent-text") }];
 }

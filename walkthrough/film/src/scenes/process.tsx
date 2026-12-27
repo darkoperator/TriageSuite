@@ -3,7 +3,8 @@ import { waitFor } from "@motion-canvas/core";
 import raw from "@repo/target/walkthrough/film-input/run.cast?raw";
 import { playScene } from "../lib/caption";
 import { Shot } from "../lib/shot";
-import { Terminal, playCast, readCast } from "../lib/terminal";
+import { readCast } from "../lib/cast";
+import { Terminal, playCast } from "../lib/terminal";
 import { token } from "../lib/theme";
 
 /** The recorded command of walkthrough/case/build-case.sh, with the capture's path left out. */

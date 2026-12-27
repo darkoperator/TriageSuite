@@ -3,17 +3,11 @@
 //   node --test "walkthrough/film/*.test.mjs"
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
-
-// Node prints an ExperimentalWarning for stripTypeScriptTypes; it says nothing about the film.
-process.removeAllListeners("warning");
+import { importTs } from "./load-ts.mjs";
 
 const here = new URL("./", import.meta.url);
-const source = stripTypeScriptTypes(readFileSync(new URL("src/storyboard.ts", here), "utf8"));
-const { SCENES, LOOP, CAPTION_IN, CAPTION_OUT, sceneStart } = await import(
-  `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
-);
+const { SCENES, LOOP, CAPTION_IN, CAPTION_OUT, sceneStart } = await importTs(new URL("src/storyboard.ts", here));
 const shots = JSON.parse(readFileSync(new URL("../screens/shots.json", here), "utf8"));
 
 const scene = (id) => SCENES.find((s) => s.id === id);

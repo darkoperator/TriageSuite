@@ -15,13 +15,19 @@
 #   <!-- check-guide: case <step id> -->   from this block on, the case is the demo
 #                                          case after that step of steps.json
 #
+# This script sets the case, the actor and the folder itself. So that the guide
+# cannot lose them, a ```powershell block must go to the case folder, set
+# OXIDELENS_CASE to its acme.case.duckdb and OXIDELENS_ACTOR to an analyst,
+# before the first command that needs it, in a skipped block too.
+#
 # A bash block that neither starts with `oxidelens` nor is skipped is an error,
 # so that no command goes unchecked without a word.
 #
 # OXIDELENS_BIN names another binary than this repository's release build.
 #
 # Exit codes: 0 every block ran and exited 0; 1 a block failed, left a row
-# undone, or there was none to run; 2 usage error.
+# undone, needs what the guide has not set, or there was none to run; 2 usage
+# error.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -58,10 +64,24 @@ mkdir "$tmp/blocks" "$tmp/work" "$tmp/work/run"
 
 # blocks/<n>.sh is a block, <n>.line its line in the guide, <n>.note the comment before it.
 awk -v dir="$tmp/blocks" '
+  function need(isset, what) {
+    if (isset) return
+    print "check-guide: line " NR ": the guide does not " what " before this: " $0 > "/dev/stderr"
+    unset = 1
+    exit 1
+  }
   { sub(/\r$/, "") }
+  setup && /^[ \t]*cd [A-Z]:\\/ { folder = 1 }
+  setup && /^[ \t]*\$env:OXIDELENS_CASE = ".*\\acme\.case\.duckdb"/ { casefile = 1 }
+  setup && /^[ \t]*\$env:OXIDELENS_ACTOR = "analyst:[^"]/ { actor = 1 }
+  (open || setup) && /^[ \t]*(TriageSuite (validate|run)|oxidelens) / { need(folder, "go to the case folder") }
+  (open || setup) && /^[ \t]*oxidelens / {
+    need(casefile, "set OXIDELENS_CASE")
+    need(actor, "set OXIDELENS_ACTOR")
+  }
   open && /^[ \t]*```[ \t]*$/ { open = 0; close(file ".sh"); note = ""; next }
   open { print > (file ".sh"); next }
-  other && /^[ \t]*```[ \t]*$/ { other = 0; note = ""; next }
+  other && /^[ \t]*```[ \t]*$/ { other = setup = 0; note = ""; next }
   other { next }
   /^[ \t]*```bash[ \t]*$/ {
     open = 1
@@ -71,13 +91,13 @@ awk -v dir="$tmp/blocks" '
     print note > (file ".note"); close(file ".note")
     next
   }
-  /^[ \t]*```/ { other = 1; next }
+  /^[ \t]*```/ { other = 1; setup = /^[ \t]*```powershell[ \t]*$/; next }
   /^[ \t]*<!-- check-guide: .* -->[ \t]*$/ {
     note = $0
     sub(/^[ \t]*<!-- check-guide: /, "", note)
     sub(/ -->[ \t]*$/, "", note)
   }
-  END { if (open || other) { print "check-guide: the last code block is not closed" > "/dev/stderr"; exit 1 } }
+  END { if (!unset && (open || other)) { print "check-guide: the last code block is not closed" > "/dev/stderr"; exit 1 } }
 ' "$guide"
 
 # The guide names `oxidelens`, as an installation puts it on PATH.
