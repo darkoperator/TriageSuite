@@ -1695,9 +1695,12 @@ dependencies = [
  "assert_cmd",
  "clap",
  "csv",
+ "flate2",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
+ "tracing",
  "triage-cli",
  "triage-core",
  "triage-mft",
@@ -3355,11 +3358,14 @@ dependencies = [
 name = "triage-mft"
 version = "0.4.0"
 dependencies = [
+ "csv",
+ "flate2",
  "percent-encoding",
  "serde",
  "tempfile",
  "thiserror 2.0.18",
  "triage-core",
+ "triage-testkit",
 ]
 
 [[package]]
@@ -3481,6 +3487,7 @@ name = "triage-testkit"
 version = "0.4.0"
 dependencies = [
  "csv",
+ "evtx",
  "flate2",
  "serde_json",
  "sha2",

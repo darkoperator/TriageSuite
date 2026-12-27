@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "NTFS $MFT / $J / $Boot parser (vendored from MFTriage) for TriageSuite"
+description = "NTFS $MFT / $J / $Boot / $SDS / $I30 / $LogFile parser (vendored from MFTriage) for TriageSuite"
 
 [dependencies]
 triage-core = { path = "../triage-core" }
@@ -14,6 +14,9 @@ percent-encoding.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+triage-testkit = { path = "../triage-testkit" }
+csv.workspace = true
+flate2.workspace = true
 
 [lints]
 workspace = true

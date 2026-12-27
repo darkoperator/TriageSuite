@@ -1,15 +1,43 @@
 //! MFTriage integration tests (ported from the standalone project).
 //!
-//! - $Boot: deterministic, uses the committed 8 KiB sample fixture.
+//! - $Boot: deterministic, uses an 8 KiB sample from a capture host, kept in
+//!   private/fixtures/ and skipped without it.
 //! - $MFT / $J: gated on `test captures/` presence (suite convention); run against
 //!   the smallest real $MFT (DESKTOP capture) and its sibling $J.
+//!
+//! Each expected header is MFTECmd 2026.10's own, the first line of the
+//! DESKTOP oracle under private/fixtures/mftecmd/ (see its README).
 
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+fn private_fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../private/fixtures/mftecmd")
+}
+
+/// The sample `$Boot`, or `None` when it is absent (a checkout without
+/// `private/`) and skipping is allowed.
+fn boot() -> Option<PathBuf> {
+    let path = private_fixtures().join("$Boot");
+    (!triage_testkit::skip_if_missing(&path, "sample $Boot")).then_some(path)
+}
+
+/// The header line of MFTECmd's DESKTOP output `file` (BOM stripped), or
+/// `None` when the oracle fixtures are absent (a checkout without `private/`).
+fn ez_header(file: &str) -> Option<String> {
+    let path = private_fixtures().join("DESKTOP").join(file);
+    if triage_testkit::skip_if_missing(&path, "DESKTOP mftecmd fixtures") {
+        return None;
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    let line = text.lines().next().unwrap_or_default();
+    Some(line.trim_start_matches('\u{feff}').to_string())
+}
+
+/// The first line of `csv`.
+fn header_of(csv: &str) -> &str {
+    csv.lines().next().unwrap_or_default()
 }
 
 fn captures_root() -> PathBuf {
@@ -59,21 +87,17 @@ fn read_produced(root: &Path, basename: &str) -> String {
     std::fs::read_to_string(p).unwrap()
 }
 
-// The committed $Boot fixture referenced by the doc comment above is a real
-// NTFS boot sector pulled from a test-capture host, so it isn't included in
-// this public repo. Skip rather than fail on the missing file.
 #[test]
-#[ignore = "requires tests/fixtures/$Boot, a real captured boot sector not distributed publicly"]
 fn boot_csv_matches_header() {
-    let boot = fixtures().join("$Boot");
+    let Some(boot) = boot() else {
+        return;
+    };
     let out = run(&boot, &[]);
     let csv = read_produced(&out, "MFTriage_$Boot_Output.csv");
-    let header = std::fs::read_to_string(fixtures().join("boot_expected_header.txt")).unwrap();
-    assert!(
-        csv.starts_with(header.trim_end()),
-        "boot header mismatch:\n{}",
-        csv.lines().next().unwrap()
-    );
+    let Some(header) = ez_header("boot.csv") else {
+        return;
+    };
+    assert_eq!(header_of(&csv), header, "boot header mismatch");
 }
 
 fn find_capture_artifact(name_suffix: &str) -> Option<PathBuf> {
@@ -103,16 +127,20 @@ fn mft_csv_matches_header_when_evidence_present() {
     };
     let out = run(&mft, &["--fl"]);
     let csv = read_produced(&out, "MFTriage_$MFT_Output.csv");
-    let header = std::fs::read_to_string(fixtures().join("mft_expected_header.txt")).unwrap();
-    assert!(csv.starts_with(header.trim_end()), "mft header mismatch");
+    let Some(header) = ez_header("mft_sample.csv") else {
+        return;
+    };
+    assert_eq!(header_of(&csv), header, "mft header mismatch");
     assert!(
         csv.contains(",$MFT,"),
         "expected the $MFT self entry in output"
     );
     let listing = read_produced(&out, "MFTriage_$MFT_Output_FileListing.csv");
-    let lheader = std::fs::read_to_string(fixtures().join("mft_file_listing_header.txt")).unwrap();
-    assert!(
-        listing.starts_with(lheader.trim_end()),
+    // Plan Ruling R8: MFTECmd's listing header plus a trailing SourceFile.
+    let lheader = ez_header("mft_FileListing_sample.csv").unwrap();
+    assert_eq!(
+        header_of(&listing),
+        format!("{lheader},SourceFile"),
         "file-listing header mismatch"
     );
 }
@@ -124,8 +152,10 @@ fn usn_csv_matches_header_and_resolves_parent_paths_when_evidence_present() {
     };
     let out = run(&j, &[]);
     let csv = read_produced(&out, "MFTriage_$J_Output.csv");
-    let header = std::fs::read_to_string(fixtures().join("usn_expected_header.txt")).unwrap();
-    assert!(csv.starts_with(header.trim_end()), "usn header mismatch");
+    let Some(header) = ez_header("j_sample.csv") else {
+        return;
+    };
+    assert_eq!(header_of(&csv), header, "usn header mismatch");
     let any_parent = csv.lines().skip(1).any(|line| {
         line.split(',')
             .nth(6)
@@ -297,5 +327,313 @@ fn ed_before_sd_exits_2() {
     assert!(
         err.contains("--ed") && err.contains("--sd"),
         "stderr: {err}"
+    );
+}
+
+/// A one-entry `$SDS`: SYSTEM owner, Administrators group, no ACLs.
+fn tiny_sds() -> Vec<u8> {
+    let mut sd = vec![1u8, 0, 0x00, 0x80];
+    sd.extend_from_slice(&0x14_u32.to_le_bytes());
+    sd.extend_from_slice(&0x20_u32.to_le_bytes());
+    sd.extend_from_slice(&[0; 8]);
+    sd.extend_from_slice(&[1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0]);
+    sd.extend_from_slice(&[1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 0x20, 2, 0, 0]);
+    let mut bytes = 0x32FE_C6CB_u32.to_le_bytes().to_vec();
+    bytes.extend_from_slice(&256_u32.to_le_bytes());
+    bytes.extend_from_slice(&0_u64.to_le_bytes());
+    bytes.extend_from_slice(&((0x14 + sd.len()) as u32).to_le_bytes());
+    bytes.extend_from_slice(&sd);
+    bytes.resize(0x80, 0);
+    bytes
+}
+
+/// The text of the one produced CSV whose name contains `part`.
+fn produced_containing(root: &Path, part: &str) -> String {
+    let hits: Vec<PathBuf> = walk(root)
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains(part))
+        .collect();
+    assert_eq!(
+        hits.len(),
+        1,
+        "expected one *{part}* under {root:?}: {hits:?}"
+    );
+    std::fs::read_to_string(&hits[0]).unwrap()
+}
+
+/// Directory mode discovers `$Secure%3A$SDS` (T22 Ruling R7), and `-f`
+/// types a file whose name says nothing by its first bytes.
+#[test]
+fn sds_is_discovered_by_name_and_typed_by_signature() {
+    let dir = tempfile::tempdir().unwrap();
+    let ntfs = dir.path().join("ntfs");
+    std::fs::create_dir(&ntfs).unwrap();
+    std::fs::write(ntfs.join("$Secure%3A$SDS"), tiny_sds()).unwrap();
+    let out = dir.path().join("out");
+    Command::cargo_bin("MFTriage")
+        .unwrap()
+        .arg("-d")
+        .arg(&ntfs)
+        .arg("--csv")
+        .arg(&out)
+        .arg("-q")
+        .assert()
+        .success();
+    let csv = produced_containing(&out, "$SDS_Output");
+    let rows: Vec<&str> = csv.lines().collect();
+    assert_eq!(rows.len(), 2, "{csv}");
+    assert!(
+        rows[1].starts_with("CBC6FE32,256,0,S-1-5-18,S-1-5-32-544,SeSelfRelative,0,,0,,0,"),
+        "{}",
+        rows[1]
+    );
+    assert!(rows[1].ends_with(",False"), "{}", rows[1]);
+
+    // Typed from its content, which an info line says (once; shown with
+    // --debug, as info lines are).
+    let renamed = dir.path().join("security.bin");
+    std::fs::write(&renamed, tiny_sds()).unwrap();
+    let out = dir.path().join("renamed");
+    let output = Command::cargo_bin("MFTriage")
+        .unwrap()
+        .arg("-f")
+        .arg(&renamed)
+        .arg("--csv")
+        .arg(&out)
+        .arg("--debug")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let note = "name is not an NTFS metadata file's; typed as $SDS from its content";
+    assert_eq!(stderr.matches(note).count(), 1, "{stderr}");
+    let csv = produced_containing(&out, "$SDS_Output");
+    assert_eq!(csv.lines().count(), 2, "{csv}");
+}
+
+/// One in-use 0x400-byte FILE record, entry `entry`, sequence 1, holding a
+/// Windows `$FILE_NAME` `name` under the root and a resident unnamed
+/// `$DATA` attribute number 1 with `data`. The fixup array and the sector
+/// ends are zero, so the fixups check out.
+fn tiny_record(entry: u32, name: &str, data: &[u8]) -> Vec<u8> {
+    fn resident(attr_type: u32, number: u16, content: &[u8]) -> Vec<u8> {
+        let size = (0x18 + content.len()).div_ceil(8) * 8;
+        let mut a = vec![0u8; size];
+        a[0..4].copy_from_slice(&attr_type.to_le_bytes());
+        a[4..8].copy_from_slice(&(size as u32).to_le_bytes());
+        a[0x0E..0x10].copy_from_slice(&number.to_le_bytes());
+        a[0x10..0x14].copy_from_slice(&(content.len() as u32).to_le_bytes());
+        a[0x14..0x16].copy_from_slice(&0x18_u16.to_le_bytes());
+        a[0x18..0x18 + content.len()].copy_from_slice(content);
+        a
+    }
+    let units: Vec<u16> = name.encode_utf16().collect();
+    let mut fname = vec![0u8; 0x42 + units.len() * 2];
+    fname[0..8].copy_from_slice(&((5_u64 << 48) | 5).to_le_bytes());
+    fname[0x40] = units.len() as u8;
+    fname[0x41] = 1;
+    for (i, unit) in units.iter().enumerate() {
+        fname[0x42 + i * 2..0x44 + i * 2].copy_from_slice(&unit.to_le_bytes());
+    }
+    let attributes = [resident(0x30, 0, &fname), resident(0x80, 1, data)].concat();
+    let mut raw = vec![0u8; 0x400];
+    raw[0..4].copy_from_slice(b"FILE");
+    raw[0x04..0x06].copy_from_slice(&0x30_u16.to_le_bytes());
+    raw[0x06..0x08].copy_from_slice(&3_u16.to_le_bytes());
+    raw[0x10..0x12].copy_from_slice(&1_u16.to_le_bytes());
+    raw[0x14..0x16].copy_from_slice(&0x38_u16.to_le_bytes());
+    raw[0x16..0x18].copy_from_slice(&1_u16.to_le_bytes());
+    raw[0x1C..0x20].copy_from_slice(&0x400_u32.to_le_bytes());
+    raw[0x2C..0x30].copy_from_slice(&entry.to_le_bytes());
+    let end = 0x38 + attributes.len();
+    raw[0x38..end].copy_from_slice(&attributes);
+    raw[end..end + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    raw[0x18..0x1C].copy_from_slice(&(end as u32 + 8).to_le_bytes());
+    raw
+}
+
+/// A two-record `$MFT` in a fresh directory; record 1 is named "../evil".
+fn tiny_mft() -> (tempfile::TempDir, PathBuf, Vec<u8>) {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = [
+        tiny_record(0, "$MFT", b"first"),
+        tiny_record(1, "../evil", b"payload"),
+    ]
+    .concat();
+    let mft = dir.path().join("$MFT");
+    std::fs::write(&mft, &bytes).unwrap();
+    (dir, mft, bytes)
+}
+
+fn mftriage(args: &[&std::ffi::OsStr]) -> std::process::Output {
+    Command::cargo_bin("MFTriage")
+        .unwrap()
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// T22 Ruling R12: `--dr` needs exactly one `-f` input and an output root.
+#[test]
+fn dr_requires_single_file_input() {
+    let (dir, mft, _) = tiny_mft();
+    let out = dir.path().join("out");
+    let usage = |args: &[&std::ffi::OsStr]| {
+        let output = mftriage(args);
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+        assert!(stderr.contains("--dr needs"), "{args:?}: {stderr}");
+    };
+    usage(&[
+        "-d".as_ref(),
+        dir.path().as_os_str(),
+        "--csv".as_ref(),
+        out.as_os_str(),
+        "--dr".as_ref(),
+    ]);
+    usage(&[
+        "-f".as_ref(),
+        mft.as_os_str(),
+        "-f".as_ref(),
+        mft.as_os_str(),
+        "--csv".as_ref(),
+        out.as_os_str(),
+        "--dr".as_ref(),
+    ]);
+    usage(&["-f".as_ref(), mft.as_os_str(), "--dr".as_ref()]);
+    // Only an $MFT has resident data to dump; another input is not ignored
+    // silently.
+    if let Some(boot) = boot() {
+        usage(&[
+            "-f".as_ref(),
+            boot.as_os_str(),
+            "--csv".as_ref(),
+            out.as_os_str(),
+            "--dr".as_ref(),
+        ]);
+    }
+    assert!(!out.exists());
+
+    // One -f: the dumps land in <csv>/Resident and nowhere else, a crafted
+    // "../evil" included.
+    let output = mftriage(&[
+        "-f".as_ref(),
+        mft.as_os_str(),
+        "--csv".as_ref(),
+        out.as_os_str(),
+        "-q".as_ref(),
+        "--dr".as_ref(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        names_in(&out.join("Resident")),
+        ["0-1-1_$MFT.bin", "1-1-1_.._evil.bin"]
+    );
+    assert_eq!(
+        std::fs::read(out.join("Resident/1-1-1_.._evil.bin")).unwrap(),
+        b"payload"
+    );
+    assert_eq!(names_in(dir.path()), ["$MFT", "out"]);
+    assert!(names_in(&out).contains(&"Resident".to_string()));
+    assert!(!out.join("evil.bin").exists() && !dir.path().join("evil.bin").exists());
+}
+
+/// `--dd` and `--do` come together (clap), and an offset upstream cannot
+/// parse is a usage error naming it.
+#[test]
+fn dd_requires_do() {
+    let (dir, mft, bytes) = tiny_mft();
+    let dd = dir.path().join("dd");
+    for (args, missing) in [
+        (
+            vec![
+                "-f".as_ref(),
+                mft.as_os_str(),
+                "--dd".as_ref(),
+                dd.as_os_str(),
+            ],
+            "--do",
+        ),
+        (
+            vec![
+                "-f".as_ref(),
+                mft.as_os_str(),
+                "--do".as_ref(),
+                "1".as_ref(),
+            ],
+            "--dd",
+        ),
+    ] {
+        let output = mftriage(&args);
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains(missing), "{stderr}");
+    }
+    let output = mftriage(&[
+        "-f".as_ref(),
+        mft.as_os_str(),
+        "--dd".as_ref(),
+        dd.as_os_str(),
+        "--do".as_ref(),
+        "0X1".as_ref(),
+    ]);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("Could not parse 0X1 to valid value"),
+        "{stderr}"
+    );
+    assert!(!dd.exists());
+
+    // Inspect mode needs no --csv (T22 Ruling R11): entry 1 times 0x400.
+    let output = mftriage(&[
+        "-f".as_ref(),
+        mft.as_os_str(),
+        "--dd".as_ref(),
+        dd.as_os_str(),
+        "--do".as_ref(),
+        "0x1".as_ref(),
+    ]);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(output.status.success(), "{stderr}");
+    let dumped = dd.join("MFTriage_FILE_Offset0x1.bin");
+    assert!(stderr.contains(&dumped.display().to_string()), "{stderr}");
+    assert_eq!(std::fs::read(&dumped).unwrap(), &bytes[0x400..0x800]);
+
+    // With --csv it runs after the export.
+    let out = dir.path().join("out");
+    let output = mftriage(&[
+        "-f".as_ref(),
+        mft.as_os_str(),
+        "--csv".as_ref(),
+        out.as_os_str(),
+        "-q".as_ref(),
+        "--dd".as_ref(),
+        dd.as_os_str(),
+        "--do".as_ref(),
+        "0".as_ref(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(read_produced(&out, "MFTriage_$MFT_Output.csv").contains("evil"));
+    assert_eq!(
+        std::fs::read(dd.join("MFTriage_FILE_Offset0x0.bin")).unwrap(),
+        &bytes[..0x400]
     );
 }

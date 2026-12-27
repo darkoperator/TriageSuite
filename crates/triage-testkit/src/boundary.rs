@@ -91,6 +91,32 @@ pub const EXTREME_U32: &[u32] = &[
     u32::MAX,
 ];
 
+/// The `u16` values that break decoder arithmetic: the sizes and counts in
+/// 16-bit structure fields (an ACE size, an attribute name length).
+pub const EXTREME_U16: &[u16] = &[
+    0,
+    1,
+    2,
+    i16::MAX as u16,
+    i16::MAX as u16 + 1,
+    u16::MAX - 1,
+    u16::MAX,
+];
+
+/// The `i16` values that break decoder arithmetic (a signed 16-bit offset or
+/// size read where the format means unsigned).
+pub const EXTREME_I16: &[i16] = &[
+    i16::MIN,
+    i16::MIN + 1,
+    -2,
+    -1,
+    0,
+    1,
+    2,
+    i16::MAX - 1,
+    i16::MAX,
+];
+
 /// Assert `decode` is total over `inputs`: no panic, no overflow abort.
 ///
 /// The sweep does not check *what* comes back — a decoder's own tests pin its
@@ -180,5 +206,9 @@ mod tests {
         assert!(EXTREME_U64.contains(&0) && EXTREME_U64.contains(&u64::MAX));
         assert!(EXTREME_I32.contains(&i32::MIN) && EXTREME_I32.contains(&i32::MAX));
         assert!(EXTREME_U32.contains(&0) && EXTREME_U32.contains(&u32::MAX));
+        assert!(EXTREME_I16.contains(&i16::MIN) && EXTREME_I16.contains(&i16::MAX));
+        assert!(EXTREME_U16.contains(&0) && EXTREME_U16.contains(&u16::MAX));
+        // the sign boundary a u16 read as an i16 crosses
+        assert!(EXTREME_U16.contains(&(i16::MAX as u16)) && EXTREME_U16.contains(&0x8000));
     }
 }

@@ -9,6 +9,28 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- **MFTriage reads `$LogFile` (39 columns), `$SDS` (13) and `$I30` with slack entries (16)**, and has
+  MFTECmd's `--dr` resident-data, `--de` record, `--ds` security-descriptor and `--dd` record dumps.
+  `$LogFile` is read whole: plan for about 12 times its size in memory.
+- MFTriage `$MFT`: a `ParseErrors` column at the end of the row.
+- MFTriage `$J`: parent paths of deleted and reused folders are recovered from the journal's own
+  history, and a moved folder shows where it was at the time of the record.
+
+### Changed
+
+- MFTriage prints booleans as `True`/`False` in CSV, as MFTECmd does. JSON keeps real booleans.
+- MFTriage `$J`: a reason bit with no name is kept, as hex after the known names
+  (`FileCreate|Close|0x1000000`). It was dropped before.
+
+### Fixed
+
+- **MFTriage `$MFT` columns that were wrong.** `SecurityId` and `UpdateSequenceNumber` were read from
+  the NTFS 1.x offsets, so `SecurityId` was wrong on every row; `Copied` used the wrong rule;
+  `ReferenceCount`, `uSecZeros` and `SiFlags` differed from MFTECmd; `ReparseTarget`,
+  `ObjectIdFileDroid` and `LoggedUtilStream` were empty. Re-run old cases that relied on them.
+
 ## [0.4.0]
 
 ### Added
