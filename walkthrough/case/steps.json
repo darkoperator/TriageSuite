@@ -1,0 +1,23 @@
+{
+  "fingerprint": "41d64a1cf9557cb1238fe3ebaf44696283a7df255c02cea2f823f01de497fa84",
+  "steps": [
+    {
+      "id": "s01-find",
+      "as": "analyst",
+      "argv": ["mark", "set", "--rows", "7112"],
+      "why": "find 10.200.200.71 --mode contains, then its iistriage_access rows whose UriQuery contains cmd=: the first command sent to /uploads/help.aspx, whoami"
+    },
+    {
+      "id": "s02-stack",
+      "as": "analyst",
+      "argv": ["mark", "set", "--rows", "6228"],
+      "why": "stack evtxtriage_events --by UserName,RemoteHost, then the rows of - (10.200.200.71) with EventId 4624: svc_backup's first logon after the 40 failures"
+    },
+    {
+      "id": "s03-promote",
+      "as": "analyst",
+      "argv": ["entry", "promote", "--rows", "7112,6228"],
+      "why": "the two rows marked in s01-find and s02-stack"
+    }
+  ]
+}
