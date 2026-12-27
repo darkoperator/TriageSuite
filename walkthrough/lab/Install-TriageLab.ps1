@@ -144,6 +144,7 @@ try {
     else {
         if (-not $exists) { throw 'There is no WEB01 yet. Run without -PhaseOnly.' }
         Enable-TriageLabHostAccess
+        Enable-TriageLabInternet
         Import-Lab -Name $config.LabName -NoValidation | Out-Null
     }
     Copy-LabSetup

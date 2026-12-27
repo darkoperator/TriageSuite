@@ -59,7 +59,8 @@ First record the host's identifiers as they are now. Step 6 records them again, 
 between.
 
 ```powershell
-./Get-HostIdentifiers.ps1 -OutFile $env:LOCALAPPDATA\TriageLab\before.txt
+$public = (Resolve-DnsName myip.opendns.com -Server 208.67.222.222 -Type A).IPAddress   # this network's public address
+./Get-HostIdentifiers.ps1 -OutFile $env:LOCALAPPDATA\TriageLab\before.txt -Also $public
 ./Install-TriageLab.ps1 -WhatIf   # what it would do
 ./Install-TriageLab.ps1
 ```
@@ -108,7 +109,8 @@ Create the VM on the host:
 ```powershell
 New-VM -Name ATK01 -Generation 2 -MemoryStartupBytes 4GB -SwitchName Internal -Path E:\TriageLab `
     -NewVHDPath E:\TriageLab\ATK01\ATK01.vhdx -NewVHDSizeBytes 40GB
-Set-VM -Name ATK01 -ProcessorCount 2 -AutomaticCheckpointsEnabled $false
+# Static memory: with dynamic memory, Ubuntu ran out and killed its own network service.
+Set-VM -Name ATK01 -ProcessorCount 2 -StaticMemory -AutomaticCheckpointsEnabled $false
 $dvd = Add-VMDvdDrive -VMName ATK01 -Path E:\LabSources\ISOs\ubuntu-26.04.1-live-server-amd64.iso -Passthru
 # The Windows template, the default, does not boot Ubuntu.
 Set-VMFirmware -VMName ATK01 -SecureBootTemplate MicrosoftUEFICertificateAuthority -FirstBootDevice $dvd
@@ -145,7 +147,9 @@ Before every staging, also the first:
 ./Test-Web01NetworkList.ps1 -ForbidFile $env:LOCALAPPDATA\TriageLab\before.txt
 ```
 
-The reset reverts WEB01 to `Clean` and waits for port 22. The second script checks, over SSH, that WEB01 has not
+The reset reverts WEB01 to `Clean`, cuts it off from the internet, and waits for port 22. At every logon Windows
+downloads advertising and stores this network's public address with it. Hyper-V blocks that on WEB01's adapter,
+outside the VM. The second script checks, over SSH, that WEB01 has not
 recorded the host as a gateway: Windows keeps a gateway's MAC address in its registry, and WEB01's must be
 pfSense's.
 
@@ -181,7 +185,8 @@ pfSense's.
 
 1. On WEB01, write out the IIS log lines still in memory with `netsh http flush logbuffer`, and check that
    `C:\Windows\Prefetch` has an entry for `SVCH0ST.EXE`.
-2. Run the collector in `C:\LabStage` as Administrator.
+2. Run the collector in `C:\LabStage` as Administrator, at the console or over SSH. In SSH commands to WEB01, never use
+   `-EncodedCommand`: it stays in the logs and looks like part of the attack.
 3. On the host, fetch its output into `target/walkthrough/capture/` (never committed):
 
    ```powershell
@@ -192,13 +197,16 @@ pfSense's.
 ## 6. Scan the capture
 
 ```powershell
-./Get-HostIdentifiers.ps1 -OutFile $env:LOCALAPPDATA\TriageLab\after.txt
+$public = (Resolve-DnsName myip.opendns.com -Server 208.67.222.222 -Type A).IPAddress
+./Get-HostIdentifiers.ps1 -OutFile $env:LOCALAPPDATA\TriageLab\after.txt -Also $public
 Expand-Archive <capture.zip> <empty folder>
 foreach ($list in 'before', 'after') {
     node scan-identifiers.mjs <empty folder> --forbid "$env:LOCALAPPDATA\TriageLab\$list.txt"
     "$list`: exit code $LASTEXITCODE"
 }
 ```
+
+`CAPTURE.md` describes the capture the walkthrough uses.
 
 Both scans must exit with 0. `Get-HostIdentifiers.ps1` writes this computer's identifiers to the file and never to the
 screen. It refuses to write inside a git repository. `forbidden.example.txt` shows the format, with made-up values.

@@ -285,6 +285,14 @@ Describe 'Get-TriageLabBlockRule' {
     }
 }
 
+Describe 'Get-TriageLabNetworkAcl' {
+    It 'allows the lab and denies the rest, IPv6 too' {
+        $rules = Get-TriageLabNetworkAcl -Config (Get-FreshConfig)
+        $rules | ForEach-Object { '{0} {1} {2}' -f $_.Action, $_.RemoteIPAddress, $_.Direction } |
+            Should -Be 'Allow 10.200.200.0/24 Both', 'Deny 0.0.0.0/0 Both', 'Deny ::/0 Both'
+    }
+}
+
 Describe 'Get-LogProblem in Clear-Web01.ps1' {
     BeforeAll {
         # Only the function: the script itself clears the event logs of the computer it runs on.
@@ -307,6 +315,48 @@ Describe 'Get-LogProblem in Clear-Web01.ps1' {
         $oldest = if ($null -ne $Age) { $start.AddSeconds(-$Age) }
         $problem = Get-LogProblem -Name 'Some log' -Enabled $Enabled -ClearExitCode $Exit -Readable $Readable -Oldest $oldest -StartTime $start
         if ($Expected) { $problem | Should -Match $Expected } else { $problem | Should -BeNullOrEmpty }
+    }
+}
+
+Describe 'Get-ClearableLogAccess in Clear-Web01.ps1' {
+    BeforeAll {
+        $file = Join-Path $labRoot 'Scripts/Web01/Clear-Web01.ps1'
+        $ast = [Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$null)
+        $function = $ast.Find({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Get-ClearableLogAccess' }, $true)
+        . ([scriptblock]::Create($function.Extent.Text))
+    }
+
+    It 'lets administrators clear the log and keeps the rest: <Access>' -ForEach @(
+        # The first is Microsoft-Windows-LiveId/Operational on Windows Server 2025.
+        @{ Access = 'O:BAG:SYD:(A;;0x1;;;SY)(A;;0x1;;;BA)(A;;0x1;;;LA)' }
+        @{ Access = 'O:BAG:SYD:PAI(A;;0x1;;;BA)S:(AU;SA;0x1;;;WD)' }
+    ) {
+        $before = [Security.AccessControl.RawSecurityDescriptor]::new($Access)
+        $after = [Security.AccessControl.RawSecurityDescriptor]::new((Get-ClearableLogAccess -Access $Access))
+        $after.DiscretionaryAcl[0].AccessMask | Should -Be 7
+        $after.DiscretionaryAcl[0].SecurityIdentifier.Value | Should -Be 'S-1-5-32-544'
+        # Without the added entry, it is the original again: owner, group and every entry.
+        $after.DiscretionaryAcl.RemoveAce(0)
+        $after.GetSddlForm('All') | Should -Be $before.GetSddlForm('All')
+    }
+}
+
+Describe 'Get-HostIdentifiers.ps1' {
+    It 'lists adapter addresses, but not those VMware uses on every computer' {
+        # Global: the script runs in its own scope and must find this instead of the cmdlet.
+        function global:Get-NetAdapter {
+            param([switch] $IncludeHidden)
+            $null = $IncludeHidden
+            '02-00-00-AA-BB-01', '00-50-56-C0-00-01', '00-50-56-C0-00-08', '00-50-56-C0-00-13', '00-50-56-C0-00-14' |
+                ForEach-Object { [pscustomobject]@{ MacAddress = $_; PermanentAddress = $_ -replace '-' } }
+        }
+        try {
+            $file = Join-Path $TestDrive 'ids.txt'
+            & (Join-Path $labRoot 'Get-HostIdentifiers.ps1') -OutFile $file -Also '192.0.2.10' | Out-Null
+            Get-Content $file | Should -Contain '192.0.2.10'
+            Get-Content $file | Where-Object { $_ -match '^([0-9A-F]{2}-){5}' } | Should -Be '00-50-56-C0-00-14', '02-00-00-AA-BB-01'
+        }
+        finally { Remove-Item function:global:Get-NetAdapter }
     }
 }
 

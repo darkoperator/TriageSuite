@@ -36,6 +36,30 @@ function Get-LogProblem {
     if ($Oldest -and $Oldest -lt $StartTime) { "$Name (still has older events; clearing it gave exit code $ClearExitCode)" }
 }
 
+function Get-ClearableLogAccess {
+    # A log's permissions (SDDL), with read, write and clear for administrators added.
+    param([Parameter(Mandatory)] [string] $Access)
+    $Access -replace '(?<=D:[A-Z]*)(?=\()', '(A;;0x7;;;BA)'
+}
+
+function Clear-ProtectedLog {
+    # Some logs, such as Microsoft-Windows-LiveId/Operational, let administrators
+    # only read them. Allows clearing for a moment. Returns the exit code of clearing.
+    param([Parameter(Mandatory)] [string] $Name)
+    $access = (Get-WinEvent -ListLog $Name).SecurityDescriptor
+    wevtutil.exe set-log $Name "/ca:$(Get-ClearableLogAccess -Access $access)" 2>$null
+    if ($LASTEXITCODE -ne 0) { return $LASTEXITCODE }
+    try {
+        wevtutil.exe clear-log $Name 2>$null
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        wevtutil.exe set-log $Name "/ca:$access" 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "The permissions of the log $Name were not put back." }
+    }
+    $exitCode
+}
+
 $modules = 'C:\Program Files\WindowsPowerShell\Modules'
 $leftovers = @(
     'C:\LabSetup'
@@ -89,6 +113,8 @@ if ($PSCmdlet.ShouldProcess('every event log', 'Clear')) {
                 continue
             }
             if (-not $enabled) { continue }
+            # 5: access denied.
+            if ($exitCode -eq 5) { $exitCode = Clear-ProtectedLog -Name $log }
 
             $oldest = $null
             $readable = $true

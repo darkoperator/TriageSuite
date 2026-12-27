@@ -204,6 +204,29 @@ function Enable-TriageLabHostAccess {
 
 # --- SSH ---
 
+function Get-TriageLabNetworkAcl {
+    # Hyper-V's rules for WEB01's adapter: the lab's subnet only. The longest prefix wins.
+    param([Parameter(Mandatory)] [hashtable] $Config)
+    @{ RemoteIPAddress = $Config.Network.AddressSpace; Direction = 'Both'; Action = 'Allow' }
+    @{ RemoteIPAddress = '0.0.0.0/0'; Direction = 'Both'; Action = 'Deny' }
+    @{ RemoteIPAddress = '::/0'; Direction = 'Both'; Action = 'Deny' }
+}
+
+function Disable-TriageLabInternet {
+    # Cuts WEB01 off from the internet, outside the VM, so nothing in it shows it.
+    # Windows downloads advertising at every logon, and stores the public address it came to.
+    param([Parameter(Mandatory)] [hashtable] $Config)
+
+    Enable-TriageLabInternet
+    foreach ($rule in Get-TriageLabNetworkAcl -Config $Config) { Add-VMNetworkAdapterAcl -VMName 'WEB01' @rule }
+}
+
+function Enable-TriageLabInternet {
+    # Removes the rules, for the build.
+    param()
+    Get-VMNetworkAdapterAcl -VMName 'WEB01' | Remove-VMNetworkAdapterAcl
+}
+
 function Get-TriageLabPublicKey {
     # The key with its comment replaced: ssh-keygen's default comment is
     # user@host, and this line ends up on WEB01.

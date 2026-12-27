@@ -1,0 +1,15 @@
+Custom.Triage.SystemOverview
+Windows.KapeFiles.Targets
+Windows.Network.InterfaceAddresses
+Windows.Network.ListeningPorts
+Windows.Network.NetstatEnriched
+Windows.Sys.DiskInfo
+Windows.Sys.Drivers
+Windows.System.DLLs
+Windows.System.DNSCache
+Windows.System.Pslist
+Windows.System.Services
+Windows.System.Shares
+Windows.Timeline.Prefetch
+Windows.Forensics.PartitionTable
+Windows.Forensics.Prefetch
