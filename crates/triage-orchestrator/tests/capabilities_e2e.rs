@@ -26,7 +26,13 @@ fn capabilities_json_lists_protocol_and_flags() {
             .collect()
     };
     let commands = strings("commands");
-    for command in ["run", "validate", "capabilities", "duckdb regenerate"] {
+    for command in [
+        "run",
+        "trace",
+        "validate",
+        "capabilities",
+        "duckdb regenerate",
+    ] {
         assert!(
             commands.iter().any(|c| c == command),
             "commands must list {command:?}: {caps}"

@@ -60,7 +60,7 @@ fn get_property_raw_by_path(
     // Read the (default) value — notatin names it "(default)"
     for v in key.value_iter() {
         if v.get_pretty_name() == "(default)" {
-            let (content, _) = v.get_content();
+            let content = triage_registry::value::value_content(&v);
             return Some(triage_registry::value::plugin_raw_bytes(&content));
         }
     }
@@ -124,7 +124,7 @@ fn wints_to_recmd_literal(ts: &Option<WinTimestamp>) -> String {
 fn get_str_value(key: &CellKeyNode, name: &str) -> String {
     for v in key.value_iter() {
         if v.get_pretty_name() == name {
-            let (content, _) = v.get_content();
+            let content = triage_registry::value::value_content(&v);
             return triage_registry::value::render_value_data(&content);
         }
     }
@@ -193,7 +193,7 @@ impl RegistryPlugin for Scsi {
                     } else if dp_sub.key_name.eq_ignore_ascii_case("Storport") {
                         for v in dp_sub.value_iter() {
                             if v.get_pretty_name() == "InitialTimestamp" {
-                                let (content, _) = v.get_content();
+                                let content = triage_registry::value::value_content(&v);
                                 let raw = triage_registry::value::plugin_raw_bytes(&content);
                                 initial_timestamp = filetime_to_wints(Some(raw));
                                 break;

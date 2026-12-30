@@ -218,7 +218,7 @@ fn groups_follow_the_query_scope() {
         .items;
     assert_eq!(pairs(&g), vec![(Some("Security".to_string()), 3)]);
     // A loose file's typed time column is its primary time.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut other = new_case(d.path());
     let fw = loose_fw_csv(d.path());
     let report = load_file(&mut other, &fw, FileOptions::default(), None, &analyst()).unwrap();
@@ -327,7 +327,7 @@ fn histogram_on_an_app_typed_column() {
 
 #[test]
 fn empty_inputs_give_empty_results() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = empty_dataset(d.path());
     let mut case = new_case(d.path());
     oxl_engine::load_run(&mut case, &root, &analyst()).unwrap();
@@ -400,7 +400,7 @@ fn bad_arguments_are_invalid() {
     );
 
     // A relation with no timestamp column.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut other = new_case(d.path());
     let text_only = d.path().join("names.csv");
     std::fs::write(
@@ -431,7 +431,7 @@ beta,SRV01
 /// answers one bucket holding every row, not a division by a zero span.
 #[test]
 fn histogram_of_a_single_instant() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let file = d.path().join("one.csv");
     std::fs::write(

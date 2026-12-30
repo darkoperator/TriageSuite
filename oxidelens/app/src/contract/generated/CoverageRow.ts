@@ -34,7 +34,8 @@ earliest_shown: string | null, latest_shown: string | null,
 /**
  * `earliest` and `latest` as microseconds since the epoch, where the
  * span bar sits on the axis; `None` when `time_semantics` is not `utc`
- * (ruling R-7c): a time with no known offset has no bar.
+ * (ruling R-7c): a time with no known offset has no bar. `None` too
+ * for a relation of traces, which covers no log.
  */
 earliest_us: number | null, latest_us: number | null, 
 /**

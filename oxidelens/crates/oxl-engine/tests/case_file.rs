@@ -24,7 +24,7 @@ fn a_case_reports_its_free_space_and_compacts_into_a_copy() {
     use oxl_engine::{
         add_note, load_run, mark_suspicious, relations, remove_source, row_place, RowStanding,
     };
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let analyst = Actor::Analyst("tester".into());
     let p = d.path().join("a.case.duckdb");
     let mut case = Case::create(&p, "IR-1", &analyst).unwrap();
@@ -112,7 +112,7 @@ fn a_case_reports_its_free_space_and_compacts_into_a_copy() {
 /// the copy still compacts.
 #[test]
 fn a_case_named_like_the_copy_still_compacts() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let analyst = Actor::Analyst("tester".into());
     let case = Case::create(&d.path().join("Ox_Compact.duckdb"), "IR-1", &analyst).unwrap();
     let out = d.path().join("copy.case.duckdb");
@@ -122,7 +122,7 @@ fn a_case_named_like_the_copy_still_compacts() {
 
 #[test]
 fn compacting_never_overwrites_a_file() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let analyst = Actor::Analyst("tester".into());
     let case = Case::create(&d.path().join("a.case.duckdb"), "IR-1", &analyst).unwrap();
     let taken = d.path().join("taken.duckdb");
@@ -162,7 +162,7 @@ fn compacting_never_overwrites_a_file() {
 
 #[test]
 fn create_then_open_round_trips_info() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d.path().join("a.case.duckdb");
     drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
     let info = Case::open(&p).unwrap().info().unwrap();
@@ -180,7 +180,7 @@ fn create_then_open_round_trips_info() {
 
 #[test]
 fn create_refuses_an_existing_file_and_a_wrong_suffix() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let actor = Actor::Analyst("tester".into());
 
     let existing = d.path().join("taken.duckdb");
@@ -200,7 +200,7 @@ fn create_refuses_an_existing_file_and_a_wrong_suffix() {
 /// orphans.
 #[test]
 fn create_refuses_an_existing_data_folder() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let actor = Actor::Analyst("tester".into());
     let old = d.path().join("IR-1.data").join("src_2");
     std::fs::create_dir_all(&old).unwrap();
@@ -223,7 +223,7 @@ fn create_refuses_an_existing_data_folder() {
 
 #[test]
 fn open_missing_is_not_found() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d.path().join("absent.case.duckdb");
     assert_eq!(code(Case::open(&p)), "not_found");
     assert!(
@@ -234,7 +234,7 @@ fn open_missing_is_not_found() {
 
 #[test]
 fn open_while_open_elsewhere_is_case_locked() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d.path().join("held.case.duckdb");
     drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
 
@@ -248,7 +248,7 @@ fn open_while_open_elsewhere_is_case_locked() {
 /// so two commands that only read could not run at once.
 #[test]
 fn a_case_being_read_elsewhere_can_be_read_but_not_written() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d.path().join("read.case.duckdb");
     drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
 
@@ -266,7 +266,7 @@ fn a_case_being_read_elsewhere_can_be_read_but_not_written() {
 
 #[test]
 fn a_case_open_for_writing_elsewhere_cannot_be_read() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d.path().join("held.case.duckdb");
     drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
 
@@ -278,7 +278,7 @@ fn a_case_open_for_writing_elsewhere_cannot_be_read() {
 
 #[test]
 fn a_case_opened_for_reading_takes_no_write() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d.path().join("ro.case.duckdb");
     let actor = Actor::Analyst("tester".into());
     drop(Case::create(&p, "IR-1", &actor).unwrap());
@@ -294,7 +294,7 @@ fn a_case_opened_for_reading_takes_no_write() {
 /// case. Opening for reading must still show what was committed.
 #[test]
 fn a_case_left_with_a_write_ahead_log_can_be_read() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d.path().join("wal.case.duckdb");
     drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
     {
@@ -318,7 +318,7 @@ fn a_case_left_with_a_write_ahead_log_can_be_read() {
 
 #[test]
 fn a_newer_format_needs_upgrade() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d.path().join("future.case.duckdb");
     drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
     {
@@ -348,7 +348,7 @@ fn a_newer_format_needs_upgrade() {
 #[test]
 fn internal_faults_have_their_own_code() {
     use oxl_engine::{columns, marks, page, relations, GridQuery};
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let analyst = Actor::Analyst("tester".into());
     let p = d.path().join("c.case.duckdb");
     let mut case = Case::create(&p, "IR-1", &analyst).unwrap();
@@ -404,7 +404,7 @@ fn internal_faults_have_their_own_code() {
 
 #[test]
 fn a_duckdb_file_that_is_not_a_case_is_invalid() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d.path().join("plain.duckdb");
     drop(duckdb::Connection::open(&p).unwrap());
     assert_eq!(code(Case::open(&p)), "invalid");
@@ -412,7 +412,7 @@ fn a_duckdb_file_that_is_not_a_case_is_invalid() {
 
 #[test]
 fn every_ox_table_and_column_has_a_comment() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d.path().join("c.case.duckdb");
     let case = Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap();
 
@@ -533,7 +533,7 @@ const DUCKDB2_STORAGE: u64 = 69;
 /// A new case is a DuckDB 2.0 file: nothing asks DuckDB for an older format.
 #[test]
 fn a_new_case_uses_duckdb2_storage() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d.path().join("a.case.duckdb");
     drop(Case::create(&p, "IR-1", &Actor::Analyst("tester".into())).unwrap());
     assert_eq!(common::storage_header(&p), DUCKDB2_STORAGE);

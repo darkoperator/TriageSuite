@@ -12,4 +12,9 @@ time: string | null,
  * How the relation's primary time is zoned; `None` without one. Rows
  * with an `unknown` time sort by their written value.
  */
-time_semantics: TimeSemantics | null, host: string | null, summary: string, mark: MarkState | null, };
+time_semantics: TimeSemantics | null, host: string | null, summary: string, mark: MarkState | null, 
+/**
+ * The row is from a trace (`RelationInfo::is_trace`): it was read from event
+ * records and is none itself, and the records may be listed too.
+ */
+derived: boolean, };

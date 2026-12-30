@@ -31,6 +31,12 @@ impl<'a> ByteCursor<'a> {
         self.buf
     }
 
+    /// TriageSuite patch: this cursor over the same buffer, which ends at `end`.
+    pub(crate) fn ending_at(&self, end: usize) -> DeserializationResult<Self> {
+        let buf = bytes::slice_r(self.buf, 0, end, "sized value")?;
+        Self::with_pos(buf, self.pos)
+    }
+
     #[inline]
     pub(crate) fn pos(&self) -> usize {
         self.pos

@@ -6,25 +6,32 @@ mod common;
 
 use common::{analyst, copy_tree};
 use oxl_engine::{
-    attention, attention_over, attention_paused, count_view, load_file, load_run, starter, Case,
-    CheckRun, CheckState, Chip, FileOptions, Finding, FindingOpen, GridState, Severity,
+    attention, attention_over, attention_paused, count_view, load_file, load_run, load_traces,
+    remove_source, starter, Case, CheckRun, CheckState, Chip, FileOptions, Finding, FindingOpen,
+    GridState, Severity,
 };
-use oxl_fixtures::{IisHit, IisHost, IisRules};
+use oxl_fixtures::{trace_of_rows, trace_without_findings, IisHit, IisHost, IisRules};
+use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The checks of Q3, in the order the starter set lists them.
-const CHECKS: [&str; 10] = [
+const CHECKS: [&str; 12] = [
     "log_cleared",
     "channel_window",
     "blackout_gap",
     "record_gap",
     "conversion_failures",
     "tool_failed",
+    "tool_damaged",
     "tool_empty",
     "undeclared_zone",
     "inventory_notes",
+    "trace_gaps",
     "web_detections",
 ];
+
+/// What `trace_gaps` says of a case without a trace.
+const NO_TRACE: &str = "no trace is loaded";
 
 /// What `web_detections` says of a case no detection file was loaded into.
 const NO_DETECTIONS: &str = "the case has no iistriage_detections_summary";
@@ -34,8 +41,8 @@ fn go() -> AtomicBool {
 }
 
 /// A new case with `attention_run` loaded (source 1).
-fn attention_case() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn attention_case() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(
         &mut case,
@@ -316,6 +323,56 @@ fn failed_and_empty_tools_are_listed() {
     );
 }
 
+/// What `TriageSuite run` writes of event logs that lost chunks, on the
+/// EvtxTriage entry of WS01.
+#[test]
+fn damaged_files_are_listed() {
+    let load = |damaged: u64, samples: &[&str]| {
+        let d = oxl_fixtures::tempdir().unwrap();
+        let mut case = oxl_fixtures::new_case(d.path());
+        let root = oxl_fixtures::attention_run(d.path());
+        let path = root.join("run_manifest.json");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let hosts = manifest["hosts"].as_array_mut().unwrap();
+        let ws01 = hosts.iter_mut().find(|h| h["host"] == "WS01").unwrap();
+        let tools = ws01["tools"].as_array_mut().unwrap();
+        let evtx = tools.iter_mut().find(|t| t["tool"] == "EvtxTriage");
+        let evtx = evtx.unwrap();
+        evtx["damaged"] = damaged.into();
+        evtx["damaged_samples"] = samples.into();
+        std::fs::write(&path, manifest.to_string()).unwrap();
+        load_run(&mut case, &root, &analyst()).unwrap();
+        findings(&run_all(&case, "UTC"), "tool_damaged").to_vec()
+    };
+    let first = "/c/Security.evtx: lost 2 chunks (64 KB blocks)";
+    let one = load(1, &[first]);
+    assert_eq!(one.len(), 1, "{one:?}");
+    assert_eq!(one[0].severity, Severity::Amber);
+    assert_eq!(one[0].host.as_deref(), Some("WS01"));
+    assert_eq!(
+        one[0].text,
+        format!("EvtxTriage on WS01: 1 damaged file, read only in part; {first}")
+    );
+    let FindingOpen::ToolLog {
+        reason_samples,
+        records,
+        failed,
+        ..
+    } = &one[0].open
+    else {
+        panic!("{:?}", one[0].open);
+    };
+    assert_eq!(reason_samples, &[first]);
+    assert_eq!((*records, *failed), (48, 0));
+
+    let many = load(12, &[first, "/c/System.evtx: lost 1 record or more"]);
+    assert_eq!(
+        many[0].text,
+        format!("EvtxTriage on WS01: 12 damaged files, read only in part; the first: {first}")
+    );
+}
+
 #[test]
 fn conversion_failures_name_the_column() {
     let (_d, case) = attention_case();
@@ -407,9 +464,15 @@ fn srv01_has_no_findings_and_no_sysmon_is_not_an_error() {
         CHECKS
     );
     for run in &runs {
-        // The run has no web server log, which the last check says.
-        if run.check == "web_detections" {
-            assert_eq!(reason(run), NO_DETECTIONS);
+        // The case has no trace and the run no web server log, which their
+        // checks say.
+        let not_run = match run.check.as_str() {
+            "trace_gaps" => Some(NO_TRACE),
+            "web_detections" => Some(NO_DETECTIONS),
+            _ => None,
+        };
+        if let Some(not_run) = not_run {
+            assert_eq!(reason(run), not_run);
             continue;
         }
         assert_eq!(run.state, CheckState::Ran, "{}", run.check);
@@ -434,7 +497,7 @@ fn srv01_has_no_findings_and_no_sysmon_is_not_an_error() {
 /// Neither calls it the System log.
 #[test]
 fn a_system_104_names_the_log_that_was_cleared() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(
         &mut case,
@@ -459,7 +522,7 @@ fn a_system_104_names_the_log_that_was_cleared() {
 #[test]
 fn every_check_says_why_it_did_not_run() {
     // Loose files only: no event log, no run, so no manifest or inventory.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut loose = oxl_fixtures::new_case(d.path());
     load_file(
         &mut loose,
@@ -494,7 +557,7 @@ fn every_check_says_why_it_did_not_run() {
             "{id}"
         );
     }
-    for id in ["tool_failed", "tool_empty"] {
+    for id in ["tool_failed", "tool_damaged", "tool_empty"] {
         assert_eq!(
             reason(check(&runs, id)),
             "the case has no loaded run, so no run_manifest.json to read",
@@ -512,7 +575,7 @@ fn every_check_says_why_it_did_not_run() {
 
     // A run without run_manifest.json, whose event log has no
     // EventRecordId column.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut plain = oxl_fixtures::new_case(d.path());
     load_run(&mut plain, &oxl_fixtures::two_hosts(d.path()), &analyst()).unwrap();
     let runs = run_all(&plain, "UTC");
@@ -520,7 +583,7 @@ fn every_check_says_why_it_did_not_run() {
         runs.iter().map(|r| r.check.as_str()).collect::<Vec<_>>(),
         CHECKS
     );
-    for id in ["tool_failed", "tool_empty"] {
+    for id in ["tool_failed", "tool_damaged", "tool_empty"] {
         assert_eq!(
             reason(check(&runs, id)),
             "no loaded run has a run_manifest.json",
@@ -652,8 +715,11 @@ fn a_check_whose_sql_fails_is_an_engine_fault_and_a_refused_one_is_not_run() {
 
 /// `attention_run` with WS01's `Security.evtx` path made `path_chars`
 /// characters long and its inventory warning given `warning_tail` more.
-fn long_values_case(path_chars: usize, warning_tail: &str) -> (tempfile::TempDir, Case, String) {
-    let d = tempfile::tempdir().unwrap();
+fn long_values_case(
+    path_chars: usize,
+    warning_tail: &str,
+) -> (oxl_fixtures::TempDir, Case, String) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let built = oxl_fixtures::attention_run(&d.path().join("built"));
     let root = d.path().join("run");
     copy_tree(&built, &root);
@@ -717,7 +783,7 @@ fn long_values_open_whole_with_labels_capped() {
 #[test]
 fn a_run_without_a_manifest_is_listed_as_unchecked() {
     let (d, mut case) = attention_case();
-    for id in ["tool_failed", "tool_empty"] {
+    for id in ["tool_failed", "tool_damaged", "tool_empty"] {
         assert!(check(&run_all(&case, "UTC"), id).unchecked.is_empty());
     }
     // A second run, with no run_manifest.json.
@@ -728,7 +794,7 @@ fn a_run_without_a_manifest_is_listed_as_unchecked() {
     )
     .unwrap();
     let runs = run_all(&case, "UTC");
-    for id in ["tool_failed", "tool_empty"] {
+    for id in ["tool_failed", "tool_damaged", "tool_empty"] {
         let run = check(&runs, id);
         assert_eq!(run.state, CheckState::Ran, "{id}");
         assert_eq!(
@@ -792,7 +858,7 @@ fn unchecked_runs_past_twenty_are_one_line() {
         load_run(&mut case, &root, &analyst()).unwrap();
     }
     let runs = run_all(&case, "UTC");
-    for id in ["tool_failed", "tool_empty"] {
+    for id in ["tool_failed", "tool_damaged", "tool_empty"] {
         let unchecked = &check(&runs, id).unchecked;
         assert_eq!(unchecked.len(), 21, "{id}: {unchecked:?}");
         assert!(unchecked[..20]
@@ -818,8 +884,8 @@ fn rename_run(root: &std::path::Path, from: &str, to: &str) {
 }
 
 /// A new case with `iis_run`s of `runs` loaded in order, sources 1, 2, ….
-fn iis_case(runs: &[&[IisHost<'_>]]) -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn iis_case(runs: &[&[IisHost<'_>]]) -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     for (hosts, day) in runs.iter().zip(1..) {
         let run = oxl_fixtures::iis_run(d.path(), &format!("202602{day:02}000000-iiss"), hosts);
@@ -945,7 +1011,7 @@ fn web_detections_not_run_without_relation() {
     assert_eq!(reason(check(&runs, "web_detections")), NO_DETECTIONS);
 
     // Rules that hit, but whose detection files are not in the case.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let quiet = IisHost {
         rules: IisRules::NoHits,
@@ -980,7 +1046,7 @@ fn web_detections_follow_each_hosts_last_run() {
         rules: IisRules::Off,
     };
     let case_of = |runs: &[(&[IisHost<'_>], bool)]| {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let mut case = oxl_fixtures::new_case(d.path());
         for ((hosts, failed), day) in runs.iter().zip(1..) {
             let mut hosts = hosts.to_vec();
@@ -1108,4 +1174,461 @@ fn web_detections_runs_with_zero_hits() {
     let (_d, case) = iis_case(&[&[quiet]]);
     let runs = attention(&case, "UTC", &AtomicBool::new(true)).unwrap();
     assert_eq!(reason(check(&runs, "web_detections")), "cancelled");
+}
+
+const TRACE: &str = "WS01-2026-03-14T101500Z";
+
+/// The gap kinds that tell how to read a trace and not that evidence is
+/// missing.
+const INFO_KINDS: [&str; 30] = [
+    "user_only",
+    "prefetch_only",
+    "no_command_lines",
+    "no_domain_controller",
+    "collected_controllers_only",
+    "ntlm_names_no_server",
+    "tickets_are_reused",
+    "service_account_host",
+    "ambiguous_name",
+    "ambiguous_client",
+    "hyper_v_host",
+    "unattributed_address",
+    "address_conflict",
+    "address_held_by",
+    "address_lead",
+    "other_name_asked",
+    "computer_account_from",
+    "account_like_computer",
+    "no_client_recorded",
+    "logoffs_without_start",
+    "ssh_users_tried",
+    "clock_skew",
+    "several_computers",
+    "hive_names_another",
+    "one_host_assumed",
+    "former_names",
+    "source_notes",
+    "unplaced_records",
+    "prefetch_covered",
+    "other_hosts",
+];
+
+/// The gap kinds that tell of evidence that is or can be missing.
+const AMBER_KINDS: [&str; 15] = [
+    "lead_not_collected",
+    "input_unread",
+    "cleared",
+    "log_missing",
+    "log_empty",
+    "log_unread",
+    "log_left",
+    "other_logs_damaged",
+    "hive_unread",
+    "prefetch_unread",
+    "records_skipped",
+    "starts_late",
+    "ends_early",
+    "no_events_found",
+    "forwarded_events",
+];
+
+/// Load a trace of WS01 named `name` with a gap for each host and kind
+/// (null for none), in that order. Its source.
+fn load_gaps(case: &mut Case, name: &str, gaps: &[(&str, Value)]) -> i64 {
+    let d = oxl_fixtures::tempdir().unwrap();
+    let rows = gaps
+        .iter()
+        .enumerate()
+        .map(|(i, (host, kind))| {
+            json!({"id": format!("g{i}"), "host": host, "kind": kind, "summary": "a gap"})
+        })
+        .collect();
+    let folder = trace_of_rows(d.path(), name, "WS01", [vec![], vec![], vec![], rows]);
+    let report = load_traces(case, &folder, &analyst()).unwrap();
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    report.loaded[0].report.source_id
+}
+
+fn on_host<'a>(host: &'a str, kinds: &[&str]) -> Vec<(&'a str, Value)> {
+    kinds.iter().map(|k| (host, json!(k))).collect()
+}
+
+fn empty_case() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
+    let case = oxl_fixtures::new_case(d.path());
+    (d, case)
+}
+
+/// The text and severity of each finding of `trace_gaps`.
+fn trace_findings(case: &Case) -> Vec<(String, Severity)> {
+    findings(&run_all(case, "UTC"), "trace_gaps")
+        .iter()
+        .map(|f| (f.text.clone(), f.severity))
+        .collect()
+}
+
+#[test]
+fn many_gaps_of_a_trace_are_one_line_per_host() {
+    let (_d, mut case) = empty_case();
+    // 14 gaps of 7 kinds on FS02; WS01's one is between them.
+    let mut gaps = on_host("FS02", &["log_missing"; 6]);
+    gaps.extend(on_host("WS01", &["user_only"]));
+    gaps.extend(on_host(
+        "FS02",
+        &[
+            "log_empty",
+            "no_command_lines",
+            "cleared",
+            "log_missing",
+            "starts_late",
+            "clock_skew",
+            "source_notes",
+            "log_empty",
+        ],
+    ));
+    load_gaps(&mut case, TRACE, &gaps);
+    let runs = run_all(&case, "UTC");
+    let run = check(&runs, "trace_gaps");
+    assert!(!run.truncated && run.unchecked.is_empty(), "{run:?}");
+    let [fs02, ws01] = findings(&runs, "trace_gaps") else {
+        panic!("{runs:?}");
+    };
+    assert_eq!(
+        fs02.text,
+        format!(
+            "Trace {TRACE}, FS02: 14 gaps: a log was not collected, a log has no records, a log \
+             was cleared, a log begins late, processes without a command line and 2 more"
+        )
+    );
+    assert_eq!(fs02.host.as_deref(), Some("FS02"));
+    assert_eq!(
+        ws01.text,
+        format!("Trace {TRACE}, WS01: 1 gap: only one account is reported")
+    );
+
+    let (relation, host, chips, group_by, date_range) = dataset(fs02);
+    assert_eq!((relation, host.as_deref()), ("trace_gaps", Some("FS02")));
+    assert_eq!(labels(chips), [format!("trace = {TRACE}")]);
+    assert!(group_by.is_empty() && date_range.is_none());
+    assert_eq!(rows_opened(&case, relation, host, chips), 14);
+}
+
+/// Exactly five kinds are all named; a sixth is one more.
+#[test]
+fn five_kinds_are_named() {
+    let (_d, mut case) = empty_case();
+    let kinds = &INFO_KINDS[..6];
+    load_gaps(&mut case, "five", &on_host("WS01", &kinds[..5]));
+    load_gaps(&mut case, "six", &on_host("WS01", kinds));
+    let named = "only one account is reported, program runs known only from Prefetch, processes \
+                 without a command line, no domain controller log, other domain controllers can \
+                 have more";
+    assert_eq!(
+        trace_findings(&case),
+        [
+            (format!("Trace five, WS01: 5 gaps: {named}"), Severity::Info),
+            (
+                format!("Trace six, WS01: 6 gaps: {named} and 1 more"),
+                Severity::Info
+            ),
+        ]
+    );
+}
+
+/// Each trace of a host has its finding, which opens its rows alone: also
+/// when the names differ only in case, or are the same and told apart.
+#[test]
+fn each_trace_of_a_host_has_its_own_finding() {
+    let (_d, mut case) = empty_case();
+    load_gaps(&mut case, "ws01-a", &on_host("WS01", &["log_empty"]));
+    load_gaps(&mut case, "WS01-A", &on_host("WS01", &["user_only"; 2]));
+    load_gaps(&mut case, "WS01-A", &on_host("WS01", &["user_only"; 3]));
+    let runs = run_all(&case, "UTC");
+    let found = findings(&runs, "trace_gaps");
+    let opened: Vec<(&str, u64)> = found
+        .iter()
+        .map(|f| {
+            let (relation, host, chips, ..) = dataset(f);
+            (f.text.as_str(), rows_opened(&case, relation, host, chips))
+        })
+        .collect();
+    assert_eq!(
+        opened,
+        [
+            ("Trace ws01-a, WS01: 1 gap: a log has no records", 1),
+            (
+                "Trace WS01-A, WS01: 2 gaps: only one account is reported",
+                2
+            ),
+            (
+                "Trace WS01-A (2), WS01: 3 gaps: only one account is reported",
+                3
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_trace_finding_is_info_only_when_every_kind_is() {
+    let (_d, mut case) = empty_case();
+    let expect = |case: &mut Case, name: &str, gaps: &[(&str, Value)], severity| {
+        let source = load_gaps(case, name, gaps);
+        let found = trace_findings(case);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1, severity, "{found:?}");
+        remove_source(case, source, false, &analyst()).unwrap();
+        found[0].0.clone()
+    };
+    // Every kind of the list, on one host.
+    expect(
+        &mut case,
+        "all",
+        &on_host("WS01", &INFO_KINDS),
+        Severity::Info,
+    );
+    // One other kind makes it amber, also past the five that are named.
+    for kind in [
+        json!("log_missing"),
+        json!("not_yet_known"),
+        json!("USER_ONLY"),
+    ] {
+        let mut gaps = on_host("WS01", &INFO_KINDS);
+        gaps.push(("WS01", kind));
+        expect(&mut case, "one", &gaps, Severity::Amber);
+    }
+    // So does a gap without a kind, as an empty cell or a blank one.
+    for kind in [Value::Null, json!(""), json!(" ")] {
+        let gaps = [("WS01", json!("user_only")), ("WS01", kind)];
+        let text = expect(&mut case, "none", &gaps, Severity::Amber);
+        assert_eq!(
+            text,
+            "Trace none, WS01: 2 gaps: no kind given, only one account is reported"
+        );
+    }
+}
+
+/// What makes a line amber is told first, also after five kinds that do not,
+/// and each in the trace's order. Red when the list is by that order alone.
+#[test]
+fn the_kinds_that_make_a_line_amber_come_first() {
+    let (_d, mut case) = empty_case();
+    let mut gaps = on_host("WS01", &INFO_KINDS[..6]);
+    gaps.extend(on_host("WS01", &["not_yet_known", "cleared"]));
+    load_gaps(&mut case, "late", &gaps);
+    assert_eq!(
+        trace_findings(&case),
+        [(
+            "Trace late, WS01: 8 gaps: not_yet_known, a log was cleared, only one account is \
+             reported, program runs known only from Prefetch, processes without a command line \
+             and 3 more"
+                .to_string(),
+            Severity::Amber
+        )]
+    );
+}
+
+/// Every kind of the suite (`the_kinds_are_the_suites`) has words of its own.
+#[test]
+fn each_kind_of_gap_has_its_words() {
+    let (_d, mut case) = empty_case();
+    let mut words = std::collections::BTreeSet::new();
+    let kinds = [&INFO_KINDS[..], &AMBER_KINDS[..]].concat();
+    for kind in &kinds {
+        let source = load_gaps(&mut case, "one", &on_host("WS01", &[kind]));
+        let (text, _) = trace_findings(&case).remove(0);
+        let label = text.strip_prefix("Trace one, WS01: 1 gap: ").unwrap();
+        // The line parts them with commas.
+        assert!(!label.contains(['_', ',']), "{kind}: {label}");
+        assert!(label.contains(' '), "{kind}: {label}");
+        assert_ne!(label, kind.replace('_', " "));
+        assert!(words.insert(label.to_string()), "{kind}: {label}");
+        remove_source(&mut case, source, false, &analyst()).unwrap();
+    }
+    assert_eq!(words.len(), 45);
+}
+
+/// Each kind alone, on a host of its own.
+#[test]
+fn each_kind_of_gap_has_its_severity() {
+    for (kinds, severity) in [
+        (&INFO_KINDS[..], Severity::Info),
+        (&AMBER_KINDS[..], Severity::Amber),
+    ] {
+        let (_d, mut case) = empty_case();
+        let hosts: Vec<String> = kinds.iter().map(|k| format!("PC-{k}")).collect();
+        let gaps: Vec<(&str, Value)> = hosts
+            .iter()
+            .zip(kinds)
+            .map(|(host, kind)| (host.as_str(), json!(kind)))
+            .collect();
+        load_gaps(&mut case, "kinds", &gaps);
+        let mut found: Vec<(Option<String>, Severity)> =
+            findings(&run_all(&case, "UTC"), "trace_gaps")
+                .iter()
+                .map(|f| (f.host.clone(), f.severity))
+                .collect();
+        let mut expected: Vec<_> = hosts.into_iter().map(|h| (Some(h), severity)).collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        expected.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(found, expected);
+    }
+}
+
+/// The kinds the suite writes, as its source lists them, are those of the two
+/// lists: a new one has to be put in one of them.
+#[test]
+fn the_kinds_are_the_suites() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../crates/triage-trace/src/report/gaps.rs"
+    );
+    let source = std::fs::read_to_string(path).unwrap();
+    let (_, list) = source.split_once("const ORDER: [&str; ").unwrap();
+    let (list, _) = list.split_once("];").unwrap();
+    let mut written: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    let mut known = [&INFO_KINDS[..], &AMBER_KINDS[..]].concat();
+    written.sort_unstable();
+    known.sort_unstable();
+    assert_eq!(written, known);
+}
+
+/// A list cut at its limit keeps the amber ones.
+#[test]
+fn amber_trace_findings_come_before_info() {
+    let (_d, mut case) = empty_case();
+    load_gaps(&mut case, "first", &on_host("WS01", &["user_only"]));
+    let gaps = [
+        ("WS01", json!("clock_skew")),
+        ("DC01", json!("cleared")),
+        ("FS02", json!("log_empty")),
+    ];
+    load_gaps(&mut case, "second", &gaps);
+    assert_eq!(
+        trace_findings(&case),
+        [
+            (
+                "Trace second, DC01: 1 gap: a log was cleared".to_string(),
+                Severity::Amber
+            ),
+            (
+                "Trace second, FS02: 1 gap: a log has no records".to_string(),
+                Severity::Amber
+            ),
+            (
+                "Trace first, WS01: 1 gap: only one account is reported".to_string(),
+                Severity::Info
+            ),
+            (
+                "Trace second, WS01: 1 gap: a clock that is behind".to_string(),
+                Severity::Info
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_gap_without_a_host_has_a_finding_that_opens_it() {
+    let (_d, mut case) = empty_case();
+    let gaps = [
+        ("", json!("log_missing")),
+        ("WS01", json!("log_missing")),
+        ("", json!("log_empty")),
+    ];
+    load_gaps(&mut case, "both", &gaps);
+    load_gaps(&mut case, "one", &gaps[..1]);
+    let runs = run_all(&case, "UTC");
+    let found = findings(&runs, "trace_gaps");
+    let texts: Vec<&str> = found.iter().map(|f| f.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "Trace both: 2 gaps that name no host: a log was not collected, a log has no records",
+            "Trace both, WS01: 1 gap: a log was not collected",
+            "Trace one: 1 gap that names no host: a log was not collected",
+        ]
+    );
+    let (relation, host, chips, ..) = dataset(&found[0]);
+    assert_eq!((&found[0].host, host), (&None, &None));
+    assert_eq!(labels(chips), ["trace = both", "_triage_host is empty"]);
+    assert_eq!(rows_opened(&case, relation, host, chips), 2);
+}
+
+/// The names are the evidence's own: none breaks the query or the chip.
+#[test]
+fn a_trace_finding_quotes_what_the_trace_says() {
+    let (_d, mut case) = empty_case();
+    let name = "WS01's [x] --; %_";
+    let long = "k".repeat(5000);
+    let gaps = [
+        ("O'NEIL-PC", json!("it's_[odd]")),
+        ("O'NEIL-PC", json!(long)),
+    ];
+    load_gaps(&mut case, name, &gaps);
+    load_gaps(&mut case, "WS01's [x] --; ab", &gaps);
+    let runs = run_all(&case, "UTC");
+    let f = &findings(&runs, "trace_gaps")[0];
+    let cut = "k".repeat(79);
+    assert_eq!(
+        f.text,
+        format!("Trace {name}, O'NEIL-PC: 2 gaps: it's_[odd], {cut}…")
+    );
+    let (relation, host, chips, ..) = dataset(f);
+    assert_eq!(rows_opened(&case, relation, host, chips), 2);
+
+    // A line break and a right-to-left override are kept as they are, for
+    // the app and the CLI to show safely.
+    let (_d, mut case) = empty_case();
+    let (name, host) = ("WS01\n\u{202e}a", "FS\n\u{202e}02");
+    load_gaps(&mut case, name, &on_host(host, &["log_empty"; 3]));
+    load_gaps(&mut case, "WS01 a", &on_host(host, &["log_empty"]));
+    let runs = run_all(&case, "UTC");
+    let f = &findings(&runs, "trace_gaps")[0];
+    assert_eq!(
+        f.text,
+        format!("Trace {name}, {host}: 3 gaps: a log has no records")
+    );
+    let (relation, opened, chips, ..) = dataset(f);
+    assert_eq!(opened.as_deref(), Some(host));
+    assert_eq!(rows_opened(&case, relation, opened, chips), 3);
+}
+
+#[test]
+fn trace_gaps_does_not_run_without_a_trace() {
+    let (_d, mut case) = attention_case();
+    let state = |case: &Case| check(&run_all(case, "UTC"), "trace_gaps").state.clone();
+    let not_run = CheckState::NotRun {
+        reason: NO_TRACE.into(),
+    };
+    assert_eq!(state(&case), not_run);
+    // Of a trace that found no gap it has run, and found nothing.
+    let d = oxl_fixtures::tempdir().unwrap();
+    let folder = trace_without_findings(d.path(), TRACE, "WS01");
+    let report = load_traces(&mut case, &folder, &analyst()).unwrap();
+    assert!(trace_findings(&case).is_empty());
+    // A removed trace is no trace, though its relation is still listed.
+    let source = report.loaded[0].report.source_id;
+    remove_source(&mut case, source, false, &analyst()).unwrap();
+    assert_eq!(state(&case), not_run);
+}
+
+/// A trace is a second opinion on a gap in the logs: it silences no check.
+#[test]
+fn a_trace_changes_no_other_check() {
+    let (_d, mut case) = attention_case();
+    let others = |case: &Case| -> Vec<CheckRun> {
+        let mut runs = run_all(case, "UTC");
+        runs.retain(|r| r.check != "trace_gaps");
+        runs
+    };
+    let before = others(&case);
+    for id in ["log_cleared", "record_gap"] {
+        assert_eq!(findings(&before, id).len(), 1, "{id}");
+    }
+    load_gaps(
+        &mut case,
+        TRACE,
+        &on_host("WS01", &["cleared", "records_skipped"]),
+    );
+    assert_eq!(trace_findings(&case).len(), 1);
+    assert_eq!(others(&case), before);
 }

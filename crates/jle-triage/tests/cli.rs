@@ -228,6 +228,64 @@ fn explicit_file_mode_single_custom() {
         .code(0);
 }
 
+/// First header cell of every CSV under `root` whose name contains `kind`.
+fn first_headers(root: &Path, kind: &str) -> Vec<String> {
+    find_all(root, ".csv")
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains(kind))
+        .map(|p| {
+            let text = std::fs::read_to_string(&p).unwrap();
+            let first = text.lines().next().unwrap_or_default();
+            first
+                .trim_start_matches('\u{feff}')
+                .split(',')
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        })
+        .collect()
+}
+
+/// JLECmd 2026.10: `--user` adds a leading `User` column to both CSVs, and
+/// only when it is given, so the default layout does not change.
+#[test]
+fn user_flag_adds_a_leading_user_column() {
+    if triage_testkit::skip_if_missing(&captures_root(), "test captures") {
+        return;
+    }
+    let auto = first_nonempty(".automaticDestinations-ms")
+        .expect("a non-empty .automaticDestinations-ms in the captures");
+    let custom = first_nonempty(".customDestinations-ms")
+        .expect("a non-empty .customDestinations-ms in the captures");
+    for (with_user, expected) in [(true, "User"), (false, "SourceFile")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut c = cmd();
+        c.arg("-f")
+            .arg(&auto)
+            .arg("-f")
+            .arg(&custom)
+            .arg("--csv")
+            .arg(tmp.path());
+        if with_user {
+            c.arg("--user").arg("jdoe");
+        }
+        c.assert().code(0);
+        for kind in ["Automatic", "Custom"] {
+            let headers = first_headers(tmp.path(), kind);
+            assert!(!headers.is_empty(), "no {kind} CSV written");
+            assert!(
+                headers.iter().all(|h| h == expected),
+                "with_user={with_user} {kind}: {headers:?}"
+            );
+        }
+        if with_user {
+            let csv = find_all(tmp.path(), ".csv").into_iter().next().unwrap();
+            let text = std::fs::read_to_string(csv).unwrap();
+            assert!(text.lines().nth(1).unwrap().starts_with("jdoe,"));
+        }
+    }
+}
+
 #[test]
 fn codepage_932_parses() {
     if triage_testkit::skip_if_missing(&captures_root(), "test captures") {

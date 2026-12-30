@@ -21,10 +21,19 @@ missing value from a conversion failure.
   duckdb/
     datasets.json            the inventory this run produced views from
     views.sql                generated SQL: one raw/typed view pair per dataset
+    stacks.sql               Takajo-equivalent frequency stacks (only if Hayabusa ran)
+    coverage.sql             per host, per view, per timestamp column: rows and time span
+    events.sql               triage_events: event logs plus an event_data map (only if EvtxTriage ran)
+    timeline.sql             triage_timeline: one row per timestamped event across artifacts
 ```
 
-Both files are written on **every** run, best-effort, and never change the run's exit
-status — they are derived convenience data, not evidence. `datasets.json` carries a
+Load order matters for the files that read the views rather than the raw CSV:
+`views.sql`, then `stacks.sql` (optional, only when Hayabusa ran), then `coverage.sql`,
+then `events.sql` (optional, only when EvtxTriage published events), then `timeline.sql`.
+`events.sql` is written and removed by the same rule as `stacks.sql`.
+
+`datasets.json` and `views.sql` are written on **every** run, best-effort, and never
+change the run's exit status — they are derived convenience data, not evidence. `datasets.json` carries a
 top-level `status` field that tells you what you're looking at before you load
 anything:
 
@@ -40,9 +49,35 @@ jq '.status' /path/to/out/duckdb/datasets.json
 # "ok"
 ```
 
-`datasets.json` and `views.sql` are always a matched pair — both carry the same
-`generation` string, so if you ever see them disagree (they shouldn't), don't trust
-either.
+`stacks.sql` is the exception: it is written only when the run has a Hayabusa detection
+timeline to build the stacks over, and **deleted** rather than left behind when it does
+not. That is not tidiness — DuckDB binds a view at `CREATE VIEW` time, so a `stacks.sql`
+naming a view this generation never created fails the whole `.read`. Read it *after*
+`views.sql`, which defines the views it reads:
+
+```bash
+duckdb -c ".read out/duckdb/views.sql" -c ".read out/duckdb/stacks.sql" \
+       -c "SELECT * FROM stack_processes LIMIT 10;"
+```
+
+Every file here carries the same `generation` string, so if you ever see them disagree
+(they shouldn't), don't trust any of them.
+
+### Inventory schema versions
+
+`datasets.json` carries its own `schema_version`, independent of `run_manifest.json`'s.
+
+| Version | Change |
+|---|---|
+| 1 | the original inventory |
+| 2 | each file gained a `run_id` field, the run that wrote it |
+| 3 | each dataset gained a `reader` field (`read-csv` or `read-json-auto`) |
+
+An older inventory still reads back and regenerates: an absent `reader` means
+`read-csv`, which is what every dataset was before version 3. The top-level `reader_options`
+block still describes `read_csv` only, and a `read-json-auto` dataset ignores it —
+`delim`, `quote`, `escape` and `all_varchar` have no meaning for `read_json_auto`, and
+the generated call passes none of them.
 
 **Several runs into one `--out` combine.** A run that finds an earlier `datasets.json`
 in the same output folder merges into it instead of replacing it: for each dataset, the
@@ -241,16 +276,16 @@ A tool that ran but produced nothing has **no row here at all**, which is itself
 finding: an artifact class the host should have had and does not. Pair it with
 `j.dropped_overrides` and `j.warnings` for anything the generator itself flagged.
 
-Row counts and the real time span need the views. There is no loop over view names, and
-that is fine — choosing which datasets matter is the analyst's job:
+Row counts and the real time span come from `triage_coverage`, a generated view in
+`coverage.sql` with one row per host, per view, per declared timestamp column — no
+hand-written `UNION ALL` per artifact needed:
 
 ```sql
-SELECT 'evtx'    AS ds, count(*) n, min(TimeCreated) lo, max(TimeCreated) hi FROM evtxtriage_events
-UNION ALL SELECT 'mft',  count(*), min(Created0x10), max(Created0x10)         FROM mftriage_mft
-UNION ALL SELECT 'usn',  count(*), min(UpdateTimestamp), max(UpdateTimestamp) FROM mftriage_usn
-UNION ALL SELECT 'pf',   count(*), min(RunTime), max(RunTime)                 FROM petriage_timeline
-ORDER BY ds;
+SELECT host, view_name, ts_column, row_count, min_ts, max_ts
+FROM triage_coverage WHERE ts_column IS NOT NULL ORDER BY host, view_name, ts_column;
 ```
+
+`min_ts` of 1601 or 1754 is a placeholder value, not an event.
 
 Which users are represented — a profile that should be there and is not is a lead:
 
@@ -346,22 +381,17 @@ fields are not broken out — worth knowing before assuming a field is parsed.
 
 ### 4. Pivots
 
-**Cross-artifact timeline around an anchor.** Add or drop legs as the case needs. Note
-`anchor`, not `pivot`: `PIVOT` is a reserved word in DuckDB.
+**Cross-artifact timeline around an anchor.** `triage_timeline` (below) already unions
+every artifact, so a window is one `WHERE`. Note `anchor`, not `pivot`: `PIVOT` is a
+reserved word in DuckDB.
 
 ```sql
 WITH anchor AS (SELECT TIMESTAMP '2026-02-14 15:04:07' AS t, INTERVAL 30 MINUTE AS w)
-SELECT e.ts, e.src, e.what, e.who FROM (
-  SELECT TimeCreated AS ts, 'EVTX' AS src,
-         Channel || ' ' || EventId || ' ' || coalesce(MapDescription, '') AS what,
-         coalesce(UserName, '') AS who                          FROM evtxtriage_events
-  UNION ALL SELECT RunTime,   'Prefetch',   ExecutableName, ''   FROM petriage_timeline
-  UNION ALL SELECT DeletedOn, 'RecycleBin', FileName, TriageUser FROM rbtriage_main
-  UNION ALL SELECT UpdateTimestamp, 'USN',
-         ParentPath || '\' || Name || ' [' || UpdateReasons || ']', '' FROM mftriage_usn
-) e, anchor p
-WHERE e.ts BETWEEN p.t - p.w AND p.t + p.w
-ORDER BY e.ts;
+SELECT ts, source, user_name, summary
+FROM triage_timeline, anchor
+WHERE ts BETWEEN anchor.t - anchor.w AND anchor.t + anchor.w
+  AND source <> 'USN'          -- the journal dominates any window over a few minutes
+ORDER BY ts;
 ```
 
 **One binary across every execution source**, which is the query that turns three
@@ -417,21 +447,130 @@ Use `TRY_CAST`, never `CAST`: one malformed cell aborts the whole query with `CA
 while `TRY_CAST` yields `NULL` for that row and leaves the original text beside it — the
 same guarantee the declared columns give you through `__text`.
 
-### Takajo's stacks, as queries
+### Takajo's stacks, as `stacks.sql`
 
 Takajo writes a `ThreatHunting/` directory of stacked CSVs — `StackProcesses.csv`,
-`StackSuccessfulLogons.csv`, `StackServices.csv` and so on. Those files are **not** part
-of the view layer: the orchestrator registers `ThreatHunting` as one directory, so the
-inventory records it under `inventory_only` with reason `external-not-csv`.
+`StackSuccessfulLogons.csv`, `StackServices.csv` and so on. Those files are still **not**
+part of the view layer: the orchestrator registers `ThreatHunting` as one directory, so
+the inventory records it under `inventory_only` with reason `external-not-viewable`.
 
 They do not need to be. Every `Stack*` file is a `GROUP BY` over Hayabusa's timeline,
-and that timeline *is* a view (`ext_hayabusa_csv_timeline`). Writing the aggregation in
-SQL costs one query and gains three things the file cannot give you: it runs across
-every host at once, the filtering is visible instead of built in, and the result joins
-to the rest of the run.
+and that timeline *is* a view — so the run ships the stacks as SQL instead, in
+`duckdb/stacks.sql`. Read it after `views.sql` and query:
 
-The timeline's `Details` column packs its fields as `Key: value` separated by `¦`, so
-each field comes out with one `regexp_extract`:
+```bash
+duckdb -c ".read out/duckdb/views.sql" -c ".read out/duckdb/stacks.sql" \
+       -c "SELECT * FROM stack_processes WHERE host = 'STCL1' ORDER BY count DESC LIMIT 10;"
+```
+
+| View | Takajo equivalent |
+|---|---|
+| `stack_hayabusa_events` | the typed timeline the rest read |
+| `stack_processes` | `StackProcesses.csv` (Sysmon 1 + Security 4688) |
+| `stack_services` | `StackServices.csv` (System 7045 + Security 4697) |
+| `stack_logons_unfiltered` | `Stack*Logons-NoFiltering.csv` (4624 + 4625) |
+| `stack_logons` | `StackSuccessfulLogons.csv` / `StackFailedLogons.csv` |
+
+Every view spans hosts with `host` as its first column — Takajo runs per host, so
+`WHERE host = ...` recovers its per-host file and leaving it off is the cross-host
+answer the files cannot give you.
+
+Checked against Takajo 2.16.1's own output on a three-host collection: `stack_processes`
+**535 rows to Takajo's 535**, all identical down to the `levels` and `alerts` strings;
+`stack_services` **77 to 77**, likewise; and every row of every
+`StackSuccessfulLogons.csv` reproduced exactly.
+
+#### `stack_hayabusa_events`: the typed timeline
+
+External datasets are untyped — the inventory's `effective_types` is empty for them,
+because an external tool's output carries no declared column types. The base view is
+where the three columns that matter get typed, with the same `__text` contract the rest
+of the view layer uses:
+
+| Column | Type | Text companion |
+|---|---|---|
+| `ts` | `TIMESTAMP` | `ts__text` |
+| `event_id` | `BIGINT` | `event_id__text` |
+| `record_id` | `UBIGINT` | `record_id__text` |
+
+On the reference collection all 158,599 rows convert cleanly, so a NULL `ts` beside a
+non-empty `ts__text` is a real conversion failure rather than a blank.
+
+`details` is a `MAP(VARCHAR, VARCHAR)`, so a field is one lookup:
+
+```sql
+SELECT element_at(details, 'Proc')[1] AS process FROM stack_hayabusa_events;
+```
+
+A map lookup returns a list — empty for an absent key — so the `[1]` is what turns "no
+such key" into NULL instead of an error.
+
+#### Where `details` comes from
+
+Hayabusa publishes the same timeline twice, and both are datasets now:
+
+| View | Source | `Details` |
+|---|---|---|
+| `ext_hayabusa_json_timeline` | `timeline.jsonl`, via `read_json_auto` | a structured object |
+| `ext_hayabusa_csv_timeline` | `timeline.csv`, via `read_csv` | `Key: value ¦ Key: value`, packed into one string |
+
+`stacks.sql` prefers the JSON one and falls back to the CSV one, normalizing either into
+the same `MAP(VARCHAR, VARCHAR)`. Prefer the JSON timeline in your own queries for the
+same reason: the packed CSV form is ambiguous where a value contains `¦` or `: `, and
+the structured form cannot be.
+
+Querying the JSON timeline directly needs one wrinkle. `read_json_auto` types an object
+column as a `MAP` only once it has seen more distinct keys than its
+`map_inference_threshold` (200 by default), and as a `STRUCT` below that — so `Details`
+is a MAP on a busy host and a STRUCT on a quiet one. Cast through `JSON` to get one
+shape either way:
+
+```sql
+SELECT CAST("Details" AS JSON) ->> '$.Proc' AS process
+FROM ext_hayabusa_json_timeline;
+```
+
+The cast normalizes both shapes to `JSON`, and `->>` reads a field out of it as text.
+`stack_hayabusa_events` does the same thing once, turning the whole column into a
+`MAP(VARCHAR, VARCHAR)` — which is the other reason to read the stacks rather than
+reimplement them.
+
+#### Counting alerts versus counting events
+
+`stack_processes` and `stack_services` count **timeline rows**, which is to say alerts.
+`stack_logons` counts `DISTINCT record_id`, which is to say events. That asymmetry is
+Takajo's, reproduced rather than tidied: one 4624 typically matches several Sigma rules
+at once, so counting rows would call a single RDP logon two logons — on the reference
+collection the difference is 4 against Takajo's 2.
+
+#### Takajo's filtering, and the one place this diverges
+
+**Takajo filters by default, and that is the thing to be deliberate about.** It ships
+`-NoFiltering` variants precisely because the unfiltered stack is mostly machine
+accounts and `SYSTEM`, which is why both logon views ship here:
+
+```sql
+-- stack_logons is stack_logons_unfiltered minus:
+--   target_user = 'SYSTEM', 'ANONYMOUS LOGON', or ending in '$'
+SELECT * FROM stack_logons_unfiltered WHERE event_id = 4624;
+```
+
+Neither answer is wrong; the SQL is better only because the choice is on the page rather
+than inside a binary.
+
+One divergence is known and deliberate. Takajo applies a further filter to its logon
+stacks that its own `TimelineLogon.csv` does not: on the reference collection it drops
+logon type 2 (`INTERACTIVE`) rows that its timeline file contains. `stack_logons` keeps
+them, so it can return rows Takajo's file does not — every row Takajo *does* emit is
+reproduced exactly. If you are reconciling against a Takajo CSV, that is the difference
+you will see.
+
+#### The raw form, if you need it
+
+`stacks.sql` is generated, and regenerating it is `TriageSuite duckdb regenerate`. If
+you want to adapt a stack rather than use it, read the file — it is plain SQL with the
+reasoning in comments. To work against the CSV timeline by hand, `Details` unpacks with
+one `regexp_extract` per field:
 
 ```sql
 trim(regexp_extract(Details, 'Proc: ([^¦]*)', 1))      -- process image
@@ -440,8 +579,127 @@ trim(regexp_extract(Details, 'Type: ([^¦]*)', 1))      -- logon type
 trim(regexp_extract(Details, 'Svc: ([^¦]*)', 1))       -- service name
 ```
 
-**`StackProcesses.csv`** — process creation is Sysmon 1 plus Security 4688, and the
-`Levels`/`Alerts` columns are the rule levels and titles aggregated per process:
+The `List*` files (`ListIP-Addresses.txt`, `ListHashes-*.txt`) have no generated view;
+they are `SELECT DISTINCT` over the same extractions.
+
+### Event fields: `triage_events.event_data`
+
+EvtxECmd breaks an event's fields out into `PayloadData1..6` only for the channels its
+maps cover. NTLM/Operational, SMBServer/*, vendor channels such as SentinelOne, and many
+more keep their fields only inside the `Payload` JSON, so `MapDescription` is NULL and
+the field you need is buried in a string. `events.sql` defines `triage_events`: every
+column of `evtxtriage_events` plus `event_data MAP(VARCHAR, VARCHAR)`, one entry per
+named field. Read it after `views.sql`:
+
+```sql
+SELECT TimeCreated, event_data['ClientIP'] AS client_ip, event_data['Username'] AS user_name,
+       event_data['NtlmVersion'] AS ntlm, event_data['ProcessName'] AS served_by
+FROM triage_events
+WHERE Channel = 'Microsoft-Windows-NTLM/Operational' AND EventId = 4023
+ORDER BY TimeCreated;
+```
+
+`event_data['Name']` returns the value itself. Do **not** append `[1]`: on a `VARCHAR`
+that takes the first character. An absent key returns NULL.
+
+| `Payload` shape | `event_data` |
+|---|---|
+| `$.EventData.Data` is an array | one entry per item |
+| `$.EventData.Data` is a single object | one entry |
+| no `EventData.Data` (`UserData` events), NULL, empty, or invalid JSON | empty map |
+
+An item's key is its `@Name`, or `_1`, `_2`, ... by position when it has none; its value
+is the item's `#text`, or the item itself when it is a bare value. When a name repeats
+inside one event, the **first** value wins and the rest are not in the map. A repeated
+name is usually a per-item list rather than a duplicate: `Microsoft-Windows-Ntfs/Operational`
+146 repeats `IoTypeIndex`, `TotalBytes`, `IoCount` and `TotalLatencyUs` with up to 64
+distinct values in one event. For those events read `Payload` itself
+(`json_extract(Payload, '$.EventData.Data')`). How many events this affects varies by
+host: 649 on one Windows 11 reference host, 6,707 on another. On the reference host every `UserData`
+event's `Payload` is `{"UserData":{"Data":[]}}`, so its map is empty and `PayloadData*`
+remains the place to look. If a future dataset already has a
+column named `event_data`, the map takes the next free name (`event_data_1`), and the
+`-- map column:` line at the top of `events.sql` says which.
+
+### One timeline: `triage_timeline`
+
+`timeline.sql` defines `triage_timeline`, which unions every main artifact dataset into
+one row per timestamped event:
+
+| Column | Meaning |
+|---|---|
+| `ts` | the event time, `TIMESTAMP`, UTC |
+| `source` | short label for the artifact (below) |
+| `view_name`, `ts_column` | the view and the column the row came from |
+| `host`, `user_name` | provenance; `user_name` is NULL where the artifact has none |
+| `summary` | the leg's descriptive columns joined with ` \| `, at most 500 characters |
+| `output_file` | the CSV the row was read from, as `_triage_output_file` |
+
+| `source` | View | `ts` column | Summary |
+|---|---|---|---|
+| EVTX | `evtxtriage_events` | TimeCreated | Channel, EventId, MapDescription, ExecutableInfo, PayloadData1, PayloadData2 |
+| Prefetch | `petriage_timeline` | RunTime | ExecutableName |
+| PCA, PCA launch | `pcatriage_general_db`, `pcatriage_app_launch` | RunTime, LastRun | Path, RunStatus / Path |
+| MFT created ($FN) | `mftriage_mft` | Created0x30 | ParentPath, FileName |
+| USN | `mftriage_usn` | UpdateTimestamp | ParentPath, Name, UpdateReasons |
+| RecycleBin | `rbtriage_main` | DeletedOn | FileName |
+| LNK | `letriage_main` | SourceModified | LocalPath, TargetIDAbsolutePath (URL and shell-item targets), Arguments |
+| JumpList | `jletriage_auto` | LastModified | Path |
+| ShellBag | `sbetriage_shellbags` | LastInteracted | AbsolutePath |
+| Browser | `browsertriage_timeline` | Timestamp | Timestamp Type, Artifact, Value (cookie expiry rows excluded: a deadline, not an event) |
+| BAM, UserAssist | `retriage_bamdam_system`, `retriage_userassist_ntuser_dat` | ExecutionTime, LastExecuted | Program / ProgramName |
+| Task created, Service key | `retriage_taskcache_software`, `retriage_services_system` | CreatedOn, NameKeyLastWrite | Path, Command, Arguments / Name, ImagePath |
+| Activity | `wxttriage_activity` | StartTime | Executable, DisplayText |
+| Sigma | `ext_hayabusa_json_timeline` (CSV if no JSON) | Timestamp | Level, RuleTitle, Channel, EventID |
+
+A leg appears only when its dataset was produced and has every column it reads, so the
+view always loads; a missing artifact simply contributes no rows. Rows before
+`1980-01-02` are dropped: 1601, 1970 and the 1980-01-01 DOS epoch are what these tools
+write for "no value". Three sources are left out on purpose: SRUM (hourly buckets, not
+instants), the AppCompatCache time (a file modification time, not an event), and MFT
+`$STANDARD_INFORMATION` times (user-settable; `$FN` creation and the USN journal cover
+the same ground). The view has no `ORDER BY`; add one.
+
+```sql
+SELECT ts, source, user_name, summary
+FROM triage_timeline
+WHERE ts BETWEEN TIMESTAMP '2026-10-13 17:05:00' AND TIMESTAMP '2026-10-13 17:12:00'
+ORDER BY ts;
+```
+
+### The same by hand, and in OxideLens
+
+An OxideLens case holds the dataset views but not `triage_coverage`, `triage_timeline`,
+`triage_events` or the stacks. These queries need only the dataset views, so they run in both.
+
+**Rows and time span of each main dataset:**
+
+```sql
+SELECT 'evtx'    AS ds, count(*) n, min(TimeCreated) lo, max(TimeCreated) hi FROM evtxtriage_events
+UNION ALL SELECT 'mft',  count(*), min(Created0x10), max(Created0x10)         FROM mftriage_mft
+UNION ALL SELECT 'usn',  count(*), min(UpdateTimestamp), max(UpdateTimestamp) FROM mftriage_usn
+UNION ALL SELECT 'pf',   count(*), min(RunTime), max(RunTime)                 FROM petriage_timeline
+ORDER BY ds;
+```
+
+**A timeline around an anchor:**
+
+```sql
+WITH anchor AS (SELECT TIMESTAMP '2026-02-14 15:04:07' AS t, INTERVAL 30 MINUTE AS w)
+SELECT e.ts, e.src, e.what, e.who FROM (
+  SELECT TimeCreated AS ts, 'EVTX' AS src,
+         Channel || ' ' || coalesce(EventId::VARCHAR, '') || ' ' || coalesce(MapDescription, '') AS what,
+         coalesce(UserName, '') AS who                          FROM evtxtriage_events
+  UNION ALL SELECT RunTime,   'Prefetch',   ExecutableName, ''   FROM petriage_timeline
+  UNION ALL SELECT DeletedOn, 'RecycleBin', FileName, TriageUser FROM rbtriage_main
+  UNION ALL SELECT UpdateTimestamp, 'USN',
+         ParentPath || '\' || Name || ' [' || UpdateReasons || ']', '' FROM mftriage_usn
+) e, anchor p
+WHERE e.ts BETWEEN p.t - p.w AND p.t + p.w
+ORDER BY e.ts;
+```
+
+**Hayabusa alerts per process:**
 
 ```sql
 WITH e AS (
@@ -462,10 +720,7 @@ FROM e GROUP BY e.host, e.process
 ORDER BY "Count" DESC;
 ```
 
-Checked against Takajo's own output on a real collection: **382 rows to Takajo's 382**,
-39,709 events to Takajo's 39,709, and `svchost.exe` 8,442 to Takajo's 8,442.
-
-**`StackServices.csv`** — service installation, `7045` on System and `4697` on Security:
+**Hayabusa service installs:**
 
 ```sql
 SELECT _triage_host AS host, count(*) AS "Count", Channel, EventID,
@@ -476,10 +731,7 @@ WHERE EventID IN ('7045', '4697')
 GROUP BY ALL ORDER BY "Count" DESC;
 ```
 
-53 rows against Takajo's 53 on the same host.
-
-**`StackSuccessfulLogons.csv`** — 4624, and the one case where a plain `GROUP BY` does
-*not* reproduce the file:
+**Hayabusa logons:**
 
 ```sql
 SELECT _triage_host AS host, count(*) AS "Count",
@@ -495,20 +747,6 @@ WHERE EventID = '4624'
   AND trim(regexp_extract(Details, 'TgtUser: ([^¦]*)', 1)) NOT LIKE '%$'
 GROUP BY ALL ORDER BY "Count" DESC;
 ```
-
-Use `4625` for `StackFailedLogons.csv`.
-
-**Takajo filters by default, and that is the one thing to be deliberate about.** It
-ships both `StackTargetUsers.csv` and `StackTargetUsers-NoFiltering.csv` precisely
-because the unfiltered stack is mostly machine accounts and `SYSTEM`. Without the two
-filter lines above this query returns 2 rows where Takajo's file has 1 — the extra being
-a `SYSTEM` / `Type: 0` logon. Neither answer is wrong; the SQL is better only because
-the choice is on the page rather than inside a binary. Check any stack you reproduce
-against Takajo's file once, as these three were, before relying on it.
-
-The rest follow the same shape: find the event IDs, extract the fields from `Details`,
-`GROUP BY ALL`. The `List*` files (`ListIP-Addresses.txt`, `ListHashes-*.txt`) are
-`SELECT DISTINCT` over the same extractions.
 
 ### Multiple hosts
 
@@ -530,15 +768,18 @@ typed inserts are silently down-cast to match it, with no error.
 
 ## Moving a collection: `duckdb regenerate`
 
-`views.sql` contains absolute paths (DuckDB's `read_csv` has no notion of a base
-directory), so copying or moving an output tree breaks it. `datasets.json` stores every
-path relative to `out_root` for exactly this reason. After a move, re-render
-`views.sql` against the new location without re-parsing any evidence:
+`views.sql` contains absolute paths (neither `read_csv` nor `read_json_auto` has any
+notion of a base directory), so copying or moving an output tree breaks it.
+`datasets.json` stores every path relative to `out_root` for exactly this reason. After
+a move, re-render against the new location without re-parsing any evidence:
 
 ```bash
 TriageSuite duckdb regenerate --out /new/location/of/the/collection
 ```
 
 This reads only `<out>/duckdb/datasets.json`, rewrites `views.sql` with absolute paths
-under the new root, and writes a new matched `generation` for the pair. It runs no
-parsers and touches no evidence file.
+under the new root, re-renders `stacks.sql` beside it, and writes one new matched
+`generation` across all three. It runs no parsers and touches no evidence file.
+`stacks.sql` needs no separate step: it reads the views rather than the files, so it
+carries no paths of its own. `--out` may be given as a relative path (including `.`);
+it is resolved to an absolute path before it is written into `views.sql`.

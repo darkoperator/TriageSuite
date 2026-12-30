@@ -210,7 +210,7 @@ fn weeks_start_on_monday_and_months_on_the_first() {
 
     // Month buckets over a span of months, in a zone with DST: each starts
     // at local midnight on the 1st, whatever the offset that day.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let (case, rel) = loose_utc(
         d.path(),
         "time,n\n\
@@ -239,7 +239,7 @@ fn weeks_start_on_monday_and_months_on_the_first() {
 
 #[test]
 fn day_buckets_across_spring_forward() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     // Local noon in New York on Mar 7 (EST), Mar 8 (the clocks go forward
     // at 02:00) and Mar 9 (EDT), written in a form the suite would not use,
     // so the cell is rendered from its typed value.
@@ -290,7 +290,7 @@ fn day_buckets_across_spring_forward() {
 
 #[test]
 fn buckets_across_fall_back_and_in_a_half_hour_zone() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     // New York, Nov 1: 00:30 EDT (04:30Z), 01:30 EDT (05:30Z), 01:30 EST
     // (06:30Z), 05:30 EST (10:30Z) and 06:30 EST (11:30Z). The offset
     // changes inside the span, so each row is read with its own: one offset
@@ -345,7 +345,7 @@ fn buckets_across_fall_back_and_in_a_half_hour_zone() {
 /// still Apr 5's, which an edge drawn with the summer offset would miss.
 #[test]
 fn lord_howe_half_hour_change_on_a_bucket_edge() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let (case, rel) = loose_utc(
         d.path(),
         "time,n\n2026-04-04T01:00:00Z,1\n2026-04-05T13:00:00Z,2\n2026-04-05T13:30:00Z,3\n",
@@ -374,7 +374,7 @@ fn lord_howe_half_hour_change_on_a_bucket_edge() {
 
 #[test]
 fn unknown_columns_bucket_as_written() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let fw = oxl_fixtures::loose_fw_csv(d.path());
     let rel = load_file(&mut case, &fw, FileOptions::default(), None, &analyst())
@@ -586,7 +586,7 @@ fn a_histogram_bucket_round_trips_through_a_date_range() {
 
 #[test]
 fn date_ranges_on_unknown_columns_compare_as_written() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let fw = oxl_fixtures::loose_fw_csv(d.path());
     let rel = load_file(&mut case, &fw, FileOptions::default(), None, &analyst())
@@ -615,7 +615,7 @@ fn date_ranges_on_unknown_columns_compare_as_written() {
 
 #[test]
 fn a_long_column_name_keeps_the_label_within_the_cap() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let name = "T".repeat(300);
     let (case, rel) = loose(
         d.path(),
@@ -675,7 +675,7 @@ fn group_spans_render_in_zone() {
     assert_eq!(g[0].first.as_deref(), Some("2026-01-05 02:13:58.2040000"));
 
     // An unknown primary time is shown as written.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut fw_case = oxl_fixtures::new_case(d.path());
     let fw = oxl_fixtures::loose_fw_csv(d.path());
     let rel = load_file(&mut fw_case, &fw, FileOptions::default(), None, &analyst())
@@ -709,7 +709,7 @@ fn group_spans_render_in_zone() {
 
 #[test]
 fn clipped_group_key_drills_with_full_key() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let long = "k".repeat(5_000);
     let (case, rel) = loose(
         d.path(),

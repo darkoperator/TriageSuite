@@ -23,6 +23,7 @@
 //!   "evtxtriage_events has no EventRecordId";
 //! - the manifest checks find no loaded run with a `run_manifest.json`;
 //! - the inventory check finds no loaded run at all;
+//! - the check of traces' gaps finds no trace: "no trace is loaded";
 //! - the conversion check is on a case below format 4, which keeps no
 //!   counts;
 //! - `cancel` was set before it finished ("cancelled");
@@ -76,7 +77,8 @@ pub struct Finding {
     pub check: String,
     pub severity: Severity,
     /// The host it is about; `None` for a finding about the case as a
-    /// whole (a relation's column, a run's inventory, a folded count).
+    /// whole (a relation's column, a run's inventory, a folded count) or
+    /// about rows that name none (a trace's gaps).
     pub host: Option<String>,
     /// What was found, one line, its times on the display zone's clock.
     /// It quotes the case's own text (channel names, file paths, a tool's
@@ -323,6 +325,9 @@ fn unmet(
     check: &Check,
     present: &BTreeSet<String>,
 ) -> Result<Option<String>> {
+    if check.also == Also::Trace && !has_trace(case)? {
+        return Ok(Some("no trace is loaded".into()));
+    }
     let missing: Vec<&str> = needs
         .iter()
         .filter(|n| !present.contains(*n))
@@ -358,7 +363,7 @@ fn unmet(
         }
     }
     Ok(match check.also {
-        Also::Nothing | Also::Detections => None,
+        Also::Nothing | Also::Detections | Also::Trace => None,
         Also::Manifest => match runs(case)? {
             (0, _) => Some("the case has no loaded run, so no run_manifest.json to read".into()),
             (_, 0) => Some("no loaded run has a run_manifest.json".into()),
@@ -426,6 +431,18 @@ impl Kind {
             Kind::Integer => "an integer",
         }
     }
+}
+
+/// Whether a trace is loaded and not removed. Its relation does not tell: it
+/// stays in the catalog when the last trace is removed, and in a case of
+/// before the name was kept it can be a loose file's.
+fn has_trace(case: &Case) -> Result<bool> {
+    Ok(case.conn().query_row(
+        "SELECT count(*) > 0 FROM ox.source_dataset d JOIN ox.source s ON s.id = d.source_id \
+         WHERE d.relation = ? AND s.kind = 'trace' AND NOT s.removed",
+        [checks::TRACE_GAPS],
+        |r| r.get(0),
+    )?)
 }
 
 /// The runs loaded and not removed, and how many of them hold a manifest

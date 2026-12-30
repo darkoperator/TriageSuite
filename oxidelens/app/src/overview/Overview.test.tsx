@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { ColumnMeta } from "../contract/generated/ColumnMeta";
+import type { Chip } from "../contract/generated/Chip";
 import type { CheckRun } from "../contract/generated/CheckRun";
 import type { Coverage } from "../contract/generated/Coverage";
 import type { CoverageRow } from "../contract/generated/CoverageRow";
@@ -13,10 +14,11 @@ import type { FindingOpen } from "../contract/generated/FindingOpen";
 import type { GridState } from "../contract/generated/GridState";
 import type { HostCards } from "../contract/generated/HostCards";
 import * as dialogs from "../dialogs";
-import { mockCall } from "../mock/backend";
+import { mockCall, setMockRecorded } from "../mock/backend";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
-import { attention as attentionFixture, caseSummary as caseSummaryFixture, coverage as coverageFixture, hostCards as hostCardsFixture } from "../test/fixtures";
+import { FIXTURES, attention as attentionFixture, caseSummary as caseSummaryFixture, coverage as coverageFixture, hostCards as hostCardsFixture } from "../test/fixtures";
+import { traceRelation } from "../test/traces";
 import { displaySafe } from "../text";
 
 vi.mock("../dialogs", () => ({
@@ -202,6 +204,41 @@ describe("the overview", () => {
     expect(within(alpha).getByText("failed")).toHaveClass("cov-failed");
     const bravo = within(table).getByRole("row", { name: /bravo/ });
     expect(within(bravo).getByText("none")).toHaveClass("cov-none");
+  });
+
+  it("a_relation_of_traces_says_why_it_has_no_bar", async () => {
+    const base = coverageFixture();
+    overrideCommand("coverage", () => ({ ...base, rows: [row("mock_events"), row("trace_sessions", { earliest_us: null, latest_us: null })] }));
+    await openRecent();
+    const table = await waitFor(() => coverageTable());
+    const line = await waitFor(() => within(table).getByRole("rowheader", { name: "trace_sessions" }).closest("tr")!);
+    expect(line).toHaveTextContent("no bar: a trace covers no log");
+  });
+
+  it("a_loose_file_with_a_trace_s_name_does_not_say_a_trace_covers_no_log", async () => {
+    const base = coverageFixture();
+    overrideCommand("coverage", () => ({ ...base, rows: [row("trace_sessions", { kind: "file", earliest_us: null, latest_us: null })] }));
+    await openRecent();
+    const table = await waitFor(() => coverageTable());
+    const line = await waitFor(() => within(table).getByRole("rowheader", { name: "trace_sessions" }).closest("tr")!);
+    expect(line).not.toHaveTextContent("a trace covers no log");
+  });
+
+  it("a_host_only_a_trace_names_has_its_own_badge", async () => {
+    const base = hostCardsFixture();
+    const cards: HostCards = {
+      ...base,
+      cards: [{ ...base.cards[0], run_state: { kind: "trace" }, run_id: null, collected_at: null, collected_at_shown: null }, { ...base.cards[1], run_state: { kind: "loose" }, run_id: null }],
+    };
+    overrideCommand("host_cards", () => cards);
+    await openRecent();
+    const srv = await within(overview()).findByRole("article", { name: "SRV01" });
+    expect(within(srv).getByText("trace")).toHaveClass("badge");
+    expect(within(srv).queryByText("loose files")).toBeNull();
+    // That it has no manifest is no fault of a run: there is none.
+    expect(srv).toHaveTextContent("known from a trace, no run of it is loaded");
+    expect(srv).not.toHaveTextContent("run_manifest.json");
+    expect(within(within(overview()).getByRole("article", { name: "WS01" })).getByText("loose files")).toBeInTheDocument();
   });
 
   it("a_cut_coverage_says_so_and_does_not_sort_the_part_shown", async () => {
@@ -406,6 +443,26 @@ describe("each_finding_opens_what_it_names", () => {
     const state = await firstGridState();
     expect(state.hosts).toEqual(["WS01"]);
     expect(state.chips.map((c) => c.label)).toEqual(["Channel = Security", "EventId = 1102"]);
+  });
+
+  it("dataset: a trace's gaps with the trace's chip alone, none for routine rows", async () => {
+    const gaps = traceRelation("trace_gaps");
+    const trace = gaps.rows[0][0];
+    gaps.columns.push({ ...gaps.columns[gaps.columns.length - 1], name: "trace" });
+    gaps.rows.forEach((r) => r.push(trace));
+    setMockRecorded([...FIXTURES.overview_relations(), gaps]);
+    const chip: Chip = {
+      id: "attention-trace", label: `trace = ${trace}`, enabled: true, origin: "cell",
+      filter: { column: "trace", op: "eq", value: trace, case_sensitive: true },
+    };
+    only(finding("trace_gaps", "Trace of WS01: 3 gaps", datasetOpen({ relation: "trace_gaps", chips: [chip] })));
+    const user = await openRecent();
+    await user.click(await within(overview()).findByRole("button", { name: "open rows → Trace of WS01: 3 gaps" }));
+    await screen.findByRole("tab", { name: /trace_gaps · WS01/, selected: true });
+    const state = await firstGridState();
+    expect([state.relation, state.hosts, state.chips]).toEqual(["trace_gaps", ["WS01"], [chip]]);
+    expect(await screen.findByText(`trace = ${trace}`)).toBeInTheDocument();
+    expect(screen.queryByText("Routine hidden")).toBeNull();
   });
 
   it("dataset: grouped by what the finding names", async () => {

@@ -8,7 +8,7 @@
 //!    one row per embedded LNK, tagged with its category name.
 //!
 //! Column names/order are pinned to the JLECmd reference fixtures in
-//! `tests/fixtures/jlecmd/DESKTOP/{auto,custom}.csv`. Optional embedded-LNK and
+//! `private/fixtures/jlecmd/DESKTOP/{auto,custom}.csv`. Optional embedded-LNK and
 //! Source* fields use `Option`/`WinTimestamp` so JSON null-omission drops absent
 //! values; fields the CSV always emits (`AppId`, `HasSps`, `DestListVersion`,
 //! etc.) are plain `String`. `.NET` bools (`HasSps`, `PinStatus`) render as the
@@ -17,7 +17,6 @@
 pub mod lnkfields;
 
 use std::path::Path;
-use std::time::SystemTime;
 
 use serde::Serialize;
 use triage_core::error::TriageError;
@@ -41,6 +40,10 @@ const CUSTOM_FOOTER: [u8; 4] = [0xAB, 0xFB, 0xBF, 0xBA];
 /// the fixture).
 #[derive(Serialize)]
 pub struct AutoRecord {
+    /// JLECmd 2026.10 `--user`: a leading User column, present only when the
+    /// flag is given (`None` skips the field, so CSV has no column at all).
+    #[serde(rename = "User", skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
     #[serde(rename = "SourceFile")]
     pub source_file: String,
     #[serde(rename = "SourceCreated")]
@@ -137,6 +140,10 @@ pub struct AutoRecord {
 /// fixture).
 #[derive(Serialize)]
 pub struct CustomRecord {
+    /// JLECmd 2026.10 `--user`: a leading User column, present only when the
+    /// flag is given (`None` skips the field, so CSV has no column at all).
+    #[serde(rename = "User", skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
     #[serde(rename = "SourceFile")]
     pub source_file: String,
     #[serde(rename = "SourceCreated")]
@@ -361,35 +368,18 @@ fn mac_address(m: Option<String>) -> Option<String> {
     }
 }
 
-/// fs metadata `SystemTime` -> `WinTimestamp` (full nanosecond precision),
-/// mirroring LETriage's Source* derivation.
-fn systemtime_to_ts(t: SystemTime) -> WinTimestamp {
-    match t.duration_since(SystemTime::UNIX_EPOCH) {
-        Ok(d) => WinTimestamp::from_unix_nanos(d.as_secs() as i64, d.subsec_nanos()),
-        Err(e) => {
-            let d = e.duration();
-            let secs = -(d.as_secs() as i64);
-            if d.subsec_nanos() == 0 {
-                WinTimestamp::from_unix_nanos(secs, 0)
-            } else {
-                WinTimestamp::from_unix_nanos(secs - 1, 1_000_000_000 - d.subsec_nanos())
-            }
-        }
-    }
-}
-
 /// Source* timestamps from the jump list file's fs metadata; none on error.
 fn source_times(path: &Path) -> (WinTimestamp, WinTimestamp, WinTimestamp) {
     match std::fs::metadata(path) {
         Ok(md) => (
             md.created()
-                .map(systemtime_to_ts)
+                .map(WinTimestamp::from_system_time)
                 .unwrap_or_else(|_| WinTimestamp::none()),
             md.modified()
-                .map(systemtime_to_ts)
+                .map(WinTimestamp::from_system_time)
                 .unwrap_or_else(|_| WinTimestamp::none()),
             md.accessed()
-                .map(systemtime_to_ts)
+                .map(WinTimestamp::from_system_time)
                 .unwrap_or_else(|_| WinTimestamp::none()),
         ),
         Err(_) => (
@@ -470,6 +460,9 @@ pub struct JleTool {
     pub codepage: u16,
     /// AppId description table (built-in plus any `--appIds` overrides).
     pub app_ids: triage_jumplist::appid::AppIdTable,
+    /// `--user`: written as a leading `User` column in every row. `None`
+    /// leaves the column out entirely, so the default layout is unchanged.
+    pub user: Option<String>,
 }
 
 impl Default for JleTool {
@@ -479,6 +472,7 @@ impl Default for JleTool {
             with_dir: false,
             codepage: 1252,
             app_ids: AppIdTable::with_builtin(),
+            user: None,
         }
     }
 }
@@ -559,6 +553,7 @@ impl Tool for JleTool {
                     None => LnkFields::empty(),
                 };
                 let record = AutoRecord {
+                    user: self.user.clone(),
                     source_file: source_file.clone(),
                     source_created: src_created,
                     source_modified: src_modified,
@@ -622,6 +617,7 @@ impl Tool for JleTool {
             for entry in &parsed.entries {
                 let lf = LnkFields::from_lnk(&entry.lnk, AbsPathFallback::Custom);
                 let record = CustomRecord {
+                    user: self.user.clone(),
                     source_file: source_file.clone(),
                     source_created: src_created,
                     source_modified: src_modified,

@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Utc};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -31,6 +31,37 @@ impl WinTimestamp {
 
     pub fn is_none(&self) -> bool {
         self.0.is_none()
+    }
+
+    /// The instant, or `None` when unset.
+    pub fn datetime(&self) -> Option<DateTime<Utc>> {
+        self.0
+    }
+
+    /// From a file-system time (`std::fs::Metadata::created` and friends),
+    /// at full nanosecond precision. A time before 1970 borrows a second so
+    /// the nanoseconds stay non-negative; anything `from_unix_nanos` cannot
+    /// hold (before 1601, after 9999) maps to None.
+    pub fn from_system_time(t: std::time::SystemTime) -> Self {
+        match t.duration_since(std::time::SystemTime::UNIX_EPOCH) {
+            Ok(d) => match i64::try_from(d.as_secs()) {
+                Ok(secs) => Self::from_unix_nanos(secs, d.subsec_nanos()),
+                Err(_) => WinTimestamp(None),
+            },
+            Err(e) => {
+                let d = e.duration();
+                let Ok(secs) = i64::try_from(d.as_secs()) else {
+                    return WinTimestamp(None);
+                };
+                match d.subsec_nanos() {
+                    0 => Self::from_unix_nanos(secs.saturating_neg(), 0),
+                    n => Self::from_unix_nanos(
+                        secs.saturating_neg().saturating_sub(1),
+                        1_000_000_000 - n,
+                    ),
+                }
+            }
+        }
     }
 
     /// From Windows FILETIME (100ns ticks since 1601-01-01). 0 is the
@@ -212,6 +243,68 @@ pub fn whole_days_between(
 pub fn dt_to_recmd_literal(dt: DateTime<Utc>) -> String {
     let ticks = dt.timestamp_subsec_nanos() / 100;
     format!("{}.{:07}", dt.format("%Y-%m-%d %H:%M:%S"), ticks)
+}
+
+/// Ticks between 0001-01-01 (the .NET `DateTime` epoch) and 1601-01-01 (the
+/// FILETIME epoch).
+const DOTNET_FILETIME_OFFSET_TICKS: i128 = 504_911_232_000_000_000;
+
+/// .NET `DateTime.MaxValue.Ticks` (9999-12-31T23:59:59.9999999).
+const DOTNET_MAX_TICKS: i128 = 3_155_378_975_999_999_999;
+
+/// .NET `DateTime` ticks (100ns since 0001-01-01 UTC) as an instant: C#'s
+/// `new DateTimeOffset(ticks, TimeSpan.Zero)`. `None` outside
+/// `0..=DateTime.MaxValue.Ticks`, where .NET throws.
+///
+/// Unlike [`filetime_to_datetime`] this reaches back before 1601: MFTECmd
+/// renders version-1 GUID times (from 1582) through it.
+pub fn dotnet_ticks_to_datetime(ticks: i128) -> Option<DateTime<Utc>> {
+    if !(0..=DOTNET_MAX_TICKS).contains(&ticks) {
+        return None;
+    }
+    let unix_ticks =
+        ticks - DOTNET_FILETIME_OFFSET_TICKS - i128::from(FILETIME_UNIX_OFFSET_SECS) * 10_000_000;
+    let secs = i64::try_from(unix_ticks.div_euclid(10_000_000)).ok()?;
+    let nanos = u32::try_from(unix_ticks.rem_euclid(10_000_000) * 100).ok()?;
+    DateTime::from_timestamp(secs, nanos)
+}
+
+/// .NET ticks straight to the RECmd literal form. `None` on any tick count
+/// [`dotnet_ticks_to_datetime`] rejects.
+pub fn dotnet_ticks_to_recmd_literal(ticks: i128) -> Option<String> {
+    dotnet_ticks_to_datetime(ticks).map(dt_to_recmd_literal)
+}
+
+/// Seconds between 0001-01-01 and 1970-01-01.
+const DOTNET_UNIX_OFFSET_SECS: i128 = 62_135_596_800;
+
+/// C#'s `DateTimeOffset.FromUnixTimeSeconds(secs)`: `None` outside years 1
+/// to 9999 (`-62_135_596_800..=253_402_300_799`), where .NET throws.
+///
+/// Unlike [`WinTimestamp::from_unix`] this reaches back before 1601, as .NET
+/// does: AmcacheTriage's old-format `LinkDate` renders whatever .NET accepts.
+pub fn dotnet_unix_seconds_to_datetime(secs: i64) -> Option<DateTime<Utc>> {
+    dotnet_ticks_to_datetime((i128::from(secs) + DOTNET_UNIX_OFFSET_SECS) * 10_000_000)
+}
+
+/// The suite's ISO 8601 rendering (7 fractional digits, `Z`) for any instant
+/// .NET's `DateTimeOffset` can hold: years 1 to 9999. `None` outside them.
+///
+/// [`dt_to_iso8601`] goes through `WinTimestamp`, which stops at 1601; this
+/// one reaches back to year 1, for values .NET decodes and prints there
+/// (`FromUnixTimeSeconds`). Inside 1601..=9999 the two agree.
+pub fn dotnet_dt_to_iso8601(dt: DateTime<Utc>) -> Option<String> {
+    if !(1..=9999).contains(&dt.year()) {
+        return None;
+    }
+    let ticks = dt.timestamp_subsec_nanos() / 100;
+    Some(format!("{}.{:07}Z", dt.format("%Y-%m-%dT%H:%M:%S"), ticks))
+}
+
+/// C#'s `DateTimeOffset.FromUnixTimeSeconds(secs)` in the RECmd literal
+/// form. `None` outside years 1 to 9999, where .NET throws.
+pub fn dotnet_unix_seconds_to_recmd_literal(secs: i64) -> Option<String> {
+    dotnet_unix_seconds_to_datetime(secs).map(dt_to_recmd_literal)
 }
 
 /// FILETIME ticks straight to the RECmd literal form. `None` on any tick count
@@ -735,5 +828,90 @@ mod tests {
             assert!(WinTimestamp::from_unix_micros(extreme).is_none());
             assert!(WinTimestamp::from_unix_millis(extreme).is_none());
         }
+    }
+
+    /// File-system times (the `Source*` columns of LE/JLE/PE/RFC): full
+    /// nanosecond precision, pre-1970 times included, out-of-range unset.
+    #[test]
+    fn system_time_keeps_nanoseconds_on_both_sides_of_1970() {
+        use std::time::{Duration, SystemTime};
+        let at = |t: SystemTime| WinTimestamp::from_system_time(t).to_string();
+        assert_eq!(at(SystemTime::UNIX_EPOCH), "1970-01-01T00:00:00.0000000Z");
+        assert_eq!(
+            at(SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_700)),
+            "2023-11-14T22:13:20.1234567Z"
+        );
+        assert_eq!(
+            at(SystemTime::UNIX_EPOCH - Duration::new(1, 500_000_000)),
+            "1969-12-31T23:59:58.5000000Z"
+        );
+        assert_eq!(
+            at(SystemTime::UNIX_EPOCH - Duration::from_secs(86_400)),
+            "1969-12-31T00:00:00.0000000Z"
+        );
+        // Before 1601: unset, as every other constructor.
+        let before_1601 = SystemTime::UNIX_EPOCH
+            .checked_sub(Duration::from_secs(FILETIME_UNIX_OFFSET_SECS as u64 + 1));
+        if let Some(t) = before_1601 {
+            assert_eq!(WinTimestamp::from_system_time(t), WinTimestamp::none());
+        }
+    }
+
+    #[test]
+    fn dotnet_ticks_cover_the_whole_dotnet_range() {
+        let literal = dotnet_ticks_to_recmd_literal;
+        assert_eq!(literal(0).as_deref(), Some("0001-01-01 00:00:00.0000000"));
+        // The Gregorian start version-1 GUID times count from.
+        assert_eq!(
+            literal(499_163_040_000_000_000).as_deref(),
+            Some("1582-10-15 00:00:00.0000000")
+        );
+        assert_eq!(
+            literal(DOTNET_FILETIME_OFFSET_TICKS + 133_820_934_679_390_033).as_deref(),
+            Some("2025-01-23 08:11:07.9390033")
+        );
+        assert_eq!(
+            literal(DOTNET_MAX_TICKS).as_deref(),
+            Some("9999-12-31 23:59:59.9999999")
+        );
+        assert_eq!(literal(-1), None);
+        assert_eq!(literal(DOTNET_MAX_TICKS + 1), None);
+        let unix = dotnet_unix_seconds_to_recmd_literal;
+        assert_eq!(unix(0).as_deref(), Some("1970-01-01 00:00:00.0000000"));
+        assert_eq!(
+            unix(1_600_000_000).as_deref(),
+            Some("2020-09-13 12:26:40.0000000")
+        );
+        assert_eq!(
+            unix(-62_135_596_800).as_deref(),
+            Some("0001-01-01 00:00:00.0000000")
+        );
+        assert_eq!(
+            unix(253_402_300_799).as_deref(),
+            Some("9999-12-31 23:59:59.0000000")
+        );
+        assert_eq!(unix(-62_135_596_801), None);
+        assert_eq!(unix(253_402_300_800), None);
+    }
+
+    #[test]
+    fn dotnet_dt_to_iso8601_reaches_year_one_and_agrees_with_dt_to_iso8601() {
+        let year_one = dotnet_unix_seconds_to_datetime(-62_135_596_800).unwrap();
+        assert_eq!(
+            dotnet_dt_to_iso8601(year_one).as_deref(),
+            Some("0001-01-01T00:00:00.0000000Z")
+        );
+        let last = dotnet_ticks_to_datetime(DOTNET_MAX_TICKS).unwrap();
+        assert_eq!(
+            dotnet_dt_to_iso8601(last).as_deref(),
+            Some("9999-12-31T23:59:59.9999999Z")
+        );
+        let modern = DateTime::from_timestamp(1_700_000_000, 123_456_789).unwrap();
+        assert_eq!(dotnet_dt_to_iso8601(modern), Some(dt_to_iso8601(modern)));
+        // Outside .NET's range (year 0 and before, year 10000 and after).
+        let year_zero = DateTime::from_timestamp(-62_135_596_801, 0).unwrap();
+        assert_eq!(dotnet_dt_to_iso8601(year_zero), None);
+        let year_10000 = DateTime::from_timestamp(253_402_300_800, 0).unwrap();
+        assert_eq!(dotnet_dt_to_iso8601(year_10000), None);
     }
 }

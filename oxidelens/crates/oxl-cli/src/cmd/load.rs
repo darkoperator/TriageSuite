@@ -1,7 +1,7 @@
 use super::{Ctx, Reply};
 use crate::envelope::wrap;
-use oxl_engine::{FileOptions, LoadReport, Result, RunOptions};
-use serde_json::json;
+use oxl_engine::{EngineError, FileOptions, LoadReport, LoadedRelation, Result, RunOptions};
+use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -28,14 +28,59 @@ pub fn file(
     Ok(report_reply(report))
 }
 
-fn report_reply(report: LoadReport) -> Reply {
-    let hosts: BTreeSet<&String> = report.relations.iter().flat_map(|r| &r.hosts).collect();
-    let rows: u64 = report.relations.iter().map(|r| r.rows).sum();
-    let relations: Vec<_> = report
-        .relations
+/// Load the traces of `folder`. When one fails the others stay loaded: the
+/// reply says so, and the command fails.
+pub fn trace(ctx: &Ctx, folder: &Path) -> Result<Reply> {
+    // Before the open, which would upgrade an older case.
+    oxl_engine::refuse_agent_load(&ctx.actor)?;
+    let report = ctx.write(|case| oxl_engine::load_traces(case, folder, &ctx.actor))?;
+    let loaded: Vec<_> = report
+        .loaded
         .iter()
-        .map(|r| json!({"name": r.name, "hosts": r.hosts, "rows": r.rows}))
+        .map(|t| {
+            json!({"trace": t.trace, "folder": t.folder, "source_id": t.report.source_id,
+                   "relations": relations(&t.report), "hosts": hosts(&t.report),
+                   "warnings": t.report.warnings})
+        })
         .collect();
+    let failed: Vec<_> = report
+        .failed
+        .iter()
+        .map(|t| json!({"trace": t.trace, "reason": t.reason}))
+        .collect();
+    let mut reply = Reply::new(json!({
+        "loaded": loaded.len(),
+        "already": report.already.len(),
+        "failed": failed.len(),
+        "untrusted": wrap(&json!({
+            "loaded": loaded,
+            "already": report.already,
+            "failed": failed,
+        })),
+    }));
+    if !failed.is_empty() {
+        let all = loaded.len() + report.already.len() + failed.len();
+        reply.failed = Some(EngineError::Invalid(format!(
+            "{} of {all} traces could not be loaded; data.untrusted names each in failed, with the \
+             reason",
+            failed.len()
+        )));
+    }
+    Ok(reply)
+}
+
+fn relations(report: &LoadReport) -> Vec<Value> {
+    let relation = |r: &LoadedRelation| json!({"name": r.name, "hosts": r.hosts, "rows": r.rows});
+    report.relations.iter().map(relation).collect()
+}
+
+fn hosts(report: &LoadReport) -> BTreeSet<&String> {
+    report.relations.iter().flat_map(|r| &r.hosts).collect()
+}
+
+fn report_reply(report: LoadReport) -> Reply {
+    let rows: u64 = report.relations.iter().map(|r| r.rows).sum();
+    let relations = relations(&report);
     let superseded: Vec<_> = report
         .superseded
         .iter()
@@ -62,7 +107,7 @@ fn report_reply(report: LoadReport) -> Reply {
         "skipped": skipped.len(),
         "untrusted": wrap(&json!({
             "relations": relations,
-            "hosts": hosts,
+            "hosts": hosts(&report),
             "superseded": superseded,
             "warnings": report.warnings,
             "skipped": skipped,

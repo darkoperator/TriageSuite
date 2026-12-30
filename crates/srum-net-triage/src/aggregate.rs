@@ -123,6 +123,14 @@ pub struct ConnectionRow {
     pub user_name: String,
     #[serde(rename = "ConnectedTime")]
     pub connected_time: i64,
+    /// With the interface and profile, identifies one connection across the
+    /// hourly snapshots that each repeat its cumulative `ConnectedTime`.
+    #[serde(rename = "ConnectStartTime", default)]
+    pub connect_start_time: String,
+    #[serde(rename = "InterfaceLuid", default)]
+    pub interface_luid: String,
+    #[serde(rename = "L2ProfileId", default)]
+    pub l2_profile_id: String,
 }
 
 // --- Output records ---------------------------------------------------
@@ -316,17 +324,37 @@ struct SessionAgg {
     total_connected_seconds: i64,
 }
 
+/// (ExeInfo, UserName, local date, ConnectStartTime, InterfaceLuid, L2ProfileId)
+type ConnectionKey = (String, String, String, String, String, String);
+
 pub fn aggregate_sessions(rows: &[ConnectionRow], tz: TzOffset) -> Vec<SessionSummaryRecord> {
-    let mut groups: BTreeMap<(String, String, String), SessionAgg> = BTreeMap::new();
+    // `ConnectedTime` is cumulative: every hourly snapshot of one connection
+    // repeats the running total. Keep the largest snapshot per connection,
+    // then add connections up -- adding snapshots counts the same seconds
+    // once per hour the connection stayed up.
+    let mut per_connection: BTreeMap<ConnectionKey, i64> = BTreeMap::new();
     for row in rows {
         let Some(local) = local_datetime(&row.timestamp, tz) else {
             continue;
         };
         let date = local.date().format("%Y-%m-%d").to_string();
-        let key = (row.exe_info.clone(), row.user_name.clone(), date);
-        let agg = groups.entry(key).or_default();
+        let key = (
+            row.exe_info.clone(),
+            row.user_name.clone(),
+            date,
+            row.connect_start_time.clone(),
+            row.interface_luid.clone(),
+            row.l2_profile_id.clone(),
+        );
+        let slot = per_connection.entry(key).or_insert(0);
+        *slot = (*slot).max(row.connected_time);
+    }
+
+    let mut groups: BTreeMap<(String, String, String), SessionAgg> = BTreeMap::new();
+    for ((exe_info, user_name, date, _, _, _), seconds) in per_connection {
+        let agg = groups.entry((exe_info, user_name, date)).or_default();
         agg.session_count += 1;
-        agg.total_connected_seconds += row.connected_time;
+        agg.total_connected_seconds += seconds;
     }
 
     let mut out: Vec<SessionSummaryRecord> = groups
@@ -480,26 +508,48 @@ mod tests {
         assert!(!out[1].outside_business_hours);
     }
 
+    fn conn(timestamp: &str, start: &str, seconds: i64) -> ConnectionRow {
+        ConnectionRow {
+            timestamp: timestamp.into(),
+            exe_info: "chrome.exe".into(),
+            user_name: "alice".into(),
+            connected_time: seconds,
+            connect_start_time: start.into(),
+            interface_luid: "1".into(),
+            l2_profile_id: "0".into(),
+        }
+    }
+
     #[test]
-    fn session_aggregation_sums_connected_time_and_counts_sessions() {
+    fn session_totals_take_each_connections_last_snapshot() {
+        // One connection seen in three hourly snapshots (cumulative 300, 3900,
+        // 7500) and a second connection seen once (1800).
         let rows = vec![
-            ConnectionRow {
-                timestamp: "2024-06-29T01:00:00.0000000Z".into(),
-                exe_info: "chrome.exe".into(),
-                user_name: "alice".into(),
-                connected_time: 300,
-            },
-            ConnectionRow {
-                timestamp: "2024-06-29T02:00:00.0000000Z".into(),
-                exe_info: "chrome.exe".into(),
-                user_name: "alice".into(),
-                connected_time: 120,
-            },
+            conn(
+                "2024-06-29T01:00:00.0000000Z",
+                "2024-06-29T00:55:00.0000000Z",
+                300,
+            ),
+            conn(
+                "2024-06-29T02:00:00.0000000Z",
+                "2024-06-29T00:55:00.0000000Z",
+                3900,
+            ),
+            conn(
+                "2024-06-29T03:00:00.0000000Z",
+                "2024-06-29T00:55:00.0000000Z",
+                7500,
+            ),
+            conn(
+                "2024-06-29T03:00:00.0000000Z",
+                "2024-06-29T02:30:00.0000000Z",
+                1800,
+            ),
         ];
         let out = aggregate_sessions(&rows, TzOffset(0));
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].session_count, 2);
-        assert_eq!(out[0].total_connected_seconds, 420);
+        assert_eq!(out[0].total_connected_seconds, 7500 + 1800);
     }
 
     #[test]

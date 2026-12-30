@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-const VERSION: &str = "0.4.0";
+const VERSION: &str = "0.5.0";
 
 fn read(relative: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

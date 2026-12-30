@@ -741,7 +741,7 @@ mod tests {
 
     #[test]
     fn a_partial_last_line_waits_for_its_newline() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let path = d.path().join("progress.jsonl");
         let mut writer = std::fs::File::create(&path).unwrap();
         let mut file = std::fs::File::open(&path).unwrap();

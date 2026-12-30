@@ -1483,7 +1483,7 @@ mod tests {
     /// neither replaced nor removed.
     #[test]
     fn publishing_never_replaces_a_file_that_appeared_meanwhile() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let (from, to) = (d.path().join("copy.duckdb"), d.path().join("out.duckdb"));
         std::fs::write(&from, b"the copy").unwrap();
         std::fs::write(&to, b"someone else's").unwrap();
@@ -1499,7 +1499,7 @@ mod tests {
     /// else that was put in the working directory, saying it could not.
     #[test]
     fn cleanup_removes_only_what_compaction_wrote() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let staging = d.path().join(".oxc-test");
         std::fs::create_dir(&staging).unwrap();
         let copy = staging.join("c.duckdb");
@@ -1520,7 +1520,7 @@ mod tests {
     /// the right).
     #[test]
     fn a_dangling_link_counts_as_an_existing_log() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let out = d.path().join("out.duckdb");
         let missing = d.path().join("nowhere");
         #[cfg(windows)]
@@ -1539,7 +1539,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_path_too_long_for_duckdb_is_refused_before_anything_is_written() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let mut parent = d.path().to_path_buf();
         while parent.as_os_str().len() < 250 {
             parent.push("deep-directory-name");
@@ -1567,7 +1567,7 @@ mod tests {
     /// anything is written.
     #[test]
     fn a_path_that_is_not_unicode_is_refused_before_anything_is_written() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         #[cfg(windows)]
         let mut name = {
             use std::os::windows::ffi::OsStringExt;

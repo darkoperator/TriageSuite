@@ -12,3 +12,6 @@ xpress-huffman.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+triage-testkit = { path = "../triage-testkit" }

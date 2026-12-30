@@ -1,8 +1,10 @@
 //! Windows Shell Link (.lnk) format parser.
 
+mod blocks;
 pub mod extradata;
 pub mod header;
 pub mod linkinfo;
+mod propstore;
 pub mod stringdata;
 
 #[derive(Debug, thiserror::Error)]
@@ -41,6 +43,20 @@ pub fn parse(data: &[u8]) -> Result<LnkFile, ParseError> {
 /// StringData section degrades to a partial/empty section so an otherwise-good
 /// link still parses, matching LECmd's leniency.
 pub fn parse_with_codepage(data: &[u8], codepage: u16) -> Result<LnkFile, ParseError> {
+    parse_with_options(data, &triage_shellitems::ParseOptions::legacy(codepage))
+}
+
+/// [`parse_with_codepage`] with explicit shell-item [`ParseOptions`]
+/// (`triage_shellitems::ParseOptions`): the code page plus which upstream
+/// shell-item flavor renders the LinkTargetIDList. LECmd 2026.10 uses
+/// ExtensionBlocks 2026.10's items, JLECmd 2026.10.1 the old ones.
+///
+/// [`ParseOptions`]: triage_shellitems::ParseOptions
+pub fn parse_with_options(
+    data: &[u8],
+    opts: &triage_shellitems::ParseOptions,
+) -> Result<LnkFile, ParseError> {
+    let codepage = opts.codepage;
     let header = header::Header::parse(data)?;
     let mut off = header::Header::SIZE;
     let mut target_ids = Vec::new();
@@ -53,7 +69,7 @@ pub fn parse_with_codepage(data: &[u8], codepage: u16) -> Result<LnkFile, ParseE
         let idlist = data
             .get(off..end)
             .ok_or(ParseError::Corrupt("idlist truncated"))?;
-        target_ids = triage_shellitems::parse_id_list_with_codepage(idlist, codepage);
+        target_ids = triage_shellitems::parse_id_list_opts(idlist, opts);
         off = end;
     }
 
@@ -80,7 +96,7 @@ pub fn parse_with_codepage(data: &[u8], codepage: u16) -> Result<LnkFile, ParseE
                             target_ids,
                             link_info,
                             string_data: stringdata::StringData::default(),
-                            extra_data: extradata::parse(data, off),
+                            extra_data: extradata::parse(data, off, codepage, opts.flavor),
                             extra_data_offset: off,
                         });
                     }
@@ -95,7 +111,7 @@ pub fn parse_with_codepage(data: &[u8], codepage: u16) -> Result<LnkFile, ParseE
             .unwrap_or((stringdata::StringData::default(), 0));
     off += consumed;
 
-    let extra_data = extradata::parse(data, off);
+    let extra_data = extradata::parse(data, off, codepage, opts.flavor);
 
     Ok(LnkFile {
         header,

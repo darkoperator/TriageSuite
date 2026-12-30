@@ -195,8 +195,10 @@ fn parse_recent_doc_value(raw: &[u8]) -> Option<(String, String)> {
     }
 
     let long_name = if let Some(blk_start) = found_block_start {
+        // RECmd uses beef.LongName: ExtensionBlocks 2026.10 makes it the
+        // first string even when a localized name follows.
         let beef = triage_shellitems::extension::parse_beef0004(&c0[blk_start..]);
-        beef.long_name.or(beef.localised_name).unwrap_or_default()
+        beef.primary_name.unwrap_or_default()
     } else {
         String::new()
     };
@@ -323,7 +325,7 @@ fn process_recent_key(
                 .map(|v| {
                     let name = v.get_pretty_name();
                     let data_type = v.data_type;
-                    let (content, _) = v.get_content();
+                    let content = triage_registry::value::value_content(&v);
                     let value_data = triage_registry::value::render_value_data(&content);
                     let raw = triage_registry::value::plugin_raw_bytes(&content);
                     PluginValue {
@@ -375,6 +377,44 @@ mod tests {
         let kps = p.key_paths();
         assert!(kps.contains(&r"Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs"));
         assert!(kps.contains(&r"Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs\*"));
+    }
+
+    fn utf16z(s: &str) -> Vec<u8> {
+        s.encode_utf16()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    }
+
+    /// RegistryPlugin.RecentDocs uses `beef.LongName`, which ExtensionBlocks
+    /// 2026.10 makes the first string even when a localized name follows
+    /// (2026.5 left it empty, and we fell back to the localized name).
+    #[test]
+    fn lnk_name_is_the_beef0004_first_string() {
+        let mut beef = vec![0u8, 0];
+        beef.extend_from_slice(&9u16.to_le_bytes());
+        beef.extend_from_slice(&[0x04, 0x00, 0xEF, 0xBE]);
+        beef.resize(0x2E, 0);
+        beef.extend(utf16z("Long Name.lnk"));
+        beef.extend(utf16z("@shell32.dll,-21817"));
+        beef.extend_from_slice(&[0, 0]);
+        let size = beef.len() as u16;
+        beef[0..2].copy_from_slice(&size.to_le_bytes());
+
+        let mut chunk = vec![0u8, 0, 36];
+        chunk.resize(14, 0);
+        chunk.extend(utf16z("blob.lnk"));
+        chunk.extend(beef);
+        let size = chunk.len() as u16;
+        chunk[0..2].copy_from_slice(&size.to_le_bytes());
+
+        let mut raw = utf16z("target.txt");
+        raw.extend(chunk);
+        raw.extend_from_slice(&[0, 0]);
+        assert_eq!(
+            parse_recent_doc_value(&raw),
+            Some(("target.txt".to_string(), "Long Name.lnk".to_string()))
+        );
     }
 
     #[test]

@@ -26,11 +26,11 @@ mod stack;
 
 #[cfg(feature = "test-support")]
 pub use around::merged_rows_with_cap;
-pub(crate) use around::summary_sql;
 pub use around::{
     anchor_of, around, merged_rows, row_anchor, row_summary, AroundCount, MergedListing, MergedRow,
     MergedSource, RowAnchor,
 };
+pub(crate) use around::{summary_end_sql, summary_of, summary_sql, SUMMARY_JOIN};
 pub(crate) use fan::in_order;
 pub use find::{
     find, find_row_ids, left_out_note, restore_insertion_order, FindCommon, FindHit, FindMode,

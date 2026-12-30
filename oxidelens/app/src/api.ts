@@ -206,6 +206,8 @@ export const caseSummary = (slot: string, queryId = newQueryId()) =>
 export const loadRun = (path: string) => call<CommandResult["load_run"]>("load_run", { path } satisfies Args<"load_run">);
 export const loadFile = (path: string, options: FileOptions | null = null) =>
   call<CommandResult["load_file"]>("load_file", { path, options } satisfies Args<"load_file">);
+/** Loads the trace in the folder `path`, or each trace in it. One that cannot be loaded is in `failed`, not an error. */
+export const loadTrace = (path: string) => call<CommandResult["load_trace"]>("load_trace", { path } satisfies Args<"load_trace">);
 /** What removing source `id` would touch: its path, its datasets and the annotations on its rows. Reads only. */
 export const sourceRemovalPreview = (id: number, slot: string, queryId = newQueryId()) =>
   call<CommandResult["source_removal_preview"]>("source_removal_preview", { queryId, slot, id } satisfies Args<"source_removal_preview">);
@@ -310,6 +312,8 @@ export const cellValue = (rowId: number, column: string, slot: string, queryId =
   call<CommandResult["cell_value"]>("cell_value", { queryId, slot, rowId, column } satisfies Args<"cell_value">);
 export const aroundTotals = (rowId: number, windows: number[], slot: string, queryId = newQueryId()) =>
   call<CommandResult["around_totals"]>("around_totals", { queryId, slot, rowId, windows } satisfies Args<"around_totals">);
+export const sourceRecords = (rowId: number, limit: number, offset: number, slot: string, queryId = newQueryId()) =>
+  call<CommandResult["source_records"]>("source_records", { queryId, slot, rowId, limit, offset } satisfies Args<"source_records">);
 export const mergedPage = (
   source: MergedSource, limit: number, offset: number, zone: string, slot: string, queryId = newQueryId(),
 ) => call<CommandResult["merged_page"]>("merged_page", { queryId, slot, source, limit, offset, zone } satisfies Args<"merged_page">);

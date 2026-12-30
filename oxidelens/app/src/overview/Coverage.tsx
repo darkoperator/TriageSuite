@@ -4,12 +4,13 @@
 // Then the manifest's tools that wrote no relation, so a tool that ran and wrote nothing is listed, never left out.
 //
 // The bars are placed by scaling the engine's microseconds between the engine's axis ends; nothing here reads a time.
-// A `?tz` row has no microseconds and gets no bar (ruling R-7c). The table sorts by any column only while it holds every
-// relation: a cut list (ruling R-7b) is shown in the engine's order and says so.
+// A `?tz` row has no microseconds and gets no bar (ruling R-7c), and neither does a relation of traces. The table sorts
+// by any column only while it holds every relation: a cut list (ruling R-7b) is shown in the engine's order and says so.
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import type { Coverage as CoverageData } from "../contract/generated/Coverage";
 import type { CoverageRow } from "../contract/generated/CoverageRow";
 import type { HostCell } from "../contract/generated/HostCell";
+import { isTrace } from "../records/TraceMarks";
 import { displaySafe } from "../text";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -51,7 +52,7 @@ function sortRows(rows: CoverageRow[], sort: Sort | null): CoverageRow[] {
       case "tool": return [r.tool, 0];
       case "loose": return cellKey(r.loose);
       case "host": return cellKey(r.cells[by.index] ?? { kind: "not_run" });
-      // A `?tz` time has no microseconds: it is not ordered against UTC times, and sorts with the absent.
+      // A `?tz` time and a trace's have no microseconds: they are not ordered against the others, and sort with the absent.
       case "earliest": return [r.earliest_us, 0];
       case "latest": return [r.latest_us, 0];
       case "typed": return [r.typed, 0];
@@ -92,6 +93,12 @@ function span(r: CoverageRow, from: number | null, to: number | null): { left: n
   const at = (us: number) => (whole <= 0 ? 0 : Math.min(1, Math.max(0, (us - from) / whole)));
   const left = at(r.earliest_us);
   return { left, width: Math.max(0, at(r.latest_us) - left) };
+}
+
+/** Why a row has a primary time and no span bar. */
+function noBar(r: CoverageRow): string {
+  if (isTrace(r.relation, r.kind)) return "no bar: a trace covers no log";
+  return r.time_semantics !== null && r.time_semantics !== "utc" ? "no bar: its zone is not known" : "no time in its rows";
 }
 
 export default function Coverage({
@@ -199,7 +206,7 @@ export default function Coverage({
                             <span className="cov-bar" style={{ left: `${bar.left * 100}%`, width: `max(2px, ${bar.width * 100}%)` }} />
                           </span>
                         ) : (
-                          <span className="cov-dim">{tz ? "no bar: its zone is not known" : "no time in its rows"}</span>
+                          <span className="cov-dim">{noBar(r)}</span>
                         )}
                       </td>
                     </>

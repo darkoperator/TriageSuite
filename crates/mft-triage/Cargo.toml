@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "NTFS $MFT / $J / $Boot parser producing MFTECmd-compatible CSV and JSON"
+description = "NTFS $MFT / $J / $Boot / $SDS / $I30 / $LogFile parser producing MFTECmd-compatible CSV and JSON"
 
 [[bin]]
 name = "MFTriage"
@@ -17,12 +17,17 @@ triage-mft = { path = "../triage-mft" }
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 triage-testkit = { path = "../triage-testkit" }
 csv.workspace = true
 assert_cmd.workspace = true
 tempfile.workspace = true
+# The museum $LogFile oracle is committed gzipped (compat_mftecmd.rs).
+flate2.workspace = true
+# The --dr manifest digests (compat_mftecmd.rs).
+sha2.workspace = true
 
 [lints]
 workspace = true

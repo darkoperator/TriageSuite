@@ -1,20 +1,16 @@
-// Auto-generated from GuidMapping.dll (14,464 entries).
+// Auto-generated from GuidMapping's resources (14,469 GUIDs, 2 prefixes).
 //
-// Source:  GuidMapping NuGet v2026.5.0
+// Source:  GuidMapping NuGet v2026.10.2
 //
 // Regenerate:
-//   dotnet run --project scripts/guid_extractor --configuration Release -- \
-//       ~/.nuget/packages/guidmapping/2026.5.0/lib/netstandard2.0/GuidMapping.dll \
-//       /tmp/guid_pairs_final.txt
 //   python3 scripts/gen-etw-guid-map.py \
-//       /tmp/guid_pairs_final.txt \
+//       <GuidMapping checkout>/GuidMapping/Resources \
 //       crates/triage-guidmap/src/table.rs
 //
-// Encoding: resource string decoded by .NET ResourceReader (UTF-16 internally,
-// emitted here as UTF-8 Rust source). Control characters in names (e.g.
-// \u{0001} prefix on MEGA entries) are preserved as \u{XXXX} escapes.
+// Names are trimmed and the first line for a GUID wins, as GuidMapping reads
+// them. Any control character in a name is kept as a \u{XXXX} escape.
 //
-// The slice MUST remain sorted ascending by GUID for binary_search to work.
+// GUID_MAP MUST remain sorted ascending by GUID for binary_search to work.
 pub static GUID_MAP: &[(&str, &str)] = &[
     ("0000002f-0000-0000-c000-000000000046", "CLSID_RecordInfo"),
     ("00000040-0220-1033-84c8-b8d95fa3c8c3", "Intel(R) Wireless Bluetooth(R)"),
@@ -384,7 +380,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("055ef591-5c38-49a0-9bda-51b1d69d0bf4", "SafeArchive"),
     ("056440fd-8568-48e7-a632-72157243b55b", "Explorer Navigation Bar"),
     ("0567cea8-7b61-4cd4-a9d0-58073b9888f0", "HDCP Decryptor MFT"),
-    ("056d528d-ce28-4194-9ba3-ba2e9197ff8c", "\u{0001} MEGA (Pending)"),
+    ("056d528d-ce28-4194-9ba3-ba2e9197ff8c", "MEGA (Pending)"),
     ("0579e89f-e364-4a3d-a9cb-90262b2b7e1c", "Norton Backup"),
     ("057eee47-2572-4aa1-88d7-60ce2149e33c", "PSFactoryBuffer"),
     ("05827933-6fb3-4485-89f2-75615f94aaea", "CLSID_AppSpace"),
@@ -392,11 +388,11 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("058dd951-7604-414d-a5d6-a56d35367a46", "File Kernel Trace; Operation Set 2"),
     ("05903eef-72a2-4c1a-ad35-41ad6c7094a8", "Python 3.9.7 Standard Library (64-bit)"),
     ("05921578-2261-42c7-a0d3-26ddbce6c50d", "Microsoft-Windows-Diagnosis-WDC"),
-    ("0596c850-7bdd-4c9d-afdf-873be6890637", "\u{0001} MEGA (Syncing)"),
+    ("0596c850-7bdd-4c9d-afdf-873be6890637", "MEGA (Syncing)"),
     ("059c3e04-5535-4929-85e1-93030e78f47b", "Microsoft-Windows-Shsvcs"),
     ("059f0f37-910e-4ff0-a7ee-ae8d49dd319b", "Microsoft-Windows-ReFS-v1"),
     ("05a47ebb-8bf0-4cbf-ad2f-3b71d75866f5", "Microsoft H264 Video Remux (MPEG2TSToMP4) MFT"),
-    ("05b38830-f4e9-4329-978b-1dd28605d202", "\u{0001} MEGA (Synced)"),
+    ("05b38830-f4e9-4329-978b-1dd28605d202", "MEGA (Synced)"),
     ("05bdc38e-5493-487a-a7ff-8cf2246abc13", "IE Background Task Scheduler"),
     ("05be69b0-b0cd-4ddf-b3f4-735165435d93", "XboxPackageManager"),
     ("05ca3463-0b45-425d-9af2-e1964ab85cbb", "vs_FileTracker_Singleton"),
@@ -1087,7 +1083,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("15e16aec-f2f0-4e52-b0df-029d11e58e4b", "MSASR Locale Handler Class (1033)"),
     ("15e29aff-cb19-a20b-9a81-b0765a63115f", "WinRT Intellisense PPI - en-us"),
     ("15eaba99-0ed7-48e5-80b6-19635b525cc2", "WindowOpenedEvent Class"),
-    ("15eae92e-f17a-4431-9f28-805e482dafd4", "Install New Programs "),
+    ("15eae92e-f17a-4431-9f28-805e482dafd4", "Install New Programs"),
     ("15fd01a3-6e5d-4ecd-9ebd-1813cb3887a1", "PSFactoryBuffer"),
     ("1613d695-ae7f-4c07-8524-66299e49c180", "CDACustomKEYMonitor Class"),
     ("1618348e-35b3-4631-8c04-2ab15af5007d", "SetupMosaicEx Class"),
@@ -1520,6 +1516,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("20c6f4c2-80a8-4310-a59a-1cc487334236", "PimcSurrogate2 Class"),
     ("20ccef1e-0185-41a5-a933-509c43b54f98", "ShdocvwBroker"),
     ("20cd9315-87d0-40b4-b925-0a8f208e1f8d", "ImeCommonAPI_KOR_Desktop_V1 Class"),
+    ("20d04fe0-3aea-1069-a2d8-08002b303091", "Tencent Weiyun"),
     ("20d04fe0-3aea-1069-a2d8-08002b30309d", "This PC"),
     ("20d0de8d-a98b-4dd4-ba78-612f87ebf890", "Notification Platform Shell Component"),
     ("20e25881-f081-448e-85c9-4707a9400593", "User Profile WMI Provider"),
@@ -2687,7 +2684,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("3d813dfe-6c91-4a4e-8f41-04346a841d9c", "MXXMLWriter 3.0"),
     ("3d85cb81-c520-436f-8c9a-8292041a9bdd", "NarratorSimpleEdit Class"),
     ("3d89b35b-9db3-4eaa-9522-384f09aec8d7", "CoClass Class"),
-    ("3da494e4-0fe2-415c-b895-fb5265c5c8microsoft-windows-devicemanagement-enterprise-diagnostics-provider3b", ""),
+    ("3da494e4-0fe2-415c-b895-fb5265c5c83b", "Microsoft-Windows-DeviceManagement-Enterprise-Diagnostics-Provider"),
     ("3dad6c5d-2167-4cae-9914-f99e41c12cfa", "Include In Library Sub Context Menu"),
     ("3dbfef35-6f15-4453-bc19-d7ad5cc04756", "Connected Search Shell Service"),
     ("3dc09436-7d83-4ba0-addc-cd47f996c5ba", "AudioMeter Class"),
@@ -3303,7 +3300,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("4ce576fa-83dc-4f88-951c-9d0782b4e376", "UIHostNoLaunch Class"),
     ("4ce6767d-e09b-45dc-831d-20c8b4ea9a26", "Open With command"),
     ("4ce73f9a-1a00-4ee5-8f17-a4a2a09bc7c7", "Windows.Payments PSFactory"),
-    ("4cec0d02-def7-4158-813a-c32a46945ff7", "psfactorybuffer"),
+    ("4cec0d02-def7-4158-813a-c32a46945ff7", "PSFactoryBuffer"),
     ("4cec9c95-a65f-4591-b5c4-30100e51d870", "Microsoft-Windows-Kernel-Tm"),
     ("4cf1a983-085c-4cb4-a844-fd633c0ee956", "Microsoft .NET Host FX Resolver - 5.0.9 (x86)"),
     ("4cfc7932-0f9d-4bef-9c32-8ea2a6b56fcb", "Microsoft WMI Provider Subsystem Decoupled Registrar"),
@@ -3693,7 +3690,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("561185db-0c34-4572-b965-53da7b2a58a9", "GameInputBroker"),
     ("5611d887-d47e-4efc-b390-17f3aee05b1b", "CLSID_VirtualStream"),
     ("561df0d0-72eb-46f1-8d0a-5597dbbe6578", "CLSID_TrayAppIdentityResolver"),
-    ("562462dd-4f9a-4110-9d6a-c3ca0407ff76", "psfactorybuffer"),
+    ("562462dd-4f9a-4110-9d6a-c3ca0407ff76", "PSFactoryBuffer"),
     ("56276483-5c2d-472c-b375-23ce4eb6a4f9", "PSFactoryBuffer"),
     ("56285391-9b96-4696-9ead-2d17f98fbdb2", "Microsoft-Windows-EmbeddedAppLauncher"),
     ("5635493f-7d77-4372-a839-8ad89f5b3726", "Immersive App Context Menu"),
@@ -4250,7 +4247,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("6468e186-485e-47e4-83d8-8d9318675219", "Logon Status String Helper"),
     ("64693913-1c21-4f30-a98f-4e52906d3b56", "App Instance Folder"),
     ("647053c3-1879-34d7-ae57-67015c91fc70", "System.ArithmeticException"),
-    ("64708a78-9fa0-4606-8eb7-215e1bc3fa9d", "psfactorybuffer"),
+    ("64708a78-9fa0-4606-8eb7-215e1bc3fa9d", "PSFactoryBuffer"),
     ("6473098e-b682-4316-a296-ec42aa9bcedc", "AcadSubDMeshFace"),
     ("6473e7e7-d8d6-4696-9fbb-9f41df134b7b", "Invitation Record XML"),
     ("647a6a5a-0e3e-4490-8766-bc1894fd86ee", "CertAPI Class"),
@@ -4303,7 +4300,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("65964407-a5d8-4060-85b0-1ccd63f768e2", "WTV Bytestream Plugin"),
     ("659cdea7-489e-11d9-a9cd-000d56965251", "Background Intelligent Transfer Control Class 3.0"),
     ("659cdead-489e-11d9-a9cd-000d56965251", "PSFactoryBuffer"),
-    ("659cdeae-489e-11d9-a9cd-000d56965251", "psfactorybuffer"),
+    ("659cdeae-489e-11d9-a9cd-000d56965251", "PSFactoryBuffer"),
     ("659e506b-0ac2-410e-a94c-a326ff199883", "TakeOwnershipMenu Class"),
     ("65a5160f-a093-48b9-8f79-05098d5087ad", "CLSID_SMIME"),
     ("65b0f976-5151-427e-95b4-2320dc64f91e", "Python 3.8.2 Documentation (64-bit)"),
@@ -4431,7 +4428,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("699e309c-e782-4400-98c8-e21d162d7b7b", "Microsoft-Windows-Forwarding"),
     ("69a0bc0e-7b4e-4ee4-83b5-6c5ce096daae", "ImeSystrayMenu Class"),
     ("69a568cf-86d1-4e47-b1fc-a74a110583fb", "Manage Library verb"),
-    ("69a95a38-c637-46a0-9fb2-1c939aebf2e8", "psfactorybuffer"),
+    ("69a95a38-c637-46a0-9fb2-1c939aebf2e8", "PSFactoryBuffer"),
     ("69ad4aee-51be-439b-a92c-86ae490e8b30", "Legacy Background Intelligent Transfer Control Class"),
     ("69b37063-2bb6-43b5-a109-60e69a77840f", "WcsPlugInService Class"),
     ("69b7fe84-6361-4423-b948-1d64820b1e96", "Dsh Activator"),
@@ -4614,7 +4611,6 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("6d93c83d-31c1-490e-b5f9-068a80e3d7cb", "DDRCPnPInstaller Class"),
     ("6d9969ff-612f-48ef-9b90-853fd82e6ec2", "Sync"),
     ("6d99ef93-c3ab-4539-8f2d-bb1bef21d415", "Registry Setting Handler"),
-    ("6da1ed92-315e-4d0b-b354-9d5f519dba95", "   "),
     ("6da4ddca-0901-4bae-9ad4-7e6030bab531", "WLAN HC Diagnostics Trace"),
     ("6da736c9-dcde-4651-82a8-56e4ef1d8dd7", "CLSID_ScfFileExecute"),
     ("6da9d53f-4fe6-42ab-a6b9-88eb5a1a2926", "Photoshop GrayColor"),
@@ -4657,7 +4653,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("6eb875eb-8f4a-4800-a00b-e484c97d7561", "Microsoft-Windows-Runtime-Networking"),
     ("6eb8db94-fe96-443f-a366-5fe0cee7fb1c", "Microsoft-Windows-EapHost"),
     ("6ebfdf36-23a6-4f02-8800-cab1cfee43ed", "ReportingCSP"),
-    ("6ec153c1-371e-47e1-a896-2f7f80eb7842", "psfactorybuffer"),
+    ("6ec153c1-371e-47e1-a896-2f7f80eb7842", "PSFactoryBuffer"),
     ("6ece3302-fee1-4ea9-8b88-086d459ed976", "Microsoft-Windows-Display"),
     ("6ed11b00-c1b5-48cb-aecc-ff72ebefbae8", "Microsoft-Windows-Wallet"),
     ("6edd6d74-c007-4e75-b76a-e5740995e24c", "PSFactoryBuffer"),
@@ -4927,7 +4923,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("740debeb-4049-4179-af82-673de9e7f52e", "Microsoft .NET Host FX Resolver - 6.0.0 (x64)"),
     ("740e40d8-5d9f-46be-98dd-39915e3c32ef", "CLSID_StorageLibraryUI"),
     ("740ec24d-46ad-4334-a076-41ccc3f8d9b4", "PBDA Class"),
-    ("741c6be3-f74b-4e4d-88e7-5ce3a3microsoft-windows-remotedesktopservices-remotefx-vm-user-mode-transport5faeb3", ""),
+    ("741c6be3-f74b-4e4d-88e7-5ce3a35faeb3", "Microsoft-Windows-RemoteDesktopServices-RemoteFX-VM-User-Mode-Transport"),
     ("741fc222-44ed-4ba7-98e3-f405b2d2c4b4", "Microsoft-Windows-DateTimeControlPanel"),
     ("74246bfc-4c96-11d0-abef-0020af6b0b7a", "Device Manager"),
     ("7426a56b-e2d5-4b30-bdef-b31815c1a74a", "Microsoft-Windows-USB-USBHUB"),
@@ -5967,7 +5963,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("8a8974ae-0be2-4ab5-8518-94e6f27a8dc1", "Photoshop GalleryImagesOptions"),
     ("8a89cb2c-1ed0-4709-a39c-fc34115dd660", "RDXHost"),
     ("8a8b5246-6eb6-4339-8b59-b0085b9f4890", "Mobility Center Performance Trace"),
-    ("8a9263d3-fd4c-4eda-9b28-30132a4d4e3c", "psfactorybuffer"),
+    ("8a9263d3-fd4c-4eda-9b28-30132a4d4e3c", "PSFactoryBuffer"),
     ("8a93b54b-c75a-49b5-a5be-9060715b1a33", "Microsoft-Windows-DirectSound"),
     ("8a95e9f1-1c07-4711-8dda-10a35b26271e", "WorkspaceInstaller Class"),
     ("8a99553a-7971-4445-93b5-aaa43d1433c5", "OfflineActivation Class"),
@@ -6440,7 +6436,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("96749377-3391-11d2-9ee3-00c04f797396", "SpVoice Class"),
     ("967696c6-354c-4b5c-9cc8-bd9e1c480c77", "PimcSurrogate Class"),
     ("9678f47f-2435-475c-b24a-4606f8161c16", "Microsoft Windows WSMan Provider Host"),
-    ("968ad211-d1b1-444b-9f59-51701d1128d3", "psfactorybuffer"),
+    ("968ad211-d1b1-444b-9f59-51701d1128d3", "PSFactoryBuffer"),
     ("968c5c62-2816-4f95-9ca1-aa1c832bf753", "ApplicationOptimalMode Class"),
     ("968f313b-097f-4e09-9cdd-bc62692d138b", "Microsoft-Windows-DirectShow-Core"),
     ("9690a938-6152-4a7a-adeb-e5d7ab60409d", "Microsoft-Windows-FileManagerApp"),
@@ -6516,7 +6512,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("98aff3f0-5524-11d0-8812-00a0c903b83c", "CertRequest Class"),
     ("98bb952b-b23e-4737-8abd-b553e7484b38", "AutoMdmNotificationCallback"),
     ("98bf1cd3-583e-4926-95ee-a61bf3f46470", "Microsoft-Windows-CertificationAuthorityClient-CertCli"),
-    ("98c97bd2-e32b-4ad8-a528-95fd8b16bd42", "psfactorybuffer"),
+    ("98c97bd2-e32b-4ad8-a528-95fd8b16bd42", "PSFactoryBuffer"),
     ("98d01e4a-fe54-4d11-8a01-1d61adb209a5", "AcadBlockGripEntity"),
     ("98d99750-0b8a-4c59-9151-589053683d73", "Windows Search Service Media Center Namespace Extension Handler"),
     ("98d9ca81-452b-4a98-96a3-7d510c7c4f9f", "Windows.System.UserDeviceAssociation.ProxyStubFactory"),
@@ -6580,7 +6576,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("9a07804e-7050-41d5-a244-badc038df532", "Library Restore Defaults verb"),
     ("9a096bb5-9dc3-4d1c-8526-c3cbf991ea4e", "Internet Explorer RSS Feeds Folder"),
     ("9a17dfd1-34fa-4d61-b9bb-3a1097e7fadf", "WBEM WIN32_TSENVIRONMENTSETTING Provider"),
-    ("9a2584c3-f7d2-457a-9a5e-22b67bffc7d2", "psfactorybuffer"),
+    ("9a2584c3-f7d2-457a-9a5e-22b67bffc7d2", "PSFactoryBuffer"),
     ("9a27392c-1b4f-439b-bce5-9e974e330073", "PSFactoryBuffer"),
     ("9a2b23e4-2a50-48db-b3c3-f5ea12947cb8", "VsShellExtHandler Class"),
     ("9a3a64f4-8ba5-3dcf-880c-8d3ee06c5538", "System.Runtime.Remoting.Metadata.W3cXsd2001.SoapEntities"),
@@ -7330,7 +7326,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("aaf0d8eb-2612-4924-b2ff-44996820ad9f", "CLSID_UrgentConsentToastActivationHandler"),
     ("aaf322d7-795e-4485-a92f-3d3f39269ede", "PSFactoryBuffer"),
     ("aaf44901-5c64-4014-8b6c-a80813937293", "Microsoft-Windows-OcSetup"),
-    ("aaf67066-0bf8-469f-ab76-27microsoft-windows-powershell-desiredstateconfiguration-filedownloadmanager5590c434ee", ""),
+    ("aaf67066-0bf8-469f-ab76-275590c434ee", "Microsoft-Windows-PowerShell-DesiredStateConfiguration-FileDownloadManager"),
     ("ab0b37ec-56f6-4a0e-a8fd-7a8bf7c2da96", "CLSID_ExplorerHostCreator"),
     ("ab0d8b78-d7f8-4249-ac86-3a3e3d7bfbc4", "ChtChangjieDS"),
     ("ab0d8ef9-866d-4d39-b83f-453f3b8f6325", "Microsoft-Windows-OneX"),
@@ -7670,7 +7666,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("b392f9ec-5b73-4455-ad91-e845d5d978fc", "AcadLineType"),
     ("b3a0c2c8-83bb-4ddf-9f8d-4b22d3c38ad7", "Microsoft-Windows-Kernel-PnP-Rundown"),
     ("b3aadfea-8404-4cbe-a62e-b0b715412c9e", "AppActivationFailedHandler"),
-    ("b3b76e11-bd89-492c-a174-136d65742e96", "psfactorybuffer"),
+    ("b3b76e11-bd89-492c-a174-136d65742e96", "PSFactoryBuffer"),
     ("b3cdef60-7d28-332c-8845-682e6daaea80", "Microsoft ASP.NET Core 5.0.9 Shared Framework (x64)"),
     ("b3de7edc-0cd4-4d07-b1c5-92219cd475cc", "Haali MP4 Parser"),
     ("b3e82d1c-e5a9-49a5-a189-2a38acc1b2d7", "NarratorTable Class"),
@@ -7742,7 +7738,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("b5827163-52b0-42c2-940f-f1d72cab1251", "WMPMDE NETCHANNEL ACTIVATE"),
     ("b5866878-bd99-11d0-b04b-00c04fd91550", "TypeFactory"),
     ("b58ed99d-a528-4e1b-a26c-0204d5a43718", "Accessiblity Setting Monitor"),
-    ("b591a192-a405-4fc3-8323-4c5c542578fc", "psfactorybuffer"),
+    ("b591a192-a405-4fc3-8323-4c5c542578fc", "PSFactoryBuffer"),
     ("b5947d7f-b489-4fde-9e77-23780cc610d1", "Virtual Machines"),
     ("b5965acc-842d-4abe-a618-9292bb3ee666", "MSASR Locale Handler Class (2052)"),
     ("b5a123c0-3893-4f1c-8599-00f4b82f2c99", "FhSearchProtocol Class"),
@@ -8450,7 +8446,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("c5bffe2e-9d87-d568-a09e-08fc83d0c7c2", "SQLOLEDB_1"),
     ("c5c5c5f0-3abc-11d6-b25b-00c04fa0c026", "XDSToRat Class"),
     ("c5c5c5f1-3abc-11d6-b25b-00c04fa0c026", "EvalRat Class"),
-    ("c5c91aa6-3e83-430e-8b7a-6b790083f28d", "Microsoft Azure Libraries for .NET  v2.9"),
+    ("c5c91aa6-3e83-430e-8b7a-6b790083f28d", "Microsoft Azure Libraries for .NET – v2.9"),
     ("c5d07eb6-bbce-4dae-acbb-d13a8d28cb1f", "PDF-XChange Viewer IE-Plugin"),
     ("c5d708db-8fb0-40e3-9855-275c1d087de3", "CLSID_WindowsTipNotificationActivationCallback"),
     ("c5d7540a-cd51-453b-b22b-05305ba03f07", "Cloud Experience Credential Provider"),
@@ -12400,7 +12396,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("cf5f9a33-d7b4-4cee-a8f8-dde0ef737e1b", "PSFactoryBuffer"),
     ("cf646147-d47b-48dd-8476-c942dbebe9a2", "JScript Compact Profile (ECMA 327)"),
     ("cf67796c-f57f-45f8-92fb-ad698826c602", ".contact shell context menu"),
-    ("cf6784f7-d677-49fd-9368-cb47aee9d1ad", "psfactorybuffer"),
+    ("cf6784f7-d677-49fd-9368-cb47aee9d1ad", "PSFactoryBuffer"),
     ("cf74fb2a-dbb2-4c8d-9c8e-0424ab05c810", "DolbyTDAS Class (Analog)"),
     ("cf822ab4-6db5-4fda-bc28-e61df36d2583", "PDF-XChange PDF Preview Provider"),
     ("cf8f7fcf-94fe-3516-90e9-c103156dd2d5", "System.Runtime.Serialization.Formatters.InternalRM"),
@@ -13732,6 +13728,11 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("eee173ef-7ed2-45de-9877-01c70a852fbd", "Microsoft-Windows-Serial-ClassExtension-V2"),
     ("eee7ee4e-1e69-41b1-bdd5-a2fa3af1279f", "ThemeCoordinator"),
     ("eee95597-52f4-43df-beae-1ee41a2a9ad6", "CDPComSampleCustomAuthenticationHandler"),
+    ("eeeefcf7-867b-4fa2-9abd-884cf531b602", "WPS Cloud"),
+    ("eeeefcf7-867b-4fa2-9abd-884cf531b610", "WPS Cloud"),
+    ("eeeefcf7-867b-4fa2-9abd-884cf531b612", "WPS Cloud"),
+    ("eeeefcf7-867b-4fa2-9abd-884cf531b620", "WPS Cloud"),
+    ("eeeefcf7-867b-4fa2-9abd-884cf531b624", "WPS Cloud"),
     ("eef05c76-5c98-3685-a69c-6e1a26a7f846", "System.Security.SecurityException"),
     ("eef5290c-7f3d-4640-93f2-f189dc616510", "VideoHDCPStatus Class"),
     ("eef54e71-0661-422d-9a98-82fd4940b820", "Microsoft-Windows-Application-Experience"),
@@ -13763,7 +13764,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("ef6ef542-eb19-4986-89d3-143960609251", "MachineComponent Class"),
     ("ef79ab42-5404-4bca-8bd5-727160ddfae5", "Static File Setting Handler Helper"),
     ("ef7deed8-27d0-42dc-b135-664eefc69f52", "Windows.Web.Http.ProxyStubFactory"),
-    ("ef7e0655-7888-4960-b0e5-730846e03492", "psfactorybuffer"),
+    ("ef7e0655-7888-4960-b0e5-730846e03492", "PSFactoryBuffer"),
     ("ef7f04a5-461b-4e32-840d-5841ab00713c", "Lifetime Manager"),
     ("ef87b4cb-f2ce-4785-8658-4ca6c63e38c6", "Start Menu"),
     ("ef884939-f1ea-4efb-b676-d2f802177c5f", "VideoImageSettings Class"),
@@ -13857,7 +13858,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("f1aaaa76-bd01-42e1-a6c0-34fa86acbb90", "WindowsMtp Class"),
     ("f1b32785-6fba-4fcf-9d55-7b8e7f157091", "Local AppData"),
     ("f1b75166-312c-4dc6-ba41-c2e2486c9913", "CDPComTouchHost"),
-    ("f1bd1079-9f01-4bdc-8036-f09b70095066", "psfactorybuffer"),
+    ("f1bd1079-9f01-4bdc-8036-f09b70095066", "PSFactoryBuffer"),
     ("f1c3bf79-c3e4-11d3-88e7-00902754c43a", "System.Runtime.InteropServices.TypeLibConverter"),
     ("f1c46d71-b791-4110-8d5c-7108f22c1010", "MarshalByValueValueSet"),
     ("f1c521ca-da82-4d79-9ee4-d7a375723b68", "FDPHost Service Trace"),
@@ -14352,7 +14353,7 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("fd76c304-255f-4446-a895-6e1967ec4fdc", "AppLocker Group Policy Editor Extension"),
     ("fd771d53-8492-4057-8e35-8c02813af49b", "Microsoft-Windows-ProcessExitMonitor"),
     ("fd78da08-2964-40bf-ae00-72ea8155cb53", "MediaCoreVideoStabilizationEffect"),
-    ("fd7f2b29-24d0-4b5c-b177-592c39f9ca10", "psfactorybuffer"),
+    ("fd7f2b29-24d0-4b5c-b177-592c39f9ca10", "PSFactoryBuffer"),
     ("fd853cd9-7f86-11d0-8252-00c04fd85ab4", "CLSID_IMimeInternational"),
     ("fd853cdb-7f86-11d0-8252-00c04fd85ab4", "CLSID_IMimeBody"),
     ("fd853cdc-7f86-11d0-8252-00c04fd85ab4", "CLSID_IMimeMessageParts"),
@@ -14482,16 +14483,30 @@ pub static GUID_MAP: &[(&str, &str)] = &[
     ("fffdc614-b694-4ae6-ab38-5d6374584b52", "Linked Notes button"),
 ];
 
+/// GUID families by the lower-case start they share, longest first. Used
+/// only when the exact GUID is not in [`GUID_MAP`].
+pub static GUID_PREFIXES: &[(&str, &str)] = &[
+    ("0e270daa-1be6-48f2-ac49-", "Creative Cloud Files"),
+    ("04271989-", "OneDrive (per-account sync root)"),
+];
+
 #[cfg(test)]
 mod tests {
-    use super::GUID_MAP;
+    use super::{GUID_MAP, GUID_PREFIXES};
 
     #[test]
     fn guid_map_is_sorted() {
         assert!(
-            GUID_MAP.windows(2).all(|w| w[0].0 <= w[1].0),
-            "GUID_MAP is not sorted — binary_search will return wrong results"
+            GUID_MAP.windows(2).all(|w| w[0].0 < w[1].0),
+            "GUID_MAP is not sorted and unique; binary_search will return wrong results"
         );
+    }
+
+    #[test]
+    fn prefixes_are_longest_first() {
+        assert!(GUID_PREFIXES
+            .windows(2)
+            .all(|w| w[0].0.len() >= w[1].0.len()));
     }
 
     #[test]
@@ -14502,35 +14517,17 @@ mod tests {
                 .ok()
                 .map(|i| GUID_MAP[i].1)
         };
-        // Previously MISSING entry
         assert_eq!(
             lookup("cafeefac-0015-0000-0007-abcdeffedcbc"),
-            Some("Java Plug-in 1.5.0_07"),
+            Some("Java Plug-in 1.5.0_07")
         );
-        // Previously TRUNCATED at ® (non-ASCII byte)
         assert_eq!(
             lookup("113fae2b-ff38-4054-9229-467410d6eb27"),
-            Some("Intel® AAC encoder"),
+            Some("Intel® AAC encoder")
         );
-        // Previously EMPTIED (control char \u{0001} prefix)
         assert_eq!(
             lookup("056d528d-ce28-4194-9ba3-ba2e9197ff8c"),
-            Some("\u{0001} MEGA (Pending)"),
+            Some("MEGA (Pending)")
         );
-        assert_eq!(
-            lookup("0596c850-7bdd-4c9d-afdf-873be6890637"),
-            Some("\u{0001} MEGA (Syncing)"),
-        );
-        assert_eq!(
-            lookup("05b38830-f4e9-4329-978b-1dd28605d202"),
-            Some("\u{0001} MEGA (Synced)"),
-        );
-        // Previously trailing space TRIMMED
-        assert_eq!(
-            lookup("15eae92e-f17a-4431-9f28-805e482dafd4"),
-            Some("Install New Programs "),
-        );
-        // Previously spaces-only EMPTIED
-        assert_eq!(lookup("6da1ed92-315e-4d0b-b354-9d5f519dba95"), Some("   "),);
     }
 }

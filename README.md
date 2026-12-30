@@ -10,7 +10,7 @@
      ╚═╝   ╚═╝  ╚═╝╚═╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝   ╚══════╝ ╚═════╝ ╚═╝   ╚═╝   ╚══════╝
   ══════════════════════════════════════════════════════════════════════════════════════
   ├── PROJECT: TRIAGE SUITE        ├── STATUS: COMPROMISED HOST ASSESSMENT
-  └── ENGINE:  DFIR Core v0.4.0    └── TELEMETRY: ACTIVE & STREAMING
+  └── ENGINE:  DFIR Core v0.5.0    └── TELEMETRY: ACTIVE & STREAMING
 ```
 
 *(Printed in color at the start of every `TriageSuite run`.)*
@@ -81,13 +81,17 @@ reference.
 | SumETriage | System Usage Monitor parser; compatible output with SumECmd, including ESE revision 300 (server role & licensing tracking, not "Setup & Execution Monitor") | [docs/tools/SumETriage.md](docs/tools/SumETriage.md) |
 | WxTTriage | Windows Timeline (`ActivitiesCache.db`) parser; compatible output with WxTCmd (not "Windows XTension") | [docs/tools/WxTTriage.md](docs/tools/WxTTriage.md) |
 | EvtxTriage | Windows Event Log (`.evtx`) streaming parser, compatible maps format with EvtxECmd | [docs/tools/EvtxTriage.md](docs/tools/EvtxTriage.md) |
-| MFTriage | Streaming `$MFT`, `$J`, and `$Boot` parser; compatible output with MFTECmd | [docs/tools/MFTriage.md](docs/tools/MFTriage.md) |
-| AmcacheTriage | New-format Amcache execution/inventory parser (8 datasets); compatible output with AmcacheParser | [docs/tools/AmcacheTriage.md](docs/tools/AmcacheTriage.md) |
-| AppCompatTriage | Windows 10/11 AppCompatCache/ShimCache parser; compatible output with AppCompatCacheParser | [docs/tools/AppCompatTriage.md](docs/tools/AppCompatTriage.md) |
+| MFTriage | Streaming `$MFT`, `$J`, `$Boot`, `$SDS`, `$I30` and `$LogFile` parser, with MFTECmd's `--dr`/`--de`/`--ds`/`--dd` dumps; compatible output with MFTECmd | [docs/tools/MFTriage.md](docs/tools/MFTriage.md) |
+| AmcacheTriage | Amcache execution/inventory parser: new format, Windows 8 old format (`_OldFormat`) and the Windows 11 26H1+ `Inventory*.db` databases (`_Databases`); compatible output with AmcacheParser | [docs/tools/AmcacheTriage.md](docs/tools/AmcacheTriage.md) |
+| AppCompatTriage | AppCompatCache/ShimCache parser, Windows XP through 11, with slack entries recovered; compatible output with AppCompatCacheParser | [docs/tools/AppCompatTriage.md](docs/tools/AppCompatTriage.md) |
+| PcaTriage | Windows 11 Program Compatibility Assistant (`PcaAppLaunchDic`/`PcaGeneralDb`) parser; no Zimmerman equivalent | [docs/tools/PcaTriage.md](docs/tools/PcaTriage.md) |
+| RecentFileCacheTriage | Windows 7 / Server 2008 R2 `RecentFileCache.bcf` parser with CRC check; compatible output with RecentFileCacheParser | [docs/tools/RecentFileCacheTriage.md](docs/tools/RecentFileCacheTriage.md) |
 | LolTriage | Cross-references AmcacheTriage/AppCompatTriage/MFTriage/PETriage/RBTriage output against LOLDrivers and LOLRMM reference snapshots; no Zimmerman equivalent | [docs/tools/LolTriage.md](docs/tools/LolTriage.md) |
 | SrumNetTriage | Rolls up SrumETriage's NetworkUsages/NetworkConnections output into per-day exfil-volume and per-hour-of-day activity tables; no Zimmerman equivalent | [docs/tools/SrumNetTriage.md](docs/tools/SrumNetTriage.md) |
 | IISTriage | IIS W3C access logs and HTTP.sys HTTPERR logs, one row per request; no Zimmerman equivalent | [docs/tools/IISTriage.md](docs/tools/IISTriage.md) |
 | TriageSuite | Orchestrator: runs every applicable tool over a capture in one command | [docs/tools/TriageSuite.md](docs/tools/TriageSuite.md) |
+| TriageSuite trace | Traces one host through the event logs of several captures: who came in, what they ran, where they went next | [docs/tools/Trace.md](docs/tools/Trace.md) |
+| OxideLens | Case workbench for the output of `run` and `trace`: a desktop app, and `oxidelens` for the command line | [OxideLens README](https://github.com/darkoperator/TriageSuite/blob/main/oxidelens/README.md) |
 | BrowserTriage | Browser artifacts (Chromium + Firefox): history, downloads, cookies, autofill, bookmarks, login metadata, searches, extensions; no Zimmerman equivalent | [docs/tools/BrowserTriage.md](docs/tools/BrowserTriage.md) |
 | Hayabusa | Optional external tool, installed with `TriageSuite tools install`; no Zimmerman equivalent | [docs/tools/Hayabusa.md](docs/tools/Hayabusa.md) |
 | Takajo | Optional external tool, chained off Hayabusa's output; no Zimmerman equivalent | [docs/tools/Takajo.md](docs/tools/Takajo.md) |
@@ -240,6 +244,37 @@ Full reference: [docs/tools/SumETriage.md](docs/tools/SumETriage.md) (flags, dat
 
 ---
 
+## PcaTriage
+
+Windows 11 (22H2+) Program Compatibility Assistant parser. Reads `PcaAppLaunchDic.txt`
+(last-launch-per-path for GUI programs started via Explorer) and the rotating
+`PcaGeneralDb0.txt`/`PcaGeneralDb1.txt` pair (compatibility events: abnormal exits, shim
+resolutions, blocked drivers). Two datasets; no Zimmerman equivalent. `ProgramId` joins
+directly to Amcache's.
+
+```bash
+PcaTriage -d /mnt/triage --csv ./out --json ./out
+```
+
+Full reference: [docs/tools/PcaTriage.md](docs/tools/PcaTriage.md) (flags, both datasets' fields, more examples).
+
+---
+
+## RecentFileCacheTriage
+
+Windows 7 / Server 2008 R2 `RecentFileCache.bcf` parser: the programs that ran since the
+last `ProgramDataUpdater` pass, one row per stored path. The header CRC-32 is checked; a
+mismatch or a damaged entry is a warning and the rows before it are still written.
+Compatible output with RecentFileCacheParser 2026.10.1.
+
+```bash
+RecentFileCacheTriage -d /mnt/triage --csv ./out --json ./out
+```
+
+Full reference: [docs/tools/RecentFileCacheTriage.md](docs/tools/RecentFileCacheTriage.md) (flags, fields, compatibility notes).
+
+---
+
 ## WxTTriage
 
 Windows Timeline (`ActivitiesCache.db`) parser — a SQLite database that backed the Windows
@@ -348,7 +383,13 @@ TriageSuite run ./engagement-zips      --out ./results
 
 # Check a capture without processing it (exit 0 valid, 3 invalid)
 TriageSuite validate ./Collection-HOST1.zip
+
+# Trace one host across all captures: who came in, what they ran, where they went next
+TriageSuite trace ./engagement-zips --host HOST1 --out ./results
 ```
+
+`run` exits 5 when an event log is so damaged that part of it could not be read. The rows that could be
+read are written, and the run manifest and the process log name the file.
 
 Archives are extracted to `<out>/_extracted/` and kept, so re-runs skip extraction; anything
 that isn't a usable capture is reported and skipped rather than failing the run.
@@ -364,10 +405,10 @@ VeloProcessor's own shape:
 <out>/
   Processed-<HOST>-<stamp>/
     CaseInfo/          # SysInfo report, source hash log, per-file SHA256 output hashes
-    FileSystem/        # mft, pe, le, jle, rb
+    FileSystem/        # mft, pe, le, jle, rb, rfc
     Registry/          # re, sbe, amc, acc
     EventLogs/         # evtx, plus Individual/ per-channel exports, plus Hayabusa if enabled
-    SystemActivity/    # srum, sum, wxt
+    SystemActivity/    # srum, sum, wxt, pca
     BrowserActivity/   # browser
     ThreatHunting/     # Takajo's automagic tree, if enabled -- no in-process tool writes here
     process_logs/      # one log per tool that processed something
@@ -399,6 +440,27 @@ Every run also emits a DuckDB view layer under `<out>/duckdb/` — typed, querya
 over the CSV output, generated alongside `run_manifest.json`. See
 [docs/DuckDB.md](docs/DuckDB.md) for the one-liner that gets you querying, the raw/typed
 view pair, and the idiom for telling a missing value from a conversion failure.
+
+---
+
+## OxideLens
+
+Case workbench for TriageSuite output. A case is one file that holds the runs of any number of hosts, the
+reports of `TriageSuite trace` and loose CSV, TSV or XLSX files. Filter, search, group and stack the rows, find a value on
+every host, mark rows, and build a timeline whose entries point to their evidence. The evidence itself is
+never changed. The installers include it; the release archives do not.
+
+```bash
+oxidelens case new --name "Case 42" ./case42.case.duckdb
+oxidelens --case ./case42.case.duckdb load run ./results      # the output of `TriageSuite run`
+oxidelens --case ./case42.case.duckdb load trace ./results    # the reports of `TriageSuite trace`
+oxidelens --case ./case42.case.duckdb attention               # damaged or missing evidence, first
+```
+
+The app does the same with **Load run…** and **Load trace…**. Load the runs before the trace. Each row of a
+trace then opens the event records it was read from, and a link that rests on time alone is marked "time
+only": a lead, not a fact. See the [OxideLens README](https://github.com/darkoperator/TriageSuite/blob/main/oxidelens/README.md), and for the app
+[APP.md](https://github.com/darkoperator/TriageSuite/blob/main/oxidelens/docs/APP.md).
 
 ---
 
@@ -442,6 +504,21 @@ for the CLI wiring and [docs/tools/Hayabusa.md](docs/tools/Hayabusa.md) /
 
 ---
 
+## Agent skill (optional)
+
+`skills/` holds an optional [Agent Skills](https://agentskills.io) skill,
+`investigating-triage-captures`, that lets an AI agent investigate one or more host captures
+against a description of suspicious behaviour through the DuckDB views: it orients on coverage,
+sweeps and pivots with read-only helper scripts, logs every query, and writes a report whose
+claims cite those queries. Release archives bundle it under `skills/`. See
+[skills/README.md](skills/README.md) for installation and requirements (the `duckdb` CLI and
+Python 3.9+).
+
+OxideLens has a skill of its own, for an agent that works in a case beside the analyst. Install it with
+`oxidelens skill install --dir <your agent's skills folder>`.
+
+---
+
 ## Output compatibility
 
 CSV column names and order match the corresponding Zimmerman tool for every tool listed
@@ -458,4 +535,5 @@ compatibility tests enforce every accepted divergence; any undocumented divergen
 
 ## License
 
-MIT
+MIT. Material from other projects is listed, with its licenses, in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

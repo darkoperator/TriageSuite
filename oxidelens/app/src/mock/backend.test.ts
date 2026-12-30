@@ -39,6 +39,7 @@ import {
 } from "./generated";
 import { hostsSeenOrder } from "./records";
 import { FIXTURES } from "../test/fixtures";
+import { traceRelation } from "../test/traces";
 
 const apiCommands = [...apiSource.matchAll(/\bcall(?:<[^(]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
 
@@ -582,6 +583,7 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   case_summary: q("s"),
   load_run: { path: "/runs/run-1" },
   load_file: { path: "/f.csv" },
+  load_trace: { path: "/out/trace/WS01-1" },
   source_removal_preview: { ...q("rp"), id: 1 },
   source_remove: { id: 1, confirmOrphans: true },
   columns: { ...q("c"), relation: "mock_events" },
@@ -611,6 +613,8 @@ const SAMPLES: { [C in Command]: CommandArgs[C] } = {
   row_view: { ...q("r"), rowId: 3, zone: "UTC" },
   cell_value: { ...q("r"), rowId: 3, column: "Message" },
   around_totals: { ...q("r"), rowId: 3, windows: [60] },
+  // The row is `recordTrace`'s.
+  source_records: { ...q("r"), rowId: 0, limit: 5, offset: 0 },
   merged_page: { ...q("m"), source: { marked: { marks: ["suspicious"] } }, limit: 5, offset: 0, zone: "UTC" },
   views_list: { ...q("v"), relation: null, limit: 5, offset: 0 },
   views_matching: { ...q("v"), limit: 5, offset: 0 },
@@ -790,6 +794,13 @@ describe("the case record", () => {
     expect(q.items[0].item_dir).toBeNull();
   });
 
+  /** Gives the mock a relation of traces; its first row's id. */
+  async function recordTrace(): Promise<number> {
+    setMockRecorded([...FIXTURES.overview_relations(), traceRelation()]);
+    const args = { ...q("g"), state: state({ relation: "trace_sessions" }), limit: 1, offset: 0, options: opts };
+    return (await mockCall<GridPage>("grid_page", args)).row_ids[0];
+  }
+
   it("mock_answers_every_api_call", async () => {
     expect(Object.keys(SAMPLES).sort()).toEqual([...COMMANDS].sort());
     for (const cmd of COMMANDS) {
@@ -799,7 +810,8 @@ describe("the case record", () => {
       setMockFindDelay(0);
       await open();
       await prepareProcessing(cmd);
-      const answer = await mockCall(cmd, SAMPLES[cmd] as Record<string, unknown>).then(
+      const sample = cmd === "source_records" ? { ...SAMPLES[cmd], rowId: await recordTrace() } : SAMPLES[cmd];
+      const answer = await mockCall(cmd, sample as Record<string, unknown>).then(
         (value) => ({ ok: true as const, value }),
         (error: unknown) => ({ ok: false as const, error }),
       );

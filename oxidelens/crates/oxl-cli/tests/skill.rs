@@ -582,7 +582,7 @@ fn the_skill_takes_coverage_per_host() {
 
 #[test]
 fn the_installed_files_are_the_shipped_files() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let dir = d.path().join("skills");
     let (code, v) = ox(&["skill", "install", "--dir", &dir.to_string_lossy()]);
     assert_eq!(code, 0, "{v}");

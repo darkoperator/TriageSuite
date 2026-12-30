@@ -26,6 +26,12 @@ export async function pickRunFolder(): Promise<string | null> {
   return single(await open({ title: "Load run", multiple: false, directory: true }));
 }
 
+/** A trace folder to load, or a folder that holds traces. */
+export async function pickTraceFolder(): Promise<string | null> {
+  if (__OXL_MOCK__) return "/mock/trace";
+  return single(await open({ title: "Load trace", multiple: false, directory: true }));
+}
+
 const VIEW_FILTER = [{ name: "OxideLens view", extensions: ["json"] }];
 const NOTEBOOK_FILTER = [{ name: "OxideLens notebook", extensions: ["json"] }, { name: "All files", extensions: ["*"] }];
 

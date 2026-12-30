@@ -66,7 +66,7 @@
 //! The production builder parses BinXML bytes directly (cursor-based) to avoid iterator
 //! overhead and intermediate token allocations.
 
-use crate::EvtxChunk;
+use crate::{Budget, EvtxChunk, MAX_CHUNK_COST, NODE_COST, RECORD_COST};
 /// TriageSuite patch (see `vendor/evtx/PATCHES.md`): array substitutions are
 /// kept as one array value instead of repeating their element, because
 /// EvtxECmd, whose output TriageSuite matches, writes an array as one element
@@ -92,7 +92,7 @@ use crate::model::ir::{
     is_optional_empty_template_value,
 };
 use crate::utils::{ByteCursor, Utf16LeSlice};
-use ahash::AHashMap;
+use ahash::{AHashMap, AHashSet};
 use bumpalo::Bump;
 use encoding::EncodingRef;
 use std::rc::Rc;
@@ -126,9 +126,15 @@ impl<'a> ElementBuilder<'a> {
         }
     }
 
-    fn start_attribute(&mut self, name: Name<'a>) {
+    fn start_attribute(&mut self, name: Name<'a>) -> Result<()> {
         self.finish_attr_if_any();
+        if self.attrs.len() >= MAX_ATTRIBUTES {
+            return Err(EvtxError::FailedToCreateRecordModel(
+                "element has too many attributes",
+            ));
+        }
         self.current_attr_name = Some(name);
+        Ok(())
     }
 
     fn push_attr_value(&mut self, node: Node<'a>) {
@@ -163,6 +169,16 @@ impl<'a> ElementBuilder<'a> {
 /// Size (in bytes) of a template definition header (next offset + guid + size).
 const TEMPLATE_DEFINITION_HEADER_SIZE: usize = 24;
 
+/// TriageSuite patch: the deepest a tree's elements may nest. Real events
+/// nest a handful of levels; trees are cloned and rendered by recursion.
+const MAX_ELEMENT_DEPTH: u16 = 256;
+/// TriageSuite patch: the deepest BinXml values and template definitions may
+/// nest in one another. A definition can instantiate itself.
+const MAX_BINXML_NESTING: usize = 32;
+/// TriageSuite patch: the most attributes an element may have. An XML parser
+/// compares each with those before it. Real elements have at most 3.
+const MAX_ATTRIBUTES: usize = 64;
+
 /// Cache of parsed BinXML templates keyed by template GUID.
 ///
 /// Templates are stored as IR trees containing placeholders; instantiation
@@ -171,18 +187,29 @@ const TEMPLATE_DEFINITION_HEADER_SIZE: usize = 24;
 pub(crate) struct IrTemplateCache<'a> {
     templates: AHashMap<[u8; 16], Rc<IrTree<'a>>>,
     arena: &'a Bump,
+    /// TriageSuite patch: how many token streams are being read inside one
+    /// another.
+    nesting: usize,
+    /// TriageSuite patch: where definitions are that could not be read. Each
+    /// record naming one would read it again.
+    failed: AHashSet<u32>,
+    /// TriageSuite patch: what reading this chunk's records may still cost.
+    pub(crate) budget: Budget,
 }
 
 impl<'a> IrTemplateCache<'a> {
     #[cfg(feature = "bench")]
     pub fn new(arena: &'a Bump) -> Self {
-        IrTemplateCache::with_capacity(0, arena)
+        IrTemplateCache::with_capacity(0, arena, Budget::new(MAX_CHUNK_COST))
     }
 
-    pub fn with_capacity(capacity: usize, arena: &'a Bump) -> Self {
+    pub fn with_capacity(capacity: usize, arena: &'a Bump, budget: Budget) -> Self {
         IrTemplateCache {
             templates: AHashMap::with_capacity(capacity),
             arena,
+            nesting: 0,
+            failed: AHashSet::new(),
+            budget,
         }
     }
 
@@ -204,15 +231,23 @@ impl<'a> IrTemplateCache<'a> {
         arena: &mut IrArena<'a>,
         bump: &'a Bump,
     ) -> Result<ElementId> {
+        let decoded = template_ref
+            .values
+            .iter()
+            .map(|value| NODE_COST + value.decoded_size())
+            .sum();
+        self.budget.charge(decoded)?;
         let template =
             self.get_or_parse_template_direct(chunk, template_ref.template_def_offset)?;
+        self.budget
+            .charge(template.arena().count().saturating_mul(NODE_COST))?;
         arena.reserve(template.arena().count());
         let values = template_values_from_values(template_ref.values, chunk, self, arena, bump)?;
         let (root, _needs_array_expansion) = clone_and_resolve(
             template.arena(),
             template.root(),
             values.as_slice(),
-            self.arena,
+            (self.arena, &mut self.budget),
             arena,
         )?;
         Ok(root)
@@ -232,6 +267,11 @@ impl<'a> IrTemplateCache<'a> {
         if let Some(existing) = self.templates.get(&header.guid) {
             return Ok(Rc::clone(existing));
         }
+        if self.failed.contains(&template_def_offset) {
+            return Err(EvtxError::FailedToCreateRecordModel(
+                "template definition could not be read before",
+            ));
+        }
 
         let parse_from_chunk = (|| -> Result<Rc<IrTree<'a>>> {
             let data_start = template_def_offset as usize + TEMPLATE_DEFINITION_HEADER_SIZE;
@@ -244,8 +284,9 @@ impl<'a> IrTemplateCache<'a> {
                 ));
             }
 
-            let mut arena =
-                IrArena::with_capacity_in(estimate_node_capacity(header.data_size), self.arena);
+            let capacity = estimate_node_capacity(header.data_size);
+            self.budget.charge(capacity.saturating_mul(NODE_COST))?;
+            let mut arena = IrArena::with_capacity_in(capacity, self.arena);
             let bytes = &chunk.data[data_start..data_end];
             let bump = self.arena;
             let ansi_codec = chunk.settings.get_ansi_codec();
@@ -271,6 +312,7 @@ impl<'a> IrTemplateCache<'a> {
         match parse_from_chunk {
             Ok(t) => Ok(t),
             Err(parse_err) => {
+                self.failed.insert(template_def_offset);
                 // If the embedded chunk template is corrupt/missing, optionally fall back to an
                 // offline WEVT cache (provider resources) when configured.
                 #[cfg(feature = "wevt_templates")]
@@ -400,6 +442,7 @@ impl<'a, 'cache, 'arena> TreeBuilder<'a, 'cache, 'arena> {
             ));
         }
         let name = Name::new(self.expand_name_ref(&elem.name)?);
+        self.cache.budget.charge(NODE_COST)?;
         self.current_element = Some(ElementBuilder::new(name, self.bump));
         Ok(())
     }
@@ -407,12 +450,12 @@ impl<'a, 'cache, 'arena> TreeBuilder<'a, 'cache, 'arena> {
     fn process_attribute(&mut self, attr: BinXMLAttribute) -> Result<()> {
         // Compute name before borrowing `current_element` mutably (avoid borrow conflict).
         let name = Name::new(self.expand_name_ref(&attr.name)?);
+        self.cache.budget.charge(NODE_COST)?;
         let builder = self
             .current_element
             .as_mut()
             .ok_or_else(|| EvtxError::FailedToCreateRecordModel("attribute - Bad parser state"))?;
-        builder.start_attribute(name);
-        Ok(())
+        builder.start_attribute(name)
     }
 
     fn process_entity_ref(&mut self, entity: BinXmlEntityReference) -> Result<()> {
@@ -431,6 +474,12 @@ impl<'a, 'cache, 'arena> TreeBuilder<'a, 'cache, 'arena> {
     }
 
     fn process_close_start_element(&mut self) -> Result<()> {
+        // TriageSuite patch: templates are cloned by recursion.
+        if self.stack.len() >= usize::from(MAX_ELEMENT_DEPTH) {
+            return Err(EvtxError::FailedToCreateRecordModel(
+                "elements nest too deeply",
+            ));
+        }
         let element = self
             .current_element
             .take()
@@ -532,6 +581,7 @@ impl<'a, 'cache, 'arena> TreeBuilder<'a, 'cache, 'arena> {
                 "Unimplemented - EvtXml",
             )),
             other => {
+                self.cache.budget.charge(other.decoded_size())?;
                 let node = value_to_node(other)?;
                 self.push_node(node)
             }
@@ -570,7 +620,7 @@ impl<'a, 'cache, 'arena> TreeBuilder<'a, 'cache, 'arena> {
         )
     }
 
-    fn expand_name_ref(&self, name_ref: &BinXmlNameRef) -> Result<&'a str> {
+    fn expand_name_ref(&mut self, name_ref: &BinXmlNameRef) -> Result<&'a str> {
         match self.name_encoding {
             BinXmlNameEncoding::Offset => {
                 let chunk = self.chunk.ok_or_else(|| {
@@ -578,7 +628,17 @@ impl<'a, 'cache, 'arena> TreeBuilder<'a, 'cache, 'arena> {
                         "Offset name encoding requires an EVTX chunk context",
                     )
                 })?;
-                expand_string_ref(name_ref, chunk, self.bump)
+                let name = expand_string_ref(name_ref, chunk, self.bump)?;
+                // TriageSuite patch: a name the chunk's table lacks is
+                // decoded anew at each use.
+                if chunk
+                    .string_cache
+                    .get_cached_string(name_ref.offset)
+                    .is_none()
+                {
+                    self.cache.budget.charge(name.len())?;
+                }
+                Ok(name)
             }
             BinXmlNameEncoding::WevtInline => {
                 expand_wevt_inline_name_ref(self.data, name_ref, self.bump)
@@ -587,6 +647,7 @@ impl<'a, 'cache, 'arena> TreeBuilder<'a, 'cache, 'arena> {
     }
 
     fn push_node(&mut self, node: Node<'a>) -> Result<()> {
+        self.cache.budget.charge(NODE_COST)?;
         if let Some(builder) = self.current_element.as_mut() {
             if matches!(node, Node::Element(_)) {
                 return Err(EvtxError::FailedToCreateRecordModel(
@@ -672,8 +733,47 @@ fn build_tree_from_binxml_bytes_direct_with_mode<'a, 'cache, 'arena>(
 
 /// TriageSuite patch: as `build_tree_from_binxml_bytes_direct_with_mode`, and
 /// also how many bytes of `bytes` the tokens took, up to and including the
-/// end-of-stream token.
+/// end-of-stream token. Refuses to nest past `MAX_BINXML_NESTING`.
 fn build_tree_from_binxml_bytes_direct_with_mode_read<'a, 'cache, 'arena>(
+    args: BuildTreeFromBinXmlBytesDirectArgs<'a, 'cache, 'arena>,
+) -> Result<(ElementId, u32)> {
+    if args.cache.nesting >= MAX_BINXML_NESTING {
+        return Err(EvtxError::FailedToCreateRecordModel(
+            "BinXML nests too deeply",
+        ));
+    }
+    let BuildTreeFromBinXmlBytesDirectArgs {
+        bytes,
+        data,
+        chunk,
+        cache,
+        ansi_codec,
+        bump,
+        arena,
+        mode,
+        has_dep_id,
+        name_encoding,
+    } = args;
+    cache.nesting += 1;
+    let built = read_tokens(BuildTreeFromBinXmlBytesDirectArgs {
+        bytes,
+        data,
+        chunk,
+        cache: &mut *cache,
+        ansi_codec,
+        bump,
+        arena,
+        mode,
+        has_dep_id,
+        name_encoding,
+    });
+    cache.nesting -= 1;
+    built
+}
+
+/// Reads the tokens of `bytes`. TriageSuite patch: nothing beyond `bytes` is
+/// read, and `bytes` is charged each time it is read.
+fn read_tokens<'a, 'cache, 'arena>(
     args: BuildTreeFromBinXmlBytesDirectArgs<'a, 'cache, 'arena>,
 ) -> Result<(ElementId, u32)> {
     let BuildTreeFromBinXmlBytesDirectArgs {
@@ -689,7 +789,8 @@ fn build_tree_from_binxml_bytes_direct_with_mode_read<'a, 'cache, 'arena>(
         name_encoding,
     } = args;
     let offset = binxml_slice_offset_in(data, bytes)?;
-    let mut cursor = ByteCursor::with_pos(data, offset as usize)?;
+    cache.budget.charge(bytes.len())?;
+    let mut cursor = ByteCursor::with_pos(&data[..offset as usize + bytes.len()], offset as usize)?;
     let mut data_read: u32 = 0;
     let data_size = bytes.len() as u32;
     let mut eof = false;
@@ -828,14 +929,17 @@ pub(crate) fn build_tree_from_binxml_bytes_direct<'a>(
     chunk: &'a EvtxChunk<'a>,
     cache: &mut IrTemplateCache<'a>,
 ) -> Result<(IrTree<'a>, u32)> {
-    let mut arena =
-        IrArena::with_capacity_in(estimate_node_capacity(bytes.len() as u32), &chunk.arena);
+    let capacity = estimate_node_capacity(bytes.len() as u32);
+    cache
+        .budget
+        .charge(RECORD_COST.saturating_add(capacity.saturating_mul(NODE_COST)))?;
+    let mut arena = IrArena::with_capacity_in(capacity, &chunk.arena);
     let (root, read) =
         build_tree_from_binxml_bytes_direct_with_mode_read(BuildTreeFromBinXmlBytesDirectArgs {
             bytes,
             data: chunk.data,
             chunk: Some(chunk),
-            cache,
+            cache: &mut *cache,
             ansi_codec: chunk.settings.get_ansi_codec(),
             bump: &chunk.arena,
             arena: &mut arena,
@@ -856,7 +960,7 @@ pub(crate) fn build_wevt_template_definition_ir<'a>(
     ansi_codec: EncodingRef,
     bump: &'a Bump,
 ) -> Result<IrTree<'a>> {
-    let mut cache = IrTemplateCache::with_capacity(0, bump);
+    let mut cache = IrTemplateCache::with_capacity(0, bump, Budget::new(MAX_CHUNK_COST));
     let mut arena = IrArena::with_capacity_in(estimate_node_capacity(binxml.len() as u32), bump);
     let root = build_tree_from_binxml_bytes_direct_with_mode(BuildTreeFromBinXmlBytesDirectArgs {
         bytes: binxml,
@@ -883,8 +987,14 @@ pub(crate) fn instantiate_template_definition_ir<'a>(
     bump: &'a Bump,
 ) -> Result<IrTree<'a>> {
     let mut arena = IrArena::with_capacity_in(template.arena().count(), bump);
-    let (root, _needs_array_expansion) =
-        clone_and_resolve(template.arena(), template.root(), values, bump, &mut arena)?;
+    let mut budget = Budget::new(MAX_CHUNK_COST);
+    let (root, _needs_array_expansion) = clone_and_resolve(
+        template.arena(),
+        template.root(),
+        values,
+        (bump, &mut budget),
+        &mut arena,
+    )?;
     Ok(IrTree::new(arena, root))
 }
 
@@ -1010,12 +1120,19 @@ fn clone_and_resolve<'a>(
     template_arena: &IrArena<'a>,
     element_id: ElementId,
     values: &[TemplateValue<'a>],
-    bump: &'a Bump,
+    (bump, budget): (&'a Bump, &mut Budget),
     arena: &mut IrArena<'a>,
 ) -> Result<(ElementId, bool)> {
     let element = template_arena
         .get(element_id)
         .ok_or_else(|| EvtxError::FailedToCreateRecordModel("invalid template element id"))?;
+
+    // TriageSuite patch: templates that instantiate others grow them.
+    let nodes = element
+        .attrs
+        .iter()
+        .fold(1 + element.children.len(), |n, a| n + 1 + a.value.len());
+    budget.charge(nodes.saturating_mul(NODE_COST))?;
 
     let mut resolved = Element {
         name: element.name,
@@ -1040,7 +1157,7 @@ fn clone_and_resolve<'a>(
                 template_arena,
                 node,
                 values,
-                bump,
+                (bump, &mut *budget),
                 arena,
                 &mut new_attr.value,
             )?;
@@ -1063,7 +1180,7 @@ fn clone_and_resolve<'a>(
             template_arena,
             node,
             values,
-            bump,
+            (bump, &mut *budget),
             arena,
             &mut resolved.children,
         )?;
@@ -1083,7 +1200,13 @@ fn clone_and_resolve<'a>(
         }
     }
 
-    Ok((arena.new_node(resolved), needs_array_expansion))
+    let id = arena.new_node(resolved);
+    if arena.depth(id) > MAX_ELEMENT_DEPTH {
+        return Err(EvtxError::FailedToCreateRecordModel(
+            "elements nest too deeply",
+        ));
+    }
+    Ok((id, needs_array_expansion))
 }
 
 /// Resolve one template [`Node`] and append the result into `out`.
@@ -1097,7 +1220,7 @@ fn resolve_node_into<'a>(
     template_arena: &IrArena<'a>,
     node: &Node<'a>,
     values: &[TemplateValue<'a>],
-    bump: &'a Bump,
+    (bump, budget): (&'a Bump, &mut Budget),
     arena: &mut IrArena<'a>,
     out: &mut IrVec<'a, Node<'a>>,
 ) -> Result<()> {
@@ -1105,7 +1228,7 @@ fn resolve_node_into<'a>(
         Node::Placeholder(ph) => resolve_placeholder_into(ph, values, bump, arena, out),
         Node::Element(element_id) => {
             let (cloned, needs_array_expansion) =
-                clone_and_resolve(template_arena, *element_id, values, bump, arena)?;
+                clone_and_resolve(template_arena, *element_id, values, (bump, budget), arena)?;
             // MS-EVEN6 §3.1.4.7.5: array substitutions expand by repeating the containing element.
             // After placeholder resolution, array substitutions appear as `Node::Value(<ArrayType>)`
             // inside an element's content/attributes. Expand them here so renderers see the proper
@@ -1243,6 +1366,12 @@ fn attach_element<'a>(
             .get_mut(parent_id)
             .ok_or_else(|| EvtxError::FailedToCreateRecordModel("invalid parent element id"))?;
         parent.push_child(Node::Element(element_id));
+        // TriageSuite patch: what is attached has its own depth.
+        if arena.nest(parent_id, element_id) > MAX_ELEMENT_DEPTH {
+            return Err(EvtxError::FailedToCreateRecordModel(
+                "elements nest too deeply",
+            ));
+        }
         Ok(())
     } else if root.is_none() {
         *root = Some(element_id);

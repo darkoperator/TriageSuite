@@ -686,7 +686,7 @@ mod tests {
     /// wait for them, and is whole.
     #[test]
     fn untold_lines_do_not_hold_up_the_answer() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let script = d.path().join("script.json");
         let lines: Vec<String> = (0..200).map(|n| format!("line {n}")).collect();
         let answer = serde_json::json!({"tools": {"exit": 0, "json": {"a": 1}, "stderr": lines}});

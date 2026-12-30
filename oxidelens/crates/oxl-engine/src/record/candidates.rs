@@ -27,6 +27,7 @@ use crate::listing::{check_limit, fetch_limit, Listing};
 use crate::query::MAX_LIMIT;
 use duckdb::{params, Connection};
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 
 /// A record the row names, for the analyst to link: an account or an IOC.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -163,6 +164,19 @@ enum Take {
     RemoteAddress,
     /// An IOC of this type, when the value validates as one.
     Ioc(IocType),
+    /// An account as a trace writes it (`trace_account`); its SID from the
+    /// column named, when there is one.
+    TraceAccount { sid: Option<&'static str> },
+    /// The account a traced task runs as (`run_as`).
+    RunAs,
+    /// The program of a trace's action (`whole_image`).
+    Image,
+    /// The first file of a trace's share access (`share_file`).
+    ShareFile,
+    /// The target of a trace's edge, as what the column named says it is: an
+    /// `address`, a `host` or a `service_account`. Of any other kind, and of
+    /// none, nothing.
+    Target { kind: &'static str },
 }
 
 /// The columns each relation's candidates come from, in the order they are
@@ -221,6 +235,47 @@ const MAP: &[(Relations, &str, Take)] = &[
         "UserName",
         Take::Account { sid: Some("Sid") },
     ),
+    // Of a trace only the columns that name one thing: none of `summary`,
+    // `basis`, `command_line` and other text.
+    (
+        Relations::Named("trace_sessions"),
+        "account",
+        Take::TraceAccount { sid: Some("sid") },
+    ),
+    (
+        Relations::Named("trace_sessions"),
+        "from_ip",
+        Take::Ioc(IocType::Ip),
+    ),
+    (
+        Relations::Named("trace_actions"),
+        "account",
+        Take::TraceAccount {
+            sid: Some("account_sid"),
+        },
+    ),
+    (Relations::Named("trace_actions"), "run_as", Take::RunAs),
+    (
+        Relations::Named("trace_actions"),
+        "from_ip",
+        Take::Ioc(IocType::Ip),
+    ),
+    (Relations::Named("trace_actions"), "image", Take::Image),
+    (
+        Relations::Named("trace_actions"),
+        "first_file",
+        Take::ShareFile,
+    ),
+    (
+        Relations::Named("trace_edges"),
+        "account",
+        Take::TraceAccount { sid: None },
+    ),
+    (
+        Relations::Named("trace_edges"),
+        "to",
+        Take::Target { kind: "to_kind" },
+    ),
 ];
 
 /// What logon target text starts with (ruling S6).
@@ -255,17 +310,34 @@ fn row_offers(case: &Case, row_id: i64) -> Result<Vec<Candidate>> {
         let Some(value) = text(column) else {
             continue;
         };
+        let with_sid = |(name, domain), sid: Option<&str>| {
+            let sid = sid.and_then(text).and_then(|s| validate_sid(s).ok());
+            account_candidate(name, domain, sid, column)
+        };
         let found = match take {
-            Take::Account { sid } => account(value).map(|(name, domain)| {
-                let sid = sid.and_then(text).and_then(|s| validate_sid(s).ok());
-                account_candidate(name, domain, sid, column)
-            }),
+            Take::Account { sid } => account(value).map(|a| with_sid(a, sid)),
             Take::LogonTarget => logon_target(value)
                 .map(|(name, domain)| account_candidate(name, domain, None, column)),
             Take::RemoteAddress => ioc_candidate(IocType::Ip, value, column).or_else(|| {
                 parenthesised(value).and_then(|ip| ioc_candidate(IocType::Ip, ip, column))
             }),
             Take::Ioc(t) => ioc_candidate(t, value, column),
+            Take::TraceAccount { sid } => trace_account(value).map(|a| with_sid(a, sid)),
+            Take::RunAs => run_as(value).map(|a| with_sid(a, None)),
+            Take::Image => whole_image(value, text("kind"), text("command_line"))
+                .and_then(|(t, file)| ioc_candidate(t, file, column)),
+            Take::ShareFile => {
+                share_file(value, text("name")).and_then(|(t, file)| ioc_candidate(t, file, column))
+            }
+            Take::Target { kind } => match text(kind) {
+                Some("address") => ioc_candidate(IocType::Ip, value, column),
+                // An address would validate as a host name.
+                Some("host") if value.parse::<IpAddr>().is_err() => {
+                    ioc_candidate(IocType::Hostname, value, column)
+                }
+                Some("service_account") => trace_account(value).map(|a| with_sid(a, None)),
+                _ => None,
+            },
         };
         offer(&mut out, found);
     }
@@ -465,6 +537,96 @@ fn account(text: &str) -> Option<(String, Option<String>)> {
         check_line("domain", domain, MAX_RECORD_NAME, false).ok()?;
     }
     Some((name.to_string(), domain.map(str::to_string)))
+}
+
+/// `text` as an account of a trace, as `account` reads it. `None` when the
+/// name is a SID, which a trace writes when no record gives the name.
+fn trace_account(text: &str) -> Option<(String, Option<String>)> {
+    account(text).filter(|(name, _)| {
+        !name
+            .get(..4)
+            .is_some_and(|start| start.eq_ignore_ascii_case("S-1-"))
+    })
+}
+
+/// The account of a task's `run_as`. A trace joins a task's principals with
+/// `, `, and no Windows account has a comma in its name: with one it is not
+/// known what the names are, so there is none.
+fn run_as(text: &str) -> Option<(String, Option<String>)> {
+    if text.contains(',') {
+        return None;
+    }
+    trace_account(text)
+}
+
+/// `text` when it is the path of a file: a folder, as `C:`, and a name. A
+/// path that goes through `.` or `..`, or has a quote in it, is none.
+fn path_of_file(text: &str) -> Option<&str> {
+    const SEPARATORS: [char; 2] = ['\\', '/'];
+    let (folder, name) = text.rsplit_once(SEPARATORS)?;
+    let has_both = !folder.trim_matches(SEPARATORS).trim().is_empty() && !name.trim().is_empty();
+    let is_plain = !text.contains('"') && !text.split(SEPARATORS).any(|c| c == "." || c == "..");
+    (has_both && is_plain).then_some(text)
+}
+
+/// `text` when it is the name of a file: it has an extension, of 1 to 10
+/// ASCII letters or digits, and none of the characters of `<unknown
+/// process>`, of a variable, of a command and of a drive: `C:evil.exe` is a
+/// file in the folder that drive had then, which nothing tells. `Registry` is a process and no
+/// file, and `Windows` at the root of a share a folder.
+fn name_of_file(text: &str) -> Option<&str> {
+    let (stem, extension) = text.rsplit_once('.')?;
+    let is_extension =
+        (1..=10).contains(&extension.len()) && extension.bytes().all(|b| b.is_ascii_alphanumeric());
+    let is_name = !stem.trim().is_empty() && !text.contains(['<', '>', '%', '"', ':']);
+    (is_extension && is_name).then_some(text)
+}
+
+/// `text` as a file and the type of its IOC: a path, or a name alone.
+fn file(text: &str) -> Option<(IocType, &str)> {
+    if text.contains(['\\', '/']) {
+        path_of_file(text).map(|path| (IocType::FilePath, path))
+    } else {
+        name_of_file(text).map(|name| (IocType::FileName, name))
+    }
+}
+
+/// The `image` of a trace's action. That of a `service` is cut out of its
+/// `command`, and without quotes the cut can be wrong. Of a path with blanks
+/// and no `.exe` only the start is there: `C:\Program` of
+/// `C:\Program Files\Acme\drv.sys`. And an argument that ends in `.exe` is
+/// taken in: `C:\drivers\my.sys helper.exe`. So without quotes it must be all
+/// of the command or end in `.exe`, and its file name must have no blank.
+/// `C:\a b\c.exe` stays ambiguous in theory: it can be `C:\a` with an argument.
+fn whole_image<'a>(
+    image: &'a str,
+    kind: Option<&str>,
+    command: Option<&str>,
+) -> Option<(IocType, &'a str)> {
+    let command = command.unwrap_or_default().trim();
+    let in_quotes = || {
+        let rest = command.strip_prefix('"')?.strip_prefix(image)?;
+        rest.strip_prefix('"')
+    };
+    let name = image.rsplit(['\\', '/']).next().unwrap_or(image);
+    let ends_well = command == image || name.to_ascii_lowercase().ends_with(".exe");
+    let whole = kind != Some("service")
+        || in_quotes().is_some()
+        || ends_well && !name.contains(char::is_whitespace);
+    file(image).filter(|_| whole)
+}
+
+/// The `first_file` of a trace's access to `share`. A path is relative to the
+/// share, which the value does not name: files of two shares can give the
+/// same one. The record does not say whether it is a file or a folder. What
+/// is opened in `IPC$` is a pipe and neither.
+fn share_file<'a>(text: &'a str, share: Option<&str>) -> Option<(IocType, &'a str)> {
+    let share = share.unwrap_or_default().trim_end_matches('\\');
+    let name = share.rsplit('\\').next().unwrap_or(share);
+    if name.eq_ignore_ascii_case("IPC$") {
+        return None;
+    }
+    file(text)
 }
 
 fn account_candidate(

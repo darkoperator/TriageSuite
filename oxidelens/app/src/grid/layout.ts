@@ -16,8 +16,9 @@ export const HEADER_EXTRA = 24;
 export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 export const clampWidth = (n: number) => clamp(Math.round(n), MIN_WIDTH, MAX_WIDTH);
 
-/** A default width by what the column holds. */
-export function defaultWidth(c: ColumnMeta): number {
+/** A default width by what the column holds. A trace's `summary` is a sentence, and rows differ late in it. */
+export function defaultWidth(c: ColumnMeta, trace: boolean): number {
+  if (trace && c.name === "summary") return 480;
   if (c.sql_type === "TIMESTAMP") return 200;
   if (c.sql_type === "BIGINT" || c.sql_type === "UBIGINT") return 100;
   return 160;
@@ -39,8 +40,11 @@ export interface Resolved {
   width(name: string): number;
 }
 
-/** What the grid draws for `layout` (null: the defaults) over the dataset's columns. Names the dataset lacks are ignored. */
-export function resolve(layout: ColumnLayout | null, metas: readonly ColumnMeta[]): Resolved {
+/**
+ * What the grid draws for `layout` (null: the defaults) over the dataset's columns. Names the dataset lacks are ignored.
+ * `trace`: the dataset is one of traces (`isTrace`), whose default widths differ.
+ */
+export function resolve(layout: ColumnLayout | null, metas: readonly ColumnMeta[], trace = false): Resolved {
   const byName = new Map(metas.map((c) => [c.name, c]));
   const order: string[] = [];
   const seen = new Set<string>();
@@ -63,7 +67,7 @@ export function resolve(layout: ColumnLayout | null, metas: readonly ColumnMeta[
     pinned,
     width: (name) => {
       const w = widths[name];
-      return w === undefined ? defaultWidth(byName.get(name)!) : clampWidth(w);
+      return w === undefined ? defaultWidth(byName.get(name)!, trace) : clampWidth(w);
     },
   };
 }

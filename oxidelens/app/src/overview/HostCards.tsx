@@ -24,6 +24,8 @@ function badge(state: RunState): { text: string; cls: string; title?: string } {
     }
     case "loose":
       return { text: "loose files", cls: "badge-plain", title: "Its rows are loose files loaded for it; no run holds it." };
+    case "trace":
+      return { text: "trace", cls: "badge-plain", title: "Only a trace names it; no run or loose file of it is in the case." };
     case "unchecked":
       return { text: "run not checked", cls: "badge-plain", title: "Its run has no run_manifest.json, so what ran is not known." };
   }
@@ -33,7 +35,12 @@ function Card({ card, zone, onOpenDatasets }: { card: HostCard; zone: string; on
   const host = displaySafe(card.host);
   const b = badge(card.run_state);
   const what = [card.os ?? "OS not recorded", ...(card.collection === null ? [] : [card.collection]), card.role === null ? "no role" : `role: ${card.role}`];
-  const collected = card.collected_at_shown === null ? "collected: no run_manifest.json" : `collected ${card.collected_at_shown} ${zone}`;
+  const collected =
+    card.run_state.kind === "trace"
+      ? "known from a trace, no run of it is loaded"
+      : card.collected_at_shown === null
+        ? "collected: no run_manifest.json"
+        : `collected ${card.collected_at_shown} ${zone}`;
   const hostZone = card.host_zone === null ? "host zone unknown" : `host zone ${card.host_zone}`;
   const run = card.run_id === null ? "no run" : `run ${card.run_id}`;
   return (

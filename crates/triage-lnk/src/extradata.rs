@@ -3,13 +3,15 @@
 //! After StringData, a Shell Link carries a chain of ExtraData blocks. Each
 //! block is `u32 size` + `u32 signature` followed by `size - 8` payload bytes.
 //! The chain ends with a terminal block whose size field is `< 4` (commonly a
-//! lone `u32 0x00000000`). This module enumerates the blocks present (matching
-//! LECmd's `ExtraBlocksPresent` naming) and fully decodes the
+//! lone `u32 0x00000000`). This module walks the chain exactly as Lnk 2026.10
+//! does, names each block as LECmd's `ExtraBlocksPresent` does (its class, or
+//! `DamagedDataBlock`; see [`crate::blocks`]) and fully decodes the
 //! `TrackerDataBlock` (signature `0xA0000003`), from which the originating
 //! machine's NetBIOS name, MAC address, and the link's creation time are
 //! recovered via the file-droid version-1 UUID.
 
 use crate::read_u32;
+use triage_shellitems::Flavor;
 
 /// Number of 100-nanosecond intervals between the Gregorian calendar epoch
 /// (1582-10-15, the base for version-1 UUID timestamps) and the Windows
@@ -43,6 +45,20 @@ pub struct TrackerData {
     pub file_droid_birth: Option<String>,
 }
 
+/// Decoded `EnvironmentVariableDataBlock` (signature `0xA0000001`): the link
+/// target as an environment-variable path, stored twice. Empty strings when a
+/// form is absent. LECmd 2026.10's `EnvironmentVariables` column is `unicode`
+/// unless it is empty, then `ansi`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EnvironmentVariables {
+    /// TargetAnsi: offset 8, at most 260 bytes, to the first NUL, decoded
+    /// with the link's code page.
+    pub ansi: String,
+    /// TargetUnicode: offset 268, at most 520 bytes, UTF-16LE to the first
+    /// NUL pair.
+    pub unicode: String,
+}
+
 /// Parsed ExtraData section: the ordered list of block type names present and
 /// the decoded tracker block (if any).
 #[derive(Debug, Clone, Default)]
@@ -52,71 +68,74 @@ pub struct ExtraData {
     pub blocks_present: Vec<String>,
     /// The `TrackerDataBlock`, decoded, if the chain contained one.
     pub tracker: Option<TrackerData>,
+    /// The first `EnvironmentVariableDataBlock`, decoded, if the chain
+    /// contained one of at least its fixed 0x314 bytes.
+    pub environment: Option<EnvironmentVariables>,
 }
 
-/// Map an ExtraData block signature to its LECmd block-type name. Returns
-/// `None` for unknown signatures (which terminate enumeration of that block
-/// as "unknown" without panicking). Names mirror the C# class `GetType().Name`
-/// used to build `ExtraBlocksPresent`.
-fn block_name(sig: u32) -> Option<&'static str> {
-    Some(match sig {
-        0xA000_0001 => "EnvironmentVariableDataBlock",
-        0xA000_0002 => "ConsoleDataBlock",
-        0xA000_0003 => "TrackerDataBaseBlock",
-        0xA000_0004 => "ConsoleFeDataBlock",
-        0xA000_0005 => "SpecialFolderDataBlock",
-        0xA000_0006 => "DarwinDataBlock",
-        0xA000_0007 => "IconEnvironmentDataBlock",
-        0xA000_0008 => "ShimDataBlock",
-        0xA000_0009 => "PropertyStoreDataBlock",
-        0xA000_000B => "KnownFolderDataBlock",
-        0xA000_000C => "VistaAndAboveIdListDataBlock",
-        _ => return None,
+/// Size of an `EnvironmentVariableDataBlock`; a shorter one is damaged
+/// (Lnk's `RequireSize(rawBytes, 0x314, ...)`).
+const ENV_BLOCK_SIZE: usize = 0x314;
+
+fn parse_environment(block: &[u8], codepage: u16) -> Option<EnvironmentVariables> {
+    if block.len() < ENV_BLOCK_SIZE {
+        return None;
+    }
+    let ansi = &block[8..8 + 260];
+    let ansi = &ansi[..ansi.iter().position(|&b| b == 0).unwrap_or(ansi.len())];
+    let (ansi, _, _) = crate::stringdata::encoding_for(codepage).decode(ansi);
+    let units: Vec<u16> = block[268..268 + 520]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
+        .take_while(|&u| u != 0)
+        .collect();
+    Some(EnvironmentVariables {
+        ansi: ansi.into_owned(),
+        unicode: String::from_utf16_lossy(&units),
     })
 }
 
-/// Parse the ExtraData block chain starting at `data[off..]`. Never panics;
-/// every read is bounds-checked and a malformed block simply ends enumeration.
-pub fn parse(data: &[u8], off: usize) -> ExtraData {
+/// Parse the ExtraData block chain starting at `data[off..]`, decoding ANSI
+/// strings with `codepage`; `flavor` picks the ExtensionBlocks PropertyStore
+/// rule (`Ez2026_10` for LECmd, `Legacy` for JLECmd). Never panics.
+///
+/// The walk is Lnk 2026.10's (`LnkFile.cs` 160-188), identical in the Lnk
+/// 2026.10.3 that JLECmd pins and the 2026.10.10 that LECmd pins. While 4
+/// bytes remain: a size below 4 is the terminal block and ends the chain; a
+/// size below 8 or past the end makes everything left one block, which is
+/// classified and ends the chain; any other size is one block, and the walk
+/// moves past it.
+pub fn parse(data: &[u8], off: usize, codepage: u16, flavor: Flavor) -> ExtraData {
     let mut out = ExtraData::default();
     let mut pos = off;
 
-    // Terminal block: size < 4 (or no room for the size field) ends the chain.
     while let Ok(size) = read_u32(data, pos) {
         let size = size as usize;
-        if size < 8 {
-            // < 4 is the documented terminal marker; < 8 cannot hold the
-            // size+signature header, so there is no usable block either way.
+        if size < 4 {
             break;
         }
-        // The whole block must fit within the buffer.
-        let Some(block_end) = pos.checked_add(size) else {
-            break;
-        };
-        if block_end > data.len() {
-            break;
-        }
-        let block = &data[pos..block_end];
+        let available = data.len() - pos;
+        let last = size < 8 || size > available;
+        let block = &data[pos..pos + if last { available } else { size }];
 
-        // Signature follows the size field.
-        let Ok(sig) = read_u32(block, 4) else { break };
-
-        match block_name(sig) {
-            Some(name) => {
-                out.blocks_present.push(name.to_string());
-                if sig == 0xA000_0003 {
-                    out.tracker = parse_tracker(block);
-                }
+        let name = crate::blocks::classify(block, codepage, flavor);
+        out.blocks_present.push(name.to_string());
+        if name != crate::blocks::DAMAGED {
+            let sig = read_u32(block, 4).unwrap_or(0);
+            if sig == 0xA000_0003 {
+                out.tracker = parse_tracker(block);
             }
-            None => {
-                // Unknown signature: record it generically and keep walking the
-                // chain by the size field (LECmd would tag this a DamagedDataBlock).
-                out.blocks_present
-                    .push(format!("UnknownDataBlock_0x{sig:08X}"));
+            if sig == 0xA000_0001 && out.environment.is_none() {
+                out.environment = parse_environment(block, codepage);
             }
         }
 
-        pos = block_end;
+        if last {
+            break;
+        }
+        pos += size;
     }
 
     out
@@ -279,7 +298,7 @@ mod tests {
         // 4-byte terminal block (size 0)
         block.extend_from_slice(&0u32.to_le_bytes());
 
-        let ed = parse(&block, 0);
+        let ed = parse(&block, 0, 1252, Flavor::Ez2026_10);
         assert_eq!(ed.blocks_present, vec!["TrackerDataBaseBlock".to_string()]);
         assert!(ed.tracker.is_some());
     }
@@ -287,13 +306,84 @@ mod tests {
     /// Truncated / empty input must not panic and yields nothing.
     #[test]
     fn empty_and_truncated_are_safe() {
-        assert!(parse(&[], 0).blocks_present.is_empty());
-        assert!(parse(&[0x01, 0x02], 0).blocks_present.is_empty());
-        // size says 0x60 but buffer is short -> no block
+        assert!(parse(&[], 0, 1252, Flavor::Ez2026_10)
+            .blocks_present
+            .is_empty());
+        assert!(parse(&[0x01, 0x02], 0, 1252, Flavor::Ez2026_10)
+            .blocks_present
+            .is_empty());
+        // Size says 0x60 but 16 bytes remain: Lnk 2026.10 parses those 16,
+        // which are short of a tracker's 0x60.
         let mut b = vec![0u8; 16];
         b[0..4].copy_from_slice(&0x60u32.to_le_bytes());
         b[4..8].copy_from_slice(&0xA000_0003u32.to_le_bytes());
-        assert!(parse(&b, 0).blocks_present.is_empty());
+        let ed = parse(&b, 0, 1252, Flavor::Ez2026_10);
+        assert_eq!(ed.blocks_present, ["DamagedDataBlock"]);
+        assert!(ed.tracker.is_none());
+    }
+
+    /// An EnvironmentVariableDataBlock (0xA0000001, 0x314 bytes): ANSI target
+    /// at 8 (260 bytes), UTF-16 target at 268 (520 bytes), each to its NUL.
+    fn env_block(ansi: &[u8], unicode: &str) -> Vec<u8> {
+        let mut b = vec![0u8; 0x314];
+        b[0..4].copy_from_slice(&0x314u32.to_le_bytes());
+        b[4..8].copy_from_slice(&0xA000_0001u32.to_le_bytes());
+        b[8..8 + ansi.len()].copy_from_slice(ansi);
+        let u: Vec<u8> = unicode
+            .encode_utf16()
+            .flat_map(|c| c.to_le_bytes())
+            .collect();
+        b[268..268 + u.len()].copy_from_slice(&u);
+        b
+    }
+
+    /// Lnk df991488: ShimDataBlock (0xA0000008) used to be parsed as a
+    /// KnownFolderDataBlock (0xA000000B). Ours names them by signature; pin it.
+    #[test]
+    fn shim_block_is_not_known_folder() {
+        let mut chain = Vec::new();
+        // Each at its RequireSize minimum (Shim 0x88, KnownFolder 0x1C).
+        for (sig, size) in [(0xA000_0008u32, 0x88usize), (0xA000_000B, 0x1C)] {
+            let mut b = vec![0u8; size];
+            b[0..4].copy_from_slice(&(size as u32).to_le_bytes());
+            b[4..8].copy_from_slice(&sig.to_le_bytes());
+            chain.extend(b);
+        }
+        chain.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(
+            parse(&chain, 0, 1252, Flavor::Ez2026_10).blocks_present,
+            ["ShimDataBlock", "KnownFolderDataBlock"]
+        );
+    }
+
+    #[test]
+    fn decodes_environment_variable_block() {
+        let mut chain = env_block(
+            b"%windir%\\system32\\control.exe",
+            "%windir%\\System32\\Control.exe",
+        );
+        // A second block: LECmd reads only the first.
+        chain.extend(env_block(b"second", "second"));
+        chain.extend_from_slice(&0u32.to_le_bytes());
+        let env = parse(&chain, 0, 1252, Flavor::Ez2026_10)
+            .environment
+            .expect("env block");
+        assert_eq!(env.ansi, "%windir%\\system32\\control.exe");
+        assert_eq!(env.unicode, "%windir%\\System32\\Control.exe");
+        // ANSI decodes with the code page.
+        let env = parse(&env_block(b"caf\xe9", ""), 0, 1252, Flavor::Ez2026_10)
+            .environment
+            .unwrap();
+        assert_eq!(env.ansi, "café");
+        assert_eq!(env.unicode, "");
+    }
+
+    #[test]
+    fn short_environment_variable_block_is_not_decoded() {
+        let mut b = env_block(b"x", "x");
+        b.truncate(0x300);
+        b[0..4].copy_from_slice(&0x300u32.to_le_bytes());
+        assert!(parse(&b, 0, 1252, Flavor::Ez2026_10).environment.is_none());
     }
 
     /// A block whose size field is 0xFFFFFFFF must not panic (overruns buffer).
@@ -302,21 +392,20 @@ mod tests {
         let mut b = vec![0u8; 8];
         b[0..4].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
         b[4..8].copy_from_slice(&0xA000_0003u32.to_le_bytes());
-        // block_end = 0xFFFFFFFF > data.len()==8 -> break immediately
-        let ed = parse(&b, 0);
-        assert!(ed.blocks_present.is_empty());
+        // 0xFFFFFFFF > the 8 bytes left: those 8 are the (damaged) last block.
+        let ed = parse(&b, 0, 1252, Flavor::Ez2026_10);
+        assert_eq!(ed.blocks_present, ["DamagedDataBlock"]);
     }
 
-    /// A TrackerDataBlock whose payload is truncated mid-droid must not panic;
-    /// the block name is recorded but the tracker field is None.
+    /// A TrackerDataBlock truncated mid-droid fails Lnk 2026.10's
+    /// `RequireSize(0x60)`: it is a DamagedDataBlock and decodes no tracker.
     #[test]
     fn truncated_mid_droid_no_panic() {
-        // Block size = 0x40 (too short for full tracker payload which needs 0x60)
         let mut block = vec![0u8; 0x40];
         block[0..4].copy_from_slice(&(0x40u32).to_le_bytes());
         block[4..8].copy_from_slice(&0xA000_0003u32.to_le_bytes());
-        let ed = parse(&block, 0);
-        assert_eq!(ed.blocks_present, vec!["TrackerDataBaseBlock".to_string()]);
+        let ed = parse(&block, 0, 1252, Flavor::Ez2026_10);
+        assert_eq!(ed.blocks_present, ["DamagedDataBlock"]);
         assert!(ed.tracker.is_none(), "truncated tracker should yield None");
     }
 }

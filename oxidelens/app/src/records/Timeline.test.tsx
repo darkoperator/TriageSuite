@@ -353,10 +353,30 @@ describe("the entry editor", () => {
     expect(asked.state.relation).toBe("mock_events");
   });
 
+  it("evidence_from_a_trace_says_so_also_when_its_source_was_removed", async () => {
+    const row = (row_id: number, relation: string, over: Partial<Evidence>): Evidence => ({
+      row_id, relation, host: "WS01", standing: "unchanged", summary: `row ${row_id}`, derived: false,
+      attached_by: "analyst:analyst01", attached_at: "2026-01-10T12:00:00.000000Z", ...over,
+    });
+    overrideCommand("evidence_list", () => ({
+      items: [
+        row(1, "mock_events", {}), row(2, "trace_actions", { derived: true }), row(3, "trace_edges", { derived: true, standing: "source_removed" }),
+      ],
+      truncated: false,
+    }));
+    const user = await openTimeline();
+    const evidence = await within(await select(user, 1)).findByRole("region", { name: "Evidence" });
+    await waitFor(() => expect(within(evidence).getAllByRole("listitem")).toHaveLength(3));
+    const [event, action, removed] = within(evidence).getAllByRole("listitem");
+    expect(within(event).queryByText("from a trace")).toBeNull();
+    expect(within(action).getByText("from a trace")).toBeInTheDocument();
+    expect(within(removed).getByText("from a trace")).toBeInTheDocument();
+  });
+
   it("evidence_is_read_a_page_at_a_time", async () => {
     // 150 evidence rows: the editor reads 100, says more follow, and Show more reads the next page from the engine.
     const rows: Evidence[] = Array.from({ length: 150 }, (_, i) => ({
-      row_id: 1000 + i, relation: "mock_events", host: "WS01", standing: "unchanged", summary: `evidence row ${1000 + i}`,
+      row_id: 1000 + i, relation: "mock_events", host: "WS01", standing: "unchanged", summary: `evidence row ${1000 + i}`, derived: false,
       attached_by: "analyst:analyst01", attached_at: "2026-01-10T12:00:00.000000Z",
     }));
     overrideCommand("evidence_list", async (a) => {
@@ -809,7 +829,7 @@ describe("the candidates after M", () => {
     // 150 evidence rows, more than the editor loads at once; only the row at 140 names an account. The panel asks the
     // engine once for the entry's candidates across all of its evidence, never row by row over the page it loaded.
     const rows: Evidence[] = Array.from({ length: 150 }, (_, i) => ({
-      row_id: 100 + i, relation: "mock_events", host: "WS01", standing: "unchanged", summary: `row ${100 + i}`,
+      row_id: 100 + i, relation: "mock_events", host: "WS01", standing: "unchanged", summary: `row ${100 + i}`, derived: false,
       attached_by: "analyst:analyst01", attached_at: "2026-01-10T12:00:00.000000Z",
     }));
     overrideCommand("evidence_list", async (a) => {

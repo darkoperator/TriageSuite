@@ -1,0 +1,25 @@
+[package]
+name = "triage-trace"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Who came in, what they ran and where they went next, from selected Windows event records"
+
+[dependencies]
+triage-core = { path = "../triage-core" }
+triage-evtx = { path = "../triage-evtx" }
+triage-prefetch = { path = "../triage-prefetch" }
+triage-registry = { path = "../triage-registry" }
+notatin = "1.0.1"
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+triage-testkit = { path = "../triage-testkit" }
+csv.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

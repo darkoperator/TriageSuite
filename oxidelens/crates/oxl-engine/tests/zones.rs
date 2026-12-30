@@ -42,7 +42,7 @@ fn host_zones_without_the_relation_is_empty() {
 #[test]
 fn an_unknown_windows_zone_has_no_iana_name() {
     // A zone name no CLDR mapping has is reported as written, never guessed.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let file = d.path().join("tz.csv");
     std::fs::write(
@@ -75,7 +75,7 @@ fn an_unknown_windows_zone_has_no_iana_name() {
 #[test]
 fn zone_conversion_needs_no_extension_load() {
     use oxl_engine::{page_view, Case, GridState, PageOptions, SearchState};
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = oxl_fixtures::new_case(d.path()).path().to_path_buf();
     let mut case = Case::open(&path).unwrap();
     let file = d.path().join("utc.csv");
@@ -118,7 +118,7 @@ fn duckdb_reads_zoned_times_in_utc() {
     use oxl_engine::{query_sql, query_sql_on, Case};
     const SQL: &str = "SELECT CAST(TIMESTAMPTZ '2024-01-15 12:00:00+00' AS VARCHAR) AS t";
     const UTC: &str = "2024-01-15 12:00:00+00";
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = oxl_fixtures::new_case(d.path()).path().to_path_buf();
     let opens: [fn(&std::path::Path) -> oxl_engine::Result<Case>; 2] =
         [Case::open, Case::open_read_only];

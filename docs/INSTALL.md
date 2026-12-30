@@ -11,7 +11,7 @@ The installers are on the [releases page](https://github.com/darkoperator/Triage
 with a `.sha256` file beside it. They are for Windows x64 and for Macs with Apple silicon. For other
 systems use the release archives, which hold the command-line tools without OxideLens.
 
-Both installers put 20 programs on `PATH`: `TriageSuite`, the 18 parsers and `oxidelens`, the command
+Both installers put 22 programs on `PATH`: `TriageSuite`, the 20 parsers and `oxidelens`, the command
 line of OxideLens. OxideLens itself finds the installed `TriageSuite` without being told where it is.
 A path chosen in its Settings before is kept; Settings then offers **Use installed**.
 
@@ -24,7 +24,7 @@ The installer is not signed, so SmartScreen may stop it with "Windows protected 
 **More info**, then **Run anyway**. To check the file first, compare its SHA-256 with the `.sha256` file:
 
 ```powershell
-Get-FileHash .\TriageSuite-0.4.0-windows-x64-setup.exe
+Get-FileHash .\TriageSuite-0.5.0-windows-x64-setup.exe
 ```
 
 `setup.exe /S` installs without showing anything.

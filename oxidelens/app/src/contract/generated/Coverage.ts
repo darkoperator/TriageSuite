@@ -39,7 +39,8 @@ tools_truncated: boolean,
 /**
  * The span bars' shared axis: the earliest `earliest` and the latest
  * `latest` of any row with a UTC time, with their shown texts and
- * microseconds; a `?tz` row counts for neither end (ruling R-7c).
+ * microseconds; a `?tz` row counts for neither end (ruling R-7c), nor
+ * does a relation of traces.
  */
 axis_from: string | null, axis_to: string | null, axis_from_shown: string | null, axis_to_shown: string | null, axis_from_us: number | null, axis_to_us: number | null, 
 /**

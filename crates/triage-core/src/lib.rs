@@ -6,6 +6,7 @@ pub mod discovery;
 pub mod error;
 pub mod output;
 pub mod summary;
+pub mod text;
 pub mod timestamp;
 pub mod tool;
 pub mod winpath;

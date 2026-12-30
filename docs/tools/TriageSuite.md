@@ -177,13 +177,21 @@ code is unchanged (`0` when every capture is valid, `3` otherwise):
   `; `, the same string `run` records as a skipped input's `error` in the manifest. Warnings
   are not included, since they never affect validity.
 
+## `TriageSuite trace <capture>... --host <name|ip> --out <dir>`
+
+Traces one host through the event logs of the captures: who came in, what they ran, and where they
+went next. It takes the same inputs as `run`, uses the archives that `run` extracted to the same
+`--out`, and does not apply the pre-flight validation gate. Unlike `run`, it exits `5` when a
+capture archive could not be read, or when something else in the folder given can hold event logs and
+was not read. See [Trace.md](Trace.md).
+
 ## `TriageSuite capabilities [--json]`
 
 Says which machine protocol this binary speaks and what it offers, so a front end can refuse
 a binary it does not understand rather than misread its output. `--json` prints one object:
 
 ```json
-{"protocol":1,"version":"<crate version>","commands":["run","validate","config check","capabilities","duckdb regenerate","tools status","tools install","tools update-rules","tools use"],"run_flags":["progress-json","cancel-on-stdin-eof"],"validate_flags":["json"]}
+{"protocol":1,"version":"<crate version>","commands":["run","trace","validate","config check","capabilities","duckdb regenerate","tools status","tools install","tools update-rules","tools use"],"run_flags":["progress-json","cancel-on-stdin-eof"],"validate_flags":["json"]}
 ```
 
 Without `--json` the same facts print as `key: value` lines (`protocol: 1`, `version: ...`,
@@ -249,7 +257,8 @@ stream with no `run_finished` means the process died.
   memory-heavy slot, if it needs one), and `tool_finished` with `rows` its record count and
   `duration_ms` measured from `tool_started`. `status` is `failed` exactly when the tool counts
   against the exit code (a run-level error, or any artifact that failed) with `message` saying
-  why, otherwise `ok`. A tool that found nothing to parse is `ok` with `rows: 0`.
+  why, otherwise `ok`. An `ok` tool that read damaged files in part says how many in `message`; if
+  an event log lost chunks, the host is `partial` and the run exits 5. A tool that found nothing to parse is `ok` with `rows: 0`.
 - External tools: `tool_started` before each invocation and `tool_finished` after it, so Hayabusa,
   which runs up to three invocations (timeline CSV, JSONL, logon summary), streams up to three
   `hayabusa` pairs; one `failed` among them means the tool failed. `rows` is `null`; `message`
@@ -590,6 +599,8 @@ mft   MftTool      (Master File Table parser)
 amc   AmcacheTriage   (Amcache execution/inventory parser)
 acc   AppCompatTriage (AppCompatCache/ShimCache parser)
 browser BrowserTriage  (Chromium/Firefox browser artifact parser)
+pca   PcaTriage    (Windows 11 Program Compatibility Assistant)
+rfc   RecentFileCacheTriage (Windows 7 RecentFileCache.bcf parser)
 iis   IISTriage    (IIS W3C access and HTTP.sys HTTPERR log parser)
 ```
 
@@ -645,7 +656,7 @@ recommended baseline.
 
 | Key | Artifact | Typical source | KapeFiles target |
 |---|---|---|---|
-| `mft` | `$MFT`, `$Boot`, `$UsnJrnl:$J` | volume root, via the NTFS accessor | `_MFT`, `_Boot`, `_J` |
+| `mft` | `$MFT`, `$Boot`, `$UsnJrnl:$J`, `$LogFile`, `$Secure:$SDS`, `$I30` | volume root, via the NTFS accessor | `_MFT`, `_Boot`, `_J` |
 | `evtx` | `*.evtx` | `C:\Windows\System32\winevt\Logs\` | `EventLogs` |
 | `re` | `NTUSER.DAT`, `UsrClass.dat`, `SOFTWARE`, `SYSTEM`, `SAM`, `SECURITY`, `DEFAULT` | `C:\Windows\System32\config\`, user profiles | `RegistryHives` (or `RegistryHivesSystem` + `RegistryHivesUser`) |
 | `sbe` | `NTUSER.DAT`, `UsrClass.dat` | user profiles | as above |
@@ -657,6 +668,8 @@ recommended baseline.
 | `rb` | `$I*`, `INFO2` | `C:\$Recycle.Bin\<SID>\` | `RecycleBin_InfoFiles` (or `RecycleBin`) |
 | `srum` | `SRUDB.dat` | `C:\Windows\System32\sru\` | `SRUM` |
 | `sum` | `SystemIdentity.mdb`, `Current.mdb`, role `{GUID}.mdb` | `C:\Windows\System32\LogFiles\Sum\` | `SUM` |
+| `pca` | `PcaAppLaunchDic.txt`, `PcaGeneralDb*.txt` | `C:\Windows\appcompat\pca\` | — |
+| `rfc` | `RecentFileCache*.bcf` | `C:\Windows\AppCompat\Programs\` | `RecentFileCache` |
 | `wxt` | `ActivitiesCache.db` | `...\ConnectedDevicesPlatform\L.<user>\` | `WindowsTimeline` |
 | `sqle` | `*.db`, `*.sqlite`, `History`, `Cookies`, … | application data paths | `SQLiteDatabases` (tool is opt-in; see above) |
 | `browser` | `History`, `Cookies`, `Web Data`, `Bookmarks`, `Login Data`, `Preferences`, `places.sqlite`, `cookies.sqlite`, `formhistory.sqlite`, `logins.json`, `extensions.json` | browser profile directories under user profiles | `Chrome`, `Edge`, `Firefox`, `BraveBrowser`, `Opera`, `Vivaldi` (or the compound `_KapeTriage`) |
@@ -1069,7 +1082,7 @@ pins it for reproducible test fixtures; see `CLAUDE.md`).
                                          # there wasn't one -- raw-directory input)
       <stamp>_OutputHashes.txt          # SHA256 + size of every other file this run wrote
                                          # under this Processed-<HOST>-<stamp> directory
-    FileSystem/                   # mft, pe, le, jle, rb
+    FileSystem/                   # mft, pe, le, jle, rb, rfc
       <stamp>_PETriage_results.csv
       <stamp>_PETriage_results_Timeline.csv
       <stamp>_MFTriage_results_$MFT.csv
@@ -1109,7 +1122,7 @@ pins it for reproducible test fixtures; see `CLAUDE.md`).
     ThreatHunting/                 # takajo automagic output, if takajo.enabled -- Takajo's own
       ...                         # tree verbatim (ListDomains.txt, StackProcesses.csv,
                                    # scriptblock-logs/, and more -- Takajo decides the shape)
-    SystemActivity/                # srum, sum, wxt
+    SystemActivity/                # srum, sum, wxt, pca
       <stamp>_SrumETriage_results_*.csv
       <stamp>_SumETriage_results_*.csv
       <stamp>_WxTTriage_results_Activity.csv        # merged, plus TriageUser
@@ -1717,6 +1730,7 @@ example above shows each of them both ways round:
 | `hosts[].source_archive` | the host came from a directory rather than an archive |
 | `hosts[].output_errors` | that collection's output-compat writes all succeeded -- omitted entirely, never `[]` (see below) |
 | `hosts[].tools[].error` | the tool did not abort |
+| `hosts[].tools[].damaged`, `damaged_samples` | no file was damaged |
 | `hosts[].external_tools[].error` | the external tool did not fail |
 
 `sha256` is the deliberate exception: it stays in the record as an explicit `null`, because in
@@ -1743,6 +1757,10 @@ Each tool entry reports:
   before parsing (IISTriage access logs; `0` for every other tool and for a run with no range).
 - `parsed`: Number of files successfully parsed.
 - `failed`: Number of files that failed parsing.
+- `damaged`: Number of the `parsed` files that were read only in part, because the file is damaged.
+  Only EvtxTriage reports it: event logs with lost chunks (64 KB blocks) or records. The rows that
+  could be read are in the output.
+- `damaged_samples`: The first 10 of them, each with what it lost. The tool's process log names all.
 - `records`: Total number of records output (rows in CSV or lines in NDJSON).
 - `output_paths`: The destinations `OutputRouter` actually **published** for this tool
   (`FinishReport::published` -- one entry per staged file whose rename onto its final
@@ -1794,7 +1812,8 @@ directory of the same name (`<out>` stands in for the absolute output root):
 ```
 
 Exit codes are: `0` success (including unsupported-only discovery), `2` usage,
-`3` missing input, `4` output/manifest failure, `5` mixed artifact success and failure,
+`3` missing input, `4` output/manifest failure, `5` mixed artifact success and failure, or an
+event log that lost chunks,
 `6` when applicable artifacts existed but all failed, and `7` when a run was cancelled.
 
 ### `detections` (the IISTriage entry)
@@ -1909,7 +1928,8 @@ written.
   hosts finish — the run still reaches the manifest write, so `run_manifest.json` describes
   *this* run rather than being left as the previous one's, and the failing host's
   `output_errors` names what went wrong for that collection
-- `5` mixed artifact success and failure
+- `5` mixed artifact success and failure, or an event log that lost chunks (`damaged` in its
+  manifest entry), even when nothing failed
 - `6` applicable artifacts existed but all failed
 - `7` cancelled: the run was stopped on request before it finished (`RunExit::Cancelled`) by
   Ctrl-C, Ctrl-Break, SIGTERM or, with `--cancel-on-stdin-eof`, stdin EOF. Takes precedence over

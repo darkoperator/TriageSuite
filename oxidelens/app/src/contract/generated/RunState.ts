@@ -3,4 +3,4 @@
 /**
  * How completely a host was collected, tagged with its `kind`.
  */
-export type RunState = { "kind": "complete" } | { "kind": "partial", failed: Array<string>, } | { "kind": "loose" } | { "kind": "unchecked" };
+export type RunState = { "kind": "complete" } | { "kind": "partial", failed: Array<string>, } | { "kind": "loose" } | { "kind": "trace" } | { "kind": "unchecked" };

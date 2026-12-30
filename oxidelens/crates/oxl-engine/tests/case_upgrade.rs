@@ -154,7 +154,7 @@ fn is_case_id(id: &str) -> bool {
 #[test]
 fn the_build_writes_format_6() {
     assert_eq!(CASE_FORMAT, 7);
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = oxl_fixtures::new_case(d.path());
     assert_eq!(case.format(), 7);
     assert_eq!(case.info().unwrap().format, 7);
@@ -163,7 +163,7 @@ fn the_build_writes_format_6() {
 
 #[test]
 fn a_step1_case_upgrades_in_place() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = step1_case(d.path());
     let before = dumps(&path);
     assert!(before.iter().all(|(_, rows)| !rows.is_empty()));
@@ -283,7 +283,7 @@ fn step1_answers(case: &Case) -> serde_json::Value {
 
 #[test]
 fn read_only_open_of_format_1_answers_step1_queries() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("v1.case.duckdb");
     let mut case = Case::create_at_format_1(&path, SCHEMA_V1, "IR-1", &analyst()).unwrap();
     load_run(
@@ -318,7 +318,7 @@ fn read_only_open_of_format_1_answers_step1_queries() {
 
 #[test]
 fn a_failed_upgrade_leaves_format_1() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = step1_case(d.path());
     {
         let conn = duckdb::Connection::open(&path).unwrap();
@@ -394,7 +394,7 @@ fn catalog(path: &Path) -> Vec<String> {
 /// format is a format-6 case like any other.
 #[test]
 fn format_6_new_and_upgraded_catalogs_match() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let fresh = d.path().join("new.case.duckdb");
     drop(Case::create(&fresh, "IR-1", &analyst()).unwrap());
     let from_1 = d.path().join("v1.case.duckdb");
@@ -504,7 +504,7 @@ fn format_6_new_and_upgraded_catalogs_match() {
 #[test]
 fn a_newer_case_is_refused() {
     let newer = CASE_FORMAT + 1;
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("future.case.duckdb");
     drop(Case::create(&path, "IR-1", &analyst()).unwrap());
     {
@@ -577,7 +577,7 @@ fn of_source(rows: &[String], source: i64) -> Vec<String> {
 /// run that has some exactly as it is.
 #[test]
 fn upgrade_from_2_restores_lost_sessions() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let (path, first, second) = step2_case(d.path());
     let kept = session_rows(&path);
     let first_rows = of_source(&kept, first);
@@ -634,7 +634,7 @@ fn fault_history_step(path: &Path, n: i64) {
 /// case whose `1 → 2` step had succeeded in the same transaction.
 #[test]
 fn upgrade_is_one_transaction() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     for sub in ["one", "two"] {
         std::fs::create_dir(d.path().join(sub)).unwrap();
     }
@@ -723,7 +723,7 @@ fn failures(case: &Case) -> Vec<(String, String, u64)> {
 /// the `4 → 5` and `5 → 6` steps'.
 #[test]
 fn format_3_upgrades_to_4_with_counts() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = step3_attention_case(d.path());
     let history_before = raw_text(&path, "SELECT CAST(count(*) AS VARCHAR) FROM ox.history");
     let case = Case::open(&path).unwrap();
@@ -776,7 +776,7 @@ fn format_3_upgrades_to_4_with_counts() {
 /// format 3.
 #[test]
 fn a_read_only_format_3_case_reads_no_counts() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = step3_attention_case(d.path());
     let case = Case::open_read_only(&path).unwrap();
     assert_eq!(case.format(), 3);
@@ -796,7 +796,7 @@ fn a_read_only_format_3_case_reads_no_counts() {
 /// 1 with nothing of formats 2, 3 or 4.
 #[test]
 fn format_1_upgrades_through_to_4_in_one_transaction() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let v1 = step1_case(d.path());
     // Steps 1 → 2 and 2 → 3 take the next two ids; the fault is on 3 → 4's.
     fault_history_step(&v1, 3);
@@ -822,7 +822,7 @@ fn format_1_upgrades_through_to_4_in_one_transaction() {
 
     // Without the fault the same case opens (at format 6) counted: the
     // two-host run's WS01 event and Hayabusa failures.
-    let d2 = tempfile::tempdir().unwrap();
+    let d2 = oxl_fixtures::tempdir().unwrap();
     let v1 = step1_case(d2.path());
     let case = Case::open(&v1).unwrap();
     assert_eq!(case.format(), 7);
@@ -847,7 +847,7 @@ fn format_1_upgrades_through_to_4_in_one_transaction() {
 /// notebook's ids come from `ox.notebook_seq`.
 #[test]
 fn notebook_table_has_comments() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("new.case.duckdb");
     drop(Case::create(&path, "IR-1", &analyst()).unwrap());
     let lines = catalog(&path);
@@ -959,7 +959,7 @@ fn insert_flag(conn: &duckdb::Connection, row: i64, by: &str) {
 /// creator or the mark's setter.
 #[test]
 fn row_state_holds_one_mark_per_row_by_precedence() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = oxl_fixtures::new_case(d.path()).path().to_path_buf();
     let conn = duckdb::Connection::open(&path).unwrap();
     // Entries: 1 analyst draft, 2 agent unreviewed, 3 agent reviewed by an
@@ -1111,7 +1111,7 @@ fn interrupt_stops_a_long_query() {
 
 #[test]
 fn display_zone_round_trips() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     assert_eq!(display_zone(&case).unwrap(), "UTC");
     set_display_zone(&mut case, "America/New_York", &analyst()).unwrap();
@@ -1161,7 +1161,7 @@ fn display_zone_round_trips() {
 
 #[test]
 fn a_display_zone_the_engine_never_wrote_is_internal() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = oxl_fixtures::new_case(d.path()).path().to_path_buf();
     {
         let conn = duckdb::Connection::open(&path).unwrap();

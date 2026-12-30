@@ -43,6 +43,9 @@ three things about it: its zone, what event it records, and who could have set i
 | MFT | `Created0x30` and the other `0x30` times | The file-name times, much harder to change | A check on the `0x10` times |
 | USN journal | `UpdateTimestamp` | When the change was journalled | Strong for file changes, but the journal keeps days to weeks |
 | SRUM | its time columns | The end of an interval the counters were summed over | An hour or so of activity, not a moment |
+| Trace reports: `trace_sessions` | `time_utc` | The time of the first record the row was read from: the logon, or the failed attempt. With `reconnect` true and `known_by` empty, when somebody came back to a session that was there before. With `known_by` `its end`, the disconnection: nothing shows when the session began. With `known_by` `a connection with no desktop`, the connection: nothing shows a logon | As a conclusion; take the time from the event rows that `row <id> --sources` finds. Read `known_by` and `reconnect` first |
+| Trace reports: `trace_actions`, `trace_edges` | `time_utc` | When the action was first recorded, or the first connection was made. A run that only Prefetch shows has the time in the Prefetch file | As a conclusion; take the time from the event rows that `row <id> --sources` finds |
+| Trace reports: `trace_gaps` | `time_utc` | The one moment the gap tells of, such as when a log was cleared or its records begin. Often empty, as most gaps have no such moment | Not as activity. An empty time does not mean that the gap is small |
 | Hayabusa, Takajo | their timestamp | The underlying event's time | As the event; the rule's level is not part of the fact |
 
 A column whose meaning is not here and not in its `schema` comment is unknown. Use it

@@ -1,12 +1,14 @@
 //! The detail pane's commands: one row with its provenance, one cell's
 //! whole value split into its fields, the live counts on the ± pivot
-//! buttons, and a merged list of rows across relations. Each is a read
-//! under the window's query id and slot.
+//! buttons, the event records a trace row cites, and a merged list of rows
+//! across relations. Each is a read under the window's query id and slot.
 
 use super::At;
 use crate::error::CmdError;
 use crate::state::AppState;
-use oxl_engine::{CellValue, MergedListing, MergedSource, MergedView, RowView, WindowTotal};
+use oxl_engine::{
+    CellValue, Listing, MergedListing, MergedSource, MergedView, RowView, SourceRecord, WindowTotal,
+};
 
 /// Row `row_id` for the detail pane, its UTC times in `zone` (`row_view`).
 pub fn row_view(
@@ -39,6 +41,20 @@ pub fn around_totals(
     at.read(state, |c| oxl_engine::around_totals(c, row_id, windows))
 }
 
+/// Up to `limit` of the event records trace row `row_id` cites, from `offset`
+/// (`source_records`).
+pub fn source_records(
+    state: &AppState,
+    at: At<'_>,
+    row_id: i64,
+    limit: u32,
+    offset: u64,
+) -> Result<Listing<SourceRecord>, CmdError> {
+    at.read(state, |c| {
+        oxl_engine::source_records(c, row_id, limit, offset)
+    })
+}
+
 /// Up to `limit` rows of `source` from `offset`, across relations, each
 /// time also in `zone` (`merged_view`).
 pub fn merged_page(
@@ -61,7 +77,10 @@ pub mod commands {
     use crate::cmd::At;
     use crate::error::CmdError;
     use crate::state::AppState;
-    use oxl_engine::{CellValue, MergedListing, MergedSource, MergedView, RowView, WindowTotal};
+    use oxl_engine::{
+        CellValue, Listing, MergedListing, MergedSource, MergedView, RowView, SourceRecord,
+        WindowTotal,
+    };
     use tauri::State;
 
     #[tauri::command(async)]
@@ -95,6 +114,18 @@ pub mod commands {
         windows: Vec<u64>,
     ) -> Result<Vec<WindowTotal>, CmdError> {
         super::around_totals(&app, At::new(&query_id, &slot), row_id, &windows)
+    }
+
+    #[tauri::command(async)]
+    pub fn source_records(
+        app: State<'_, AppState>,
+        query_id: String,
+        slot: String,
+        row_id: i64,
+        limit: u32,
+        offset: u64,
+    ) -> Result<Listing<SourceRecord>, CmdError> {
+        super::source_records(&app, At::new(&query_id, &slot), row_id, limit, offset)
     }
 
     #[tauri::command(async)]

@@ -8,6 +8,7 @@
 //   `invalid` or `empty`   validation finds nothing to run (`invalid`)
 //   `blocked`              preflight finds reasons not to run (`blocked`)
 //   `partial`              the run exits 5: `srum` failed (`partial`, imported)
+//   `damaged`              the run exits 5 with no failed tool: `evtx` read damaged logs in part (`partial`, naming none)
 //   `fail`                 the run exits 6 (`failed`, nothing imported)
 //   `hayabusa`             `hayabusa` fails but the run exits 0, as an external tool never changes the exit code
 //                          (`done` naming it, with Rust's warning)
@@ -253,7 +254,8 @@ export class MockQueue {
         const t = h.tools[active.phase];
         const finished: ToolProgress = {
           ...t, status: failed ? "failed" : "ok", duration_ms: done.duration_ms, rows: failed ? null : done.rows,
-          message: failed ? `${done.tool}: the database could not be read` : null,
+          message: failed ? `${done.tool}: the database could not be read`
+            : done.tool === "evtx" && has(active, "damaged") ? "1 file(s) damaged, read in part" : null,
         };
         h.tools[active.phase] = finished;
         const next = TOOLS[active.phase + 1];
@@ -264,7 +266,7 @@ export class MockQueue {
       if (active.phase < TOOLS.length) return true;
       // An external tool's failure never changes the exit code (the suite's own rule).
       const anyFailed = v.progress.hosts.some((h) => h.tools.some((t) => t.status === "failed" && !EXTERNAL.has(t.tool)));
-      const exit = has(active, "fail") ? 6 : anyFailed ? 5 : 0;
+      const exit = has(active, "fail") ? 6 : anyFailed || has(active, "damaged") ? 5 : 0;
       for (const h of v.progress.hosts) h.status = exit === 0 ? "ok" : exit === 5 ? "partial" : "failed";
       v.progress.exit_code = exit;
       v.state = exit === 6 ? { kind: "failed", exit_code: 6, message: "TriageSuite exited 6: every artifact failed" } : { kind: "importing" };

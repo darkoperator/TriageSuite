@@ -17,7 +17,7 @@ struct SrumNetArgs {
     /// over --system-hive when both are passed. SrumETriage's Timestamp
     /// column is UTC, so without a real offset, hour-of-day and
     /// business-hours results reflect UTC, not the host's local time.
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     tz: Option<TzOffset>,
 
     /// Optional SYSTEM hive to auto-detect the local UTC offset from

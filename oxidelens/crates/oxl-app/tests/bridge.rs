@@ -197,7 +197,7 @@ fn wait_until(limit: Duration, what: &str, mut done: impl FnMut() -> bool) {
 #[test]
 fn open_writes_discovery_and_close_removes_it() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let (_events, state) = app();
     assert_eq!(read_discovery(bridge_dir()).unwrap(), None);
@@ -242,7 +242,7 @@ fn open_writes_discovery_and_close_removes_it() {
 #[test]
 fn a_forwarded_read_equals_a_direct_read() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let reads: [&[&str]; 6] = [
         &["rows", "evtxtriage_events"],
@@ -273,10 +273,41 @@ fn a_forwarded_read_equals_a_direct_read() {
     }
 }
 
+/// An agent gets the records of a trace row from the case the app holds.
+#[test]
+fn row_sources_over_the_bridge_equals_direct() {
+    let _serial = serial();
+    let d = oxl_fixtures::tempdir().unwrap();
+    let records = oxl_fixtures::trace_events();
+    let run = oxl_fixtures::event_records_run(d.path(), "20260106000000-tttt", &records, true);
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-1",
+        lead: "WS01",
+        source_times: true,
+    };
+    let trace = oxl_fixtures::trace_folder(d.path(), spec);
+    drop(oxl_fixtures::new_case(d.path()));
+    let case = d.path().join("t.case.duckdb");
+    for (what, path) in [("run", &run), ("trace", &trace)] {
+        assert_eq!(on(&case, &["load", what, path.to_str().unwrap()]).code, 0);
+    }
+    let rows = on(&case, &["rows", "trace_edges"]);
+    let edge = rows.out["data"]["row_ids"][0].to_string();
+    let args = ["--as", "agent:claude", "row", &edge, "--sources"];
+    let direct = on(&case, &args);
+    let (_events, state) = app();
+    open(&state, &case);
+    let over = on(&case, &args);
+    assert_eq!((over.code, direct.code), (0, 0), "{:?}", over.out);
+    assert_eq!(unwrapped(&over.out), unwrapped(&direct.out));
+    assert_eq!(over.out["data"]["found"].as_array().unwrap().len(), 25);
+    assert_eq!(activity(&state)[0].command, "row");
+}
+
 #[test]
 fn every_ownership_outcome_matches() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let held = fixture(&d.path().join("held"));
     // What the analyst owns, for the agent to meet: a mark, a notebook
     // query, evidence and a host link on the reviewed E-1, and a second host.
@@ -425,7 +456,7 @@ fn every_ownership_outcome_matches() {
 #[test]
 fn a_forwarded_write_refreshes() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let (events, state) = app();
@@ -467,7 +498,7 @@ fn a_forwarded_write_refreshes() {
 #[test]
 fn a_stale_accept_over_the_bridge_is_logged_as_a_write() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let (events, state) = app();
     open(&state, &case);
@@ -503,12 +534,13 @@ fn a_stale_accept_over_the_bridge_is_logged_as_a_write() {
 #[test]
 fn refused_commands_are_refused_over_the_bridge() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let run = oxl_fixtures::two_hosts(&d.path().join("again"));
     let loose = d.path().join("loose");
     std::fs::create_dir_all(&loose).unwrap();
     let fw = oxl_fixtures::loose_fw_csv(&loose);
+    let trace = oxl_fixtures::trace_without_findings(d.path(), "WS01-1", "WS01");
     let made = d.path().join("new.duckdb");
     let compacted = d.path().join("compact.duckdb");
     let (_events, state) = app();
@@ -542,6 +574,10 @@ fn refused_commands_are_refused_over_the_bridge() {
             vec!["load".into(), "file".into(), fw.display().to_string()],
         ),
         (
+            "load trace",
+            vec!["load".into(), "trace".into(), trace.display().to_string()],
+        ),
+        (
             "source remove",
             vec!["source".into(), "remove".into(), "1".into()],
         ),
@@ -570,8 +606,7 @@ fn refused_commands_are_refused_over_the_bridge() {
 }
 
 /// Whether the app closed `s` without a byte of answer.
-fn closed_unanswered(mut s: TcpStream, limit: Duration) -> bool {
-    s.set_read_timeout(Some(limit)).unwrap();
+fn closed_unanswered(mut s: TcpStream) -> bool {
     let mut got = Vec::new();
     match s.read_to_end(&mut got) {
         Ok(_) => got.is_empty(),
@@ -586,8 +621,7 @@ fn closed_unanswered(mut s: TcpStream, limit: Duration) -> bool {
 }
 
 /// The one envelope and the exit code the app answered on `s`.
-fn answered(mut s: TcpStream, limit: Duration) -> (u8, Value) {
-    s.set_read_timeout(Some(limit)).unwrap();
+fn answered(mut s: TcpStream) -> (u8, Value) {
     let mut out = Vec::new();
     let mut code = None;
     while let Some((kind, bytes)) = read_frame(&mut s).unwrap() {
@@ -603,8 +637,13 @@ fn answered(mut s: TcpStream, limit: Duration) -> (u8, Value) {
     (code.expect("the answer ends with EXIT"), v)
 }
 
-fn connect(d: &Discovery) -> TcpStream {
-    TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], d.port))).unwrap()
+/// A connection to the app whose reads give up after `limit`. The timeout is
+/// set here, before anything is sent: once the app has reset a connection,
+/// macOS refuses `set_read_timeout` on it with EINVAL.
+fn connect(d: &Discovery, limit: Duration) -> TcpStream {
+    let s = TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], d.port))).unwrap();
+    s.set_read_timeout(Some(limit)).unwrap();
+    s
 }
 
 fn request(version: &str, args: Vec<String>) -> Request {
@@ -619,7 +658,7 @@ fn request(version: &str, args: Vec<String>) -> Request {
 #[test]
 fn the_hostile_wire_runs_nothing() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let mut cfg = config();
@@ -640,7 +679,7 @@ fn the_hostile_wire_runs_nothing() {
     let limit = Duration::from_secs(10);
 
     // A wrong token, well-formed.
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     let wrong = "0".repeat(64);
     assert_ne!(wrong, disc.token);
     write_request(
@@ -649,17 +688,17 @@ fn the_hostile_wire_runs_nothing() {
         &request(oxl_cli::bridge::VERSION, mark.clone()),
     )
     .unwrap();
-    assert!(closed_unanswered(s, limit), "wrong token");
+    assert!(closed_unanswered(s), "wrong token");
 
     // A token line of 10 MB.
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     let _ = s.write_all(&vec![b'a'; 10 << 20]);
-    assert!(closed_unanswered(s, limit), "10 MB token line");
+    assert!(closed_unanswered(s), "10 MB token line");
 
     // The right token: what follows is answered `invalid` with exit 2, as
     // the CLI answers a usage error, and runs nothing (ruling R7-1).
     let invalid = |s: TcpStream, what: &str, has: &str| {
-        let (code, v) = answered(s, limit);
+        let (code, v) = answered(s);
         assert_eq!(code, 2, "{what}: {v}");
         assert_eq!(
             (v["ok"].as_bool(), v["error"]["code"].as_str()),
@@ -671,7 +710,7 @@ fn the_hostile_wire_runs_nothing() {
     };
 
     // A request line over 1 MiB.
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     let mut long = format!("{}\n", disc.token).into_bytes();
     long.extend(std::iter::repeat_n(
         b'x',
@@ -682,14 +721,14 @@ fn the_hostile_wire_runs_nothing() {
     invalid(s, "request line over 1 MiB", "the request line is too long");
 
     // Invalid JSON.
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     s.write_all(format!("{}\n{{\"version\": 1,\n", disc.token).as_bytes())
         .unwrap();
     invalid(s, "invalid JSON", "the request is not valid");
 
     // The token, then silence past HANDSHAKE.
     let start = Instant::now();
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     s.write_all(format!("{}\n", disc.token).as_bytes()).unwrap();
     invalid(s, "silence after the token", "reading the request failed");
     let took = start.elapsed();
@@ -699,8 +738,8 @@ fn the_hostile_wire_runs_nothing() {
     );
     // Silence past HANDSHAKE.
     let start = Instant::now();
-    let s = connect(&disc);
-    assert!(closed_unanswered(s, limit), "silence");
+    let s = connect(&disc, limit);
+    assert!(closed_unanswered(s), "silence");
     let took = start.elapsed();
     assert!(
         took >= Duration::from_millis(2500) && took < Duration::from_secs(8),
@@ -708,9 +747,9 @@ fn the_hostile_wire_runs_nothing() {
     );
 
     // A version mismatch is answered, and runs nothing.
-    let mut s = connect(&disc);
+    let mut s = connect(&disc, limit);
     write_request(&mut s, &disc.token, &request("0.0.0-other", mark.clone())).unwrap();
-    let (code, v) = answered(s, limit);
+    let (code, v) = answered(s);
     assert_eq!(code, 4);
     assert_eq!(v["error"]["code"], "refused", "{v}");
     assert_eq!(
@@ -722,13 +761,13 @@ fn the_hostile_wire_runs_nothing() {
     );
 
     // Eight silent connections wait; a ninth is closed at once.
-    let waiting: Vec<TcpStream> = (0..8).map(|_| connect(&disc)).collect();
+    let waiting: Vec<TcpStream> = (0..8).map(|_| connect(&disc, limit)).collect();
     wait_until(limit, "eight connections waiting", || {
         state.bridge_load().is_some_and(|(_, queued)| queued == 8)
     });
     let start = Instant::now();
-    let ninth = connect(&disc);
-    assert!(closed_unanswered(ninth, limit), "a ninth connection");
+    let ninth = connect(&disc, limit);
+    assert!(closed_unanswered(ninth), "a ninth connection");
     assert!(
         start.elapsed() < Duration::from_secs(2),
         "{:?}",
@@ -752,7 +791,7 @@ fn the_hostile_wire_runs_nothing() {
 #[test]
 fn closing_mid_read_interrupts_and_answers_queued() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let (_events, state) = app();
@@ -861,7 +900,7 @@ impl Drop for TimeoutVar {
 #[test]
 fn a_read_past_the_timeout_is_stopped() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let (_events, state) = app();
     open(&state, &case);
@@ -895,7 +934,7 @@ fn a_read_past_the_timeout_is_stopped() {
 #[test]
 fn a_write_waits_for_the_gate() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let (_events, state) = app();
@@ -951,7 +990,7 @@ fn a_write_waits_for_the_gate() {
 #[test]
 fn a_second_instance_leaves_the_bridge_alone() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let first_case = fixture(&d.path().join("one"));
     let second_case = d.path().join("two.duckdb");
     oxl_fixtures::copy_case(&first_case, &second_case);
@@ -980,7 +1019,7 @@ fn a_second_instance_leaves_the_bridge_alone() {
 #[test]
 fn activity_records_each_request() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let (events, state) = app();
@@ -1089,7 +1128,7 @@ fn on_clock(at: &str, zone: &str) -> String {
 #[test]
 fn a_request_is_logged_before_its_answer_ends() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let (events, state) = app();
     open(&state, &case);
@@ -1110,7 +1149,7 @@ fn a_request_is_logged_before_its_answer_ends() {
 fn activity_times_follow_the_display_zone() {
     const NY: &str = "America/New_York";
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let (events, state) = app();
     open(&state, &case);
@@ -1167,7 +1206,7 @@ fn the_built_binary_is_served_by_the_app() {
     let _serial = serial();
     let exe = oxidelens_exe();
     assert!(exe.is_file());
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let (events, state) = app();

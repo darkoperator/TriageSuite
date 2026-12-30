@@ -13,8 +13,8 @@ const ANALYST: &str = "analyst:tester";
 const AGENT: &str = "agent:claude";
 
 /// `agent_case` at `<dir>/t.case.duckdb`, closed.
-fn agent_case() -> (tempfile::TempDir, String) {
-    let d = tempfile::tempdir().unwrap();
+fn agent_case() -> (oxl_fixtures::TempDir, String) {
+    let d = oxl_fixtures::tempdir().unwrap();
     drop(oxl_fixtures::agent_case(d.path()));
     let p = d
         .path()
@@ -777,7 +777,7 @@ fn agent_text_is_wrapped() {
 
 #[test]
 fn skill_install_writes_and_refuses_to_clobber() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let dir = d.path().join("skills");
     let arg = dir.to_string_lossy().into_owned();
     let skill = dir.join("investigating-with-oxidelens");
@@ -995,7 +995,7 @@ fn make_link(target: &std::path::Path, link: &std::path::Path) -> bool {
 
 #[test]
 fn skill_install_never_writes_through_a_link() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let dir = d.path().join("skills");
     let arg = dir.to_string_lossy().into_owned();
     let skill = dir.join("investigating-with-oxidelens");
@@ -1046,7 +1046,7 @@ fn skill_install_never_writes_through_a_link() {
 #[cfg(windows)]
 #[test]
 fn skill_install_refuses_a_junction_at_its_folder() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let dir = d.path().join("skills");
     std::fs::create_dir_all(&dir).unwrap();
     let elsewhere = d.path().join("elsewhere");

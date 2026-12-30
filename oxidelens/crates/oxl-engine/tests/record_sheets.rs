@@ -982,7 +982,7 @@ fn ioc_type_counts_cover_every_type_in_one_read() {
 
 #[test]
 fn a_case_below_format_3_lists_no_records() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("old.case.duckdb");
     drop(Case::create_at_format_2(&path, "Old", &analyst()).unwrap());
     let case = Case::open_read_only(&path).unwrap();

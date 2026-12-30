@@ -10,6 +10,7 @@ description = "Windows shell item (IDList) parsing engine"
 thiserror.workspace = true
 encoding_rs.workspace = true
 chrono.workspace = true
+triage-guidmap = { path = "../triage-guidmap" }
 
 [dev-dependencies]
 triage-testkit = { path = "../triage-testkit" }

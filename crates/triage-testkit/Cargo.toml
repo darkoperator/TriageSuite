@@ -18,6 +18,9 @@ flate2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# built_file_parses_in_the_evtx_crate: the builder's output must parse in the
+# crate EvtxTriage reads logs with.
+evtx = { path = "../../vendor/evtx", version = "0.11.2" }
 
 [lints]
 workspace = true

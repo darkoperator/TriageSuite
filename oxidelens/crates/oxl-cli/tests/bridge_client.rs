@@ -29,13 +29,13 @@ const STALE_NOTE: &str = "note: the app's bridge file is stale; opening the case
 /// A home for the discovery file and the binary's environment pointing at
 /// it.
 struct Home {
-    root: tempfile::TempDir,
+    root: oxl_fixtures::TempDir,
 }
 
 impl Home {
     fn new() -> Home {
         Home {
-            root: tempfile::tempdir().unwrap(),
+            root: oxl_fixtures::tempdir().unwrap(),
         }
     }
 
@@ -136,7 +136,7 @@ fn json(stdout: &[u8]) -> Value {
 #[test]
 fn a_stale_discovery_goes_direct() {
     let home = Home::new();
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     let case = real_case(work.path());
     // A port nothing listens on; the pid is a live one (this test's), so
     // the refused port alone makes the file stale.
@@ -168,7 +168,7 @@ fn a_stale_discovery_goes_direct() {
 #[test]
 fn another_case_goes_direct() {
     let home = Home::new();
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     let case = real_case(work.path());
     let other = work.path().join("other.case.duckdb");
     std::fs::write(&other, b"").unwrap();
@@ -193,7 +193,7 @@ fn another_case_goes_direct() {
 #[test]
 fn never_forwarded_commands_stay_local() {
     let home = Home::new();
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     let case = work.path().join("held.case.duckdb");
     std::fs::write(&case, b"").unwrap();
     let (listener, port) = silent_listener();
@@ -221,7 +221,7 @@ fn never_forwarded_commands_stay_local() {
 #[test]
 fn the_answer_is_passed_through() {
     let home = Home::new();
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     let case = work.path().join("held.case.duckdb");
     std::fs::write(&case, b"").unwrap();
     let (port, rx) = fake_bridge(vec![
@@ -247,7 +247,7 @@ fn the_answer_is_passed_through() {
 #[test]
 fn a_bridge_that_closes_without_answer_is_an_error_not_a_direct_run() {
     let home = Home::new();
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     // A real case: run directly, `case info` would succeed.
     let case = real_case(work.path());
     let (port, rx) = fake_bridge(Vec::new());
@@ -269,7 +269,7 @@ fn a_bridge_that_closes_without_answer_is_an_error_not_a_direct_run() {
 #[test]
 fn forwarded_args_are_absolute() {
     let home = Home::new();
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     std::fs::write(work.path().join("rel.duckdb"), b"").unwrap();
     let case = work.path().join("rel.duckdb");
 
@@ -360,7 +360,7 @@ fn forwarded_args_are_absolute() {
 #[test]
 fn only_oxidelens_env_is_sent() {
     let home = Home::new();
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     let case = work.path().join("held.case.duckdb");
     std::fs::write(&case, b"").unwrap();
     let (port, rx) = fake_bridge(ok_answer());
@@ -474,7 +474,7 @@ fn run_held(fake: &Arc<FakeHeld>, args: &[&str]) -> (i32, Value, Vec<String>) {
 
 #[test]
 fn a_held_case_serves_reads_writes_and_sql() {
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     let fake = held(work.path());
     let p = fake.path.to_str().unwrap().to_string();
 
@@ -505,7 +505,7 @@ fn a_held_case_serves_reads_writes_and_sql() {
 
 #[test]
 fn a_held_case_refuses_the_bridge_refused_commands() {
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     let fake = held(work.path());
     let p = fake.path.to_str().unwrap().to_string();
     let elsewhere = work.path().join("new.case.duckdb");
@@ -515,6 +515,7 @@ fn a_held_case_refuses_the_bridge_refused_commands() {
         vec!["case", "compact", elsewhere.to_str().unwrap()],
         vec!["load", "run", run.to_str().unwrap()],
         vec!["load", "file", run.to_str().unwrap()],
+        vec!["load", "trace", run.to_str().unwrap()],
         vec!["source", "remove", "1"],
     ] {
         let mut full = vec!["--case", p.as_str()];
@@ -542,7 +543,7 @@ fn a_held_case_refuses_the_bridge_refused_commands() {
 
 #[test]
 fn a_held_case_never_runs_a_command_for_another_case() {
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     let fake = held(work.path());
     let other = work.path().join("other.case.duckdb");
     let (code, _) = common::ox(&["case", "new", other.to_str().unwrap(), "--name", "B"]);
@@ -565,7 +566,7 @@ fn a_held_case_never_runs_a_command_for_another_case() {
 #[test]
 fn a_held_case_reads_no_environment() {
     // The app's own OXIDELENS_CASE must not name the case a request runs on.
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     let fake = held(work.path());
     // Tests in this binary that run with no case set name theirs with
     // --case, which wins over the environment, or expect a refusal.
@@ -616,7 +617,7 @@ fn every_read_command_runs_through_case_access() {
 /// and never runs direct, since the app may have run it (ruling R7-1).
 fn assert_bridge_did_not_answer(answer: fn(std::net::TcpStream)) {
     let home = Home::new();
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     // A real case: run direct, `case info` would succeed.
     let case = real_case(work.path());
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -683,7 +684,7 @@ const RUNAWAY: &str =
 
 #[test]
 fn a_held_query_is_stopped_by_the_app_cancel_flag() {
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     let path = real_case(work.path());
     let fake = Arc::new(FakeHeld {
         path: std::fs::canonicalize(&path).unwrap(),
@@ -755,7 +756,7 @@ impl Write for NotConnectedOut {
 #[test]
 fn a_local_write_failure_never_runs_the_command_again() {
     let home = Home::new();
-    let work = tempfile::tempdir().unwrap();
+    let work = oxl_fixtures::tempdir().unwrap();
     let case = real_case(work.path());
     let (port, rx) = fake_bridge(ok_answer());
     home.publish(&case, port, std::process::id());

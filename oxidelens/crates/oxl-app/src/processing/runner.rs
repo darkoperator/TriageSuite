@@ -614,7 +614,7 @@ mod tests {
 
     #[test]
     fn the_log_cap_is_exact_and_closes_once() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let path = d.path().join("run.log");
         let mut log = CappedLog::new(File::create(&path).unwrap(), 8);
         // Exactly the cap: nothing truncated, no closing line.
@@ -710,7 +710,7 @@ mod tests {
                 }
             }
         };
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let script = d.path().join("script.json");
         std::fs::write(
             &script,

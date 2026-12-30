@@ -69,7 +69,7 @@ fn sessions_map_to_relations() {
 /// unmatched files of each.
 #[test]
 fn same_named_sessions_of_a_run_merge() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     oxl_fixtures::write_session(
         &root.join(WS01_DIR),
@@ -114,7 +114,7 @@ fn same_named_sessions_of_a_run_merge() {
 /// A session at the run root is read too.
 #[test]
 fn a_session_at_the_run_root_is_read() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     oxl_fixtures::write_session(
         &root,
@@ -131,7 +131,7 @@ fn a_session_at_the_run_root_is_read() {
 
 #[test]
 fn sessions_survive_a_moved_run() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts_moved(&d.path().join("m"));
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(&mut case, &root, &analyst()).unwrap();
@@ -146,7 +146,7 @@ fn sessions_survive_a_moved_run() {
 /// but a match must be a whole path component.
 #[test]
 fn entries_match_by_whole_trailing_components_without_regard_to_case() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     oxl_fixtures::write_session(
         &root,
@@ -191,7 +191,7 @@ fn padded_session(root: &Path, name: &str, bytes: usize) {
 
 #[test]
 fn oversized_session_files_are_skipped() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     const MIB: usize = 1024 * 1024;
     padded_session(&root, "Big", MIB + 1);
@@ -223,7 +223,7 @@ fn oversized_session_files_are_skipped() {
 
 #[test]
 fn at_most_64_session_files_are_kept() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     // 63 at the root and one in each host's folder: 65 files in all.
     for i in 0..63 {
@@ -249,7 +249,7 @@ fn at_most_64_session_files_are_kept() {
 /// history up to 32 of them; the rest are counted in one last entry.
 #[test]
 fn the_skipped_history_is_bounded() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     for i in 0..100 {
         oxl_fixtures::write_session(&root, &format!("S{i:02}"), &[]);
@@ -273,7 +273,7 @@ fn the_skipped_history_is_bounded() {
 /// history says how many were not.
 #[test]
 fn the_host_folders_looked_in_are_bounded() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     // 260 more, after the fixture's two by name: 262 in all, 6 not looked in.
     for i in 0..260 {
@@ -299,7 +299,7 @@ fn the_host_folders_looked_in_are_bounded() {
 /// on `Smallest` with a reversed input, in the module's own tests.)
 #[test]
 fn a_folder_with_too_many_session_files_keeps_the_first_by_name() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     let sessions_dir = root.join("Sessions");
     std::fs::create_dir_all(&sessions_dir).unwrap();
@@ -339,7 +339,7 @@ fn a_folder_with_too_many_session_files_keeps_the_first_by_name() {
 
 #[test]
 fn a_session_file_that_does_not_parse_is_skipped_and_the_run_loads() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     let sessions_dir = root.join("Sessions");
     std::fs::create_dir_all(&sessions_dir).unwrap();
@@ -375,7 +375,7 @@ fn a_session_file_that_does_not_parse_is_skipped_and_the_run_loads() {
 
 #[test]
 fn a_run_without_sessions_has_none() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let report = load_run(
         &mut case,
@@ -394,7 +394,7 @@ fn a_run_without_sessions_has_none() {
 /// offers no session, though the session is kept with it.
 #[test]
 fn a_run_with_no_rows_offers_no_sessions() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::empty_dataset(&d.path().join("a"));
     oxl_fixtures::write_session(
         &root,
@@ -435,7 +435,7 @@ fn outside_session(dir: &Path) -> std::path::PathBuf {
 /// A `.tle_sess` that is a link is never followed out of the run folder.
 #[test]
 fn a_linked_session_file_is_skipped() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     let target = outside_session(d.path());
     std::fs::create_dir_all(root.join("Sessions")).unwrap();
@@ -499,7 +499,7 @@ fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
 /// symbolic link can be made) is not followed either.
 #[test]
 fn a_linked_sessions_folder_is_skipped() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     let target = outside_session(d.path());
     let sessions_dir = root.join("Sessions");
@@ -525,7 +525,7 @@ fn a_linked_sessions_folder_is_skipped() {
 #[cfg(windows)]
 #[test]
 fn a_sessions_junction_is_skipped() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     let target = outside_session(d.path());
     let sessions_dir = root.join("Sessions");
@@ -557,7 +557,7 @@ fn a_sessions_junction_is_skipped() {
 /// read, and the link is named in the load's history.
 #[test]
 fn a_linked_host_folder_is_not_followed() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     // Outside the run: a host-like folder with a session in it.
     let outside = d.path().join("elsewhere");
@@ -592,7 +592,7 @@ fn a_linked_host_folder_is_not_followed() {
 /// a real session file that sorts after more than 4,096 of them is taken.
 #[test]
 fn folders_named_like_session_files_do_not_crowd_out_a_session() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     let sessions_dir = root.join("Sessions");
     for i in 0..4100 {
@@ -628,7 +628,7 @@ fn a_removed_run_offers_no_sessions() {
 /// files as they were.
 #[test]
 fn loading_leaves_the_session_files_unchanged() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("a"));
     let file = root
         .join(WS01_DIR)
@@ -642,7 +642,7 @@ fn loading_leaves_the_session_files_unchanged() {
 
 #[test]
 fn mark_counts_count_active_rows_only() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(
         &mut case,

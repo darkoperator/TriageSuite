@@ -125,6 +125,18 @@ pub(crate) fn read_template_values_cursor<'a>(
     }
 
     let number_of_substitutions = cursor.u32()?;
+    // TriageSuite patch: each takes a 4 byte descriptor, so a count the
+    // buffer cannot hold is refused before anything is allocated for it.
+    let room = cursor.buf().len().saturating_sub(cursor.pos()) / 4;
+    if number_of_substitutions as usize > room {
+        return Err(DeserializationError::Truncated {
+            what: "substitution count",
+            offset: cursor.position(),
+            need: (number_of_substitutions as usize).saturating_mul(4),
+            have: room * 4,
+        }
+        .into());
+    }
     let mut value_descriptors = Vec::with_capacity(number_of_substitutions as usize);
 
     for _ in 0..number_of_substitutions {

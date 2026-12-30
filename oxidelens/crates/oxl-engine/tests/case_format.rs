@@ -195,7 +195,7 @@ fn step4_case(dir: &Path) -> std::path::PathBuf {
 /// `case_upgrade` history row from 4 to 5, then one from 5 to 6.
 #[test]
 fn a_format_4_case_upgrades_to_5() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = step4_case(d.path());
     let history_before = raw_text(&path, "SELECT CAST(count(*) AS VARCHAR) FROM ox.history");
     // Read-only, it is read as it is, and has none of format 5.
@@ -312,7 +312,7 @@ fn fault_history_step(path: &Path, n: i64) {
 /// the fault the same case opens at format 6 with five `case_upgrade` rows.
 #[test]
 fn format_1_upgrades_through_to_6_in_one_transaction() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("v1.case.duckdb");
     let mut case = Case::create_at_format_1(&path, SCHEMA_V1, "IR-1", &analyst()).unwrap();
     load_run(
@@ -399,7 +399,7 @@ fn format_1_upgrades_through_to_6_in_one_transaction() {
 /// sweep over all of `ox` (`case_file.rs`) counts the two new tables.
 #[test]
 fn every_new_object_has_a_comment() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let fresh = oxl_fixtures::new_case(d.path());
     let from_4 = d.path().join("v4.case.duckdb");
     drop(Case::create_at_format_4(&from_4, "IR-1", &analyst()).unwrap());
@@ -466,7 +466,7 @@ fn every_new_object_has_a_comment() {
 /// it.
 #[test]
 fn an_agent_cannot_upgrade_the_case() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = step4_case(d.path());
     let objects = ox_objects(&path);
     let history_before = raw_text(&path, "SELECT CAST(count(*) AS VARCHAR) FROM ox.history");
@@ -500,7 +500,7 @@ fn an_agent_cannot_upgrade_the_case() {
 /// the format-4 to 5 and 5 to 6 steps under `analyst:examiner`.
 #[test]
 fn an_upgrade_is_recorded_under_the_opening_analyst() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = step4_case(d.path());
     let examiner = oxl_engine::Actor::Analyst("examiner".into());
     let case = Case::open_by(&path, &examiner).unwrap();
@@ -550,7 +550,7 @@ fn step5_case(dir: &Path) -> std::path::PathBuf {
 /// once it is upgraded, with one `case_upgrade` history row from 5 to 6.
 #[test]
 fn a_format_5_case_upgrades_to_6_with_marks_unchanged() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = step5_case(d.path());
     let listed = |case: &Case| {
         marks(case, None, 50, 0)

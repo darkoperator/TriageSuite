@@ -6,6 +6,7 @@
 #[macro_use]
 extern crate bitflags;
 
+pub use budget::{Budget, MAX_CHUNK_COST, NODE_COST, RECORD_COST};
 pub use evtx_chunk::{EvtxChunk, EvtxChunkData, EvtxChunkHeader, IterChunkRecords};
 pub use evtx_file_header::{EvtxFileHeader, HeaderFlags};
 pub use evtx_parser::{EvtxParser, IntoIterChunks, IterChunks, ParserSettings};
@@ -22,6 +23,7 @@ pub mod model;
 #[cfg(feature = "wevt_templates")]
 pub mod wevt_templates;
 
+mod budget;
 mod evtx_chunk;
 mod evtx_file_header;
 mod evtx_parser;

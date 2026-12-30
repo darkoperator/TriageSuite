@@ -16,8 +16,8 @@ use oxl_fixtures::{
     AGENT_BATCH_REASON, AGENT_EDIT_REASON, AGENT_ENTRY_REASON, AGENT_IOC_REASON, AGENT_LINK_REASON,
 };
 
-fn fixture() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn fixture() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = oxl_fixtures::agent_case(d.path());
     (d, case)
 }

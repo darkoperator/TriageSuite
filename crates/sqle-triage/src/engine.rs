@@ -34,9 +34,14 @@ pub fn map_applies(db: &Database, map: &SqlMap, db_filename: &str, hunt: bool) -
                 .and_then(|r| r.first())
                 .map(|v| render_cell(v, false))
                 .unwrap_or_default();
-            got.trim() == map.identify_value.trim()
+            // SQLECmd: string.Equals(..., InvariantCultureIgnoreCase).
+            got.trim()
+                .to_lowercase()
+                .eq(&map.identify_value.trim().to_lowercase())
         }
-        Err(_) => false, // missing table / bad query -> not applicable
+        // Missing table / bad query -> not applicable; the remaining maps are
+        // still tried (SQLECmd 2026.10).
+        Err(_) => false,
     }
 }
 
@@ -164,6 +169,44 @@ Queries:
         assert!(run_maps(&db, &maps, "other.db", false, false).is_empty());
         assert_eq!(
             run_maps(&db, &maps, "formhistory.sqlite", false, false).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn identify_value_compares_in_any_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("x.db");
+        let c = Connection::open(&p).unwrap();
+        c.execute_batch("CREATE TABLE meta(v TEXT); INSERT INTO meta VALUES ('Chrome');")
+            .unwrap();
+        drop(c);
+        let db = Database::open(&p).unwrap();
+        let map = parse_map(
+            "CSVPrefix: T\nFileName: x.db\nIdentifyQuery: SELECT v FROM meta\nIdentifyValue: CHROME\n\
+             Queries:\n    -\n        Name: q\n        Query: SELECT v FROM meta\n        BaseFileName: Q\n",
+        )
+        .unwrap();
+        assert!(map_applies(&db, &map, "x.db", true));
+    }
+
+    #[test]
+    fn a_failing_identify_query_does_not_stop_later_maps() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("formhistory.sqlite");
+        build_db(&p);
+        let db = Database::open(&p).unwrap();
+        let broken = parse_map(&MAP.replace(
+            "IdentifyQuery: SELECT count(*) FROM sqlite_master WHERE type='table' AND (name='moz_formhistory');",
+            "IdentifyQuery: SELECT nope FROM missing_table",
+        ))
+        .unwrap();
+        let maps = vec![
+            ("broken.smap".to_string(), broken),
+            ("ok.smap".to_string(), parse_map(MAP).unwrap()),
+        ];
+        assert_eq!(
+            run_maps(&db, &maps, "formhistory.sqlite", true, false).len(),
             1
         );
     }

@@ -60,7 +60,7 @@ fn source_folders(data_dir: &Path) -> Vec<String> {
 
 #[test]
 fn run_loads_as_views_not_tables() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = two_host_case(d.path());
     assert_eq!(
         n(
@@ -127,7 +127,7 @@ fn run_loads_as_views_not_tables() {
 /// closed and opened again.
 #[test]
 fn row_ids_are_contiguous_and_survive_reopen() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = two_host_case(d.path());
     let ids = |case: &Case, relation: &str| {
         strings(
@@ -191,7 +191,7 @@ fn row_ids_are_contiguous_and_survive_reopen() {
 
 #[test]
 fn marks_tags_notes_round_trip_on_parquet_rows() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = two_host_case(d.path());
     let row = n(
         &case,
@@ -228,7 +228,7 @@ fn marks_tags_notes_round_trip_on_parquet_rows() {
 /// run copied into tables (the storage a case before format 7 used).
 #[test]
 fn conversion_counts_match_a_table_load() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::two_hosts(&d.path().join("run"));
     let mut tables = Case::create(&d.path().join("tables.case.duckdb"), "T", &analyst()).unwrap();
     oxl_engine::load::load_run_as_tables(&mut tables, &run, &analyst()).unwrap();
@@ -252,7 +252,7 @@ fn conversion_counts_match_a_table_load() {
 /// them, and records none.
 #[test]
 fn failed_load_leaves_no_files() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let run = oxl_fixtures::second_dataset_with_column(&d.path().join("run"), "_ox_extra");
     let e = load_run(&mut case, &run, &analyst()).unwrap_err();
@@ -267,7 +267,7 @@ fn failed_load_leaves_no_files() {
 /// dataset may not bring its own.
 #[test]
 fn a_column_named_file_row_number_is_refused() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let run = oxl_fixtures::second_dataset_with_column(&d.path().join("run"), "File_Row_Number");
     let e = load_run(&mut case, &run, &analyst()).unwrap_err();
@@ -279,7 +279,7 @@ fn a_column_named_file_row_number_is_refused() {
 
 #[test]
 fn host_names_with_path_characters_load() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let run = oxl_fixtures::path_character_host_run(&d.path().join("run"));
     load_run(&mut case, &run, &analyst()).unwrap();
@@ -326,7 +326,7 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
 /// and opens.
 #[test]
 fn an_empty_dataset_loads_and_opens() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = two_host_case(d.path());
     let report = load_run(
         &mut case,
@@ -370,7 +370,7 @@ fn an_empty_dataset_loads_and_opens() {
 /// read-write open says which folder it looked for.
 #[test]
 fn a_moved_case_without_its_data_folder_names_the_folder() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = two_host_case(d.path());
     drop(case);
     let moved = d.path().join("moved");
@@ -431,7 +431,7 @@ fn locked_value(path: &Path, sql: &str) -> String {
 /// flip the refusal to the first.
 #[test]
 fn another_spelling_of_the_case_path_is_not_a_move() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = two_host_case(d.path());
     let path = case.path().to_path_buf();
     let views = view_sql(&case, 1, "evtxtriage_events");
@@ -461,7 +461,7 @@ fn another_spelling_of_the_case_path_is_not_a_move() {
 /// allows the files by their text, reads all of them by either spelling.
 #[test]
 fn a_load_through_another_spelling_names_files_as_the_case_does() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = two_host_case(d.path());
     let path = case.path().to_path_buf();
     drop(case);
@@ -498,7 +498,7 @@ fn a_load_through_another_spelling_names_files_as_the_case_does() {
 /// locked `query` refuse it until a read-write open re-points its views.
 #[test]
 fn a_copy_beside_its_original_is_still_moved() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = two_host_case(d.path());
     let path = case.path().to_path_buf();
     let views = view_sql(&case, 1, "evtxtriage_events");
@@ -562,7 +562,7 @@ fn typed_like(case: &Case, table: &str, prefix: &str) -> Vec<String> {
 /// no table, and the companion reads the text converted.
 #[test]
 fn declare_type_on_parquet_relation_adds_companion_in_view() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = two_host_case(d.path());
     let rel = "ext_hayabusa_csv_timeline";
     declare_type(&mut case, rel, "EventID", SqlType::BigInt, None, &analyst()).unwrap();
@@ -605,7 +605,7 @@ fn declare_type_on_parquet_relation_adds_companion_in_view() {
 /// new type, and nothing of the old type left in the view.
 #[test]
 fn redeclare_replaces_companion() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = two_host_case(d.path());
     let rel = "ext_hayabusa_csv_timeline";
     for sql_type in [SqlType::BigInt, SqlType::UBigInt] {
@@ -633,7 +633,7 @@ fn redeclare_replaces_companion() {
 /// Hayabusa's five timestamps, the one without `Z` stays NULL.
 #[test]
 fn utc_when_text_ends_in_z_rule_applies_in_view() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = two_host_case(d.path());
     let rel = "ext_hayabusa_csv_timeline";
     let sql = view_sql(&case, 1, rel);
@@ -658,7 +658,7 @@ fn utc_when_text_ends_in_z_rule_applies_in_view() {
 /// source's view gets the companion as well, filled from its own files.
 #[test]
 fn later_load_gives_older_parquet_source_the_companion() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let rel = "ext_hayabusa_csv_timeline";
     let run = oxl_fixtures::two_hosts(&d.path().join("run"));
     let case = two_host_case(d.path());
@@ -722,7 +722,7 @@ fn later_load_gives_older_parquet_source_the_companion() {
 /// folder stays. A removal refused for its annotations deletes nothing.
 #[test]
 fn remove_source_deletes_its_folder_after_commit() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = two_host_case(d.path());
     let later = load_run(
         &mut case,
@@ -764,7 +764,7 @@ fn remove_source_deletes_its_folder_after_commit() {
 /// files are untouched and read again.
 #[test]
 fn remove_then_reinstate_older_run_keeps_its_files() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = two_host_case(d.path());
     let data = case.data_dir();
     let mut older = walk(&data.join("src_1"));
@@ -806,7 +806,7 @@ fn remove_then_reinstate_older_run_keeps_its_files() {
 /// the locked `query` instance's probe refuses unsealed files anyway.
 #[test]
 fn a_load_succeeds_where_the_filesystem_refuses_mode_changes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(dir.path());
     oxl_engine::load::refuse_mode_changes_on_this_thread(true);
     let loaded = load_run(

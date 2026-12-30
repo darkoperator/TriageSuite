@@ -8,8 +8,8 @@ use crate::args::{AroundArgs, FindArgs, FindModeArg, PageArgs, QueryArgs, StackO
 use crate::envelope::wrap;
 use oxl_engine::{
     left_out_note, Chip, ChipOrigin, EngineError, FindMode, FindRequest, GridQuery, GridState,
-    MergedListing, MergedRow, MergedSource, Result, SearchMode, SearchState, SortKey, StackOrder,
-    TimeSemantics,
+    MergedListing, MergedRow, MergedSource, RecordMatch, Result, SearchMode, SearchState, SortKey,
+    StackOrder, TimeSemantics,
 };
 use serde_json::{json, Value};
 
@@ -224,6 +224,7 @@ pub fn rows(ctx: &Ctx, relation: &str, query: &QueryArgs, page: &PageArgs) -> Re
         Ok(Reply {
             data,
             truncated: p.truncated,
+            failed: None,
         })
     })
 }
@@ -270,6 +271,7 @@ pub fn groups(
                 "untrusted": wrap(&json!({"groups": groups})),
             }),
             truncated: list.truncated,
+            failed: None,
         })
     })
 }
@@ -342,6 +344,7 @@ pub fn stack(
                 "untrusted": wrap(&json!({"by": s.by, "rows": rows})),
             }),
             truncated: s.truncated,
+            failed: None,
         })
     })
 }
@@ -381,6 +384,8 @@ fn merged_reply(listing: &MergedListing<MergedRow>) -> Reply {
         data: json!({
             "row_ids": rows.iter().map(|r| r.row_id).collect::<Vec<_>>(),
             "marks": rows.iter().map(|r| r.mark).collect::<Vec<_>>(),
+            // True for a row of a trace, which is read from event records.
+            "derived": rows.iter().map(|r| r.derived).collect::<Vec<_>>(),
             "time_semantics": rows.iter().map(|r| zoning(r.time_semantics)).collect::<Vec<_>>(),
             // A find's relations left out as found in too many rows, each
             // with the note saying so; empty for any other source.
@@ -391,6 +396,7 @@ fn merged_reply(listing: &MergedListing<MergedRow>) -> Reply {
             })),
         }),
         truncated: listing.truncated,
+        failed: None,
     }
 }
 
@@ -528,6 +534,45 @@ pub fn row(ctx: &Ctx, id: i64) -> Result<Reply> {
     })
 }
 
+/// The event records trace row `id` cites. What was found of each, by row id,
+/// is the engine's; what the trace says of it is evidence.
+pub fn row_sources(ctx: &Ctx, id: i64, page: &PageArgs) -> Result<Reply> {
+    ctx.read(|case| {
+        let list = oxl_engine::source_records(case, id, page.limit, page.offset)?;
+        let records: Vec<_> = list
+            .items
+            .iter()
+            .map(|r| {
+                let mut record = json!({"host": r.host, "file": r.file, "channel": r.channel,
+                       "event_id": r.event_id, "record_id": r.record_id, "time": r.time});
+                if let RecordMatch::HostUnclear { hosts } = &r.found {
+                    record["could_be"] = json!(hosts);
+                }
+                record
+            })
+            .collect();
+        let found: Vec<_> = list
+            .items
+            .iter()
+            .map(|r| match &r.found {
+                // Its hosts are names out of evidence: `could_be`, wrapped.
+                RecordMatch::HostUnclear { .. } => json!({"kind": "host_unclear"}),
+                found => json!(found),
+            })
+            .collect();
+        Ok(Reply {
+            data: json!({
+                "row_id": id,
+                // One per record, in the order of the wrapped list.
+                "found": found,
+                "untrusted": wrap(&json!({"records": records})),
+            }),
+            truncated: list.truncated,
+            failed: None,
+        })
+    })
+}
+
 /// Run one SELECT: up to `page.limit` rows from `page.offset`, stopped after
 /// `time_limit`. Direct, no `Case` is opened here: `query_sql_within` takes
 /// its own locked connection to the file, and a second open handle would
@@ -563,6 +608,7 @@ pub fn query(ctx: &Ctx, sql: &str, timeout_seconds: u64, page: &PageArgs) -> Res
             "untrusted": wrap(&json!({"columns": r.columns, "types": r.types, "rows": r.rows})),
         }),
         truncated: r.truncated,
+        failed: None,
     })
 }
 

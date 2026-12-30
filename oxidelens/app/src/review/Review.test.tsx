@@ -148,7 +148,7 @@ ${reviewCss}`;
 
   it("evidence_is_refetched_with_row_unchanged", async () => {
     const evidence = (row_id: number, standing: Evidence["standing"], summary: string): Evidence => ({
-      row_id, relation: "evtxtriage_events", host: "WS01", standing, summary, attached_by: "agent:claude", attached_at: "2026-01-10T12:00:00.000000Z",
+      row_id, relation: "evtxtriage_events", host: "WS01", standing, summary, derived: row_id === 12, attached_by: "agent:claude", attached_at: "2026-01-10T12:00:00.000000Z",
     });
     overrideCommand("evidence_list", (a) => {
       const { entryId } = a as { entryId: number };
@@ -166,6 +166,9 @@ ${reviewCss}`;
     expect(second).toHaveTextContent("4688 svch0st.exe");
     expect(second).toHaveTextContent("row changed");
     expect(second).not.toHaveTextContent("unchanged");
+    // Row 12 is a trace's: said beside its dataset.
+    expect(within(second).getByRole("cell", { name: "evtxtriage_events from a trace" })).toBeInTheDocument();
+    expect(within(first).queryByText("from a trace")).toBeNull();
     // Read from the case, for the entry the item names, each time it is shown after a change.
     const asked = callsOf("evidence_list").map((c) => (c.args as { entryId: number }).entryId);
     expect(asked).toContain(2);

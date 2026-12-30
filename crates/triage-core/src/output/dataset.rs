@@ -49,6 +49,24 @@ impl<W: Write> CsvSink<W> {
     }
 }
 
+/// A .NET `bool` property as the Zimmerman tools write it: CsvHelper renders
+/// `True`/`False` in CSV, while ServiceStack's JSON keeps a real `true`/`false`.
+/// One record feeds both [`CsvSink`] and [`JsonSink`], and serde gives no
+/// format hint, so the CSV case is recognized by the csv crate's serializer
+/// type; every other serializer gets a boolean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DotNetBool(pub bool);
+
+impl serde::Serialize for DotNetBool {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if std::any::type_name::<S>().contains("csv::") {
+            s.serialize_str(if self.0 { "True" } else { "False" })
+        } else {
+            s.serialize_bool(self.0)
+        }
+    }
+}
+
 /// JSON writer over any io::Write with NDJSON or array framing.
 ///
 /// Unset (JSON null) properties are omitted from each record, matching the
@@ -126,6 +144,45 @@ impl<W: Write> JsonSink<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A .NET `bool` property: CsvHelper writes `True`/`False`, ServiceStack's
+    /// JSON writes `true`/`false`. One record feeds both sinks.
+    #[test]
+    fn dotnet_bool_is_title_case_in_csv_and_boolean_in_json() {
+        #[derive(serde::Serialize)]
+        struct R {
+            #[serde(rename = "Validated")]
+            validated: DotNetBool,
+        }
+        let rows = [
+            R {
+                validated: DotNetBool(true),
+            },
+            R {
+                validated: DotNetBool(false),
+            },
+        ];
+        let mut csv = Vec::new();
+        {
+            let mut w = CsvSink::new(&mut csv);
+            for r in &rows {
+                w.write(r).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        assert_eq!(String::from_utf8(csv).unwrap(), "Validated\nTrue\nFalse\n");
+        let mut json = Vec::new();
+        {
+            let mut w = JsonSink::new(&mut json, JsonFraming::Ndjson, false);
+            for r in &rows {
+                w.write(r).unwrap();
+            }
+        }
+        assert_eq!(
+            String::from_utf8(json).unwrap(),
+            "{\"Validated\":true}\n{\"Validated\":false}\n"
+        );
+    }
     use serde::Serialize;
 
     #[derive(Serialize)]

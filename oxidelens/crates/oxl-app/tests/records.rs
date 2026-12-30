@@ -30,14 +30,14 @@ const EVENTS: &str = "evtxtriage_events";
 /// A case with `two_hosts_logons` loaded through the app, its events
 /// cleared. Keep `dir` alive as long as the state.
 struct Setup {
-    dir: tempfile::TempDir,
     run: PathBuf,
     events: Arc<Recorder>,
     state: Arc<AppState>,
+    dir: oxl_fixtures::TempDir,
 }
 
 fn setup() -> Setup {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::two_hosts_logons(dir.path());
     let (events, state) = state();
     case::case_new(&state, &dir.path().join("case.duckdb"), "WS01 triage").unwrap();
@@ -144,6 +144,8 @@ const OTHER_NON_READS: &[&str] = &[
     "case_close",
     "load_run",
     "load_file",
+    // Its job and `case-changed` are pinned in commands.rs.
+    "load_trace",
     // Its job and `case-changed` are pinned in commands.rs.
     "source_remove",
     "zone_names",
@@ -828,7 +830,7 @@ fn the_record_commands_need_a_case() {
     fn ok<T>(r: Result<T, oxl_app::CmdError>) -> Result<(), oxl_app::CmdError> {
         r.map(|_| ())
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = oxl_fixtures::tempdir().unwrap();
     let out = dir.path().join("record.out");
     let (o1, o2, o3) = (out.clone(), out.clone(), out.clone());
     let host = || host_spec(None, "WS01", "");

@@ -147,6 +147,7 @@ pub fn batch_rows(ctx: &Ctx, id: i64, page: &PageArgs) -> Result<Reply> {
         Ok(Reply {
             data: json!({"id": id, "count": listed.items.len(), "row_ids": listed.items}),
             truncated: listed.truncated,
+            failed: None,
         })
     })
 }

@@ -59,17 +59,17 @@ bash installer/macos/test-postinstall.sh
 scripts/build-installer-macos.sh --unsigned
 ```
 
-> The last line is `==> done: dist/TriageSuite-0.4.0-macos-arm64-unsigned.pkg (...) and its .sha256`.
+> The last line is `==> done: dist/TriageSuite-0.5.0-macos-arm64-unsigned.pkg (...) and its .sha256`.
 
 ```bash
-(cd dist && shasum -a 256 -c TriageSuite-0.4.0-macos-arm64-unsigned.pkg.sha256)
+(cd dist && shasum -a 256 -c TriageSuite-0.5.0-macos-arm64-unsigned.pkg.sha256)
 ```
 
-> `TriageSuite-0.4.0-macos-arm64-unsigned.pkg: OK`
+> `TriageSuite-0.5.0-macos-arm64-unsigned.pkg: OK`
 
 ```bash
 rm -rf /tmp/triage-pkg
-pkgutil --expand-full dist/TriageSuite-0.4.0-macos-arm64-unsigned.pkg /tmp/triage-pkg
+pkgutil --expand-full dist/TriageSuite-0.5.0-macos-arm64-unsigned.pkg /tmp/triage-pkg
 ls /tmp/triage-pkg
 ```
 
@@ -81,7 +81,7 @@ cat /tmp/triage-pkg/cli.pkg/Payload/private/etc/paths.d/triagesuite
 grep -c '<relocate>' /tmp/triage-pkg/oxidelens.pkg/PackageInfo
 ```
 
-> `20`, then `/usr/local/triagesuite/bin`, then `0`. Anything but 0 means the Installer may put the
+> `22`, then `/usr/local/triagesuite/bin`, then `0`. Anything but 0 means the Installer may put the
 > app somewhere else than `/Applications`.
 
 ## 2. The signed build
@@ -97,7 +97,7 @@ scripts/build-installer-macos.sh
 
 > macOS may ask to let `codesign` and `productbuild` use the keys. Notarizing prints
 > `status: Accepted`, stapling prints `The staple and validate action worked!`, and the last line is
-> `==> done: dist/TriageSuite-0.4.0-macos-arm64.pkg (...) and its .sha256`.
+> `==> done: dist/TriageSuite-0.5.0-macos-arm64.pkg (...) and its .sha256`.
 
 If the status is `Invalid`, Apple's reasons are in the log, under the `id` it printed:
 
@@ -108,7 +108,7 @@ xcrun notarytool log <id> --keychain-profile "$TRIAGE_NOTARY_PROFILE"
 Check the package:
 
 ```bash
-PKG=dist/TriageSuite-0.4.0-macos-arm64.pkg
+PKG=dist/TriageSuite-0.5.0-macos-arm64.pkg
 pkgutil --check-signature "$PKG"
 xcrun stapler validate "$PKG"
 spctl --assess --type install -vv "$PKG"
@@ -132,14 +132,14 @@ stat -f '%Sp %Su:%Sg %N' /Applications /usr/local /private/etc /private/etc/path
 To test as a downloader would, mark the package as downloaded, then open it:
 
 ```bash
-xattr -w com.apple.quarantine "0081;00000000;Safari;" dist/TriageSuite-0.4.0-macos-arm64.pkg
-open dist/TriageSuite-0.4.0-macos-arm64.pkg
+xattr -w com.apple.quarantine "0081;00000000;Safari;" dist/TriageSuite-0.5.0-macos-arm64.pkg
+open dist/TriageSuite-0.5.0-macos-arm64.pkg
 ```
 
 Look at:
 
 - [ ] The Installer opens with no warning about an unknown developer.
-- [ ] The title is **Install TriageSuite 0.4.0**.
+- [ ] The title is **Install TriageSuite 0.5.0**.
 - [ ] The welcome page can be read in light and in dark mode.
 - [ ] The licence page starts with `MIT License` and scrolls to the end of the third-party notices.
       Names with accents and the © sign are not garbled.
@@ -171,10 +171,11 @@ ls /usr/local/triagesuite /usr/local/triagesuite/docs /usr/local/triagesuite/doc
 ls -l /usr/local/triagesuite/bin /usr/local/triagesuite/uninstall.sh
 ```
 
-> - `LICENSE`, `NOTICE`, `README.md`, `THIRD-PARTY-NOTICES.txt`, `bin`, `docs`,
->   `triage.example.toml` and `uninstall.sh`; `DuckDB.md`, `INSTALL.md` and `tools` in `docs`; one
+> - `LICENSE`, `LICENSES`, `NOTICE`, `README.md`, `THIRD-PARTY-NOTICES.txt`, `THIRD_PARTY_NOTICES.md`,
+>   `bin`, `docs`, `skills`, `triage.example.toml` and `uninstall.sh`; `DuckDB.md`, `INSTALL.md`,
+>   `WALKTHROUGH.md`, `media` and `tools` in `docs`; one
 >   `.md` page for each tool in `docs/tools`
-> - 20 programs, and all of them and `uninstall.sh` are `-rwxr-xr-x ... root wheel`
+> - 22 programs, and all of them and `uninstall.sh` are `-rwxr-xr-x ... root wheel`
 
 ```bash
 for f in /usr/local/triagesuite/bin/*; do codesign --verify --strict "$f" || echo "BAD $f"; done
@@ -190,7 +191,7 @@ TriageSuite --version
 which oxidelens
 ```
 
-> `/usr/local/triagesuite/bin/TriageSuite`, `TriageSuite 0.4.0` and
+> `/usr/local/triagesuite/bin/TriageSuite`, `TriageSuite 0.5.0` and
 > `/usr/local/triagesuite/bin/oxidelens`. If `which -a` lists another copy first, that is one you
 > installed earlier; the package leaves it alone.
 
@@ -222,7 +223,7 @@ open -a /Applications/OxideLens.app
 
 - [ ] It opens with no Gatekeeper prompt, and has its icon in the Dock.
 - [ ] If no TriageSuite was ever chosen in Settings, Settings shows
-      `found: /usr/local/triagesuite/bin/TriageSuite (installed), TriageSuite 0.4.0`.
+      `found: /usr/local/triagesuite/bin/TriageSuite (installed), TriageSuite 0.5.0`.
 - [ ] If one was chosen before, Settings still shows that one, and offers **Use installed**.
 - [ ] Settings shows Hayabusa and Takajo as installed.
 
@@ -231,7 +232,7 @@ open -a /Applications/OxideLens.app
 Leave everything installed, and quit OxideLens.
 
 ```bash
-sudo installer -pkg dist/TriageSuite-0.4.0-macos-arm64.pkg -target /
+sudo installer -pkg dist/TriageSuite-0.5.0-macos-arm64.pkg -target /
 ```
 
 > `installer: The upgrade was successful.` (or `The install was successful.`)
@@ -239,7 +240,7 @@ sudo installer -pkg dist/TriageSuite-0.4.0-macos-arm64.pkg -target /
 ```bash
 cat /etc/paths.d/triagesuite
 ls -d /Applications/OxideLens*
-find target/installer/macos/tauri-target -name OxideLens.app -newer dist/TriageSuite-0.4.0-macos-arm64.pkg
+find target/installer/macos/tauri-target -name OxideLens.app -newer dist/TriageSuite-0.5.0-macos-arm64.pkg
 ```
 
 > One line, `/usr/local/triagesuite/bin`; only `/Applications/OxideLens.app`; and nothing: the copy in
@@ -253,7 +254,7 @@ OxideLens keeps its settings.
 Turn Wi-Fi off and unplug any network cable. Then:
 
 ```bash
-sudo installer -pkg dist/TriageSuite-0.4.0-macos-arm64.pkg -target /
+sudo installer -pkg dist/TriageSuite-0.5.0-macos-arm64.pkg -target /
 grep -E 'Hayabusa and Takajo|Update them later' /var/log/install.log | tail -2
 ```
 
@@ -265,7 +266,7 @@ To see what it says when they are not there, move the tools folder aside and ins
 
 ```bash
 mv ~/Library/Application\ Support/TriageSuite/tools ~/Library/Application\ Support/TriageSuite/tools.aside
-sudo installer -pkg dist/TriageSuite-0.4.0-macos-arm64.pkg -target /
+sudo installer -pkg dist/TriageSuite-0.5.0-macos-arm64.pkg -target /
 grep -E 'Hayabusa and Takajo|Install them later' /var/log/install.log | tail -2
 ```
 

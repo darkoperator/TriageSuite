@@ -1,18 +1,21 @@
+use std::path::Path;
+
 use thiserror::Error;
+use triage_core::text::printable;
 
 #[derive(Debug, Error)]
 pub enum EvtxTriageError {
-    #[error("I/O error for {path}: {source}")]
+    #[error("I/O error for {}: {source}", shown(path))]
     Io {
         path: std::path::PathBuf,
         source: std::io::Error,
     },
-    #[error("EVTX parse error in {path}: {message}")]
+    #[error("EVTX parse error in {}: {message}", shown(path))]
     EvtxParse {
         path: std::path::PathBuf,
         message: String,
     },
-    #[error("Map YAML parse error in {path}: {source}")]
+    #[error("Map YAML parse error in {}: {source}", shown(path))]
     MapYaml {
         path: std::path::PathBuf,
         // Boxed: inline, this variant is the enum's largest, and with
@@ -22,6 +25,11 @@ pub enum EvtxTriageError {
     },
     #[error("{0}")]
     Argument(String),
+}
+
+/// A path in the evidence, for a terminal.
+fn shown(path: &Path) -> String {
+    printable(&path.display().to_string())
 }
 
 impl EvtxTriageError {

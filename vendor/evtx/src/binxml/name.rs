@@ -75,7 +75,7 @@ impl BinXmlNameRef {
             let len = cursor.u16_named("string_table_name_len")?;
 
             let nul_terminator_len = 4;
-            let data_size = BinXmlNameLink::data_size() + u32::from(len * 2) + nul_terminator_len;
+            let data_size = BinXmlNameLink::data_size() + u32::from(len) * 2 + nul_terminator_len;
 
             cursor.set_pos_u64(position_before_string + u64::from(data_size), "Skip string")?;
         }

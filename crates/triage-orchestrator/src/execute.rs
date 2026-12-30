@@ -11,7 +11,7 @@ use triage_cli::progress::NullProgress;
 use triage_core::error::RunExit;
 use triage_core::output::layout::OutputLayoutMode;
 use triage_core::output::router::{OutputRouter, RouterOptions};
-use triage_core::tool::{ResourceClass, Validation};
+use triage_core::tool::{Damaged, ResourceClass, Validation};
 
 /// Single recursive walk over `root` matching the union of all selected
 /// tools' filename globs, less AppleDouble sidecars
@@ -140,6 +140,8 @@ pub struct ToolRunResult {
     /// reports the paths together; the DuckDB view layer needs them apart,
     /// because a merged file and its sources hold the same rows.
     pub merged: Vec<triage_core::output::duckdb::build::MergedFile>,
+    /// `Tool::damaged`: counted in `parsed`, but read only in part.
+    pub damaged: Vec<Damaged>,
     pub error: Option<String>,
     /// `Tool::manifest_extension`, by field name: the manifest writes each
     /// one into this tool's entry.
@@ -173,6 +175,7 @@ impl ToolRunResult {
             column_types: &[],
             dynamic_column_types: &[],
             merged: Vec::new(),
+            damaged: Vec::new(),
             error: None,
             extensions: BTreeMap::new(),
             exit: None,
@@ -258,6 +261,9 @@ pub fn aggregate_exit(successful: u64, failed: u64, terminal: Option<RunExit>) -
 pub struct ExitTally {
     pub successful: u64,
     pub failed: u64,
+    /// Whether an artifact counted in `successful` lost so much that the run
+    /// is a partial one (`Damaged::partial`).
+    pub damaged: bool,
     pub terminal: Option<RunExit>,
 }
 
@@ -269,6 +275,7 @@ impl ExitTally {
     pub fn absorb(&mut self, r: &ToolRunResult) {
         self.successful += r.parsed;
         self.failed += r.failed;
+        self.damaged |= r.damaged.iter().any(|d| d.partial);
         if r.error.is_some() {
             self.failed += 1;
         }
@@ -278,7 +285,10 @@ impl ExitTally {
     }
 
     pub fn exit(&self) -> RunExit {
-        aggregate_exit(self.successful, self.failed, self.terminal)
+        match aggregate_exit(self.successful, self.failed, self.terminal) {
+            RunExit::Success if self.damaged => RunExit::Partial,
+            exit => exit,
+        }
     }
 }
 
@@ -540,6 +550,13 @@ pub fn run_tool_on_host(
         }
         result.exit = Some(e.run_exit());
         result.error = Some(e.to_string());
+    }
+    result.damaged = tool.damaged();
+    // All of them, where the manifest has a capped sample.
+    if let Some(log) = proc_log.as_mut() {
+        for d in &result.damaged {
+            log.line(&format!("damaged: {} — {}", d.path.display(), d.reason));
+        }
     }
     result.extensions = tool
         .manifest_extension()
@@ -1062,6 +1079,34 @@ mod tests {
         tally.absorb(&output);
         assert_eq!(tally.terminal, Some(RunExit::OutputFailure));
         assert_eq!(tally.exit(), RunExit::OutputFailure);
+    }
+
+    /// A damaged artifact counts as parsed. Only a loss marked `partial`
+    /// changes the exit code, and it hides no worse outcome.
+    #[test]
+    fn a_partial_loss_makes_the_run_partial() {
+        let exit = |partial: bool, failed: u64, exit: Option<RunExit>| {
+            let mut r = ToolRunResult::new("evtx", "EvtxTriage");
+            r.parsed = 1;
+            r.failed = failed;
+            r.exit = exit;
+            r.damaged.push(Damaged {
+                path: "a.evtx".into(),
+                reason: "lost 1 chunk".into(),
+                partial,
+            });
+            let mut tally = ExitTally::default();
+            tally.absorb(&r);
+            assert_eq!((tally.successful, tally.failed), (1, failed));
+            tally.exit()
+        };
+        assert_eq!(exit(true, 0, None), RunExit::Partial);
+        assert_eq!(exit(false, 0, None), RunExit::Success);
+        assert_eq!(exit(true, 1, None), RunExit::Partial);
+        assert_eq!(
+            exit(true, 0, Some(RunExit::OutputFailure)),
+            RunExit::OutputFailure
+        );
     }
 
     #[test]

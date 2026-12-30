@@ -36,14 +36,7 @@ pub fn parse(
     out: &mut OutputRouter,
     timeline: &mut Timeline<'_>,
 ) -> Result<u64, TriageError> {
-    let text = std::fs::read_to_string(path).map_err(|e| TriageError::Artifact {
-        path: path.to_path_buf(),
-        message: e.to_string(),
-    })?;
-    let document: Value = serde_json::from_str(&text).map_err(|e| TriageError::Artifact {
-        path: path.to_path_buf(),
-        message: format!("logins.json: {e}"),
-    })?;
+    let document = json::document(path, "logins.json")?;
 
     let source = path.display().to_string();
     let mut written = 0u64;

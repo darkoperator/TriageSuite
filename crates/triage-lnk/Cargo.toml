@@ -11,5 +11,8 @@ thiserror.workspace = true
 triage-shellitems = { path = "../triage-shellitems" }
 encoding_rs = "0.8"
 
+[dev-dependencies]
+triage-testkit = { path = "../triage-testkit" }
+
 [lints]
 workspace = true

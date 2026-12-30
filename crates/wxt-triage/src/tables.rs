@@ -1,134 +1,131 @@
-//! Read each Timeline table into its record vector. Missing tables yield an
-//! empty vector (caller skips the dataset). Id columns may arrive as BLOB
-//! (.NET GUID) or TEXT (already a GUID string).
+//! Read each Timeline table into its record vector, as WxTCmd 2026.10
+//! (`ActivitiesCache.cs`) does: `SELECT *`, columns found by name in any case,
+//! a missing column reads as NULL (the schema changed across Windows
+//! versions). Missing tables yield an empty vector (caller skips the dataset).
+
+use std::collections::HashMap;
 
 use triage_sqlite::{Database, SqliteValue};
 
-use crate::appid::{decode_payload, executable_from_appid, executable_from_appid_operation};
+use crate::appid::{clipboard_text, decode_payload, executable_from_appid, map_guid_prefix};
 use crate::decode::{activity_type_name, duration_str, epoch_ts, guid_from_blob};
 use crate::record::{ActivityOperationRecord, ActivityRecord, PackageIdRecord, TitleCaseBool};
 
-/// Render an Id cell: BLOB -> .NET GUID text; TEXT -> as-is; else empty.
-fn id_text(v: &SqliteValue) -> String {
-    match v {
-        SqliteValue::Blob(b) => guid_from_blob(b).unwrap_or_default(),
-        SqliteValue::Text(s) => s.clone(),
-        _ => String::new(),
-    }
+/// One row with WxTCmd's typed readers (its `Row` class).
+struct Row<'a> {
+    columns: &'a HashMap<String, usize>,
+    cells: &'a [SqliteValue],
 }
 
-/// ASCII-decode a payload BLOB/TEXT the way WxTCmd does (`Encoding.ASCII`).
-fn ascii_payload(v: &SqliteValue) -> String {
-    match v {
-        SqliteValue::Blob(b) => b.iter().map(|&c| (c & 0x7f) as char).collect(),
-        SqliteValue::Text(s) => s.clone(),
-        _ => String::new(),
+impl Row<'_> {
+    fn value(&self, column: &str) -> &SqliteValue {
+        self.columns
+            .get(&column.to_ascii_lowercase())
+            .and_then(|&i| self.cells.get(i))
+            .unwrap_or(&SqliteValue::Null)
     }
-}
 
-/// ClipboardPayload: WxTCmd ASCII-decodes only when the blob is non-empty,
-/// else empty string.
-fn clip_or_empty(v: &SqliteValue) -> String {
-    match v {
-        SqliteValue::Blob(b) if !b.is_empty() => b.iter().map(|&c| (c & 0x7f) as char).collect(),
-        SqliteValue::Text(s) => s.clone(),
-        _ => String::new(),
+    /// Text; a BLOB as UTF-8; a number as invariant text; NULL as `None`.
+    fn string(&self, column: &str) -> Option<String> {
+        match self.value(column) {
+            SqliteValue::Null => None,
+            SqliteValue::Text(s) => Some(s.clone()),
+            SqliteValue::Blob(b) => Some(String::from_utf8_lossy(b).into_owned()),
+            SqliteValue::Integer(i) => Some(i.to_string()),
+            SqliteValue::Real(f) => Some(f.to_string()),
+        }
     }
-}
 
-/// `SELECT <wanted> FROM <table>`, each wanted column that `table` lacks
-/// read as NULL: the Timeline gained StartTime, EndTime, ClipboardPayload
-/// and others in Windows 10 1803, and an older database has none of them.
-fn select_present(db: &Database, table: &str, wanted: &[&str]) -> Result<String, rusqlite::Error> {
-    let have: Vec<String> = db
-        .query(&format!("SELECT name FROM pragma_table_info('{table}')"))?
-        .iter()
-        .filter_map(|r| {
-            r.first()
-                .and_then(SqliteValue::as_text)
-                .map(str::to_ascii_lowercase)
-        })
-        .collect();
-    let list: Vec<String> = wanted
-        .iter()
-        .map(|c| {
-            if have.iter().any(|h| *h == c.to_ascii_lowercase()) {
-                format!("\"{c}\"")
-            } else {
-                format!("NULL AS \"{c}\"")
+    /// An Int32: an integer in range, or text that parses as one; else 0.
+    fn int(&self, column: &str) -> i64 {
+        match self.value(column) {
+            SqliteValue::Integer(i) => i32::try_from(*i).map_or(0, i64::from),
+            SqliteValue::Text(s) => s.trim().parse::<i32>().map_or(0, i64::from),
+            _ => 0,
+        }
+    }
+
+    /// Seconds since 1970, as stored (integer, real or numeric text); 0 when
+    /// absent, which `epoch_ts` and `duration_str` read as "no time".
+    fn seconds(&self, column: &str) -> i64 {
+        match self.value(column) {
+            SqliteValue::Integer(i) => *i,
+            // An out-of-range real saturates, which epoch_ts then rejects.
+            SqliteValue::Real(f) => *f as i64,
+            SqliteValue::Text(s) => s.trim().parse::<i64>().unwrap_or(0),
+            _ => 0,
+        }
+    }
+
+    /// 16 bytes as a .NET Guid; other bytes as uppercase hex; else text.
+    fn guid(&self, column: &str) -> String {
+        match self.value(column) {
+            SqliteValue::Blob(b) => {
+                guid_from_blob(b).unwrap_or_else(|| b.iter().map(|x| format!("{x:02X}")).collect())
             }
-        })
+            _ => self.string(column).unwrap_or_default(),
+        }
+    }
+}
+
+/// A table's column map (lowercased name -> index) and its rows.
+type Table = (HashMap<String, usize>, Vec<Vec<SqliteValue>>);
+
+/// Every row of `table` with its column map, or `None` when it is missing.
+fn read_table(db: &Database, table: &str) -> Result<Option<Table>, rusqlite::Error> {
+    if !db.table_exists(table)? {
+        return Ok(None);
+    }
+    let (names, rows) = db.query_with_columns(&format!("SELECT * FROM [{table}]"))?;
+    // A repeated name maps to its last column, as WxTCmd's dictionary does.
+    let columns = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.to_ascii_lowercase(), i))
         .collect();
-    Ok(format!("SELECT {} FROM {table}", list.join(", ")))
-}
-
-fn i64_of(v: &SqliteValue) -> i64 {
-    v.as_i64().unwrap_or(0)
-}
-
-fn text_of(v: &SqliteValue) -> String {
-    v.as_text().unwrap_or("").to_string()
+    Ok(Some((columns, rows)))
 }
 
 pub fn read_activity(db: &Database) -> Result<Vec<ActivityRecord>, rusqlite::Error> {
-    if !db.table_exists("Activity")? {
+    let Some((columns, rows)) = read_table(db, "Activity")? else {
         return Ok(Vec::new());
-    }
-    let sql = select_present(
-        db,
-        "Activity",
-        &[
-            "Id",
-            "AppId",
-            "ActivityType",
-            "Payload",
-            "ClipboardPayload",
-            "StartTime",
-            "EndTime",
-            "LastModifiedTime",
-            "LastModifiedOnClient",
-            "OriginalLastModifiedOnClient",
-            "ExpirationTime",
-            "CreatedInCloud",
-            "IsLocalOnly",
-            "ETag",
-            "PackageIdHash",
-            "PlatformDeviceId",
-        ],
-    )?;
-    let rows = db.query(&sql)?;
+    };
     let mut out = Vec::with_capacity(rows.len());
-    for r in &rows {
-        let app_id = text_of(&r[1]);
-        let at = i64_of(&r[2]);
-        let payload_raw = ascii_payload(&r[3]);
-        let dp = decode_payload(&payload_raw);
-        let start = i64_of(&r[5]);
-        let end_raw = i64_of(&r[6]);
-        let end_opt = if end_raw == 0 { None } else { Some(end_raw) };
+    for cells in &rows {
+        let r = Row {
+            columns: &columns,
+            cells,
+        };
+        let at = r.int("ActivityType");
+        let dp = decode_payload(&r.string("Payload").unwrap_or_default());
+        let clipboard_payload = r.string("ClipboardPayload").unwrap_or_default();
+        let start = r.seconds("StartTime");
+        let end = r.seconds("EndTime");
         out.push(ActivityRecord {
-            id: id_text(&r[0]),
+            id: r.guid("Id"),
             activity_type_org: at,
             activity_type: activity_type_name(at),
-            executable: executable_from_appid(&app_id),
+            executable: executable_from_appid(&r.string("AppId").unwrap_or_default()),
             display_text: dp.display_text,
             content_info: dp.content_info,
             payload: dp.rendered_payload,
-            clipboard_payload: clip_or_empty(&r[4]),
+            clipboard_text: clipboard_text(&clipboard_payload),
+            clipboard_payload,
             start_time: epoch_ts(start),
-            end_time: epoch_ts(end_raw),
-            duration: duration_str(start, end_opt),
-            last_modified_time: epoch_ts(i64_of(&r[7])),
-            last_modified_on_client: epoch_ts(i64_of(&r[8])),
-            original_last_modified_on_client: epoch_ts(i64_of(&r[9])),
-            expiration_time: epoch_ts(i64_of(&r[10])),
-            created_in_cloud: epoch_ts(i64_of(&r[11])),
-            is_local_only: TitleCaseBool(i64_of(&r[12]) == 1),
-            etag: i64_of(&r[13]),
-            package_id_hash: text_of(&r[14]),
-            platform_device_id: text_of(&r[15]),
+            end_time: epoch_ts(end),
+            duration: duration_str(start, Some(end)),
+            last_modified_time: epoch_ts(r.seconds("LastModifiedTime")),
+            last_modified_on_client: epoch_ts(r.seconds("LastModifiedOnClient")),
+            original_last_modified_on_client: epoch_ts(r.seconds("OriginalLastModifiedOnClient")),
+            expiration_time: epoch_ts(r.seconds("ExpirationTime")),
+            created_in_cloud: epoch_ts(r.seconds("CreatedInCloud")),
+            is_local_only: TitleCaseBool(r.int("IsLocalOnly") == 1),
+            etag: r.int("ETag"),
+            package_id_hash: r.string("PackageIdHash").unwrap_or_default(),
+            platform_device_id: r.string("PlatformDeviceId").unwrap_or_default(),
             device_platform: dp.device_platform,
             time_zone: dp.time_zone,
+            app_activity_id: r.string("AppActivityId").unwrap_or_default(),
         });
     }
     Ok(out)
@@ -137,86 +134,69 @@ pub fn read_activity(db: &Database) -> Result<Vec<ActivityRecord>, rusqlite::Err
 pub fn read_activity_operation(
     db: &Database,
 ) -> Result<Vec<ActivityOperationRecord>, rusqlite::Error> {
-    if !db.table_exists("ActivityOperation")? {
+    let Some((columns, rows)) = read_table(db, "ActivityOperation")? else {
         return Ok(Vec::new());
-    }
-    let sql = select_present(
-        db,
-        "ActivityOperation",
-        &[
-            "Id",
-            "OperationOrder",
-            "OperationType",
-            "AppId",
-            "ActivityType",
-            "LastModifiedTime",
-            "ExpirationTime",
-            "Payload",
-            "CreatedTime",
-            "EndTime",
-            "LastModifiedOnClient",
-            "OperationExpirationTime",
-            "PlatformDeviceId",
-            "StartTime",
-            "ClipboardPayload",
-        ],
-    )?;
-    let rows = db.query(&sql)?;
+    };
     let mut out = Vec::with_capacity(rows.len());
-    for r in &rows {
-        let app_id = text_of(&r[3]);
-        let at = i64_of(&r[4]);
-        let payload_raw = ascii_payload(&r[7]);
-        let dp = decode_payload(&payload_raw);
-        let start = i64_of(&r[13]);
-        let end_raw = i64_of(&r[9]);
-        let end_opt = if end_raw == 0 { None } else { Some(end_raw) };
+    for cells in &rows {
+        let r = Row {
+            columns: &columns,
+            cells,
+        };
+        let app_id = r.string("AppId").unwrap_or_default();
+        let at = r.int("ActivityType");
+        let dp = decode_payload(&r.string("Payload").unwrap_or_default());
+        let clipboard_payload = r.string("ClipboardPayload").unwrap_or_default();
+        let start = r.seconds("StartTime");
+        let end = r.seconds("EndTime");
         out.push(ActivityOperationRecord {
-            id: id_text(&r[0]),
+            id: r.guid("Id"),
             activity_type_org: at,
             activity_type: activity_type_name(at),
-            executable: executable_from_appid_operation(&app_id),
+            executable: executable_from_appid(&app_id),
             display_text: dp.display_text,
             content_info: dp.content_info,
             payload: dp.rendered_payload,
-            clipboard_payload: clip_or_empty(&r[14]),
+            clipboard_text: clipboard_text(&clipboard_payload),
+            clipboard_payload,
             start_time: epoch_ts(start),
-            end_time: epoch_ts(end_raw),
-            duration: duration_str(start, end_opt),
-            last_modified_time: epoch_ts(i64_of(&r[5])),
-            last_modified_time_on_client: epoch_ts(i64_of(&r[10])),
-            created_time: epoch_ts(i64_of(&r[8])),
-            expiration_time: epoch_ts(i64_of(&r[6])),
-            operation_expiration_time: epoch_ts(i64_of(&r[11])),
-            operation_order: i64_of(&r[1]),
+            end_time: epoch_ts(end),
+            duration: duration_str(start, Some(end)),
+            last_modified_time: epoch_ts(r.seconds("LastModifiedTime")),
+            last_modified_time_on_client: epoch_ts(r.seconds("LastModifiedOnClient")),
+            created_time: epoch_ts(r.seconds("CreatedTime")),
+            expiration_time: epoch_ts(r.seconds("ExpirationTime")),
+            operation_expiration_time: epoch_ts(r.seconds("OperationExpirationTime")),
+            operation_order: r.int("OperationOrder"),
             app_id,
-            operation_type: i64_of(&r[2]),
+            operation_type: r.int("OperationType"),
             description: String::new(),
-            platform_device_id: text_of(&r[12]),
+            platform_device_id: r.string("PlatformDeviceId").unwrap_or_default(),
             device_platform: dp.device_platform,
             time_zone: dp.time_zone,
+            app_activity_id: r.string("AppActivityId").unwrap_or_default(),
         });
     }
     Ok(out)
 }
 
 pub fn read_package_id(db: &Database) -> Result<Vec<PackageIdRecord>, rusqlite::Error> {
-    if !db.table_exists("Activity_PackageId")? {
+    let Some((columns, rows)) = read_table(db, "Activity_PackageId")? else {
         return Ok(Vec::new());
-    }
-    let rows = db.query(
-        "SELECT ActivityId, Platform, PackageName, ExpirationTime FROM Activity_PackageId",
-    )?;
+    };
     let mut out = Vec::with_capacity(rows.len());
-    for r in &rows {
-        let platform_raw = text_of(&r[1]);
-        let package_name = text_of(&r[2]);
+    for cells in &rows {
+        let r = Row {
+            columns: &columns,
+            cells,
+        };
+        let package_name = r.string("PackageName").unwrap_or_default();
         out.push(PackageIdRecord {
-            id: id_text(&r[0]),
-            platform: map_platform(&platform_raw),
-            name: package_name.clone(),
+            id: r.guid("ActivityId"),
+            platform: map_platform(&r.string("Platform").unwrap_or_default()),
             additional_information: additional_info(&package_name),
-            expires: epoch_ts(i64_of(&r[3])),
+            name: package_name,
+            expires: epoch_ts(r.seconds("ExpirationTime")),
         });
     }
     Ok(out)
@@ -232,24 +212,13 @@ fn map_platform(p: &str) -> String {
     }
 }
 
-/// AdditionalInformation: WxTCmd derives the exe name only when PackageName
-/// contains ".exe" AND its first `\`-segment is a brace GUID (mapped); else
-/// empty.
+/// AdditionalInformation: for a PackageName containing ".exe", the name with
+/// a leading known folder GUID replaced; else empty.
 fn additional_info(package_name: &str) -> String {
     if !package_name.contains(".exe") {
         return String::new();
     }
-    let segs: Vec<&str> = package_name.split('\\').collect();
-    if let Some(first) = segs.first() {
-        if first.starts_with('{') {
-            if let Some(desc) = triage_guidmap::description_for(first) {
-                let mut owned: Vec<String> = segs.iter().map(|s| s.to_string()).collect();
-                owned[0] = desc.to_string();
-                return owned.join("\\");
-            }
-        }
-    }
-    String::new()
+    map_guid_prefix(package_name).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -384,6 +353,60 @@ mod tests {
         let db = Database::open(&p).unwrap();
         assert!(read_activity_operation(&db).unwrap().is_empty());
         assert!(read_package_id(&db).unwrap().is_empty());
+    }
+
+    #[test]
+    fn reads_an_older_schema_and_decodes_utf8() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("ActivitiesCache.db");
+        let c = Connection::open(&p).unwrap();
+        c.execute_batch(
+            "CREATE TABLE Activity(Id BLOB, AppId TEXT, ActivityType, Payload BLOB, ETag INTEGER,
+                AppActivityId TEXT, ClipboardPayload TEXT, StartTime INTEGER, EndTime INTEGER);",
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO Activity VALUES (x'0102', NULL, '6', ?1, 4294967296, 'ECB32AF3', \
+             '[{\"content\":\"aGk=\",\"formatName\":\"Text\"}]', 0, 1681999209)",
+            rusqlite::params![r#"{"displayText":"café"}"#.as_bytes().to_vec()],
+        )
+        .unwrap();
+        drop(c);
+        let db = Database::open(&p).unwrap();
+        let recs = read_activity(&db).unwrap();
+        let r = &recs[0];
+        assert_eq!(r.id, "0102");
+        assert_eq!(r.activity_type_org, 6);
+        assert_eq!(r.activity_type, "InFocus");
+        assert_eq!(r.display_text, "café");
+        assert_eq!(r.etag, 0, "an ETag outside Int32 reads as 0");
+        assert_eq!(r.app_activity_id, "ECB32AF3");
+        assert_eq!(r.clipboard_text, "hi");
+        assert_eq!(r.package_id_hash, "");
+        assert!(r.start_time.is_none());
+        assert_eq!(r.duration, "", "no start time, no duration");
+    }
+
+    #[test]
+    fn operation_executable_follows_the_activity_rule() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("ActivitiesCache.db");
+        let c = Connection::open(&p).unwrap();
+        c.execute_batch("CREATE TABLE ActivityOperation(Id BLOB, AppId TEXT, Payload BLOB);")
+            .unwrap();
+        let app = r#"[{"application":"pkg","platform":"packageId"},
+                      {"application":"Microsoft.Shell","platform":"windows_universal"}]"#;
+        c.execute(
+            "INSERT INTO ActivityOperation VALUES (NULL, ?1, NULL)",
+            rusqlite::params![app],
+        )
+        .unwrap();
+        drop(c);
+        let db = Database::open(&p).unwrap();
+        let r = &read_activity_operation(&db).unwrap()[0];
+        assert_eq!(r.executable, "Microsoft.Shell");
+        assert_eq!(r.app_id, app);
+        assert_eq!(r.payload, "");
     }
 
     #[test]

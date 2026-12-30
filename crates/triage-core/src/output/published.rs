@@ -21,8 +21,9 @@ pub enum OutputFormat {
 /// Which dataset a file belongs to.
 ///
 /// `Static` is a `DatasetSpec::id`, known at compile time. `Dynamic` is the
-/// runtime basename passed to `write_dynamic_row` by the three tools whose
-/// schema only exists at run time (`evtx-triage`, `re-triage`, `sqle-triage`).
+/// runtime basename passed to `write_dynamic_row` by the tools whose schema
+/// only exists at run time (`evtx-triage`, `re-triage`, `sqle-triage`, and
+/// `amc-triage` for the `Inventory*.db` other tables and Metadata).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DatasetKey {
     Static(&'static str),

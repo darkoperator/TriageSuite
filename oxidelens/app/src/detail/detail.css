@@ -2,8 +2,13 @@
 .detail { font: var(--ui-font); color: var(--text-2); padding: 0 2px 12px; }
 .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 8px; }
 .detail-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+/* A row's title is a whole summary, so it has a line of its own over the rest. */
+.row-head { margin: 2px 0 8px; }
+.detail-meta { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .detail-rel { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 .detail-rowid { color: var(--muted); font: var(--cell-font); }
+.detail-title .badge, .detail-meta .badge, .detail-meta .time-only { flex: none; white-space: nowrap; }
+.detail-meta .detail-toggle { margin-left: auto; }
 .detail-banner { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin: 0 0 8px; padding: 6px 8px; border-radius: 4px; background: var(--suspicious-bg); color: var(--text); }
 .detail-fields { margin: 0; }
 .field { padding: 3px 0; border-top: 1px solid var(--line); }
@@ -39,3 +44,6 @@
 .detail-add { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; }
 .detail-add input, .detail-add textarea { flex: 1; min-width: 0; }
 .detail-entries { margin: 0; padding: 0; list-style: none; }
+.source-records li { padding: 4px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.source-records li:first-child { border-top: 0; }
+.source-records .status-link { text-align: left; } /* a button centers its text once it wraps */

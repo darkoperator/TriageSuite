@@ -18,8 +18,8 @@ fn code<T>(result: oxl_engine::Result<T>) -> (&'static str, String) {
     }
 }
 
-fn fresh() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn fresh() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = new_case(d.path());
     (d, case)
 }

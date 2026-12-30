@@ -787,7 +787,7 @@ fn views_listing_skips_an_undecodable_view() {
 
 #[test]
 fn views_on_format1_read_only_are_empty() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("v1.case.duckdb");
     let case = Case::create_at_format_1(&path, SCHEMA_V1, "IR-1", &analyst()).unwrap();
     drop(case);

@@ -14,10 +14,11 @@ triage-core.workspace = true
 serde_json.workspace = true
 # `xlsx_file` writes a workbook, as the engine's own export does.
 rust_xlsxwriter.workspace = true
+# `TempDir`, which every test that loads a case takes from here.
+tempfile.workspace = true
 
 [dev-dependencies]
 duckdb.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

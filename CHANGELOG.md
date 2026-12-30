@@ -5,11 +5,112 @@ with the caveat that in `0.y.z` the **minor** carries what the major will carry
 after 1.0: a `0.y` bump may break compatibility.
 
 `run_manifest.json` carries its own `schema_version`, versioned against what
-consumers parse rather than against the binary. It is **3** as of 0.3.0.
+consumers parse rather than against the binary. It is **3** as of 0.3.0 and **4** as of 0.4.0.
 
 ## [Unreleased]
 
-## [0.4.0]
+## [0.5.0] — 2026-12-30
+
+### Breaking
+
+- **AmcacheTriage: `_DriveBinaries` is now `_DriverBinaries`**, as in AmcacheParser 2026.10, and the
+  DuckDB view is `amcachetriage_driver_binaries`. Queries on the old view name fail. OxideLens and
+  LolTriage accept both.
+- **PETriage: `FullPath` and `PathValidated` are inserted after `ExecutableName`**, so every later column
+  moves two places. The timeline's `ExecutableName` is now the resolved path.
+- **AmcacheTriage columns follow AmcacheParser 2026.10's order**, including ones it used to skip. An
+  invalid date is blank instead of dropping the entry.
+- **Columns added at the end of a row:** LETriage (`Name`, `IconLocation`, `ShowWindow`,
+  `EnvironmentVariables`, the droids, `Anomalies`), RBTriage (`Removed`), SrumETriage (eight
+  `AppTimelineProvider` columns), SumETriage (`SystemIdentInfo`), WxTTriage (`AppActivityId`,
+  `ClipboardText`).
+
+### Added
+
+- **`TriageSuite trace`** follows one host through the event logs of several captures: who came in, what
+  they ran, where they went next, and what the logs cannot show. It prints a page and writes
+  `trace.json` and four CSV files. See `docs/tools/Trace.md`.
+- `trace.json` gives the time of each source record as `time_utc`. Its `schema_version` stays 1, and the
+  CSV files do not change.
+- **OxideLens loads trace reports**, with *Load trace…* or `oxidelens load trace <folder>`. Every trace stays
+  in the case, its rows are marked "from a trace", and links that rest on time alone say "time only". From
+  a row you can open the event records it was read from, also with `oxidelens row <id> --sources`, and add
+  its accounts, addresses and files to the case record. A record that only a replaced run of the host has is
+  shown as such. *Needs attention* lists what a trace could not see.
+- The OxideLens window shows the warnings of every load. It dropped them before.
+- Both investigation skills say when to run `trace` and how to check its rows.
+- `run_manifest.json` of a reused archive now carries the true `skipped_entries` of its extraction.
+- **More DuckDB files beside `views.sql`:** `timeline.sql` (one row per timestamped event across
+  artifacts), `coverage.sql` (rows and time span per host and view), `events.sql` (event logs with an
+  `event_data` map) and `stacks.sql` (Takajo's frequency stacks across hosts, when Hayabusa ran).
+- Hayabusa's `timeline.jsonl` is a DuckDB dataset, with `Details` as a structured value. OxideLens
+  lists it and loads the CSV timeline beside it, as before.
+- **An investigation skill for AI agents**, `skills/investigating-triage-captures`, which works
+  through the DuckDB views.
+- Four EvtxTriage maps: Quick Assist, OpenSSH (two) and Kernel-Power 105.
+- **PcaTriage** (`pca`): the Windows 11 Program Compatibility Assistant launch logs.
+- **RecentFileCacheTriage** (`rfc`): `RecentFileCache.bcf` from Windows 7 and Server 2008 R2. Both new
+  tools run by default.
+- **AmcacheTriage** reads the Windows 8 format (`_OldFormat_*`) and the Windows 11 26H1 `Inventory*.db`
+  databases (`_Databases_*`).
+- **LETriage and JLETriage** decode the PropertyStore, KnownFolder, Darwin, SpecialFolder, Console and
+  ConsoleFE blocks. JLETriage `--user` adds a leading `User` column.
+- **PETriage** reads `MAM\x84` compressed prefetch files.
+- **RETriage: 52 plugins** (from 34), adding USBSTOR, USB, WindowsPortableDevices, SWD, MountedDevices,
+  SAM/SAMBuiltin, RunMRU, TerminalServerClient, RecentApps, FeatureUsage, BluetoothServicesBthPort,
+  AppCompatFlags (CIT), the 7-Zip histories and DsrmAdminLogonBehavior.
+- **AppCompatTriage reads every ShimCache layout from Windows XP to 11**, and entries left in the
+  value's slack (`FromSlack=True`, a new last column).
+- **MFTriage reads `$LogFile` (39 columns), `$SDS` (13) and `$I30` with slack entries (16)**, and has
+  MFTECmd's `--dr` resident-data, `--de` record, `--ds` security-descriptor and `--dd` record dumps.
+  `$LogFile` is read whole: plan for about 12 times its size in memory.
+- MFTriage `$MFT`: a `ParseErrors` column at the end of the row.
+- MFTriage `$J`: parent paths of deleted and reused folders are recovered from the journal's own
+  history, and a moved folder shows where it was at the time of the record.
+
+### Changed
+
+- `duckdb/datasets.json` is schema 3: each dataset has a `reader`. Older inventories still read.
+- Hayabusa runs with its `verbose` profile unless the config names one, so Takajo's `TTPSummary.csv`
+  has its MITRE columns.
+- RETriage recovers deleted keys and values by RECmd 2026.10's own rules, so the `Deleted=True` rows of
+  an old case can differ. `--recover false` still gives the live tree alone.
+- Transaction logs are replayed as Registry 2026.10 does, checked byte for byte against its output, for
+  every registry tool. Logs left from before a hive was reorganized are skipped, with a note.
+- Registry string values keep the text after a NUL, as RECmd shows them, so a payload hidden there is
+  visible, and so is junk left after a terminator.
+- MFTriage prints booleans as `True`/`False` in CSV, as MFTECmd does. JSON keeps real booleans.
+- MFTriage `$J`: a reason bit with no name is kept, as hex after the known names
+  (`FileCreate|Close|0x1000000`). It was dropped before.
+
+### Fixed
+
+- `run` and `duckdb regenerate` with a relative `--out` wrote relative paths into `views.sql`, so the
+  views only worked from that folder.
+- **Transaction logs from before a hive was reorganized were replayed over it**, which could empty a key:
+  one Amcache.hve gave 0 records and now gives 2,418. Re-run registry tools on such hives; the run
+  names each skipped log.
+- The system-info report could take a value from a `RegBack` hive copy instead of the live hive.
+- **MFTriage `$MFT` columns that were wrong.** `SecurityId` and `UpdateSequenceNumber` were read from
+  the NTFS 1.x offsets, so `SecurityId` was wrong on every row; `Copied` used the wrong rule;
+  `ReferenceCount`, `uSecZeros` and `SiFlags` differed from MFTECmd; `ReparseTarget`,
+  `ObjectIdFileDroid` and `LoggedUtilStream` were empty. Re-run old cases that relied on them.
+- EvtxTriage and `trace` escape control and text-direction characters of log file names in warnings, so a
+  name in the evidence cannot steer the terminal.
+- EvtxTriage: a record whose event ID is missing or not a number has an empty `EventId` (no such
+  key in JSON) and a warning says so. It was shown as event 0, as EvtxECmd does, and could match a filter for 0.
+- **A crafted 20 MB event log made EvtxTriage write 1.6 GB of CSV.** The text of all rows is now limited
+  to 16 times the size of the log, where the most of 941 real logs is 4.4 times. Every record that holds
+  more than its share still has a row, which says that its text was left out. A warning names the first
+  one, and the log counts as failed.
+- EvtxTriage warns of the records it skips, with their numbers (the first five of a log, then how many
+  more), and of zeroed, cut-off and incomplete chunks. Some were left out without a word.
+  When a log lost chunks, its exit code is now 5 instead of 0.
+- **`run` said nothing of damaged event logs but a warning.** It now exits 5 when a log lost chunks, as
+  EvtxTriage does. The manifest entry has `damaged` and `damaged_samples`, for lost records too, and the
+  process log names every damaged file. OxideLens lists them under Needs attention.
+
+## [0.4.0] — not published; its changes are in 0.5.0
 
 ### Added
 

@@ -42,7 +42,7 @@ const F6_NOTE: &str = "denied from 203.0.113.7 to WS01";
 fn make_duckdb15_fixture() {
     let (out, work) = fixture_folders();
     let (out, work) = (out.as_path(), work.as_path());
-    let inputs = tempfile::tempdir().unwrap();
+    let inputs = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::two_hosts(&inputs.path().join("run"));
     let fw = oxl_fixtures::loose_fw_csv(inputs.path());
     copy_tree(&run, &work.join("run"));
@@ -92,7 +92,7 @@ fn fixture_folders() -> (PathBuf, PathBuf) {
 #[ignore = "run by hand on DuckDB 1.5 to write the fixture"]
 fn make_duckdb15_format6_fixture() {
     let (out, work) = fixture_folders();
-    let inputs = tempfile::tempdir().unwrap();
+    let inputs = oxl_fixtures::tempdir().unwrap();
     let fw = oxl_fixtures::loose_fw_csv(inputs.path());
     std::fs::copy(&fw, work.join("fw.csv")).unwrap();
     let path = work.join("ws01-f6.case.duckdb");
@@ -122,7 +122,7 @@ fn make_duckdb15_format6_fixture() {
 #[test]
 fn a_duckdb15_case_reads() {
     assert_eq!(storage_header(&duckdb15_fixture()), DUCKDB15_STORAGE);
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = duckdb15_copy(d.path());
     // The copy is still the 1.5 file.
     assert_eq!(storage_header(&path), DUCKDB15_STORAGE);
@@ -230,7 +230,7 @@ fn assert_no_local_paths(files: Vec<PathBuf>) {
 /// there when the case is read back.
 #[test]
 fn a_duckdb15_case_changes_without_converting() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = duckdb15_copy(d.path());
     let mut case = Case::open(&path).unwrap();
     let row = n(
@@ -260,7 +260,7 @@ fn a_duckdb15_case_changes_without_converting() {
 fn a_duckdb15_format6_case_upgrades_without_converting() {
     let fixture = duckdb15_format6_fixture();
     assert_eq!(storage_header(&fixture), DUCKDB15_STORAGE);
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     // Copied by hand: `oxl_fixtures::copy_case` would open, so upgrade, it.
     let path = d.path().join("ws01-f6.case.duckdb");
     std::fs::copy(&fixture, &path).unwrap();

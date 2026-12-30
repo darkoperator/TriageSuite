@@ -17,15 +17,55 @@ use std::fmt::Write as _;
 
 use evtx::binxml::value_variant::BinXmlValue;
 use evtx::model::ir::{Element, IrTree, Node, Text};
-use evtx::Utf16LeSlice;
+use evtx::{Budget, Utf16LeSlice, NODE_COST};
+
+/// The most rendering one record may cost, in the unit of [`Budget`]. The
+/// costliest value a chunk has room for, shown once, is 16,000 reals: 26
+/// million (see `vendor/evtx/PATCHES.md`).
+const MAX_RECORD_COST: usize = 32 << 20;
+
+/// The most namespaces a record may declare. An XML parser copies an
+/// element's into each child that declares any, and compares them with one
+/// another. Real records declare at most 2.
+const MAX_NAMESPACES: usize = 32;
+
+/// Why a record is not rendered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Refused {
+    #[error("the record costs too much to render")]
+    TooCostly,
+    #[error("a name holds characters that XML names cannot")]
+    BadName,
+    #[error("the record declares too many namespaces")]
+    TooManyNamespaces,
+}
 
 /// `record`'s tree as XML that reads back as EvtxECmd's: adjacent text
 /// merged, whitespace-only text dropped, line breaks in text as CRLF and in
 /// attribute values as spaces, characters XML cannot hold as U+FFFD.
-pub fn render_xml(tree: &IrTree<'_>) -> String {
-    let mut out = String::with_capacity(2048);
-    write_element(tree, tree.root_element(), &mut out);
-    out
+///
+/// One element or value can be shown any number of times, so each is charged
+/// to `budget` each time.
+pub fn render_xml(tree: &IrTree<'_>, budget: &mut Budget) -> Result<String, Refused> {
+    let mut renderer = Renderer {
+        tree,
+        out: String::with_capacity(2048),
+        budget,
+        left: MAX_RECORD_COST,
+        namespaces: 0,
+    };
+    renderer.element(tree.root_element())?;
+    Ok(renderer.out)
+}
+
+struct Renderer<'t, 'a> {
+    tree: &'t IrTree<'a>,
+    out: String,
+    budget: &'t mut Budget,
+    /// What is left of `MAX_RECORD_COST`.
+    left: usize,
+    /// Those declared so far.
+    namespaces: usize,
 }
 
 /// What an element's content renders to, before it is written.
@@ -35,80 +75,195 @@ enum Part {
     Element(evtx::model::ir::ElementId),
 }
 
-fn write_element(tree: &IrTree<'_>, element: &Element<'_>, out: &mut String) {
-    let name = element.name.as_str();
-    out.push('<');
-    out.push_str(name);
-    for attr in element.attrs.iter() {
-        let mut value = String::new();
-        for node in attr.value.iter() {
-            push_inline(node, &mut value);
-        }
-        out.push(' ');
-        out.push_str(attr.name.as_str());
-        out.push_str("=\"");
-        escape_attribute(&value, out);
-        out.push('"');
+impl Renderer<'_, '_> {
+    fn charge(&mut self, cost: usize) -> Result<(), Refused> {
+        self.left = self.left.checked_sub(cost).ok_or(Refused::TooCostly)?;
+        self.budget.charge(cost).map_err(|_| Refused::TooCostly)
     }
-    let parts = loaded_children(element);
-    if parts.is_empty() {
-        out.push_str("/>");
-        return;
-    }
-    out.push('>');
-    for part in parts {
-        match part {
-            Part::Text(text) => escape_text(&crlf(&text), out),
-            Part::CData(text) => escape_text(&text, out),
-            Part::Element(id) => write_element(tree, tree.element(id), out),
-        }
-    }
-    out.push_str("</");
-    out.push_str(name);
-    out.push('>');
-}
 
-/// `XmlTextOutput.LoadedChildren`: adjacent text merged, whitespace-only text
-/// dropped. A NULL substitution renders nothing (`RenderSubstitution`).
-/// Processing instructions are left out: no map or payload reads them.
-fn loaded_children(element: &Element<'_>) -> Vec<Part> {
-    let mut parts = Vec::new();
-    let mut text: Option<String> = None;
-    let flush = |text: &mut Option<String>, parts: &mut Vec<Part>| {
-        if let Some(t) = text.take() {
-            if !is_whitespace(&t) {
-                parts.push(Part::Text(t));
+    fn element(&mut self, element: &Element<'_>) -> Result<(), Refused> {
+        let start = self.out.len();
+        let name = element.name.as_str();
+        self.out.push('<');
+        self.name(name)?;
+        for attr in element.attrs.iter() {
+            let mut value = String::new();
+            for node in attr.value.iter() {
+                self.inline(node, &mut value)?;
+            }
+            let name = attr.name.as_str();
+            if name.starts_with("xmlns") {
+                self.namespaces += 1;
+                if self.namespaces > MAX_NAMESPACES {
+                    return Err(Refused::TooManyNamespaces);
+                }
+            }
+            self.out.push(' ');
+            self.name(name)?;
+            self.out.push_str("=\"");
+            escape_attribute(&value, &mut self.out);
+            self.out.push('"');
+        }
+        let parts = self.loaded_children(element)?;
+        // The nodes, and what they wrote. Child elements charge their own.
+        // An XML parser compares each attribute with those before it, and
+        // looks for each name's prefix among the namespaces.
+        let names = 1 + element.attrs.len();
+        let each = PART_COST + 12 * (element.attrs.len() + self.namespaces);
+        self.charge(names * each + written_cost(&self.out[start..]))?;
+        if parts.is_empty() {
+            self.out.push_str("/>");
+            return Ok(());
+        }
+        self.out.push('>');
+        for part in parts {
+            let start = self.out.len();
+            match part {
+                Part::Text(text) => escape_text(&crlf(&text), &mut self.out),
+                Part::CData(text) => escape_text(&text, &mut self.out),
+                Part::Element(id) => {
+                    self.element(self.tree.element(id))?;
+                    continue;
+                }
+            }
+            self.charge(PART_COST + written_cost(&self.out[start..]))?;
+        }
+        self.out.push_str("</");
+        self.out.push_str(name);
+        self.out.push('>');
+        self.charge(written_cost(name))
+    }
+
+    /// Names come from the file, and one with a space or a quote in it would
+    /// read back as something else.
+    fn name(&mut self, name: &str) -> Result<(), Refused> {
+        let bad = |b| {
+            matches!(
+                b,
+                b'<' | b'>' | b'&' | b'"' | b'\'' | b'=' | b'/' | b'\0'..=b' '
+            )
+        };
+        // Without stopping at the first, which is several times faster.
+        if name.bytes().fold(false, |found, b| found | bad(b)) {
+            return Err(Refused::BadName);
+        }
+        self.out.push_str(name);
+        // Beside writing it: a parser looks at each of its characters.
+        self.charge(4 * name.len())
+    }
+
+    /// `XmlTextOutput.LoadedChildren`: adjacent text merged, whitespace-only
+    /// text dropped. A NULL substitution renders nothing
+    /// (`RenderSubstitution`). Processing instructions are left out: no map
+    /// or payload reads them.
+    fn loaded_children(&mut self, element: &Element<'_>) -> Result<Vec<Part>, Refused> {
+        // Before room is made for them.
+        self.charge(NODE_COST * element.children.len())?;
+        let mut parts = Vec::new();
+        let mut text: Option<String> = None;
+        let flush = |text: &mut Option<String>, parts: &mut Vec<Part>| {
+            if let Some(t) = text.take() {
+                if !is_whitespace(&t) {
+                    parts.push(Part::Text(t));
+                }
+            }
+        };
+        for node in element.children.iter() {
+            match node {
+                Node::Element(id) => {
+                    flush(&mut text, &mut parts);
+                    parts.push(Part::Element(*id));
+                }
+                Node::CData(t) => {
+                    flush(&mut text, &mut parts);
+                    let mut cdata = String::new();
+                    self.inline(&Node::CData(t.clone()), &mut cdata)?;
+                    parts.push(Part::CData(cdata));
+                }
+                Node::PITarget(_) | Node::PIData(_) | Node::Placeholder(_) => {}
+                Node::Value(BinXmlValue::NullType) => {}
+                other => self.inline(other, text.get_or_insert_with(String::new))?,
             }
         }
-    };
-    for node in element.children.iter() {
+        flush(&mut text, &mut parts);
+        Ok(parts)
+    }
+
+    /// Text, a value, or a reference, as the text it stands for.
+    fn inline(&mut self, node: &Node<'_>, out: &mut String) -> Result<(), Refused> {
+        self.charge(format_cost(node))?;
         match node {
-            Node::Element(id) => {
-                flush(&mut text, &mut parts);
-                parts.push(Part::Element(*id));
-            }
-            Node::CData(t) => {
-                flush(&mut text, &mut parts);
-                parts.push(Part::CData(text_of(t)));
-            }
-            Node::PITarget(_) | Node::PIData(_) | Node::Placeholder(_) => {}
-            Node::Value(BinXmlValue::NullType) => {}
-            other => push_inline(other, text.get_or_insert_with(String::new)),
+            Node::Text(t) | Node::CData(t) => out.push_str(&text_of(t)),
+            Node::Value(v) => out.push_str(&format_value(v)),
+            Node::EntityRef(name) => out.push_str(&entity(name.as_str())),
+            Node::CharRef(c) => out.push(char::from_u32(u32::from(*c)).unwrap_or('\u{FFFD}')),
+            Node::Element(_) | Node::PITarget(_) | Node::PIData(_) | Node::Placeholder(_) => {}
         }
+        Ok(())
     }
-    flush(&mut text, &mut parts);
-    parts
 }
 
-/// Text, a value, or a reference, as the text it stands for.
-fn push_inline(node: &Node<'_>, out: &mut String) {
-    match node {
-        Node::Text(t) | Node::CData(t) => out.push_str(&text_of(t)),
-        Node::Value(v) => out.push_str(&format_value(v)),
-        Node::EntityRef(name) => out.push_str(&entity(name.as_str())),
-        Node::CharRef(c) => out.push(char::from_u32(u32::from(*c)).unwrap_or('\u{FFFD}')),
-        Node::Element(_) | Node::PITarget(_) | Node::PIData(_) | Node::Placeholder(_) => {}
-    }
+/// The charge for writing one element, attribute or text, and for parsing it.
+const PART_COST: usize = 288;
+
+/// The charge for `xml`, which is parsed and copied into the payload. A
+/// parser takes far longer over a reference than over other text, and all steps
+/// somewhat longer over characters that JSON escapes or that are not ASCII.
+fn written_cost(xml: &str) -> usize {
+    let (references, slow) = xml.bytes().fold((0, 0), |(references, slow), b| {
+        (
+            references + usize::from(b == b'&'),
+            slow + usize::from(!b.is_ascii() || b == b'"' || b == b'\\'),
+        )
+    });
+    5 * xml.len() + 48 * references + 6 * slow
+}
+
+/// The charge for making `node`'s text, whether or not it shows: a value can
+/// be all NULs, or an array of empty strings. The weights are measured times.
+fn format_cost(node: &Node<'_>) -> usize {
+    use BinXmlValue as V;
+    const TEXT_BYTE: usize = 4;
+    const TEXT: usize = 128;
+    const HEX_BYTE: usize = 48;
+    const SID_BYTE: usize = 40;
+    const ITEM: usize = 288;
+    let value = match node {
+        Node::Text(t) | Node::CData(t) => {
+            let bytes = match (t.as_utf8(), t.as_utf16()) {
+                (Some(s), _) => s.len(),
+                (None, Some(u)) => u.as_bytes().len(),
+                (None, None) => 0,
+            };
+            return TEXT + TEXT_BYTE * bytes;
+        }
+        Node::EntityRef(name) => return TEXT_BYTE * name.as_str().len(),
+        Node::Value(value) => value,
+        _ => return NODE_COST,
+    };
+    let items = value.expandable_array_len().unwrap_or(1);
+    let each = match value {
+        V::StringType(s) => return TEXT + TEXT_BYTE * s.as_bytes().len(),
+        V::AnsiStringType(s) => return TEXT + TEXT_BYTE * s.len(),
+        V::StringArrayType(a) => {
+            return a
+                .iter()
+                .map(|s| ITEM + TEXT_BYTE * s.as_bytes().len())
+                .sum()
+        }
+        V::BinaryType(b) => return HEX_BYTE * b.len(),
+        V::SidType(s) => return SID_BYTE * s.as_bytes().len(),
+        V::SidArrayType(a) => return a.iter().map(|s| ITEM + SID_BYTE * s.as_bytes().len()).sum(),
+        V::Real32Type(_) | V::Real64Type(_) | V::Real32ArrayType(_) | V::Real64ArrayType(_) => 1600,
+        V::GuidType(_) | V::GuidArrayType(_) => 800,
+        V::FileTimeType(_)
+        | V::SysTimeType(_)
+        | V::FileTimeArrayType(_)
+        | V::SysTimeArrayType(_) => 1000,
+        _ if value.expandable_array_len().is_none() => 160,
+        _ => ITEM,
+    };
+    each * items
 }
 
 /// `Renderer.Entity`: the five predefined entities as their characters, any
@@ -184,17 +339,25 @@ fn valid(c: char) -> char {
 /// Text escaped so a parser reads back exactly these characters: line
 /// breaks as character references, which parsers do not normalize.
 fn escape_text(s: &str, out: &mut String) {
-    for c in s.chars() {
-        match valid(c) {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '\r' => out.push_str("&#13;"),
-            '\n' => out.push_str("&#10;"),
-            '\t' => out.push_str("&#9;"),
-            c => out.push(c),
-        }
+    let mut plain = 0;
+    for (at, b) in s.bytes().enumerate() {
+        let (len, escaped) = match b {
+            b'&' => (1, "&amp;"),
+            b'<' => (1, "&lt;"),
+            b'>' => (1, "&gt;"),
+            b'\r' => (1, "&#13;"),
+            b'\n' => (1, "&#10;"),
+            b'\t' => (1, "&#9;"),
+            0..b' ' => (1, "\u{FFFD}"),
+            // U+FFFE and U+FFFF.
+            0xEF if matches!(s.as_bytes()[at..], [_, 0xBF, 0xBE | 0xBF, ..]) => (3, "\u{FFFD}"),
+            _ => continue,
+        };
+        out.push_str(&s[plain..at]);
+        out.push_str(escaped);
+        plain = at + len;
     }
+    out.push_str(&s[plain..]);
 }
 
 /// `XmlTextOutput.AttributeValue` and `AppendAttribute`: a line break (CRLF

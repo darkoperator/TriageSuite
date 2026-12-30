@@ -6,9 +6,13 @@
 use std::path::Path;
 use triage_core::attribution::Identity;
 use triage_core::output::duckdb::build::{
-    build, BuildRequest, HostOutputs, MergedFile, ToolOutputs,
+    build, BuildRequest, ExternalOutputs, HostOutputs, MergedFile, ToolOutputs,
 };
+use triage_core::output::duckdb::coverage::render_coverage;
+use triage_core::output::duckdb::events::render_events;
 use triage_core::output::duckdb::render::render_sql;
+use triage_core::output::duckdb::stacks::render_stacks;
+use triage_core::output::duckdb::timeline::render_timeline;
 use triage_core::output::duckdb::types::{ColumnType, DatasetColumnTypes, SqlType, TimeSemantics};
 use triage_core::output::published::{DatasetKey, OutputFormat, PublishedFile};
 use triage_testkit::suite;
@@ -202,6 +206,268 @@ fn a_1601_timestamp_converts_and_keeps_its_seventh_digit() {
         out,
         "1601-01-01 00:00:00.123456|1601-01-01 00:00:00.1234567"
     );
+}
+
+/// `coverage.sql` loads after `views.sql` and reports the typed timestamp's
+/// span per host, counting the blank cell as a row but not as a timestamp.
+#[test]
+fn coverage_view_loads_and_reports_span() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let hosts = typed_host(dir.path());
+    let inv = build(BuildRequest {
+        run_id: "RUN1",
+        generation: "RUN1-abc",
+        generated_utc: "2026-09-17T12:00:00.0000000Z",
+        out_root: dir.path(),
+        hosts: &hosts,
+    });
+    let sql = format!("{}\n{}", render_sql(&inv), render_coverage(&inv));
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT host, view_name, ts_column, row_count, ts_non_null, strftime(min_ts, '%Y-%m-%d') \
+         FROM triage_coverage WHERE ts_column = 'When';",
+    );
+    assert_eq!(out, "H|t_ds|When|2|1|1601-01-01", "{sql}");
+}
+
+/// `views.sql` plus `events.sql` over one EvtxTriage `events` CSV whose rows
+/// are `payloads`, in order, as `EventRecordId` 1, 2, ... An empty string is
+/// written as an empty cell.
+fn events_sql(root: &Path, payloads: &[&str]) -> String {
+    let mut body = String::from("EventRecordId,Payload\n");
+    for (i, p) in payloads.iter().enumerate() {
+        if p.is_empty() {
+            body.push_str(&format!("{},\n", i + 1));
+        } else {
+            body.push_str(&format!("{},\"{}\"\n", i + 1, p.replace('"', "\"\"")));
+        }
+    }
+    let path = write_csv(root, "H/events.csv", &body);
+    let hosts = vec![HostOutputs {
+        host: "H".into(),
+        tools: vec![ToolOutputs {
+            binary_name: "EvtxTriage".into(),
+            published: vec![published(path, "events", Identity::System)],
+            merged: Vec::new(),
+            column_types: &[],
+            dynamic_column_types: &[],
+        }],
+        external: Vec::new(),
+    }];
+    let inv = build(BuildRequest {
+        run_id: "RUN1",
+        generation: "RUN1-abc",
+        generated_utc: "2026-10-18T12:00:00.0000000Z",
+        out_root: root,
+        hosts: &hosts,
+    });
+    let events = render_events(&inv).expect("an EvtxTriage events dataset renders events.sql");
+    format!("{}\n{events}", render_sql(&inv))
+}
+
+#[test]
+fn event_data_maps_named_items() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = events_sql(
+        dir.path(),
+        &[
+            r##"{"EventData":{"Data":[{"@Name":"ClientIP","#text":"10.0.0.1"},{"@Name":"User","#text":"bob"}]}}"##,
+        ],
+    );
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT event_data['ClientIP'], event_data['User'] FROM triage_events;",
+    );
+    assert_eq!(out, "10.0.0.1|bob", "{sql}");
+}
+
+#[test]
+fn event_data_keeps_the_first_of_a_repeated_name() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = events_sql(
+        dir.path(),
+        &[
+            r##"{"EventData":{"Data":[{"@Name":"A","#text":"first"},{"@Name":"A","#text":"second"}]}}"##,
+        ],
+    );
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT event_data['A'], cardinality(event_data) FROM triage_events;",
+    );
+    assert_eq!(out, "first|1", "{sql}");
+}
+
+#[test]
+fn event_data_keys_unnamed_items_by_position() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = events_sql(
+        dir.path(),
+        &[r##"{"EventData":{"Data":[{"#text":"one"},{"#text":"two"}]}}"##],
+    );
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT event_data['_1'], event_data['_2'] FROM triage_events;",
+    );
+    assert_eq!(out, "one|two", "{sql}");
+}
+
+/// EvtxECmd 2026.10's Payload (Json.NET's shape): a classic event's strings
+/// are one joined `Data` string, and repeated unnamed `Data` elements are an
+/// array of plain strings.
+#[test]
+fn event_data_keys_string_shaped_data_by_position() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = events_sql(
+        dir.path(),
+        &[
+            r#"{"EventData":{"Data":"10.00., 22631","Binary":""}}"#,
+            r#"{"EventData":{"Data":["one","two"],"Binary":"E8-07"}}"#,
+        ],
+    );
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT string_agg(event_data['_1'] || '/' || coalesce(event_data['_2'], '-'), ';' ORDER BY EventRecordId) FROM triage_events;",
+    );
+    assert_eq!(out, "10.00., 22631/-;one/two", "{sql}");
+}
+
+#[test]
+fn event_data_accepts_an_object_shaped_data() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = events_sql(
+        dir.path(),
+        &[r##"{"EventData":{"Data":{"@Name":"Only","#text":"solo"}}}"##],
+    );
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT event_data['Only'] FROM triage_events;",
+    );
+    assert_eq!(out, "solo", "{sql}");
+}
+
+#[test]
+fn event_data_is_empty_for_unusable_payloads() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = events_sql(
+        dir.path(),
+        &[r#"{"UserData":{"Data":[]}}"#, "", r#"{"EventData":"#],
+    );
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT count(*) FILTER (WHERE cardinality(event_data) = 0), count(*) FROM triage_events;",
+    );
+    assert_eq!(out, "3|3", "{sql}");
+}
+
+const PREFETCH_TYPES: &[DatasetColumnTypes] = &[DatasetColumnTypes {
+    dataset_id: "timeline",
+    columns: &[ColumnType {
+        column: "RunTime",
+        sql_type: SqlType::Timestamp,
+        time_semantics: Some(TimeSemantics::Utc),
+    }],
+}];
+
+/// `views.sql` plus `timeline.sql` over a typed PETriage `timeline` CSV and an
+/// untyped RBTriage `main` CSV, whose bodies (header included) are given.
+fn timeline_sql(root: &Path, prefetch: &str, recycle_bin: &str) -> String {
+    let pf = write_csv(root, "H/prefetch.csv", prefetch);
+    let rb = write_csv(root, "H/recycle.csv", recycle_bin);
+    let tool = |binary: &str, path, dataset, types| ToolOutputs {
+        binary_name: binary.into(),
+        published: vec![published(path, dataset, Identity::System)],
+        merged: Vec::new(),
+        column_types: types,
+        dynamic_column_types: &[],
+    };
+    let hosts = vec![HostOutputs {
+        host: "H".into(),
+        tools: vec![
+            tool("PETriage", pf, "timeline", PREFETCH_TYPES),
+            tool("RBTriage", rb, "main", &[]),
+        ],
+        external: Vec::new(),
+    }];
+    let inv = build(BuildRequest {
+        run_id: "RUN1",
+        generation: "RUN1-abc",
+        generated_utc: "2026-10-18T12:00:00.0000000Z",
+        out_root: root,
+        hosts: &hosts,
+    });
+    format!("{}\n{}", render_sql(&inv), render_timeline(&inv))
+}
+
+#[test]
+fn timeline_unions_typed_and_text_timestamps() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = timeline_sql(
+        dir.path(),
+        "RunTime,ExecutableName\n2026-10-13 17:09:48.5855010,PACKAGE.EXE\n",
+        "DeletedOn,FileName,TriageUser\n2026-10-13T17:10:00.0000000Z,a.txt,bob\n",
+    );
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT source, strftime(ts, '%Y-%m-%dT%H:%M:%S'), user_name, summary, host \
+         FROM triage_timeline ORDER BY ts;",
+    );
+    assert_eq!(
+        out,
+        "Prefetch|2026-10-13T17:09:48||PACKAGE.EXE|H\nRecycleBin|2026-10-13T17:10:00|bob|a.txt|H",
+        "{sql}"
+    );
+}
+
+#[test]
+fn placeholder_epochs_are_not_timeline_rows() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = timeline_sql(
+        dir.path(),
+        "RunTime,ExecutableName\n\
+         2026-10-13 17:09:48.5855010,PACKAGE.EXE\n\
+         1601-01-01 00:00:00,EPOCH.EXE\n\
+         1980-01-01 00:00:00,DOS.EXE\n",
+        "DeletedOn,FileName,TriageUser\n\
+         2026-10-13T17:10:00.0000000Z,a.txt,bob\n\
+         1970-01-01T00:00:00.0000000Z,unix.txt,bob\n",
+    );
+    let out = duckdb_query(&duckdb, &sql, "SELECT count(*) FROM triage_timeline;");
+    assert_eq!(out, "2", "{sql}");
 }
 
 /// Criterion 15: two hosts with different headers both load, with the
@@ -563,6 +829,39 @@ fn the_pair_shares_one_generation() {
     assert!(sql.contains(&generation), "{sql}");
 }
 
+/// `timeline.sql` is written with every generation; `events.sql` only when
+/// the run has an event dataset to extend.
+#[test]
+fn events_and_timeline_carry_the_generation() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let generation = generation_id("RUN1");
+    let inv = Inventory::empty("RUN1", &generation, "t", root, Status::Ok);
+    write_pair(root, &inv).expect("write pair");
+
+    let timeline = std::fs::read_to_string(root.join("duckdb/timeline.sql")).expect("timeline");
+    assert!(timeline.contains(&generation), "{timeline}");
+    assert!(
+        !root.join("duckdb/events.sql").exists(),
+        "no event dataset, so no events.sql"
+    );
+}
+
+/// A reused `--out` must not keep an earlier run's `events.sql`: it would
+/// name an EVTX view this generation never created, and DuckDB's eager
+/// binding would fail the whole `.read`.
+#[test]
+fn a_stale_events_sql_is_removed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("duckdb")).expect("mkdir");
+    std::fs::write(root.join("duckdb/events.sql"), "stale").expect("write");
+
+    let inv = Inventory::empty("RUN1", &generation_id("RUN1"), "t", root, Status::Ok);
+    write_pair(root, &inv).expect("write pair");
+    assert!(!root.join("duckdb/events.sql").exists());
+}
+
 /// Criterion 21: a later run's artifacts replace an earlier run's entirely.
 /// Leaving the earlier pair in place would make a rejected run look like the
 /// successful one before it.
@@ -603,6 +902,16 @@ fn run_orchestrator(args: &[&str]) -> std::process::Output {
         .args(args)
         .output()
         .expect("run")
+}
+
+/// A declared column as the drift check reads it: (column, text column, SQL type).
+type DeclaredColumn<'a> = (&'a str, &'a str, &'a str);
+
+/// Run the orchestrator over a real capture once per binary and reuse the
+/// output; the caller must only read it.
+fn cached_capture_run(args: &[&str]) -> std::path::PathBuf {
+    triage_testkit::captures::cached_run(Path::new(env!("CARGO_BIN_EXE_TriageSuite")), args)
+        .unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn inventory_at(out: &Path) -> serde_json::Value {
@@ -655,9 +964,22 @@ fn every_cli_layout_produces_loadable_views() {
         );
 
         if let Some(duckdb) = triage_testkit::duckdb_binary() {
-            let sql = std::fs::read_to_string(out.join("duckdb/views.sql")).expect("sql");
-            // Loading every view is the assertion; the count is incidental.
-            duckdb_query(&duckdb, &sql, "SELECT 1;");
+            // Every generated file, in the documented load order. Loading them
+            // is the assertion; the synthetic Prefetch and LNK give the
+            // timeline rows.
+            let mut sql = std::fs::read_to_string(out.join("duckdb/views.sql")).expect("sql");
+            for optional in ["stacks.sql", "coverage.sql", "events.sql"] {
+                if let Ok(text) = std::fs::read_to_string(out.join("duckdb").join(optional)) {
+                    sql.push('\n');
+                    sql.push_str(&text);
+                }
+            }
+            let timeline =
+                std::fs::read_to_string(out.join("duckdb/timeline.sql")).expect("timeline.sql");
+            sql.push('\n');
+            sql.push_str(&timeline);
+            let out = duckdb_query(&duckdb, &sql, "SELECT count(*) > 0 FROM triage_timeline;");
+            assert_eq!(out, "true", "{layout}: the timeline is empty");
         }
     }
 }
@@ -880,9 +1202,200 @@ fn regenerate_rewrites_absolute_paths_under_a_new_root() {
         "no path may still point at the old root:\n{sql}"
     );
     assert!(!sql.contains(&generation), "a new generation is written");
+    assert!(new.path().join("duckdb/coverage.sql").is_file());
 
     let out = duckdb_query(&duckdb, &sql, "SELECT count(*) FROM t_ds;");
     assert_eq!(out, "2");
+}
+
+/// Task 8b: `TriageSuite duckdb regenerate --out .` must produce absolute
+/// paths, not paths relative to whatever directory `regenerate` happened to
+/// run in. `render_scan` builds every path in the SQL by joining the
+/// inventory's `out_root` with each file's relative path -- if `out_root`
+/// itself is relative, so is the "absolute" path it produces, and
+/// `views.sql` fails to load from anywhere but that one directory.
+#[test]
+fn regenerate_with_relative_out_produces_absolute_paths() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let root = tempfile::tempdir().expect("tempdir");
+
+    // Build a duckdb/ pair to regenerate, exactly as
+    // `regenerate_rewrites_absolute_paths_under_a_new_root` does.
+    let hosts = typed_host(root.path());
+    let generation = triage_orchestrator::duckdb::generation_id("RUN1");
+    let inv = build(BuildRequest {
+        run_id: "RUN1",
+        generation: &generation,
+        generated_utc: "2026-09-17T12:00:00.0000000Z",
+        out_root: root.path(),
+        hosts: &hosts,
+    });
+    triage_orchestrator::duckdb::write_pair(root.path(), &inv).expect("write");
+
+    // `--out .`, run from inside `root`: the reported defect's exact
+    // reproduction.
+    let output = Command::cargo_bin("TriageSuite")
+        .expect("binary")
+        .current_dir(root.path())
+        .args(["duckdb", "regenerate", "--out", "."])
+        .output()
+        .expect("run");
+    assert!(
+        output.status.success(),
+        "regenerate --out . failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let sql = std::fs::read_to_string(root.path().join("duckdb/views.sql")).expect("sql");
+    assert!(
+        !sql.contains("'./"),
+        "a relative --out must not leave relative paths in the SQL:\n{sql}"
+    );
+    // `regenerate` uses `std::path::absolute(".")`, i.e. the child's cwd,
+    // which the OS reports resolved (macOS: `/private/var/...`), so it
+    // matches the canonical form of `root` here.
+    let canonical_root = root.path().canonicalize().expect("canonicalize root");
+    assert!(
+        sql.contains(&without_verbatim_prefix(&canonical_root)),
+        "paths must be absolute under the resolved root:\n{sql}"
+    );
+
+    // The whole point of `regenerate`: the SQL must load from a directory
+    // other than the one it was regenerated in.
+    let elsewhere = tempfile::tempdir().expect("tempdir");
+    let query = format!("{sql}\nSELECT count(*) FROM t_ds;\n");
+    let query_output = std::process::Command::new(&duckdb)
+        .current_dir(elsewhere.path())
+        .args(["-noheader", "-list", "-nullvalue", "", "-c", &query])
+        .output()
+        .expect("run duckdb");
+    assert!(
+        query_output.status.success(),
+        "duckdb failed loading views.sql from another directory:\nstdout: {}\nstderr: {}\nsql:\n{sql}",
+        String::from_utf8_lossy(&query_output.stdout),
+        String::from_utf8_lossy(&query_output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&query_output.stdout).trim(), "2");
+}
+
+/// `regenerate` resolves `out_root` with `std::path::absolute`, like `run`,
+/// not `std::fs::canonicalize`: on Windows the latter yields a verbatim
+/// `\\?\C:\...` path, and `?` is a DuckDB glob metacharacter, so every
+/// `read_csv` in `views.sql` would stop matching. The Windows symptom cannot
+/// be reproduced here, but the same choice is observable on Unix: `absolute`
+/// keeps the root as spelled (through a symlink), `canonicalize` resolves it.
+#[cfg(unix)]
+#[test]
+fn regenerate_keeps_the_root_as_spelled_not_canonicalized() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let hosts = typed_host(root.path());
+    let generation = triage_orchestrator::duckdb::generation_id("RUN1");
+    let inv = build(BuildRequest {
+        run_id: "RUN1",
+        generation: &generation,
+        generated_utc: "2026-09-17T12:00:00.0000000Z",
+        out_root: root.path(),
+        hosts: &hosts,
+    });
+    triage_orchestrator::duckdb::write_pair(root.path(), &inv).expect("write");
+
+    let other = tempfile::tempdir().expect("tempdir");
+    let link = other.path().join("link-to-root");
+    std::os::unix::fs::symlink(root.path(), &link).expect("symlink");
+
+    triage_orchestrator::duckdb::regenerate(&link).expect("regenerate");
+
+    let sql = std::fs::read_to_string(root.path().join("duckdb/views.sql")).expect("sql");
+    let expected = std::path::absolute(&link).expect("absolute");
+    assert!(
+        sql.contains(&format!("{}/", expected.display())),
+        "paths must be under the root as spelled ({}):\n{sql}",
+        expected.display()
+    );
+    let canonical = root.path().canonicalize().expect("canonicalize");
+    assert!(
+        !sql.contains(&canonical.display().to_string()),
+        "regenerate must not canonicalize the root ({}):\n{sql}",
+        canonical.display()
+    );
+    assert!(!sql.contains("\\\\?\\"), "no verbatim prefix:\n{sql}");
+
+    if let Some(duckdb) = triage_testkit::duckdb_binary() {
+        let out = duckdb_query(&duckdb, &sql, "SELECT count(*) FROM t_ds;");
+        assert_eq!(out, "2");
+    }
+}
+
+/// Task 8b: the same defect can occur on the `run` path, not only
+/// `regenerate`, when `--out` is given as a relative path -- `emit_duckdb_views`
+/// stores whatever `--out` was passed as `Inventory::out_root`, and
+/// `render_scan` joins that with each file's own path (which is built from
+/// the same, possibly-relative, `--out`) to produce the "absolute" path in
+/// the SQL. No captures are needed: `write_parsable_collection` is the same
+/// cheap synthetic fixture `every_cli_layout_produces_loadable_views` uses.
+#[test]
+fn run_with_relative_out_produces_absolute_paths_in_views_sql() {
+    let td = tempfile::tempdir().expect("tempdir");
+    let capture = td.path().join("Collection-H1");
+    write_parsable_collection(&capture, "H1");
+
+    let output = Command::cargo_bin("TriageSuite")
+        .expect("binary")
+        .current_dir(td.path())
+        .args([
+            "run",
+            "--no-validate",
+            capture.to_str().expect("utf8"),
+            "--out",
+            "out",
+            "--csv",
+            "--overwrite",
+        ])
+        .output()
+        .expect("run");
+    assert!(
+        output.status.success(),
+        "run failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let out = td.path().join("out");
+    let sql = std::fs::read_to_string(out.join("duckdb/views.sql")).expect("sql");
+    assert!(
+        !sql.contains("'./"),
+        "a relative --out must not leave relative paths in the SQL:\n{sql}"
+    );
+    let canonical_out = out.canonicalize().expect("canonicalize out");
+    assert!(
+        sql.contains(&without_verbatim_prefix(&canonical_out)),
+        "paths must be absolute under the resolved root:\n{sql}"
+    );
+
+    if let Some(duckdb) = triage_testkit::duckdb_binary() {
+        let elsewhere = tempfile::tempdir().expect("tempdir");
+        let query_output = std::process::Command::new(&duckdb)
+            .current_dir(elsewhere.path())
+            .args([
+                "-noheader",
+                "-list",
+                "-nullvalue",
+                "",
+                "-c",
+                &format!("{sql}\nSELECT 1;\n"),
+            ])
+            .output()
+            .expect("run duckdb");
+        assert!(
+            query_output.status.success(),
+            "duckdb failed loading views.sql from another directory:\nstdout: {}\nstderr: {}\nsql:\n{sql}",
+            String::from_utf8_lossy(&query_output.stdout),
+            String::from_utf8_lossy(&query_output.stderr)
+        );
+    }
 }
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -948,8 +1461,6 @@ fn no_declared_override_names_a_column_its_dataset_lacks() {
         return;
     }
 
-    let td = tempfile::tempdir().expect("tempdir");
-    let out = td.path().join("out");
     // This list and the seeded-tool assertion list below MUST stay in sync:
     // a tool that gains a `column_types()` declaration without being added
     // here would have its drift go unchecked, which is exactly the silent
@@ -959,18 +1470,19 @@ fn no_declared_override_names_a_column_its_dataset_lacks() {
     // does not need to prove its point. Registry keys are
     // `crates/triage-orchestrator/src/registry.rs`'s `build()` match arms,
     // not each tool's `binary_name()` -- note `srum`, not `srume`.
-    let o = run_orchestrator(&[
+    //
+    // The run is cached (triage_testkit::captures::cached_run) and only read
+    // here, so a later test run with the same binary reuses it instead of
+    // writing ~1.8 GB of output again.
+    let out = cached_capture_run(&[
         "run",
         "--no-validate",
         capture.to_str().expect("utf8"),
-        "--out",
-        out.to_str().expect("utf8"),
         "--csv",
         "--overwrite",
         "--only",
         "amc,pe,le,jle,rb,srum,wxt,mft,evtx,re",
     ]);
-    assert!(o.status.success(), "run failed: {o:?}");
 
     let inv = inventory_at(&out);
     let dropped = inv["dropped_overrides"]
@@ -1039,6 +1551,11 @@ fn no_declared_override_names_a_column_its_dataset_lacks() {
         let mut total_non_null: u64 = 0;
         let mut columns_checked: u64 = 0;
 
+        // One aggregate SELECT per typed dataset, all run in ONE duckdb
+        // invocation. Loading views.sql binds every view, which sniffs every
+        // CSV in the run; doing that once per dataset made this check cost
+        // datasets x files, about ten minutes on the pinned capture.
+        let mut checks: Vec<(&str, Vec<DeclaredColumn>)> = Vec::new();
         for dataset in datasets {
             let Some(effective_types) = dataset["effective_types"].as_object() else {
                 continue;
@@ -1053,7 +1570,7 @@ fn no_declared_override_names_a_column_its_dataset_lacks() {
             // no column names, so position is the only way back to a name.
             // `text_column` is read from `effective_types`, never assumed
             // to be `<column>__text`: the allocator renames it on collision.
-            let columns: Vec<(&str, &str, &str)> = effective_types
+            let columns: Vec<DeclaredColumn> = effective_types
                 .iter()
                 .map(|(name, v)| {
                     (
@@ -1063,22 +1580,38 @@ fn no_declared_override_names_a_column_its_dataset_lacks() {
                     )
                 })
                 .collect();
+            checks.push((view, columns));
+        }
 
-            let select_list = columns
-                .iter()
-                .map(|(col, text_col, _)| {
-                    format!(
-                        "count(*) FILTER (WHERE \"{text_col}\" IS NOT NULL AND \"{col}\" IS NULL), \
-                         count(\"{col}\")"
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            let row = duckdb_query(
-                &duckdb,
-                &sql,
-                &format!(r#"SELECT {select_list} FROM "{view}";"#),
-            );
+        let queries = checks
+            .iter()
+            .map(|(view, columns)| {
+                let select_list = columns
+                    .iter()
+                    .map(|(col, text_col, _)| {
+                        format!(
+                            "count(*) FILTER (WHERE \"{text_col}\" IS NOT NULL AND \"{col}\" IS NULL), \
+                             count(\"{col}\")"
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(r#"SELECT {select_list} FROM "{view}";"#)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        // Each aggregate SELECT prints exactly one row, in query order.
+        let output = duckdb_query(&duckdb, &sql, &queries);
+        let rows: Vec<&str> = output.lines().collect();
+        assert_eq!(
+            rows.len(),
+            checks.len(),
+            "expected one result row per typed dataset ({}), got {}:\n{output}",
+            checks.len(),
+            rows.len()
+        );
+
+        for ((view, columns), row) in checks.iter().zip(rows) {
             let values: Vec<i64> = row
                 .split('|')
                 .map(|cell| {
@@ -1128,6 +1661,436 @@ fn no_declared_override_names_a_column_its_dataset_lacks() {
             "TRY_CAST non-vacuity: {total_non_null} non-null typed values across \
              {columns_checked} declared columns, zero cast failures"
         );
+    }
+}
+
+/// Substitute drift check for PcaTriage's declared `COLUMN_TYPES`.
+///
+/// PcaTriage cannot be added to `no_declared_override_names_a_column_its_dataset_lacks`
+/// above: that test is pinned to STCL1 for cost reasons, and STCL1 has no PCA
+/// evidence PcaTriage supports at all -- only Windows 10's `PcaWallpaperApp.txt`,
+/// which `pca-triage` deliberately does not parse (see its `patterns()`).
+/// Adding `"PcaTriage"` to that test's seeded-tool assertion would fail there,
+/// and there is no other host in scope for that run (the costliest in the suite)
+/// to add PCA to without re-paying that cost.
+///
+/// STDC1 does carry real `PcaAppLaunchDic.txt` and `PcaGeneralDb0.txt` files
+/// (`PcaGeneralDb1.txt` there is zero bytes, which `pca-triage` reports as
+/// unsupported, not corrupt -- see `crates/pca-triage/tests/cli.rs`), so
+/// `--only pca` over it exercises PcaTriage's real declared columns in
+/// seconds rather than minutes.
+#[test]
+fn pca_column_types_convert_on_real_stdc1_evidence() {
+    let capture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test captures/Collection-STDC1_umbralabs_dev-2026-03-11T20_27_13Z");
+    if triage_testkit::skip_if_missing(&capture, "PCA DuckDB override drift check") {
+        return;
+    }
+
+    let out = cached_capture_run(&[
+        "run",
+        "--no-validate",
+        capture.to_str().expect("utf8"),
+        "--csv",
+        "--overwrite",
+        "--only",
+        "pca",
+    ]);
+
+    let inv = inventory_at(&out);
+    let dropped: Vec<&serde_json::Value> = inv["dropped_overrides"]
+        .as_array()
+        .expect("dropped_overrides")
+        .iter()
+        .filter(|d| {
+            matches!(
+                d["dataset_id"].as_str(),
+                Some("app_launch") | Some("general_db")
+            )
+        })
+        .collect();
+    assert!(
+        dropped.is_empty(),
+        "PcaTriage's declared override names a column its dataset does not emit:\n{dropped:#?}"
+    );
+
+    let datasets = inv["datasets"].as_array().expect("datasets");
+    let pca_datasets: Vec<&serde_json::Value> = datasets
+        .iter()
+        .filter(|d| d["tool"].as_str() == Some("PcaTriage"))
+        .collect();
+    for expected in ["app_launch", "general_db"] {
+        assert!(
+            pca_datasets
+                .iter()
+                .any(|d| d["dataset_id"].as_str() == Some(expected)),
+            "PcaTriage emitted no {expected} dataset: {datasets:?}"
+        );
+    }
+
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let sql = std::fs::read_to_string(out.join("duckdb/views.sql")).expect("sql");
+
+    // `RunTime`/`LastRun` are this test's two declared-timestamp checks:
+    // each must actually TRY_CAST on real evidence (zero rows where the
+    // text companion is non-blank but the typed column is NULL), and at
+    // least one row must produce a non-NULL typed value -- otherwise the
+    // check above would pass vacuously without TRY_CAST ever having
+    // succeeded on anything.
+    for (dataset_id, time_column) in [("app_launch", "LastRun"), ("general_db", "RunTime")] {
+        let dataset = pca_datasets
+            .iter()
+            .find(|d| d["dataset_id"].as_str() == Some(dataset_id))
+            .unwrap_or_else(|| panic!("no {dataset_id} dataset in inventory"));
+        let effective_types = dataset["effective_types"]
+            .as_object()
+            .unwrap_or_else(|| panic!("{dataset_id}: no effective_types"));
+        let entry = effective_types.get(time_column).unwrap_or_else(|| {
+            panic!("{dataset_id}: {time_column} is not declared/typed: {effective_types:?}")
+        });
+        let text_column = entry["text_column"].as_str().expect("text_column");
+        let view = dataset["view"].as_str().expect("view");
+
+        let row = duckdb_query(
+            &duckdb,
+            &sql,
+            &format!(
+                r#"SELECT count(*) FILTER (WHERE "{text_column}" IS NOT NULL AND "{time_column}" IS NULL), count("{time_column}") FROM "{view}";"#
+            ),
+        );
+        let values: Vec<i64> = row
+            .split('|')
+            .map(|cell| {
+                cell.trim()
+                    .parse::<i64>()
+                    .unwrap_or_else(|_| panic!("{view}: non-numeric cell {cell:?} in row {row:?}"))
+            })
+            .collect();
+        assert_eq!(values.len(), 2, "{view}: {row:?}");
+        let (fail_count, non_null_count) = (values[0], values[1]);
+        assert_eq!(
+            fail_count, 0,
+            "{view}: declared column \"{time_column}\" failed to TRY_CAST on {fail_count} \
+             row(s) that had a non-blank \"{text_column}\" value"
+        );
+        assert!(
+            non_null_count > 0,
+            "{view}: \"{time_column}\" had no non-NULL typed value on real STDC1 evidence"
+        );
+    }
+}
+
+/// Every file under `root` whose path ends with `suffix`.
+fn files_ending_with(root: &Path, suffix: &str) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for path in entries.flatten().map(|e| e.path()) {
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.to_string_lossy().ends_with(suffix) {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+/// True when `rel` under the repository's committed `tests/fixtures/` is not
+/// checked out and skipping is allowed (`skip_if_missing`; a checkout
+/// without `private/` has none).
+fn root_fixture_missing(rel: &str) -> bool {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../private/fixtures")
+        .join(rel);
+    triage_testkit::skip_if_missing(&path, &format!("committed fixture {rel}"))
+}
+
+/// RecentFileCacheTriage under the orchestrator: no capture holds a
+/// `RecentFileCache.bcf`, so the upstream sample is planted in a synthetic
+/// collection. Its Velo file lands in `FileSystem/`, and its declared
+/// `Source*` timestamps convert in the DuckDB view.
+#[test]
+fn rfc_column_types_convert_on_a_synthetic_collection() {
+    if root_fixture_missing("recentfilecacheparser/RecentFileCache.bcf") {
+        return;
+    }
+    let td = tempfile::tempdir().expect("tempdir");
+    let capture = td.path().join("Collection-H1");
+    write_collection(&capture, "H1");
+    let programs = capture.join("uploads/auto/C%3A/Windows/AppCompat/Programs");
+    std::fs::create_dir_all(&programs).expect("mkdir programs");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../private/fixtures/recentfilecacheparser/RecentFileCache.bcf"),
+        programs.join("RecentFileCache.bcf"),
+    )
+    .expect("copy bcf");
+    let out = td.path().join("out");
+
+    let o = run_orchestrator(&[
+        "run",
+        "--no-validate",
+        capture.to_str().expect("utf8"),
+        "--out",
+        out.to_str().expect("utf8"),
+        "--only",
+        "rfc",
+        "--csv",
+        "--layout",
+        "velo",
+    ]);
+    assert!(o.status.success(), "run failed: {o:?}");
+
+    let inv = inventory_at(&out);
+    let datasets = inv["datasets"].as_array().expect("datasets");
+    let rfc = datasets
+        .iter()
+        .find(|d| {
+            d["tool"].as_str() == Some("RecentFileCacheTriage")
+                && d["dataset_id"].as_str() == Some("main")
+        })
+        .unwrap_or_else(|| panic!("no RecentFileCacheTriage main dataset: {datasets:?}"));
+
+    let csvs: Vec<_> = files_ending_with(&out, "_RecentFileCacheTriage_results.csv")
+        .into_iter()
+        .filter(|p| {
+            p.parent()
+                .and_then(|d| d.file_name())
+                .is_some_and(|d| d == "FileSystem")
+        })
+        .collect();
+    assert_eq!(csvs.len(), 1, "{csvs:?}");
+    let text = std::fs::read_to_string(&csvs[0]).expect("csv");
+    assert_eq!(text.lines().count(), 7, "{text}");
+
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let sql = std::fs::read_to_string(out.join("duckdb/views.sql")).expect("sql");
+    assert_eq!(rfc["view"].as_str(), Some("recentfilecachetriage_main"));
+    let row = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT count(*), count(SourceModified) FROM recentfilecachetriage_main;",
+    );
+    assert_eq!(row, "6|6");
+}
+
+/// AmcacheTriage's `_OldFormat_*` datasets under the orchestrator: no capture
+/// holds a Windows 8 hive, so the committed DFIRArtifactMuseum Win2012R2 hive
+/// (and its logs) is planted in a synthetic collection. Every declared
+/// timestamp override must apply, and each view's timestamp column must
+/// convert on every row.
+#[test]
+fn amc_old_format_column_types_convert_on_the_museum_hive() {
+    if root_fixture_missing("amcacheparser/museum-win2012r2/input") {
+        return;
+    }
+    use std::io::Read;
+
+    let td = tempfile::tempdir().expect("tempdir");
+    let capture = td.path().join("Collection-H1");
+    write_collection(&capture, "H1");
+    let programs = capture.join("uploads/auto/C%3A/Windows/AppCompat/Programs");
+    std::fs::create_dir_all(&programs).expect("mkdir programs");
+    let inputs = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../private/fixtures/amcacheparser/museum-win2012r2/input");
+    for name in ["Amcache.hve", "Amcache.hve.LOG1", "Amcache.hve.LOG2"] {
+        let gz = std::fs::File::open(inputs.join(format!("{name}.gz"))).expect("open museum input");
+        let mut bytes = Vec::new();
+        flate2::read::GzDecoder::new(gz)
+            .read_to_end(&mut bytes)
+            .expect("gunzip museum input");
+        std::fs::write(programs.join(name), bytes).expect("write museum input");
+    }
+    let out = td.path().join("out");
+
+    let o = run_orchestrator(&[
+        "run",
+        "--no-validate",
+        capture.to_str().expect("utf8"),
+        "--out",
+        out.to_str().expect("utf8"),
+        "--only",
+        "amc",
+        "--csv",
+        "--layout",
+        "velo",
+    ]);
+    assert!(o.status.success(), "run failed: {o:?}");
+
+    let inv = inventory_at(&out);
+    let dropped = inv["dropped_overrides"]
+        .as_array()
+        .expect("dropped_overrides");
+    assert!(
+        dropped.is_empty(),
+        "a declared override names a column its dataset does not emit:\n{:#}",
+        inv["dropped_overrides"]
+    );
+    let datasets = inv["datasets"].as_array().expect("datasets");
+    let cases = [
+        (
+            "old_format_unassociated_file_entries",
+            "amcachetriage_old_format_unassociated_file_entries",
+            "VolumeIDLastWriteTimestamp",
+            "2|2",
+        ),
+        (
+            "old_format_associated_file_entries",
+            "amcachetriage_old_format_associated_file_entries",
+            "FileIDLastWriteTimestamp",
+            "134|134",
+        ),
+        (
+            "old_format_program_entries",
+            "amcachetriage_old_format_program_entries",
+            "LastWriteTimestamp",
+            "3|3",
+        ),
+    ];
+    for (id, view, _, _) in &cases {
+        let d = datasets
+            .iter()
+            .find(|d| {
+                d["tool"].as_str() == Some("AmcacheTriage") && d["dataset_id"].as_str() == Some(id)
+            })
+            .unwrap_or_else(|| panic!("no AmcacheTriage {id} dataset: {datasets:?}"));
+        assert_eq!(d["view"].as_str(), Some(*view));
+    }
+
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let sql = std::fs::read_to_string(out.join("duckdb/views.sql")).expect("sql");
+    for (_, view, column, want) in &cases {
+        let row = duckdb_query(
+            &duckdb,
+            &sql,
+            &format!("SELECT count(*), count({column}) FROM {view};"),
+        );
+        assert_eq!(row, *want, "{view}.{column}");
+    }
+}
+
+/// AmcacheTriage's `_Databases_*` datasets under the orchestrator: no capture
+/// holds a Windows 11 26H1+ `Inventory*.db`, so the committed synthetic
+/// databases (private/fixtures/amcacheparser/databases/input) are planted
+/// beside no hive in a synthetic collection. Every declared override must
+/// apply and each view's timestamp column must convert on every row,
+/// including `LastModified` 0's year-1 key time.
+#[test]
+fn amc_databases_column_types_convert_on_synthetic_inventory_dbs() {
+    if root_fixture_missing("amcacheparser/databases/input") {
+        return;
+    }
+    let td = tempfile::tempdir().expect("tempdir");
+    let capture = td.path().join("Collection-H1");
+    write_collection(&capture, "H1");
+    let programs = capture.join("uploads/auto/C%3A/Windows/AppCompat/Programs");
+    std::fs::create_dir_all(&programs).expect("mkdir programs");
+    let inputs = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../private/fixtures/amcacheparser/databases/input");
+    for entry in std::fs::read_dir(&inputs).expect("databases input") {
+        let path = entry.expect("entry").path();
+        std::fs::copy(&path, programs.join(path.file_name().expect("name")))
+            .expect("copy database");
+    }
+    let out = td.path().join("out");
+
+    let o = run_orchestrator(&[
+        "run",
+        "--no-validate",
+        capture.to_str().expect("utf8"),
+        "--out",
+        out.to_str().expect("utf8"),
+        "--only",
+        "amc",
+        "--csv",
+        "--layout",
+        "velo",
+    ]);
+    assert!(o.status.success(), "run failed: {o:?}");
+
+    let inv = inventory_at(&out);
+    let dropped = inv["dropped_overrides"]
+        .as_array()
+        .expect("dropped_overrides");
+    assert!(
+        dropped.is_empty(),
+        "a declared override names a column its dataset does not emit:\n{:#}",
+        inv["dropped_overrides"]
+    );
+    let datasets = inv["datasets"].as_array().expect("datasets");
+    let cases = [
+        (
+            "databases_unassociated_file_entries",
+            "FileKeyLastWriteTimestamp",
+            "2|2",
+        ),
+        ("databases_associated_file_entries", "LinkDate", "1|1"),
+        ("databases_program_entries", "KeyLastWriteTimestamp", "2|2"),
+        ("databases_program_entries", "MsiInstallDate", "2|1"),
+        ("databases_shortcuts", "KeyLastWriteTimestamp", "1|1"),
+        ("databases_driver_binaries", "DriverTimeStamp", "2|2"),
+        ("databases_device_containers", "IsPaired", "1|1"),
+        ("databases_device_pnps", "KeyLastWriteTimestamp", "1|1"),
+        ("databases_driver_packages", "Date", "1|1"),
+    ];
+    for (id, _, _) in &cases {
+        let d = datasets
+            .iter()
+            .find(|d| {
+                d["tool"].as_str() == Some("AmcacheTriage") && d["dataset_id"].as_str() == Some(id)
+            })
+            .unwrap_or_else(|| panic!("no AmcacheTriage {id} dataset: {datasets:?}"));
+        assert_eq!(
+            d["view"].as_str(),
+            Some(format!("amcachetriage_{id}").as_str())
+        );
+    }
+
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let sql = std::fs::read_to_string(out.join("duckdb/views.sql")).expect("sql");
+    for (id, column, want) in &cases {
+        let view = format!("amcachetriage_{id}");
+        let row = duckdb_query(
+            &duckdb,
+            &sql,
+            &format!("SELECT count(*), count({column}) FROM {view};"),
+        );
+        assert_eq!(row, *want, "{view}.{column}");
+    }
+    // The year-1 key time converts to a timestamp, not to NULL.
+    let row = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT year(min(FileKeyLastWriteTimestamp)) FROM amcachetriage_databases_unassociated_file_entries;",
+    );
+    assert_eq!(row, "1");
+
+    // The other-table and Metadata outputs are dynamic datasets (columns as
+    // the tables have them, all text): each gets a view that loads.
+    for (id, want) in [
+        ("AmcacheTriage_Databases_Metadata", "10"),
+        ("AmcacheTriage_Databases_InventoryInstaller", "1"),
+        ("AmcacheTriage_Databases_ExtraTable", "1"),
+    ] {
+        let view = datasets
+            .iter()
+            .find(|d| d["dataset_id"].as_str() == Some(id))
+            .and_then(|d| d["view"].as_str())
+            .unwrap_or_else(|| panic!("no {id} view: {datasets:?}"));
+        let row = duckdb_query(&duckdb, &sql, &format!("SELECT count(*) FROM {view};"));
+        assert_eq!(row, want, "{view}");
     }
 }
 
@@ -1301,4 +2264,343 @@ fn regenerate_refuses_a_tampered_sql_type_and_rewrites_nothing() {
         sql_after_tamper,
         "views.sql must not be rewritten by the CLI regenerate call"
     );
+}
+
+// ---------------------------------------------------------------------------
+// stacks.sql
+//
+// A dozen synthetic timeline rows, not real evidence: what these pin is the
+// grouping and the roll-up ordering, and a fixture small enough to read is
+// the only kind whose expected counts can be checked by eye. The three-host
+// reference output is what proves the numbers match Takajo; these prove a
+// change to the extraction cannot silently alter a stack.
+// ---------------------------------------------------------------------------
+
+/// One JSONL line in the shape Hayabusa 4.0.0 writes.
+fn timeline_line(
+    event_id: i64,
+    record_id: u64,
+    rule: &str,
+    level: &str,
+    channel: &str,
+    details: &str,
+) -> String {
+    format!(
+        "{{ \"Timestamp\":\"2025-03-16T10:39:1{}.322471Z\",\"RuleTitle\":\"{rule}\",\
+         \"Level\":\"{level}\",\"Computer\":\"HOST-A.example\",\"Channel\":\"{channel}\",\
+         \"EventID\":{event_id},\"RecordID\":{record_id},\"Details\":{details} }}\n",
+        record_id % 10
+    )
+}
+
+/// Twelve rows over two hosts.
+///
+/// HOST-A, processes: `a.exe` three times (records 1-3) at two levels and
+/// two rule titles, `b.exe` once. HOST-B: `a.exe` once -- the same image on
+/// another host, which must stay a separate row.
+///
+/// Services: one 7045 on `Sys` and one 4697 on `Sec` naming the *same*
+/// service, which must not collapse.
+///
+/// Logons: record 20 is one 4624 matched by two rules, so it is two timeline
+/// rows and one logon -- the case that separates counting alerts from
+/// counting events. Record 21 is a `SYSTEM` logon, which only the unfiltered
+/// view keeps.
+fn stack_hosts(root: &Path) -> Vec<HostOutputs> {
+    let a = [
+        timeline_line(1, 1, "Proc Exec", "info", "Sec", "{\"Proc\":\"a.exe\"}"),
+        timeline_line(1, 2, "Proc Exec", "info", "Sec", "{\"Proc\":\"a.exe\"}"),
+        timeline_line(
+            4688,
+            3,
+            "Renamed Exe",
+            "crit",
+            "Sec",
+            "{\"Proc\":\"a.exe\"}",
+        ),
+        timeline_line(1, 4, "Proc Exec", "info", "Sec", "{\"Proc\":\"b.exe\"}"),
+        timeline_line(
+            7045,
+            10,
+            "Svc Installed",
+            "info",
+            "Sys",
+            "{\"Svc\":\"KslD\",\"Path\":\"drivers\\\\KslD.sys\"}",
+        ),
+        timeline_line(
+            4697,
+            11,
+            "Svc Installed",
+            "info",
+            "Sec",
+            "{\"Svc\":\"KslD\",\"Path\":\"drivers\\\\KslD.sys\"}",
+        ),
+        timeline_line(
+            4624,
+            20,
+            "Logon (RDP)",
+            "med",
+            "Sec",
+            "{\"TgtUser\":\"alice\",\"Type\":\"10 - REMOTE INTERACTIVE\",\
+             \"SrcIP\":\"10.0.0.1\",\"SrcComp\":\"WS1\"}",
+        ),
+        timeline_line(
+            4624,
+            20,
+            "External RDP from Public IP",
+            "high",
+            "Sec",
+            "{\"TgtUser\":\"alice\",\"Type\":\"10 - REMOTE INTERACTIVE\",\
+             \"SrcIP\":\"10.0.0.1\",\"SrcComp\":\"WS1\"}",
+        ),
+        timeline_line(
+            4624,
+            21,
+            "Logon (System)",
+            "info",
+            "Sec",
+            "{\"TgtUser\":\"SYSTEM\",\"Type\":\"0 - SYSTEM\",\
+             \"SrcIP\":\"-\",\"SrcComp\":\"-\"}",
+        ),
+        timeline_line(
+            4624,
+            22,
+            "Logon (Network)",
+            "info",
+            "Sec",
+            "{\"TgtUser\":\"WS1$\",\"Type\":\"3 - NETWORK\",\
+             \"SrcIP\":\"10.0.0.9\",\"SrcComp\":\"-\"}",
+        ),
+        timeline_line(
+            4625,
+            23,
+            "Failed Logon",
+            "med",
+            "Sec",
+            "{\"TgtUser\":\"bob\",\"Type\":\"3 - NETWORK\",\
+             \"SrcIP\":\"10.0.0.2\",\"SrcComp\":\"WS2\"}",
+        ),
+    ]
+    .concat();
+    let b = timeline_line(1, 1, "Proc Exec", "info", "Sec", "{\"Proc\":\"a.exe\"}");
+
+    let write_jsonl = |rel: &str, body: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&path, body).expect("write");
+        path
+    };
+    ["HOST-A", "HOST-B"]
+        .into_iter()
+        .zip([a, b])
+        .map(|(host, body)| HostOutputs {
+            host: host.into(),
+            tools: Vec::new(),
+            external: vec![ExternalOutputs {
+                tool: "hayabusa-json".into(),
+                output_paths: vec![write_jsonl(
+                    &format!("{host}/EventLogs/timeline.jsonl"),
+                    &body,
+                )],
+            }],
+        })
+        .collect()
+}
+
+/// Both files, in the order `write_pair` writes them: the stacks read the
+/// views, so reading them the other way round cannot work.
+fn stack_sql_for(root: &Path, hosts: &[HostOutputs]) -> String {
+    let inv = build(BuildRequest {
+        run_id: "RUN1",
+        generation: "RUN1-abc",
+        generated_utc: "2026-09-17T12:00:00.0000000Z",
+        out_root: root,
+        hosts,
+    });
+    let views = render_sql(&inv);
+    let stacks = render_stacks(&inv).expect("a Hayabusa timeline renders stacks");
+    format!("{views}\n{stacks}")
+}
+
+/// The base view is typed where the external dataset it reads is not, and
+/// every typed column keeps its text beside it.
+#[test]
+fn the_stack_base_view_is_typed() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = stack_sql_for(dir.path(), &stack_hosts(dir.path()));
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM stack_hayabusa_events) \
+         WHERE column_name IN ('ts','ts__text','event_id','record_id','details') \
+         ORDER BY column_name;",
+    );
+    assert_eq!(
+        out,
+        "details|MAP(VARCHAR, VARCHAR)\n\
+         event_id|BIGINT\n\
+         record_id|UBIGINT\n\
+         ts|TIMESTAMP\n\
+         ts__text|VARCHAR",
+        "{sql}"
+    );
+}
+
+/// Every timestamp in the fixture converts, so a NULL typed value beside
+/// non-empty text would be a real conversion failure rather than a blank.
+#[test]
+fn no_timeline_timestamp_fails_to_convert() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = stack_sql_for(dir.path(), &stack_hosts(dir.path()));
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT count(*) FILTER (WHERE ts IS NULL AND ts__text <> ''), count(*) \
+         FROM stack_hayabusa_events;",
+    );
+    assert_eq!(out, "0|12", "{sql}");
+}
+
+/// The process stack counts alerts, as Takajo's does, and rolls Levels up by
+/// severity and Alerts alphabetically -- both measured against Takajo's own
+/// CSVs, and neither is the ordering by count that the obvious guess gives.
+///
+/// `a.exe` on HOST-B is a separate row: Takajo runs per host, and collapsing
+/// hosts here would hide which one a process ran on.
+#[test]
+fn the_process_stack_groups_per_host_and_rolls_up_levels_and_alerts() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = stack_sql_for(dir.path(), &stack_hosts(dir.path()));
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT host, count, process, levels, alerts FROM stack_processes;",
+    );
+    assert_eq!(
+        out,
+        "HOST-A|3|a.exe|crit (1) | info (2)|Proc Exec (2) | Renamed Exe (1)\n\
+         HOST-A|1|b.exe|info (1)|Proc Exec (1)\n\
+         HOST-B|1|a.exe|info (1)|Proc Exec (1)",
+        "{sql}"
+    );
+}
+
+/// One service installed through two channels is two facts, and Takajo keeps
+/// them apart. Collapsing them would merge a driver load with a service
+/// creation.
+#[test]
+fn the_service_stack_keeps_the_two_channels_apart() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = stack_sql_for(dir.path(), &stack_hosts(dir.path()));
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT host, count, channel, event_id, service_name, path \
+         FROM stack_services ORDER BY event_id;",
+    );
+    assert_eq!(
+        out,
+        "HOST-A|1|Sec|4697|KslD|drivers\\KslD.sys\n\
+         HOST-A|1|Sys|7045|KslD|drivers\\KslD.sys",
+        "{sql}"
+    );
+}
+
+/// Record 20 is one logon matched by two Sigma rules. Counting timeline rows
+/// would call it two logons; Takajo counts events, and so does this.
+#[test]
+fn the_logon_stack_counts_events_not_alerts() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = stack_sql_for(dir.path(), &stack_hosts(dir.path()));
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT count, target_user, target_computer, logon_type, source_ip, source_computer \
+         FROM stack_logons WHERE event_id = 4624;",
+    );
+    assert_eq!(
+        out, "1|alice|HOST-A.example|10 - REMOTE INTERACTIVE|10.0.0.1|WS1",
+        "{sql}"
+    );
+}
+
+/// The filter is a judgement call, so both views ship. The unfiltered one
+/// keeps the `SYSTEM` logon and the `WS1$` machine account the filtered one
+/// drops, and 4625 rides along in both.
+#[test]
+fn both_logon_views_exist_and_the_filter_is_the_only_difference() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sql = stack_sql_for(dir.path(), &stack_hosts(dir.path()));
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT target_user FROM stack_logons_unfiltered ORDER BY target_user;",
+    );
+    assert_eq!(out, "SYSTEM\nWS1$\nalice\nbob", "{sql}");
+
+    let filtered = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT target_user, event_id FROM stack_logons ORDER BY target_user;",
+    );
+    assert_eq!(filtered, "alice|4624\nbob|4625", "{sql}");
+}
+
+/// The CSV timeline is a real fallback, not a stub: the same stacks, over a
+/// `Details` unpacked from Hayabusa's packed form.
+#[test]
+fn the_csv_timeline_produces_the_same_process_stack() {
+    let Some(duckdb) = triage_testkit::duckdb_binary() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = write_csv(
+        dir.path(),
+        "H/EventLogs/timeline.csv",
+        "Timestamp,RuleTitle,Level,Computer,Channel,EventID,RecordID,Details\n\
+         2025-03-16T10:39:11.322471Z,Proc Exec,info,HOST-A,Sec,1,1,Proc: a.exe ¦ User: alice\n\
+         2025-03-16T10:39:12.322471Z,Renamed Exe,crit,HOST-A,Sec,4688,2,Proc: a.exe ¦ User: bob\n",
+    );
+    let hosts = vec![HostOutputs {
+        host: "H".into(),
+        tools: Vec::new(),
+        external: vec![ExternalOutputs {
+            tool: "hayabusa-csv".into(),
+            output_paths: vec![path],
+        }],
+    }];
+    let sql = stack_sql_for(dir.path(), &hosts);
+    let out = duckdb_query(
+        &duckdb,
+        &sql,
+        "SELECT host, count, process, levels, alerts FROM stack_processes;",
+    );
+    assert_eq!(
+        out, "H|2|a.exe|crit (1) | info (1)|Proc Exec (1) | Renamed Exe (1)",
+        "{sql}"
+    );
+}
+
+/// `path` as text, without the `\\?\` that `canonicalize` adds on Windows.
+fn without_verbatim_prefix(path: &std::path::Path) -> String {
+    let path = path.display().to_string();
+    path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned()
 }

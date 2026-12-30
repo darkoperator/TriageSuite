@@ -35,7 +35,7 @@ fn refused<T: std::fmt::Debug>(result: oxl_engine::Result<T>) {
 
 #[test]
 fn an_agent_cannot_load() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case_dir = d.path().join("case");
     std::fs::create_dir(&case_dir).unwrap();
     let mut case = oxl_fixtures::new_case(&case_dir);

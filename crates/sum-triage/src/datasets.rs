@@ -11,7 +11,10 @@ use triage_core::timestamp::WinTimestamp;
 
 // ---- SUMMARY (SystemIdentity.mdb) ------------------------------------------
 
-#[derive(Debug, Serialize)]
+/// SumECmd 2026.10 appends the rest of SYSTEM_IDENTITY after the four original
+/// columns. Each is empty when the column is missing or NULL; the numeric ones
+/// carry the width SumECmd retrieves them at (byte, Int16, UInt16, Int64).
+#[derive(Debug, Default, Serialize)]
 pub struct SystemIdentInfo {
     #[serde(rename = "CreationTime")]
     pub creation_time: WinTimestamp,
@@ -21,6 +24,58 @@ pub struct SystemIdentInfo {
     pub os_minor: i64,
     #[serde(rename = "OsBuild")]
     pub os_build: i64,
+    #[serde(rename = "SystemDnsHostName")]
+    pub system_dns_host_name: String,
+    #[serde(rename = "SystemDomainName")]
+    pub system_domain_name: String,
+    #[serde(rename = "SystemManufacturer")]
+    pub system_manufacturer: String,
+    #[serde(rename = "SystemProductName")]
+    pub system_product_name: String,
+    #[serde(rename = "SystemSerialNumber")]
+    pub system_serial_number: String,
+    #[serde(rename = "SystemSmbiosUuid")]
+    pub system_smbios_uuid: String,
+    #[serde(rename = "OsSerialNumber")]
+    pub os_serial_number: String,
+    /// As stored: a WMI CIM_DATETIME string, not decoded.
+    #[serde(rename = "OsLastBootUpTime")]
+    pub os_last_boot_up_time: String,
+    #[serde(rename = "OsCountryCode")]
+    pub os_country_code: String,
+    /// Minutes from UTC (signed).
+    #[serde(rename = "OsCurrentTimeZone")]
+    pub os_current_time_zone: Option<i16>,
+    #[serde(rename = "OsDaylightInEffect", serialize_with = "bool_titlecase")]
+    pub os_daylight_in_effect: Option<bool>,
+    /// 1 workstation, 2 domain controller, 3 server.
+    #[serde(rename = "OsProductType")]
+    pub os_product_type: Option<u8>,
+    #[serde(rename = "OsSuiteMask")]
+    pub os_suite_mask: Option<u16>,
+    #[serde(rename = "OsPlatformId")]
+    pub os_platform_id: Option<u16>,
+    #[serde(rename = "ServicePackMajor")]
+    pub service_pack_major: Option<u8>,
+    #[serde(rename = "ServicePackMinor")]
+    pub service_pack_minor: Option<u8>,
+    #[serde(rename = "PhysicalProcessorCount")]
+    pub physical_processor_count: Option<u8>,
+    #[serde(rename = "CoresPerPhysicalProcessor")]
+    pub cores_per_physical_processor: Option<u8>,
+    #[serde(rename = "LogicalProcessorsPerPhysicalProcessor")]
+    pub logical_processors_per_physical_processor: Option<u8>,
+    #[serde(rename = "MaximumMemory")]
+    pub maximum_memory: Option<i64>,
+}
+
+/// .NET `bool?` as CsvHelper writes it: `True`, `False`, or empty.
+fn bool_titlecase<S: serde::Serializer>(v: &Option<bool>, s: S) -> Result<S::Ok, S::Error> {
+    match v {
+        Some(true) => s.serialize_str("True"),
+        Some(false) => s.serialize_str("False"),
+        None => s.serialize_str(""),
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -207,9 +262,14 @@ mod tests {
                 creation_time: WinTimestamp::none(),
                 os_major: 0,
                 os_minor: 0,
-                os_build: 0
+                os_build: 0,
+                ..SystemIdentInfo::default()
             }),
-            "CreationTime,OsMajor,OsMinor,OsBuild"
+            "CreationTime,OsMajor,OsMinor,OsBuild,SystemDnsHostName,SystemDomainName,\
+SystemManufacturer,SystemProductName,SystemSerialNumber,SystemSmbiosUuid,OsSerialNumber,\
+OsLastBootUpTime,OsCountryCode,OsCurrentTimeZone,OsDaylightInEffect,OsProductType,\
+OsSuiteMask,OsPlatformId,ServicePackMajor,ServicePackMinor,PhysicalProcessorCount,\
+CoresPerPhysicalProcessor,LogicalProcessorsPerPhysicalProcessor,MaximumMemory"
         );
         assert_eq!(
             header_of(&RoleInfo {

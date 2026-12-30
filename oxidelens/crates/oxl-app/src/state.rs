@@ -652,10 +652,25 @@ impl AppState {
         kinds: &[&str],
         work: impl FnOnce(&mut Case) -> oxl_engine::Result<T>,
     ) -> Result<T, CmdError> {
+        self.job_if(kind, label, kinds, work, |_| true)
+    }
+
+    /// `job`, for work that can succeed and change nothing: `case-changed`
+    /// is sent only when `wrote` says the value is of a change.
+    pub fn job_if<T>(
+        &self,
+        kind: &str,
+        label: &str,
+        kinds: &[&str],
+        work: impl FnOnce(&mut Case) -> oxl_engine::Result<T>,
+        wrote: impl FnOnce(&T) -> bool,
+    ) -> Result<T, CmdError> {
         let _gate = self.gate()?;
         self.current()?;
         let (value, generation) = self.announced(kind, label, || self.on_writer(kinds, work))?;
-        self.changed(kinds, generation);
+        if wrote(&value) {
+            self.changed(kinds, generation);
+        }
         Ok(value)
     }
 
@@ -801,8 +816,8 @@ mod tests {
     const ENDLESS: &str = "SELECT count(*) FROM range(10000000000) WHERE range % 7 = 3";
 
     /// A new, empty case open in a new state.
-    fn opened() -> (tempfile::TempDir, Arc<AppState>) {
-        let d = tempfile::tempdir().unwrap();
+    fn opened() -> (oxl_fixtures::TempDir, Arc<AppState>) {
+        let d = oxl_fixtures::tempdir().unwrap();
         let state = Arc::new(AppState::new(SettingsStore::in_memory(), Arc::new(NoSink)));
         crate::cmd::case::case_new(&state, &d.path().join("case.duckdb"), "WS01").unwrap();
         (d, state)

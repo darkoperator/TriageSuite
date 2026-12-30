@@ -133,6 +133,7 @@ pub(super) fn list_reply(name: &str, items: Vec<Parts>, truncated: bool) -> Repl
             "untrusted": wrap(&json!({ name: text })),
         }),
         truncated,
+        failed: None,
     }
 }
 

@@ -1,0 +1,1025 @@
+{"os":"Windows81_Windows2012R2","entries":1024,"errors":[]}
+{"position":0,"path":"SYSVOL\\Program Files\\CrashPlan\\jre\\bin\\java.exe","modified":"2013-12-04 23:47:23.2417323","executed":"Yes","path_size":94}
+{"position":1,"path":"SYSVOL\\Windows\\System32\\rundll32.exe","modified":"2013-08-22 11:03:41.8766734","executed":"Yes","path_size":72}
+{"position":2,"path":"SYSVOL\\Users\\eric\\AppData\\Roaming\\Spotify\\Data\\SpotifyHelper.exe","modified":"2014-12-18 19:48:38.4133977","executed":"Yes","path_size":128}
+{"position":3,"path":"SYSVOL\\Program Files (x86)\\ATI Technologies\\ATI.ACE\\Core-Static\\CLI.exe","modified":"2013-05-07 16:52:24.0000000","executed":"Yes","path_size":142}
+{"position":4,"path":"SYSVOL\\Windows\\System32\\LogonUI.exe","modified":"2013-08-22 11:32:21.7094617","executed":"Yes","path_size":70}
+{"position":5,"path":"SYSVOL\\Windows\\WinSxS\\amd64_microsoft-windows-servicingstack_31bf3856ad364e35_6.3.9600.17477_none_fa2b7d3b9b36c7b4\\TiWorker.exe","modified":"2014-10-30 22:33:40.7711705","executed":"Yes","path_size":254}
+{"position":6,"path":"SYSVOL\\Windows\\servicing\\TrustedInstaller.exe","modified":"2014-03-18 10:05:07.2540774","executed":"Yes","path_size":90}
+{"position":7,"path":"SYSVOL\\Windows\\System32\\svchost.exe","modified":"2013-08-22 12:45:17.9041279","executed":"Yes","path_size":70}
+{"position":8,"path":"SYSVOL\\Windows\\System32\\dllhost.exe","modified":"2013-08-22 12:35:25.3750709","executed":"Yes","path_size":70}
+{"position":9,"path":"SYSVOL\\Windows\\System32\\ThumbnailExtractionHost.exe","modified":"2013-08-22 11:01:57.0858492","executed":"Yes","path_size":102}
+{"position":10,"path":"SYSVOL\\Windows\\System32\\sc.exe","modified":"2013-08-22 10:03:11.0027168","executed":"Yes","path_size":60}
+{"position":11,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\GoogleUpdate.exe","modified":"2014-05-20 14:23:06.4813194","executed":"Yes","path_size":114}
+{"position":12,"path":"SYSVOL\\Windows\\System32\\taskeng.exe","modified":"2014-03-18 10:05:16.5665784","executed":"Yes","path_size":70}
+{"position":13,"path":"F:\\15b25f69aaa0999d37f224116fca\\SetupUtility.exe","modified":"2015-02-04 23:01:12.0000000","executed":"Yes","path_size":104}
+{"position":14,"path":"SYSVOL\\Windows\\System32\\wuauclt.exe","modified":"2014-10-18 09:55:17.0582359","executed":"Yes","path_size":70}
+{"position":15,"path":"SYSVOL\\Windows\\SysWOW64\\wusa.exe","modified":"2014-03-13 06:51:36.0086047","executed":"Yes","path_size":64}
+{"position":16,"path":"SYSVOL\\Program Files (x86)\\Stardock\\Fences\\Fences.exe","modified":"2013-11-26 13:49:20.0000000","executed":"Yes","path_size":106}
+{"position":17,"path":"F:\\15b25f69aaa0999d37f224116fca\\Setup.exe","modified":"2015-02-04 23:01:12.0000000","executed":"Yes","path_size":90}
+{"position":18,"path":"SYSVOL\\ProgramData\\Package Cache\\4FF9C5BBD102B4816BE0FB4E642AE94BFE4B73A5\\packages\\dotNetFramework\\dotNetFx-Web.exe","modified":"2015-02-07 03:52:24.0000000","executed":"Yes","path_size":230}
+{"position":19,"path":"SYSVOL\\ProgramData\\Package Cache\\EAB498DF-5BB7-3C58-8372-A49DFB746FDF\\packages\\vcRedistD11\\1033\\vcredist_x64.exe","modified":"2013-09-11 23:57:37.0000000","executed":"Yes","path_size":224}
+{"position":20,"path":"SYSVOL\\ProgramData\\Package Cache\\55A8C911-B754-3175-81B6-FBD60A02A43D\\packages\\vcRedistD11\\1033\\vcredist_x86.exe","modified":"2013-09-11 23:57:37.0000000","executed":"Yes","path_size":224}
+{"position":21,"path":"SYSVOL\\Windows\\System32\\wusa.exe","modified":"2014-03-13 07:42:24.4737844","executed":"Yes","path_size":64}
+{"position":22,"path":"SYSVOL\\ProgramData\\Package Cache\\030A711C-C11D-38B8-B196-2ADA3437B07F\\packages\\vcRedistD14\\VC_redist.x64.exe","modified":"2015-02-09 08:20:40.0000000","executed":"Yes","path_size":216}
+{"position":23,"path":"SYSVOL\\ProgramData\\Package Cache\\{6f37e351-1f71-421c-8da2-4f59999ca8b3}\\VC_redist.x64.exe","modified":"2015-02-05 03:37:22.4855821","executed":"Yes","path_size":178}
+{"position":24,"path":"SYSVOL\\ProgramData\\Package Cache\\{42e575c4-2dbe-4135-bb27-5d61236dc38b}\\VC_redist.x86.exe","modified":"2015-02-05 03:37:19.9473276","executed":"Yes","path_size":178}
+{"position":25,"path":"SYSVOL\\Windows\\System32\\msiexec.exe","modified":"2013-08-22 11:23:10.2684543","executed":"Yes","path_size":70}
+{"position":26,"path":"SYSVOL\\ProgramData\\Package Cache\\030A711C-C11D-38B8-B196-2ADA3437B07F\\packages\\vcRedistD14\\VC_redist.x86.exe","modified":"2015-02-09 08:19:29.0000000","executed":"Yes","path_size":216}
+{"position":27,"path":"SYSVOL\\ProgramData\\Package Cache\\CD352CDE-1F90-3778-933D-CCFA47816544\\packages\\vcRedistD12\\1033\\vcredist_x64.exe","modified":"2014-11-08 02:10:54.0000000","executed":"Yes","path_size":224}
+{"position":28,"path":"SYSVOL\\ProgramData\\Package Cache\\030A711C-C11D-38B8-B196-2ADA3437B07F\\packages\\vs_ultimate\\Preparation.exe","modified":"2015-02-09 07:46:35.0000000","executed":"Yes","path_size":212}
+{"position":29,"path":"SYSVOL\\ProgramData\\Package Cache\\9DC86A6B0534C26B102557208303047BF62C2BAD\\packages\\VS_Clean\\VS_PreClean_vs.exe","modified":"2015-02-09 07:46:35.0000000","executed":"Yes","path_size":220}
+{"position":30,"path":"F:\\8d3e7ea380b1d79c3aab5583bfaa\\VSSetupUtility.exe","modified":"2015-02-09 07:46:36.0000000","executed":"Yes","path_size":108}
+{"position":31,"path":"SYSVOL\\ProgramData\\Package Cache\\7E32123E-082A-3C58-B56C-AACDAFD73A8F\\packages\\vs_ultimate\\VSSetupUtility.exe","modified":"2015-02-09 08:42:29.0000000","executed":"Yes","path_size":218}
+{"position":32,"path":"SYSVOL\\Windows\\System32\\SrTasks.exe","modified":"2014-03-18 10:06:07.1134540","executed":"Yes","path_size":70}
+{"position":33,"path":"SYSVOL\\Windows\\System32\\VSSVC.exe","modified":"2014-03-27 03:10:11.4294192","executed":"Yes","path_size":66}
+{"position":34,"path":"SYSVOL\\Windows\\System32\\sppsvc.exe","modified":"2014-03-18 10:05:26.5978274","executed":"No","path_size":68}
+{"position":35,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\{afbcbdef-e5df-4a94-bb7d-792f755778c3}\\.be\\vs_ultimate.exe","modified":"2015-02-24 02:39:06.2477289","executed":"Yes","path_size":190}
+{"position":36,"path":"SYSVOL\\Windows\\System32\\consent.exe","modified":"2014-10-13 02:33:24.4067053","executed":"Yes","path_size":70}
+{"position":37,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v2.0.50727\\cvtres.exe","modified":"2014-05-27 04:39:14.2644066","executed":"Yes","path_size":120}
+{"position":38,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v2.0.50727\\csc.exe","modified":"2014-05-27 04:39:13.8431985","executed":"Yes","path_size":114}
+{"position":39,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\mscorsvw.exe","modified":"2014-12-11 21:51:49.9371122","executed":"Yes","path_size":124}
+{"position":40,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\ngen.exe","modified":"2014-12-11 21:51:50.9199689","executed":"Yes","path_size":116}
+{"position":41,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework64\\v3.0\\WPF\\PresentationFontCache.exe","modified":"2013-08-03 04:47:59.5583613","executed":"Yes","path_size":150}
+{"position":42,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 12.0\\Common7\\IDE\\devenv.exe","modified":"2014-11-01 07:46:50.0000000","executed":"Yes","path_size":156}
+{"position":43,"path":"SYSVOL\\Users\\eric\\Desktop\\vs_ultimate.exe","modified":"2015-02-24 02:38:01.5240234","executed":"Yes","path_size":82}
+{"position":44,"path":"SYSVOL\\Windows\\SysWOW64\\Macromed\\Flash\\FlashPlayerUpdateService.exe","modified":"2015-02-04 18:38:46.2244905","executed":"Yes","path_size":134}
+{"position":45,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe","modified":"2015-02-17 22:45:00.2653336","executed":"Yes","path_size":126}
+{"position":46,"path":"SYSVOL\\Program Files (x86)\\TeamViewer\\TeamViewer_Desktop.exe","modified":"2015-02-17 09:05:26.9913148","executed":"Yes","path_size":120}
+{"position":47,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\2352\\g2mupdate.exe","modified":"2015-02-18 19:39:09.8269029","executed":"Yes","path_size":138}
+{"position":48,"path":"SYSVOL\\Windows\\System32\\gpupdate.exe","modified":"2013-08-22 11:31:21.6727277","executed":"Yes","path_size":72}
+{"position":49,"path":"SYSVOL\\Windows\\System32\\schtasks.exe","modified":"2013-08-22 10:42:55.2739565","executed":"Yes","path_size":72}
+{"position":50,"path":"SYSVOL\\Windows\\System32\\wsqmcons.exe","modified":"2014-03-18 10:05:38.4415778","executed":"Yes","path_size":72}
+{"position":51,"path":"SYSVOL\\Program Files\\Internet Explorer\\ielowutil.exe","modified":"2014-10-31 04:55:28.4051791","executed":"Yes","path_size":104}
+{"position":52,"path":"SYSVOL\\Windows\\System32\\msfeedssync.exe","modified":"2014-10-31 05:08:00.1676567","executed":"Yes","path_size":78}
+{"position":53,"path":"SYSVOL\\Program Files\\Microsoft Office\\Office15\\msoia.exe","modified":"2014-01-22 10:11:30.0000000","executed":"Yes","path_size":112}
+{"position":54,"path":"SYSVOL\\Windows\\System32\\taskhost.exe","modified":"2014-03-18 10:05:16.5822024","executed":"Yes","path_size":72}
+{"position":55,"path":"SYSVOL\\Windows\\System32\\MRT.exe","modified":"2015-02-11 14:22:36.8812653","executed":"Yes","path_size":62}
+{"position":56,"path":"SYSVOL\\Windows\\System32\\taskhostex.exe","modified":"2014-03-18 10:05:16.5665784","executed":"Yes","path_size":76}
+{"position":57,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\1.3.26.9\\GoogleCrashHandler64.exe","modified":"2015-02-03 22:45:20.3703814","executed":"Yes","path_size":148}
+{"position":58,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\1.3.26.9\\GoogleCrashHandler.exe","modified":"2015-02-03 22:45:20.2173053","executed":"Yes","path_size":144}
+{"position":59,"path":"SYSVOL\\Windows\\System32\\ROUTE.EXE","modified":"2013-08-22 09:53:49.7251070","executed":"Yes","path_size":66}
+{"position":60,"path":"SYSVOL\\Windows\\System32\\cmd.exe","modified":"2013-08-22 10:03:31.8493081","executed":"Yes","path_size":62}
+{"position":61,"path":"SYSVOL\\Windows\\System32\\NETSTAT.EXE","modified":"2013-08-22 09:52:25.7648397","executed":"Yes","path_size":70}
+{"position":62,"path":"SYSVOL\\Program Files (x86)\\DU Meter\\DUMeter.exe","modified":"2014-11-13 21:01:02.0000000","executed":"Yes","path_size":94}
+{"position":63,"path":"SYSVOL\\Program Files (x86)\\Microsoft Office\\Office15\\MSOSYNC.EXE","modified":"2015-01-21 21:59:44.0000000","executed":"Yes","path_size":128}
+{"position":64,"path":"SYSVOL\\ProjectWorkingFolder\\Registry2\\Registry\\ExampleApp\\bin\\Debug\\ExampleApp.vshost.exe","modified":"2015-02-23 21:06:56.8778738","executed":"Yes","path_size":178}
+{"position":65,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 12.0\\Common7\\IDE\\Remote Debugger\\x64\\msvsmon.exe","modified":"2014-11-01 03:44:52.0000000","executed":"Yes","path_size":198}
+{"position":66,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\ReSharperPlatformVs12\\JetBrains.dotCover.WorkspaceHost.exe","modified":"2015-02-05 13:55:30.9051100","executed":"Yes","path_size":228}
+{"position":67,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 12.0\\Common7\\IDE\\Extensions\\BugAid Software\\BugAid\\1.0\\OzCode.MetadataLoader.exe","modified":"2014-06-23 07:42:44.0000000","executed":"Yes","path_size":262}
+{"position":68,"path":"SYSVOL\\Program Files (x86)\\Microsoft Office\\Office15\\POWERPNT.EXE","modified":"2015-02-12 20:22:16.0000000","executed":"Yes","path_size":130}
+{"position":69,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\git.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":84}
+{"position":70,"path":"SYSVOL\\Program Files\\7-Zip\\7zG.exe","modified":"2010-11-19 04:11:38.0000000","executed":"Yes","path_size":68}
+{"position":71,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.115\\delegate_execute.exe","modified":"2015-02-17 22:44:49.7340836","executed":"Yes","path_size":174}
+{"position":72,"path":"SYSVOL\\Program Files (x86)\\Mailbird\\Mailbird_awesomium_process","modified":"2014-12-23 02:42:32.0000000","executed":"Yes","path_size":124}
+{"position":73,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\ShellBagsExplorer\\bin\\Debug\\ShellBagsExplorer.vshost.exe","modified":"2015-02-23 19:42:31.7019187","executed":"Yes","path_size":204}
+{"position":74,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\cvtres.exe","modified":"2013-08-10 00:53:16.1651742","executed":"Yes","path_size":120}
+{"position":75,"path":"SYSVOL\\Program Files (x86)\\MSBuild\\12.0\\Bin\\csc.exe","modified":"2014-11-01 07:46:50.0000000","executed":"Yes","path_size":102}
+{"position":76,"path":"SYSVOL\\Program Files (x86)\\Microsoft SDKs\\Windows\\v8.1A\\bin\\NETFX 4.5.1 Tools\\lc.exe","modified":"2013-08-07 02:36:00.0000000","executed":"Yes","path_size":168}
+{"position":77,"path":"SYSVOL\\ProgramData\\PostSharp\\4.0.42\\bin.Release\\postsharp.srv.4.0-x86.exe","modified":"2015-02-13 09:44:29.0056094","executed":"Yes","path_size":146}
+{"position":78,"path":"SYSVOL\\Program Files (x86)\\DevExpress 14.2\\Components\\Tools\\Components\\ProjectConverter.exe","modified":"2015-02-19 18:15:07.4859840","executed":"Yes","path_size":182}
+{"position":79,"path":"SYSVOL\\Program Files (x86)\\MSBuild\\12.0\\Bin\\MSBuild.exe","modified":"2014-11-01 07:46:50.0000000","executed":"Yes","path_size":110}
+{"position":80,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\JetPackages\\d42b6806-aa33-463b-a757-33f57592420b\\JetBrains.Platform.Installer.exe","modified":"2015-02-23 19:33:35.2698662","executed":"Yes","path_size":236}
+{"position":81,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\ReSharperPlatformVs12\\JetBrains.Platform.Installer.Bootstrap.exe","modified":"2015-02-05 13:55:31.0471780","executed":"Yes","path_size":240}
+{"position":82,"path":"SYSVOL\\Program Files\\Microsoft Visual Studio 12.0\\Common7\\Packages\\Debugger\\Services\\VsEtwService.exe","modified":"2014-07-23 04:17:28.0000000","executed":"Yes","path_size":202}
+{"position":83,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 12.0\\Common7\\IDE\\PerfWatson2.exe","modified":"2014-05-01 08:50:20.0000000","executed":"Yes","path_size":166}
+{"position":84,"path":"SYSVOL\\Windows\\System32\\wbem\\WmiApSrv.exe","modified":"2013-08-22 09:48:06.8209390","executed":"Yes","path_size":82}
+{"position":85,"path":"SYSVOL\\Windows\\System32\\wbem\\WmiPrvSE.exe","modified":"2013-08-22 11:45:14.6550812","executed":"Yes","path_size":82}
+{"position":86,"path":"SYSVOL\\xwf\\WinHex.exe","modified":"2015-02-23 01:01:02.0000000","executed":"Yes","path_size":42}
+{"position":87,"path":"SYSVOL\\xwf\\xwforensics.exe","modified":"2015-02-23 01:01:02.0000000","executed":"Yes","path_size":52}
+{"position":88,"path":"SYSVOL\\Program Files\\010 Editor\\010Editor.exe","modified":"2015-01-28 20:14:52.0000000","executed":"Yes","path_size":90}
+{"position":89,"path":"SYSVOL\\Windows\\splwow64.exe","modified":"2013-08-22 11:03:57.8468825","executed":"Yes","path_size":54}
+{"position":90,"path":"SYSVOL\\Program Files (x86)\\Siber Systems\\AI RoboForm\\identities.exe","modified":"2015-01-22 15:35:55.0528493","executed":"Yes","path_size":134}
+{"position":91,"path":"SYSVOL\\Program Files\\7-Zip\\7zFM.exe","modified":"2010-11-19 04:10:48.0000000","executed":"Yes","path_size":70}
+{"position":92,"path":"SYSVOL\\Program Files\\Just Great Software\\EditPad Pro 7\\EditPadPro7.exe","modified":"2014-12-05 14:36:00.0000000","executed":"Yes","path_size":140}
+{"position":93,"path":"SYSVOL\\Windows\\SysWOW64\\dllhost.exe","modified":"2013-08-22 05:21:45.4875089","executed":"Yes","path_size":70}
+{"position":94,"path":"SYSVOL\\$Recycle.Bin\\S-1-5-21-2417227394-2575385136-2411922467-1105\\$RDQCOAE.exe","modified":"2015-02-19 17:52:42.1715004","executed":"No","path_size":158}
+{"position":95,"path":"SYSVOL\\Windows\\System32\\wbem\\WMIADAP.exe","modified":"2014-05-03 07:47:00.8310977","executed":"Yes","path_size":80}
+{"position":96,"path":"J:\\ShellBagsExplorer.exe","modified":"2014-08-10 16:48:04.8213599","executed":"No","path_size":56}
+{"position":97,"path":"J:\\SetupRegexBuddy3EricPeterson.exe","modified":"2013-06-07 15:06:04.3679838","executed":"No","path_size":78}
+{"position":98,"path":"J:\\SetupEditPadLite.exe","modified":"2013-06-10 13:31:14.4169824","executed":"No","path_size":54}
+{"position":99,"path":"J:\\PortableRoboForm.exe","modified":"2014-05-22 14:38:19.4611277","executed":"No","path_size":54}
+{"position":100,"path":"J:\\osTriage2_RELEASE.exe","modified":"2014-03-06 19:11:54.7901864","executed":"No","path_size":56}
+{"position":101,"path":"SYSVOL\\Windows\\System32\\DsmUserTask.exe","modified":"2013-08-22 09:40:42.7987925","executed":"Yes","path_size":78}
+{"position":102,"path":"SYSVOL\\Program Files\\Windows Defender\\MpCmdRun.exe","modified":"2014-09-22 03:05:56.1593094","executed":"Yes","path_size":100}
+{"position":103,"path":"SYSVOL\\Windows\\System32\\WUDFHost.exe","modified":"2014-05-31 04:01:09.3551402","executed":"Yes","path_size":72}
+{"position":104,"path":"SYSVOL\\Windows\\System32\\drvinst.exe","modified":"2014-05-19 06:21:30.6086691","executed":"Yes","path_size":70}
+{"position":105,"path":"SYSVOL\\Program Files (x86)\\VMware\\VMware Workstation\\vmware-shell-ext-thunker.exe","modified":"2014-11-21 01:44:32.0000000","executed":"Yes","path_size":162}
+{"position":106,"path":"SYSVOL\\Program Files (x86)\\SumatraPDF\\SumatraPDF.exe","modified":"2014-10-19 02:32:52.8428909","executed":"Yes","path_size":104}
+{"position":107,"path":"D:\\cmder\\vendor\\conemu-maximus5\\ConEmu\\ConEmuC64.exe","modified":"2014-07-08 21:32:10.0000000","executed":"Yes","path_size":112}
+{"position":108,"path":"D:\\Dropbox (Personal)\\!Software\\FTK Imager\\FTK Imager.exe","modified":"2013-09-24 21:52:02.0000000","executed":"Yes","path_size":122}
+{"position":109,"path":"SYSVOL\\Program Files (x86)\\Mailbird\\MailbirdUpdater.exe","modified":"2014-12-23 03:28:02.0000000","executed":"Yes","path_size":110}
+{"position":110,"path":"SYSVOL\\Program Files (x86)\\Internet Explorer\\iexplore.exe","modified":"2014-10-31 10:32:44.1928551","executed":"Yes","path_size":114}
+{"position":111,"path":"SYSVOL\\Program Files\\Internet Explorer\\iexplore.exe","modified":"2014-10-31 10:32:34.1621194","executed":"Yes","path_size":102}
+{"position":112,"path":"SYSVOL\\Program Files (x86)\\Common Files\\TechSmith Shared\\Updater\\TSCUpdClt.exe","modified":"2014-05-30 19:06:58.0000000","executed":"Yes","path_size":156}
+{"position":113,"path":"SYSVOL\\xwf\\xwforensics64.exe","modified":"2015-02-23 01:01:02.0000000","executed":"No","path_size":56}
+{"position":114,"path":"F:\\xwfim\\XWFIM.exe","modified":"2015-02-04 14:59:32.8043709","executed":"Yes","path_size":44}
+{"position":115,"path":"SYSVOL\\Windows\\explorer.exe","modified":"2014-08-23 07:48:28.3726211","executed":"Yes","path_size":54}
+{"position":116,"path":"J:\\setup.exe","modified":"2014-12-11 17:40:07.5074784","executed":"No","path_size":32}
+{"position":117,"path":"D:\\Dropbox (Personal)\\!Software\\DCode.exe","modified":"2009-11-02 14:20:12.0000000","executed":"Yes","path_size":90}
+{"position":118,"path":"SYSVOL\\Windows\\System32\\calc.exe","modified":"2013-08-22 10:51:45.4987227","executed":"Yes","path_size":64}
+{"position":119,"path":"SYSVOL\\Program Files (x86)\\VideoLAN\\VLC\\vlc.exe","modified":"2014-07-22 23:29:12.0000000","executed":"Yes","path_size":94}
+{"position":120,"path":"D:\\Forensics\\ShellBagsExplorer.exe","modified":"2015-02-18 15:28:14.4827010","executed":"Yes","path_size":76}
+{"position":121,"path":"F:\\dcaf38b64656e2b1f185ef176b\\Setup.exe","modified":"2012-07-09 07:40:10.0000000","executed":"Yes","path_size":86}
+{"position":122,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\f41887fbdac84423b25044e0e8acaacc\\aa2a00f490474f11b86fd838e01a0e5a.exe","modified":"2014-07-24 12:58:04.6770081","executed":"Yes","path_size":260}
+{"position":123,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\f41887fbdac84423b25044e0e8acaacc\\Kjs.AppLife.Update.Engine.UI.exe","modified":"2014-06-20 01:44:57.0000000","executed":"Yes","path_size":252}
+{"position":124,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\Kjs.AppLife.Update.UpdateLauncher.exe","modified":"2015-01-23 21:28:57.1224815","executed":"Yes","path_size":196}
+{"position":125,"path":"SYSVOL\\Program Files (x86)\\Common Files\\Microsoft Shared\\Source Engine\\OSE.EXE","modified":"2014-01-23 21:54:32.0000000","executed":"Yes","path_size":156}
+{"position":126,"path":"SYSVOL\\Windows\\System32\\RuntimeBroker.exe","modified":"2013-08-22 12:35:41.2492857","executed":"Yes","path_size":82}
+{"position":127,"path":"SYSVOL\\Windows\\System32\\audiodg.exe","modified":"2014-04-06 16:20:51.6640171","executed":"No","path_size":70}
+{"position":128,"path":"SYSVOL\\Windows\\WinStore\\WSHost.exe","modified":"2014-07-09 11:09:24.4131377","executed":"Yes","path_size":68}
+{"position":129,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta.exe","modified":"2015-02-23 10:10:55.0000000","executed":"Yes","path_size":130}
+{"position":130,"path":"SYSVOL\\Windows\\System32\\MpSigStub.exe","modified":"2014-12-31 11:14:31.0000000","executed":"Yes","path_size":74}
+{"position":131,"path":"SYSVOL\\Windows\\System32\\wermgr.exe","modified":"2014-10-29 04:00:23.8052244","executed":"Yes","path_size":68}
+{"position":132,"path":"SYSVOL\\Windows\\System32\\lpremove.exe","modified":"2013-08-22 11:04:26.9901706","executed":"Yes","path_size":72}
+{"position":133,"path":"SYSVOL\\Windows\\System32\\SkyDrive.exe","modified":"2014-08-16 00:10:35.6365031","executed":"Yes","path_size":72}
+{"position":134,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\ngentask.exe","modified":"2013-08-10 00:54:18.6400505","executed":"Yes","path_size":124}
+{"position":135,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\ngentask.exe","modified":"2013-08-10 00:41:20.4947554","executed":"Yes","path_size":128}
+{"position":136,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\ngen.exe","modified":"2014-12-11 21:51:22.0427030","executed":"Yes","path_size":120}
+{"position":137,"path":"SYSVOL\\Windows\\System32\\w32tm.exe","modified":"2014-03-19 05:50:30.8083499","executed":"Yes","path_size":66}
+{"position":138,"path":"SYSVOL\\Windows\\System32\\PING.EXE","modified":"2013-08-22 10:02:58.0478261","executed":"Yes","path_size":64}
+{"position":139,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\mscorsvw.exe","modified":"2014-12-11 21:51:20.9662409","executed":"Yes","path_size":128}
+{"position":140,"path":"SYSVOL\\Windows\\System32\\sdiagnhost.exe","modified":"2013-08-22 11:20:16.9869974","executed":"Yes","path_size":76}
+{"position":141,"path":"SYSVOL\\Windows\\System32\\WerFault.exe","modified":"2014-10-29 04:00:24.5540244","executed":"Yes","path_size":72}
+{"position":142,"path":"SYSVOL\\Windows\\System32\\cleanmgr.exe","modified":"2014-03-18 10:05:34.2384533","executed":"Yes","path_size":72}
+{"position":143,"path":"SYSVOL\\Windows\\System32\\aitagent.exe","modified":"2014-03-18 10:05:22.1759540","executed":"Yes","path_size":72}
+{"position":144,"path":"SYSVOL\\Program Files (x86)\\TeamViewer\\TeamViewer.exe","modified":"2015-02-17 09:05:25.6497062","executed":"Yes","path_size":104}
+{"position":145,"path":"SYSVOL\\Program Files (x86)\\TeamViewer\\tv_x64.exe","modified":"2015-02-17 08:32:51.1471222","executed":"Yes","path_size":96}
+{"position":146,"path":"SYSVOL\\Program Files (x86)\\TeamViewer\\tv_w32.exe","modified":"2015-02-17 08:32:49.7899135","executed":"Yes","path_size":96}
+{"position":147,"path":"SYSVOL\\Program Files (x86)\\TeamViewer\\TeamViewer_Service.exe","modified":"2015-02-17 09:05:26.3361106","executed":"Yes","path_size":120}
+{"position":148,"path":"SYSVOL\\Windows\\SysWOW64\\schtasks.exe","modified":"2013-08-22 03:24:06.3671614","executed":"Yes","path_size":72}
+{"position":149,"path":"SYSVOL\\Windows\\Temp\\nsn1A87.tmp\\TvUpdateInfo.exe","modified":"2015-01-20 09:24:16.0000000","executed":"Yes","path_size":96}
+{"position":150,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\TeamViewer\\update.exe","modified":"2015-02-17 18:31:02.0000000","executed":"Yes","path_size":116}
+{"position":151,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.193.561.0.exe","modified":"2015-02-22 08:42:12.0000000","executed":"Yes","path_size":166}
+{"position":152,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\2352\\G2MInstaller.exe","modified":"2015-02-18 19:39:09.8269029","executed":"Yes","path_size":144}
+{"position":153,"path":"SYSVOL\\Windows\\System32\\tzsync.exe","modified":"2013-08-22 12:40:26.8205727","executed":"Yes","path_size":68}
+{"position":154,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\NIS_Delta_Patch.exe","modified":"2015-02-21 04:31:58.0000000","executed":"Yes","path_size":144}
+{"position":155,"path":"D:\\Dropbox (Personal)\\!Software\\hexinator-64\\TurboActivate.exe","modified":"2015-02-17 04:47:06.0000000","executed":"No","path_size":132}
+{"position":156,"path":"D:\\Dropbox (Personal)\\!Software\\hexinator-64\\Hexinator.exe","modified":"2015-02-17 04:47:06.0000000","executed":"Yes","path_size":124}
+{"position":157,"path":"SYSVOL\\Program Files (x86)\\eMule\\emule.exe","modified":"2010-04-07 13:00:04.0000000","executed":"Yes","path_size":84}
+{"position":158,"path":"SYSVOL\\Program Files (x86)\\Malwarebytes Anti-Malware\\mbam.exe","modified":"2014-11-21 13:12:46.0000000","executed":"Yes","path_size":122}
+{"position":159,"path":"SYSVOL\\Program Files\\PremiumSoft\\Navicat for SQLite\\navicat.exe","modified":"2014-11-03 16:39:53.3207014","executed":"Yes","path_size":126}
+{"position":160,"path":"SYSVOL\\Program Files (x86)\\Postbox\\postbox.exe","modified":"2014-06-17 12:59:43.6296173","executed":"Yes","path_size":92}
+{"position":161,"path":"SYSVOL\\Program Files (x86)\\Beyond Compare 4\\BCompare.exe","modified":"2015-01-16 21:30:34.0000000","executed":"Yes","path_size":112}
+{"position":162,"path":"D:\\Dropbox (Personal)\\GnuPG\\gpg2.exe","modified":"2014-02-01 03:05:50.0000000","executed":"Yes","path_size":80}
+{"position":163,"path":"D:\\Dropbox (Personal)\\GnuPG\\pinentry.exe","modified":"2014-02-01 03:05:51.0000000","executed":"Yes","path_size":88}
+{"position":164,"path":"D:\\Dropbox (Personal)\\GnuPG\\gpg-agent.exe","modified":"2014-02-01 03:05:50.0000000","executed":"Yes","path_size":90}
+{"position":165,"path":"D:\\Dropbox (Personal)\\GnuPG\\gpg-connect-agent.exe","modified":"2014-02-01 03:05:50.0000000","executed":"Yes","path_size":106}
+{"position":166,"path":"SYSVOL\\Program Files\\Intel\\Intel(R) Rapid Storage Technology\\IAStorIcon.exe","modified":"2013-11-21 14:31:44.0000000","executed":"Yes","path_size":150}
+{"position":167,"path":"SYSVOL\\Program Files (x86)\\Samsung\\RAPID\\CacheFilter\\addfilter.exe","modified":"2014-09-16 21:29:16.0000000","executed":"Yes","path_size":132}
+{"position":168,"path":"SYSVOL\\Program Files (x86)\\TechSmith\\Snagit 12\\SnagitEditor.exe","modified":"2014-10-28 16:55:56.0000000","executed":"Yes","path_size":126}
+{"position":169,"path":"D:\\Dropbox (Personal)\\!Software\\Yaru\\yaru.exe","modified":"2014-11-21 05:47:44.0000000","executed":"Yes","path_size":98}
+{"position":170,"path":"D:\\Dropbox (Personal)\\!Software\\ProcessExplorer\\procexp.exe","modified":"2014-01-29 14:23:36.0000000","executed":"Yes","path_size":126}
+{"position":171,"path":"D:\\Dropbox (Personal)\\!Software\\RegistryExplorer\\RegistryExplorer.exe","modified":"2015-02-11 16:28:16.3423247","executed":"Yes","path_size":146}
+{"position":172,"path":"SYSVOL\\Program Files (x86)\\Gurock Software\\SmartInspect Professional\\SmartInspectConsole.exe","modified":"2014-06-12 21:53:06.0000000","executed":"Yes","path_size":184}
+{"position":173,"path":"SYSVOL\\Users\\eric\\AppData\\Roaming\\Spotify\\spotify.exe","modified":"2014-12-18 19:48:41.3458461","executed":"Yes","path_size":106}
+{"position":174,"path":"SYSVOL\\Program Files (x86)\\Tableau\\Tableau Firmware Update\\tabup.exe","modified":"2014-09-17 20:07:28.0000000","executed":"Yes","path_size":136}
+{"position":175,"path":"D:\\Dropbox (Personal)\\!Software\\TimeApp.exe","modified":"2014-11-24 15:11:02.0000000","executed":"Yes","path_size":94}
+{"position":176,"path":"D:\\Forensics\\TimeLord_0_1_5_6\\TimeLord.exe","modified":"2009-10-23 15:28:46.0000000","executed":"Yes","path_size":92}
+{"position":177,"path":"D:\\Dropbox (Personal)\\!Software\\Hasher\\hasher.exe","modified":"2014-09-17 21:49:04.0000000","executed":"Yes","path_size":106}
+{"position":178,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JDownloader v2.0\\JDownloader2.exe","modified":"2014-07-23 21:01:00.0000000","executed":"Yes","path_size":130}
+{"position":179,"path":"D:\\Dropbox (Personal)\\Kitty\\kitty_portable.exe","modified":"2015-01-04 21:52:07.0000000","executed":"Yes","path_size":100}
+{"position":180,"path":"D:\\LINQPad4\\LINQPad.exe","modified":"2015-01-27 23:56:28.0000000","executed":"No","path_size":54}
+{"position":181,"path":"SYSVOL\\Users\\eric\\AppData\\Roaming\\Dropbox\\bin\\Dropbox.exe","modified":"2015-02-11 01:12:26.0000000","executed":"Yes","path_size":114}
+{"position":182,"path":"D:\\Forensics\\eMuleParser.exe","modified":"2014-09-18 14:28:06.2478957","executed":"Yes","path_size":64}
+{"position":183,"path":"SYSVOL\\Program Files (x86)\\Event Log Explorer\\elex.exe","modified":"2014-10-06 06:02:04.0000000","executed":"Yes","path_size":108}
+{"position":184,"path":"D:\\cmder\\Cmder.exe","modified":"2014-08-31 11:30:14.0000000","executed":"Yes","path_size":44}
+{"position":185,"path":"D:\\Convert.exe","modified":"2014-03-06 07:52:47.0000000","executed":"Yes","path_size":36}
+{"position":186,"path":"SYSVOL\\ProjectWorkingFolder\\osTriage2\\trunk\\osTriage2\\CopyDLLs.bat","modified":"2014-08-26 19:30:18.4103539","executed":"No","path_size":132}
+{"position":187,"path":"D:\\Forensics\\Arsenal_Image_Mounter-MountTool_v1.0.015\\ArsenalImageMounterMountTool.exe","modified":"2014-02-28 14:57:11.0000000","executed":"Yes","path_size":180}
+{"position":188,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Amazon Music\\Amazon Music.exe","modified":"2014-10-15 05:31:10.0000000","executed":"Yes","path_size":122}
+{"position":189,"path":"SYSVOL\\Program Files (x86)\\Fookes Software\\Aid4Mail3\\Aid4Mail.exe","modified":"2014-11-18 10:50:00.0000000","executed":"Yes","path_size":130}
+{"position":190,"path":"SYSVOL\\Program Files (x86)\\IDM Computer Solutions\\UltraEdit\\Uedit32.exe","modified":"2014-12-20 04:30:00.0000000","executed":"Yes","path_size":142}
+{"position":191,"path":"SYSVOL\\Program Files\\WinRAR\\WinRAR.exe","modified":"2014-08-28 04:41:32.7638958","executed":"Yes","path_size":76}
+{"position":192,"path":"SYSVOL\\Program Files (x86)\\VMware\\VMware Workstation\\vmware.exe","modified":"2014-11-21 01:44:38.0000000","executed":"Yes","path_size":126}
+{"position":193,"path":"SYSVOL\\Program Files (x86)\\SmartWhois\\sw.exe","modified":"2015-01-13 21:16:39.9072865","executed":"Yes","path_size":88}
+{"position":194,"path":"SYSVOL\\Program Files\\TrueCrypt\\TrueCrypt.exe","modified":"2014-08-25 20:50:10.6976034","executed":"Yes","path_size":88}
+{"position":195,"path":"SYSVOL\\Windows\\Installer\\{24991BA0-F0EE-44AD-9CC8-5EC50AECF6B7}\\SkypeIcon.exe","modified":"2015-01-13 14:55:29.1621587","executed":"No","path_size":154}
+{"position":196,"path":"SYSVOL\\Program Files\\Just Great Software\\RegexMagic 2\\RegexMagic2.exe","modified":"2014-10-07 08:10:00.0000000","executed":"Yes","path_size":138}
+{"position":197,"path":"SYSVOL\\Program Files\\Just Great Software\\RegexBuddy4\\RegexBuddy4.exe","modified":"2014-12-12 11:21:00.0000000","executed":"Yes","path_size":136}
+{"position":198,"path":"SYSVOL\\Program Files (x86)\\MarkdownPad 2\\MarkdownPad2.exe","modified":"2014-12-24 21:30:42.0000000","executed":"Yes","path_size":114}
+{"position":199,"path":"SYSVOL\\Program Files (x86)\\Mailbird\\Mailbird.exe","modified":"2014-12-23 03:28:44.0000000","executed":"Yes","path_size":96}
+{"position":200,"path":"SYSVOL\\Program Files (x86)\\ImgBurn\\ImgBurn.exe","modified":"2013-05-24 09:59:32.0000000","executed":"Yes","path_size":92}
+{"position":201,"path":"SYSVOL\\Program Files (x86)\\DisplayFusion\\DisplayFusion.exe","modified":"2015-01-29 22:27:02.0000000","executed":"Yes","path_size":116}
+{"position":202,"path":"SYSVOL\\Program Files\\GPSoftware\\Directory Opus\\dopus.exe","modified":"2015-02-20 17:02:08.0000000","executed":"Yes","path_size":112}
+{"position":203,"path":"SYSVOL\\Program Files\\CCleaner\\CCleaner64.exe","modified":"2015-01-20 21:02:00.0000000","executed":"Yes","path_size":88}
+{"position":204,"path":"SYSVOL\\Program Files\\Altova\\XMLSpy2015\\XMLSpy.exe","modified":"2014-11-18 19:28:28.0000000","executed":"Yes","path_size":98}
+{"position":205,"path":"SYSVOL\\Users\\eric\\AppData\\Roaming\\uTorrent\\uTorrent.exe","modified":"2014-10-14 13:01:11.5768320","executed":"Yes","path_size":110}
+{"position":206,"path":"SYSVOL\\Program Files\\Just Great Software\\PowerGREP4\\PowerGREP4.exe","modified":"2014-09-08 10:06:00.0000000","executed":"Yes","path_size":132}
+{"position":207,"path":"SYSVOL\\Windows\\System32\\PrintIsolationHost.exe","modified":"2013-08-22 11:04:29.0997383","executed":"Yes","path_size":92}
+{"position":208,"path":"SYSVOL\\Program Files (x86)\\Intel\\Intel(R) Management Engine Components\\LMS\\LMS.exe","modified":"2013-12-09 23:27:38.0000000","executed":"Yes","path_size":164}
+{"position":209,"path":"SYSVOL\\Program Files (x86)\\Intel\\Intel(R) Management Engine Components\\DAL\\jhi_service.exe","modified":"2013-12-09 23:27:36.0000000","executed":"Yes","path_size":180}
+{"position":210,"path":"SYSVOL\\Program Files\\Intel\\Intel(R) Rapid Storage Technology\\IAStorDataMgrSvc.exe","modified":"2013-11-21 14:31:44.0000000","executed":"Yes","path_size":162}
+{"position":211,"path":"SYSVOL\\Program Files (x86)\\TechSmith\\Snagit 12\\TscHelp.exe","modified":"2014-04-18 22:14:38.0000000","executed":"Yes","path_size":116}
+{"position":212,"path":"SYSVOL\\Windows\\SysWOW64\\wbem\\WmiPrvSE.exe","modified":"2013-08-22 04:17:05.0694893","executed":"Yes","path_size":82}
+{"position":213,"path":"SYSVOL\\Program Files (x86)\\ATI Technologies\\ATI.ACE\\Core-Static\\MMLoadDrv.exe","modified":"2014-07-05 03:30:32.0000000","executed":"Yes","path_size":154}
+{"position":214,"path":"SYSVOL\\Program Files (x86)\\TechSmith\\Snagit 12\\SnagPriv.exe","modified":"2014-10-28 16:55:56.0000000","executed":"Yes","path_size":118}
+{"position":215,"path":"SYSVOL\\Program Files (x86)\\Siber Systems\\AI RoboForm\\Chrome\\rf-chrome-nm-host.exe","modified":"2015-01-22 15:35:56.0253289","executed":"Yes","path_size":162}
+{"position":216,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.115\\nacl64.exe","modified":"2015-02-17 22:44:56.1247086","executed":"Yes","path_size":154}
+{"position":217,"path":"SYSVOL\\Windows\\SysWOW64\\cmd.exe","modified":"2013-08-22 02:54:00.2838070","executed":"Yes","path_size":62}
+{"position":218,"path":"SYSVOL\\Program Files (x86)\\ATI Technologies\\ATI.ACE\\Core-Static\\CCC.exe","modified":"2013-10-09 06:53:02.0000000","executed":"Yes","path_size":142}
+{"position":219,"path":"SYSVOL\\Program Files (x86)\\VMware\\VMware Workstation\\vmware-tray.exe","modified":"2014-11-21 01:44:26.0000000","executed":"Yes","path_size":136}
+{"position":220,"path":"SYSVOL\\Program Files (x86)\\ATI Technologies\\ATI.ACE\\Core-Static\\MOM.exe","modified":"2013-05-07 16:51:52.0000000","executed":"Yes","path_size":142}
+{"position":221,"path":"SYSVOL\\Program Files (x86)\\TechSmith\\Snagit 12\\Snagit32.exe","modified":"2014-10-28 16:55:56.0000000","executed":"Yes","path_size":118}
+{"position":222,"path":"SYSVOL\\Program Files (x86)\\ATI Technologies\\ATI.ACE\\Core-Static\\amd64\\CLIStart.exe","modified":"2014-07-05 04:21:36.0000000","executed":"Yes","path_size":164}
+{"position":223,"path":"SYSVOL\\Program Files\\CrashPlan\\CrashPlanTray.exe","modified":"2014-11-20 16:15:39.4196548","executed":"Yes","path_size":96}
+{"position":224,"path":"SYSVOL\\Windows\\SysWOW64\\runonce.exe","modified":"2013-08-22 03:37:58.7456594","executed":"Yes","path_size":70}
+{"position":225,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.111\\delegate_execute.exe","modified":"2015-02-04 09:02:43.9018312","executed":"Yes","path_size":174}
+{"position":226,"path":"D:\\cmder\\vendor\\conemu-maximus5\\ConEmu.exe","modified":"2014-07-08 21:32:09.0000000","executed":"Yes","path_size":92}
+{"position":227,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.115\\Installer\\setup.exe","modified":"2015-02-19 21:50:44.5683658","executed":"Yes","path_size":172}
+{"position":228,"path":"SYSVOL\\Program Files (x86)\\Siber Systems\\AI RoboForm\\robotaskbaricon.exe","modified":"2015-01-22 15:35:55.0378417","executed":"Yes","path_size":144}
+{"position":229,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\1.3.26.9\\GoogleUpdateOnDemand.exe","modified":"2015-02-03 22:45:20.2833385","executed":"Yes","path_size":148}
+{"position":230,"path":"SYSVOL\\Program Files\\CCleaner\\CCleaner.exe","modified":"2015-01-20 21:02:00.0000000","executed":"Yes","path_size":84}
+{"position":231,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Amazon Music\\cd_helper.exe","modified":"2014-10-15 05:40:32.0000000","executed":"Yes","path_size":116}
+{"position":232,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Amazon Music\\Amazon Music Helper.exe","modified":"2014-10-15 05:35:26.0000000","executed":"Yes","path_size":136}
+{"position":233,"path":"SYSVOL\\PROGRA~2\\DUMETE~1\\DUMeter.exe","modified":"2014-11-13 21:01:02.0000000","executed":"Yes","path_size":72}
+{"position":234,"path":"SYSVOL\\Program Files (x86)\\Samsung\\Samsung Magician\\Samsung Magician.exe","modified":"2014-09-29 01:06:44.0000000","executed":"Yes","path_size":144}
+{"position":235,"path":"SYSVOL\\Program Files (x86)\\Skype\\Phone\\Skype.exe","modified":"2014-12-11 18:20:32.0000000","executed":"Yes","path_size":96}
+{"position":236,"path":"SYSVOL\\Users\\eric\\AppData\\Roaming\\Spotify\\Data\\SpotifyWebHelper.exe","modified":"2014-12-18 19:48:38.5024418","executed":"Yes","path_size":134}
+{"position":237,"path":"SYSVOL\\Program Files (x86)\\Garmin\\Express Tray\\ExpressTray.exe","modified":"2014-10-21 21:45:38.0000000","executed":"Yes","path_size":124}
+{"position":238,"path":"SYSVOL\\Program Files (x86)\\DisplayFusion\\DisplayFusionHookAppWIN6032.exe","modified":"2015-01-25 23:07:34.0000000","executed":"Yes","path_size":144}
+{"position":239,"path":"SYSVOL\\Program Files (x86)\\DisplayFusion\\DisplayFusionHookAppWIN6064.exe","modified":"2015-01-25 23:07:36.0000000","executed":"Yes","path_size":144}
+{"position":240,"path":"SYSVOL\\Program Files (x86)\\Sanderson Forensics\\SkypeAlyzer\\SkypeAlyzer.exe","modified":"2013-04-25 15:16:30.0000000","executed":"Yes","path_size":148}
+{"position":241,"path":"SYSVOL\\Program Files (x86)\\ClipboardFusion\\ClipboardFusion.exe","modified":"2015-01-02 17:28:32.0000000","executed":"Yes","path_size":124}
+{"position":242,"path":"SYSVOL\\Windows\\System32\\icacls.exe","modified":"2013-08-22 10:03:01.5483035","executed":"Yes","path_size":68}
+{"position":243,"path":"SYSVOL\\Program Files\\TortoiseSVN\\bin\\TSVNCache.exe","modified":"2014-08-10 22:10:40.0000000","executed":"Yes","path_size":100}
+{"position":244,"path":"SYSVOL\\Program Files\\GPSoftware\\Directory Opus\\dopusrt.exe","modified":"2015-02-20 17:02:08.0000000","executed":"Yes","path_size":116}
+{"position":245,"path":"SYSVOL\\Program Files (x86)\\Samsung\\RAPID\\CacheFilter\\SamsungRapidApp.exe","modified":"2014-09-16 21:29:50.0000000","executed":"Yes","path_size":144}
+{"position":246,"path":"SYSVOL\\Program Files (x86)\\Stardock\\Fences\\SDActivate.exe","modified":"2013-07-25 18:03:12.0000000","executed":"Yes","path_size":114}
+{"position":247,"path":"F:\\EverythingSearch\\Everything.exe","modified":"2014-08-06 16:34:22.0000000","executed":"Yes","path_size":76}
+{"position":248,"path":"SYSVOL\\Program Files\\Intel\\Intel(R) Rapid Storage Technology\\IAStorIconLaunch.exe","modified":"2013-11-21 14:33:04.0000000","executed":"Yes","path_size":162}
+{"position":249,"path":"SYSVOL\\Program Files\\Classic Shell\\ClassicStartMenu.exe","modified":"2014-04-20 17:17:40.0000000","executed":"Yes","path_size":110}
+{"position":250,"path":"SYSVOL\\Windows\\System32\\mobsync.exe","modified":"2013-08-22 11:01:25.4892124","executed":"Yes","path_size":70}
+{"position":251,"path":"SYSVOL\\Windows\\System32\\wscui.cpl","modified":"2014-03-18 10:05:15.7540784","executed":"No","path_size":66}
+{"position":252,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\{4483B81B-25EF-4473-B4EB-55F6E1733F79}\\ISBEW64.exe","modified":"2011-08-22 08:05:40.0000000","executed":"Yes","path_size":174}
+{"position":253,"path":"SYSVOL\\Program Files (x86)\\InstallShield Installation Information\\{5D4F167D-CCC8-413E-A6EE-F2FABBBBF50D}\\setup.exe","modified":"2015-02-20 17:36:36.0000000","executed":"Yes","path_size":228}
+{"position":254,"path":"SYSVOL\\Windows\\System32\\runonce.exe","modified":"2013-08-22 11:01:31.9429274","executed":"Yes","path_size":70}
+{"position":255,"path":"SYSVOL\\Windows\\System32\\userinit.exe","modified":"2013-08-22 10:03:12.8467176","executed":"Yes","path_size":72}
+{"position":256,"path":"SYSVOL\\Program Files\\Windows Defender\\NisSrv.exe","modified":"2014-09-22 03:05:56.1281096","executed":"Yes","path_size":96}
+{"position":257,"path":"SYSVOL\\Program Files (x86)\\VMware\\VMware Workstation\\vmware-authd.exe","modified":"2014-11-21 00:47:06.0000000","executed":"Yes","path_size":138}
+{"position":258,"path":"SYSVOL\\Program Files (x86)\\Common Files\\VMware\\USB\\vmware-usbarbitrator64.exe","modified":"2014-11-18 15:04:04.0000000","executed":"Yes","path_size":154}
+{"position":259,"path":"SYSVOL\\Windows\\SysWOW64\\vmnetdhcp.exe","modified":"2014-11-21 01:44:26.0000000","executed":"Yes","path_size":74}
+{"position":260,"path":"SYSVOL\\Program Files\\Windows Defender\\MsMpEng.exe","modified":"2014-09-22 03:05:56.0189103","executed":"Yes","path_size":98}
+{"position":261,"path":"SYSVOL\\Windows\\SysWOW64\\vmnat.exe","modified":"2014-11-21 01:44:38.0000000","executed":"Yes","path_size":66}
+{"position":262,"path":"SYSVOL\\Program Files\\Microsoft SQL Server\\90\\Shared\\sqlwriter.exe","modified":"2014-02-21 12:25:30.0000000","executed":"Yes","path_size":130}
+{"position":263,"path":"SYSVOL\\Program Files (x86)\\Skype\\Updater\\Updater.exe","modified":"2014-12-11 17:30:48.0000000","executed":"Yes","path_size":104}
+{"position":264,"path":"SYSVOL\\Windows\\System32\\RAPID\\SamsungRapidSvc.exe","modified":"2014-09-16 21:29:34.0000000","executed":"Yes","path_size":98}
+{"position":265,"path":"SYSVOL\\Program Files (x86)\\Malwarebytes Anti-Malware\\mbamservice.exe","modified":"2014-11-21 13:12:56.0000000","executed":"Yes","path_size":136}
+{"position":266,"path":"SYSVOL\\Program Files (x86)\\Malwarebytes Anti-Malware\\mbamscheduler.exe","modified":"2014-11-21 13:12:54.0000000","executed":"Yes","path_size":140}
+{"position":267,"path":"SYSVOL\\Program Files (x86)\\Common Files\\AppLifeUpdateService2\\kjsausvc.exe","modified":"2012-04-18 19:13:52.0000000","executed":"Yes","path_size":148}
+{"position":268,"path":"SYSVOL\\Program Files (x86)\\JetBrains\\ETW Host\\JetBrains.ETW.Collector.Host.exe","modified":"2014-12-19 23:13:26.0000000","executed":"Yes","path_size":156}
+{"position":269,"path":"SYSVOL\\Program Files (x86)\\Common Files\\Microsoft Shared\\Phone Tools\\CoreCon\\11.0\\bin\\IpOverUsbSvc.exe","modified":"2014-10-16 01:28:42.0000000","executed":"Yes","path_size":204}
+{"position":270,"path":"SYSVOL\\Program Files\\Intel\\iCLS Client\\HeciServer.exe","modified":"2013-08-27 20:32:14.0000000","executed":"Yes","path_size":106}
+{"position":271,"path":"SYSVOL\\Program Files (x86)\\DU Meter\\DUMeterSvc.exe","modified":"2014-11-13 21:01:04.0000000","executed":"Yes","path_size":100}
+{"position":272,"path":"SYSVOL\\Program Files\\CrashPlan\\CrashPlanService.exe","modified":"2014-11-20 16:15:39.3572580","executed":"Yes","path_size":102}
+{"position":273,"path":"SYSVOL\\Program Files (x86)\\ASUS\\AXSP\\1.01.02\\atkexComSvc.exe","modified":"2013-07-04 10:32:06.0000000","executed":"Yes","path_size":120}
+{"position":274,"path":"SYSVOL\\Windows\\System32\\spoolsv.exe","modified":"2014-07-24 08:18:34.3892117","executed":"Yes","path_size":70}
+{"position":275,"path":"SYSVOL\\Windows\\System32\\atieclxx.exe","modified":"2014-07-22 04:04:24.0000000","executed":"Yes","path_size":72}
+{"position":276,"path":"SYSVOL\\Windows\\System32\\dwm.exe","modified":"2014-03-18 10:05:39.5197026","executed":"Yes","path_size":62}
+{"position":277,"path":"SYSVOL\\Windows\\System32\\atiesrxx.exe","modified":"2014-07-22 04:04:24.0000000","executed":"Yes","path_size":72}
+{"position":278,"path":"SYSVOL\\Windows\\System32\\lsass.exe","modified":"2013-08-22 13:25:35.7998969","executed":"Yes","path_size":66}
+{"position":279,"path":"SYSVOL\\Windows\\System32\\services.exe","modified":"2014-03-28 15:58:34.5359191","executed":"Yes","path_size":72}
+{"position":280,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\{AC9C7D16-3667-4CC7-8B07-40FF77608255}\\{5D4F167D-CCC8-413E-A6EE-F2FABBBBF50D}\\SetAppUserModelId.exe","modified":"2015-02-20 16:35:42.0000000","executed":"Yes","path_size":272}
+{"position":281,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\{AC9C7D16-3667-4CC7-8B07-40FF77608255}\\ISBEW64.exe","modified":"2011-08-22 08:05:40.0000000","executed":"Yes","path_size":174}
+{"position":282,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\{33D122BE-413F-4A5D-A20E-1F4B04940F27}\\Disk1\\data1.hdr","modified":"2015-02-21 16:33:07.6988472","executed":"No","path_size":182}
+{"position":283,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\Directory Opus Updates\\DOpusInstall-x64-b000b-0.exe","modified":"2015-02-20 21:16:32.8380817","executed":"Yes","path_size":176}
+{"position":284,"path":"SYSVOL\\Program Files (x86)\\Common Files\\Microsoft Shared\\OFFICE15\\MSOSQM.EXE","modified":"2015-01-21 21:58:38.0000000","executed":"Yes","path_size":152}
+{"position":285,"path":"SYSVOL\\Windows\\System32\\WinSAT.exe","modified":"2013-08-22 10:19:31.8912602","executed":"Yes","path_size":68}
+{"position":286,"path":"SYSVOL\\Windows\\System32\\makecab.exe","modified":"2013-08-22 11:32:20.9593936","executed":"Yes","path_size":70}
+{"position":287,"path":"SYSVOL\\Program Files\\Red Gate\\SmartAssembly 6\\SmartAssembly.exe","modified":"2014-10-30 13:01:32.4978034","executed":"Yes","path_size":126}
+{"position":288,"path":"SYSVOL\\ProjectWorkingFolder\\RegistryViewerZ\\RegistryViewerZ\\bin\\Debug\\RegistryExplorer.vshost.exe","modified":"2015-02-20 01:58:50.6195482","executed":"Yes","path_size":194}
+{"position":289,"path":"SYSVOL\\ProjectWorkingFolder\\RegistryViewerZ\\RegistryViewerZ\\bin\\Release\\RegistryExplorer.vshost.exe","modified":"2015-02-20 01:58:39.8772425","executed":"Yes","path_size":198}
+{"position":290,"path":"SYSVOL\\ProjectWorkingFolder\\RegistryViewerZ\\RegistryViewerZ\\bin\\RegistryExplorer.exe","modified":"2015-02-19 23:00:04.9786794","executed":"No","path_size":168}
+{"position":291,"path":"SYSVOL\\Windows\\System32\\mstsc.exe","modified":"2013-08-22 10:06:45.8288636","executed":"Yes","path_size":66}
+{"position":292,"path":"SYSVOL\\ProjectWorkingFolder\\RegistryViewerZ\\RegistryViewerZ\\bin\\!!ProductionSkeleton\\RegistryExplorer.exe","modified":"2015-02-19 22:50:49.9085169","executed":"No","path_size":210}
+{"position":293,"path":"SYSVOL\\Windows\\Temp\\CR_8CC58.tmp\\setup.exe","modified":"2015-02-19 21:50:44.5683658","executed":"Yes","path_size":84}
+{"position":294,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.111\\Installer\\setup.exe","modified":"2015-02-06 05:51:11.9951879","executed":"Yes","path_size":172}
+{"position":295,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\Install\\{85D950C5-86CB-4585-BB00-E261F0DEA04A}\\40.0.2214.115_40.0.2214.111_chrome_updater.exe","modified":"2015-02-19 15:47:00.0000000","executed":"Yes","path_size":268}
+{"position":296,"path":"SYSVOL\\Users\\Public\\Documents\\DevExpress Demos 14.2\\Components\\Components\\Bin\\DevExpress.DemoCenter.v14.2.exe","modified":"2015-02-19 18:15:20.2702987","executed":"No","path_size":218}
+{"position":297,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\InstallUtil.exe","modified":"2013-08-10 00:53:17.6340682","executed":"Yes","path_size":130}
+{"position":298,"path":"SYSVOL\\Program Files (x86)\\DevExpress 14.2\\Components\\Tools\\ToolboxCreator.exe","modified":"2015-02-19 18:15:07.3699271","executed":"Yes","path_size":156}
+{"position":299,"path":"SYSVOL\\Users\\eric\\Desktop\\DevExpressComponents-14.2.5.exe","modified":"2015-02-19 17:52:42.1715004","executed":"Yes","path_size":114}
+{"position":300,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\MSBuild.exe","modified":"2013-08-10 00:53:41.4176505","executed":"Yes","path_size":122}
+{"position":301,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\CommonExtensions\\Microsoft\\IntelliTrace\\14.0.0\\IntelliTrace.exe","modified":"2015-01-12 08:41:48.0000000","executed":"Yes","path_size":262}
+{"position":302,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\Remote Debugger\\x64\\msvsmon.exe","modified":"2015-01-12 05:53:32.0000000","executed":"Yes","path_size":198}
+{"position":303,"path":"SYSVOL\\Program Files (x86)\\MSBuild\\14.0\\Bin\\csc2.exe","modified":"2015-01-12 01:33:00.0000000","executed":"Yes","path_size":104}
+{"position":304,"path":"SYSVOL\\ProjectWorkingFolder\\Registry2\\Registry\\ExampleApp\\bin\\Release\\ExampleApp.vshost.exe","modified":"2015-02-19 16:10:54.8159285","executed":"Yes","path_size":182}
+{"position":305,"path":"SYSVOL\\Program Files (x86)\\MSBuild\\14.0\\Bin\\VBCSCompiler.exe","modified":"2015-01-12 01:33:00.0000000","executed":"Yes","path_size":120}
+{"position":306,"path":"SYSVOL\\Program Files (x86)\\MSBuild\\14.0\\Bin\\MSBuild.exe","modified":"2015-01-12 08:41:50.0000000","executed":"Yes","path_size":110}
+{"position":307,"path":"SYSVOL\\ProjectWorkingFolder\\ConsoleApplication9\\ConsoleApplication9\\bin\\Debug\\ConsoleApplication9.vshost.exe","modified":"2015-02-19 15:04:12.1309044","executed":"Yes","path_size":216}
+{"position":308,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\ShellBagsExplorer\\bin\\Release\\ShellBagsExplorer.vshost.exe","modified":"2015-02-19 14:50:56.2958224","executed":"Yes","path_size":208}
+{"position":309,"path":"SYSVOL\\Windows\\Microsoft.NET\\assembly\\GAC_32\\Microsoft.Alm.Shared.Remoting.RemoteContainer\\v4.0_14.0.0.0__b03f5f7f11d50a3a\\Microsoft.Alm.Shared.Remoting.RemoteContainer.dll","modified":"2015-02-05 13:41:02.3551740","executed":"Yes","path_size":344}
+{"position":310,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\devenv.exe","modified":"2015-01-12 08:41:50.0000000","executed":"Yes","path_size":156}
+{"position":311,"path":"SYSVOL\\Program Files (x86)\\Common Files\\Microsoft Shared\\VsHub\\1.0.0.0\\VsHub.exe","modified":"2015-01-12 08:41:50.0000000","executed":"Yes","path_size":160}
+{"position":312,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\ReSharperPlatformVs14\\JetBrains.dotCover.WorkspaceHost.exe","modified":"2015-02-05 13:55:57.4388514","executed":"Yes","path_size":228}
+{"position":313,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\PerfWatson2.exe","modified":"2015-01-12 08:41:50.0000000","executed":"Yes","path_size":166}
+{"position":314,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\SBE\\bin\\Debug\\SBECmd.vshost.exe","modified":"2015-02-19 13:43:42.5234435","executed":"Yes","path_size":154}
+{"position":315,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.193.158.0.exe","modified":"2015-02-19 06:03:01.0000000","executed":"Yes","path_size":166}
+{"position":316,"path":"SYSVOL\\Windows\\SysWOW64\\rundll32.exe","modified":"2013-08-22 03:40:23.7911325","executed":"Yes","path_size":72}
+{"position":317,"path":"SYSVOL\\Windows\\SysWOW64\\taskkill.exe","modified":"2013-08-22 03:25:16.1552548","executed":"Yes","path_size":72}
+{"position":318,"path":"SYSVOL\\Windows\\SysWOW64\\sc.exe","modified":"2013-08-22 02:54:13.0506836","executed":"Yes","path_size":60}
+{"position":319,"path":"SYSVOL\\Windows\\Installer\\MSICC07.tmp-\\scshow.bat","modified":"2015-02-19 09:41:47.1202907","executed":"No","path_size":96}
+{"position":320,"path":"SYSVOL\\Windows\\Installer\\MSICC07.tmp-\\scset.bat","modified":"2015-02-19 09:41:47.1583092","executed":"No","path_size":94}
+{"position":321,"path":"SYSVOL\\Windows\\SysWOW64\\msiexec.exe","modified":"2013-08-22 03:56:51.3567235","executed":"Yes","path_size":70}
+{"position":322,"path":"SYSVOL\\Windows\\Temp\\tmp6F3B.tmp.exe","modified":"2015-02-19 09:41:36.3819865","executed":"Yes","path_size":70}
+{"position":323,"path":"SYSVOL\\Program Files (x86)\\Garmin\\Express Self Updater\\esu.exe","modified":"2014-10-21 21:45:52.0000000","executed":"Yes","path_size":124}
+{"position":324,"path":"SYSVOL\\Program Files (x86)\\Garmin\\Express Self Updater\\ExpressSelfUpdater.exe","modified":"2014-10-21 21:45:52.0000000","executed":"Yes","path_size":154}
+{"position":325,"path":"SYSVOL\\Windows\\System32\\TSTheme.exe","modified":"2013-08-22 11:16:38.7483080","executed":"Yes","path_size":70}
+{"position":326,"path":"SYSVOL\\Windows\\System32\\rdpclip.exe","modified":"2014-03-18 10:06:05.7072039","executed":"Yes","path_size":70}
+{"position":327,"path":"SYSVOL\\Users\\eric\\AppData\\Roaming\\Dropbox\\bin\\DropboxUninstaller.exe","modified":"2015-02-11 01:15:08.0000000","executed":"No","path_size":136}
+{"position":328,"path":"SYSVOL\\Windows\\System32\\regsvr32.exe","modified":"2013-08-22 11:22:40.9220234","executed":"Yes","path_size":72}
+{"position":329,"path":"SYSVOL\\Windows\\SysWOW64\\regsvr32.exe","modified":"2013-08-22 03:55:58.6328030","executed":"Yes","path_size":72}
+{"position":330,"path":"SYSVOL\\Users\\eric\\AppData\\Roaming\\Dropbox\\bin\\update\\Dropbox.exe","modified":"2015-02-11 01:12:26.0000000","executed":"Yes","path_size":128}
+{"position":331,"path":"D:\\Dropbox (Personal)\\.dropbox.cache\\dropbox-upgrade-3.2.6.exe","modified":"2015-02-19 00:38:01.7289077","executed":"Yes","path_size":132}
+{"position":332,"path":"SYSVOL\\Windows\\Temp\\nss5E46.tmp\\TvUpdateInfo.exe","modified":"2015-01-20 09:24:16.0000000","executed":"Yes","path_size":96}
+{"position":333,"path":"SYSVOL\\Windows\\regedit.exe","modified":"2013-08-22 10:57:13.4193078","executed":"Yes","path_size":52}
+{"position":334,"path":"D:\\temp\\XWFIM.exe","modified":"2015-02-03 16:53:03.1685548","executed":"Yes","path_size":42}
+{"position":335,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\CitrixUpdates\\GoToMeeting\\2352\\G2MInstaller.exe","modified":"2015-02-18 19:39:09.8269029","executed":"Yes","path_size":168}
+{"position":336,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\CitrixUpdates\\GoToMeeting\\2352\\G2MCoreInstExtractor.exe","modified":"2015-02-18 19:39:08.9784844","executed":"Yes","path_size":184}
+{"position":337,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\2331\\g2mupdate.exe","modified":"2015-02-12 23:22:16.7013532","executed":"Yes","path_size":138}
+{"position":338,"path":"D:\\cmder\\vendor\\conemu-maximus5\\ConEmu\\ConEmuC.exe","modified":"2014-07-08 21:32:09.0000000","executed":"Yes","path_size":108}
+{"position":339,"path":"D:\\cmder\\vendor\\msysgit\\bin\\git.exe","modified":"2014-06-12 14:10:18.0000000","executed":"Yes","path_size":78}
+{"position":340,"path":"SYSVOL\\ProjectWorkingFolder\\Registry2\\Registry\\ExampleApp\\Binaries\\ExampleApp.exe","modified":"2015-02-18 15:22:00.1307992","executed":"Yes","path_size":162}
+{"position":341,"path":"D:\\cmder\\vendor\\msysgit\\bin\\ls.exe","modified":"2014-06-12 14:10:17.0000000","executed":"Yes","path_size":76}
+{"position":342,"path":"SYSVOL\\Windows\\System32\\doskey.exe","modified":"2013-08-22 11:33:34.8255170","executed":"Yes","path_size":68}
+{"position":343,"path":"D:\\cmder\\vendor\\clink\\clink_x64.exe","modified":"2014-05-06 21:51:38.0000000","executed":"Yes","path_size":78}
+{"position":344,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework64\\v2.0.50727\\cvtres.exe","modified":"2014-05-27 04:39:08.1271579","executed":"Yes","path_size":124}
+{"position":345,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework64\\v2.0.50727\\vbc.exe","modified":"2014-05-27 04:39:16.5825205","executed":"Yes","path_size":118}
+{"position":346,"path":"SYSVOL\\Program Files (x86)\\Microsoft Office\\Office15\\WINWORD.EXE","modified":"2015-01-21 21:59:54.0000000","executed":"Yes","path_size":128}
+{"position":347,"path":"SYSVOL\\ProjectWorkingFolder\\Registry2\\Registry\\ExampleApp\\bin\\Release\\ExampleApp.exe","modified":"2015-02-18 15:22:00.1307992","executed":"No","path_size":168}
+{"position":348,"path":"SYSVOL\\ProjectWorkingFolder\\Registry2\\Registry\\ExampleApp\\bin\\Debug\\ExampleApp.exe","modified":"2015-02-18 15:21:43.2054394","executed":"Yes","path_size":164}
+{"position":349,"path":"SYSVOL\\Windows\\System32\\Defrag.exe","modified":"2014-07-24 09:04:32.1967229","executed":"Yes","path_size":68}
+{"position":350,"path":"SYSVOL\\Program Files (x86)\\AppLife Update\\MakeUpdate\\Kjs.AppLife.Update.MakeUpdate.UI.exe","modified":"2014-06-20 01:45:39.0000000","executed":"Yes","path_size":178}
+{"position":351,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\SBE\\bin\\Debug\\SBECmd.exe","modified":"2015-02-17 21:18:00.7889081","executed":"Yes","path_size":140}
+{"position":352,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\SBE\\bin\\Debug\\SBE.vshost.exe","modified":"2014-10-04 14:56:09.4191706","executed":"No","path_size":148}
+{"position":353,"path":"D:\\Dropbox (Personal)\\ShellBagsTesting\\ShellBagsExplorer\\SBECmd.exe","modified":"2015-02-17 21:07:57.4799187","executed":"Yes","path_size":142}
+{"position":354,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\ShellBagsExplorer\\bin\\SBECmd.exe","modified":"2015-02-17 21:07:57.4799187","executed":"No","path_size":156}
+{"position":355,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\ShellBagsExplorer\\bin\\ShellBagsExplorer.exe","modified":"2015-02-17 21:08:02.3043017","executed":"No","path_size":178}
+{"position":356,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\SBE\\bin\\SBECmd.exe","modified":"2015-02-17 21:07:57.4799187","executed":"No","path_size":128}
+{"position":357,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.193.14.0.exe","modified":"2015-02-17 16:01:50.0000000","executed":"Yes","path_size":164}
+{"position":358,"path":"SYSVOL\\ProgramData\\PostSharp\\4.0.42\\bin.Release\\PostSharp.HQ.v3.0.exe","modified":"2015-02-13 09:44:28.7264558","executed":"Yes","path_size":138}
+{"position":359,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\packages\\PostSharp.4.0.42\\tools\\PostSharp-Tools.exe","modified":"2015-02-17 18:38:05.2874556","executed":"Yes","path_size":194}
+{"position":360,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\ShellBagsExplorer\\bin\\Debug\\ShellBagsExplorer.exe","modified":"2015-02-17 18:31:43.3678158","executed":"Yes","path_size":190}
+{"position":361,"path":"SYSVOL\\ProjectWorkingFolder\\AsmSpy.exe","modified":"2012-04-26 08:06:48.6103515","executed":"No","path_size":76}
+{"position":362,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\PROCEXP64.exe","modified":"2015-02-17 17:56:24.7723895","executed":"Yes","path_size":100}
+{"position":363,"path":"SYSVOL\\ProgramData\\PostSharp\\4.0.37\\bin.Release\\postsharp.srv.4.0-x86.exe","modified":"2014-12-08 11:03:17.5833721","executed":"Yes","path_size":146}
+{"position":364,"path":"D:\\Dropbox (Personal)\\!Software\\GOON2\\GOON2.exe","modified":"2014-11-04 15:25:58.0000000","executed":"Yes","path_size":102}
+{"position":365,"path":"SYSVOL\\Windows\\Installer\\{91150000-0011-0000-0000-0000000FF1CE}\\pptico.exe","modified":"2015-02-17 10:40:08.5602221","executed":"No","path_size":148}
+{"position":366,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v3.5\\AddInUtil.exe","modified":"2013-08-03 04:40:16.6296949","executed":"Yes","path_size":114}
+{"position":367,"path":"SYSVOL\\Program Files (x86)\\Microsoft Office\\Office15\\MSOHTMED.EXE","modified":"2014-01-23 21:56:14.0000000","executed":"Yes","path_size":130}
+{"position":368,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Base_Patch1.exe","modified":"2015-02-16 15:39:46.0000000","executed":"Yes","path_size":142}
+{"position":369,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Engine_Patch_1.1.11302.0.exe","modified":"2015-02-16 15:38:38.0000000","executed":"Yes","path_size":168}
+{"position":370,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.4985.0.exe","modified":"2015-02-16 02:06:45.0000000","executed":"Yes","path_size":168}
+{"position":371,"path":"D:\\Dropbox (Personal)\\ShellBagsTesting\\ShellBagsExplorer\\ShellBagsExplorer.exe","modified":"2015-02-14 21:48:58.9976592","executed":"Yes","path_size":164}
+{"position":372,"path":"D:\\Dropbox (Personal)\\ShellBagsTesting\\sbags\\sbag.exe","modified":"2015-02-11 02:16:50.0000000","executed":"Yes","path_size":114}
+{"position":373,"path":"SYSVOL\\Windows\\SysWOW64\\WerFault.exe","modified":"2014-10-29 03:12:03.8876820","executed":"Yes","path_size":72}
+{"position":374,"path":"SYSVOL\\Program Files (x86)\\Microsoft Office\\Office15\\EXCEL.EXE","modified":"2015-01-21 21:59:12.0000000","executed":"Yes","path_size":124}
+{"position":375,"path":"SYSVOL\\Windows\\System32\\notepad.exe","modified":"2013-08-22 11:00:12.5919275","executed":"Yes","path_size":70}
+{"position":376,"path":"D:\\temp\\autorunsc.exe","modified":"2014-08-18 18:29:28.0000000","executed":"No","path_size":50}
+{"position":377,"path":"D:\\temp\\regdecoderR103.exe","modified":"2012-08-16 01:18:46.0000000","executed":"Yes","path_size":60}
+{"position":378,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\SBE\\bin\\Release\\SBECmd.vshost.exe","modified":"2015-02-14 21:47:53.0240729","executed":"Yes","path_size":158}
+{"position":379,"path":"D:\\temp\\ShellBagsExplorer.exe","modified":"2015-01-27 18:41:36.7902076","executed":"Yes","path_size":66}
+{"position":380,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Team Tools\\DiagnosticsHub\\Collector\\StandardCollector.Service.exe","modified":"2015-01-12 05:53:32.0000000","executed":"Yes","path_size":242}
+{"position":381,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\Packages\\Debugger\\Services\\VsEtwService.exe","modified":"2015-01-12 05:53:32.0000000","executed":"Yes","path_size":214}
+{"position":382,"path":"SYSVOL\\Program Files (x86)\\Common Files\\Microsoft Shared\\VsHub\\1.0.0.0\\Microsoft.VsHub.Server.HttpHost.exe","modified":"2015-01-12 08:41:50.0000000","executed":"Yes","path_size":212}
+{"position":383,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.111\\nacl64.exe","modified":"2015-02-04 09:02:50.2767496","executed":"Yes","path_size":154}
+{"position":384,"path":"SYSVOL\\Program Files (x86)\\Microsoft SDKs\\Windows Phone\\v8.1\\Tools\\Phone Registration\\PhoneReg.exe","modified":"2014-10-16 01:29:14.0000000","executed":"No","path_size":196}
+{"position":385,"path":"SYSVOL\\Program Files (x86)\\Microsoft SDKs\\Windows Phone\\v8.1\\Tools\\PowerTools\\PwTools.exe","modified":"2014-10-16 01:29:18.0000000","executed":"No","path_size":178}
+{"position":386,"path":"SYSVOL\\Program Files (x86)\\Microsoft SDKs\\Windows Phone\\v8.1\\Tools\\AppDeploy\\AppDeploy.exe","modified":"2014-10-16 01:29:22.0000000","executed":"No","path_size":180}
+{"position":387,"path":"SYSVOL\\Program Files (x86)\\Windows Kits\\8.1\\Windows Performance Toolkit\\WPRUI.exe","modified":"2013-08-22 11:16:58.0000000","executed":"No","path_size":162}
+{"position":388,"path":"SYSVOL\\Program Files (x86)\\Windows Kits\\8.1\\Windows Performance Toolkit\\wpa.exe","modified":"2013-08-22 11:16:58.0000000","executed":"No","path_size":158}
+{"position":389,"path":"SYSVOL\\Program Files (x86)\\Windows Kits\\8.1\\App Certification Kit\\appcertui.exe","modified":"2014-02-20 11:53:04.0000000","executed":"No","path_size":158}
+{"position":390,"path":"SYSVOL\\Program Files (x86)\\VMware\\VMware Workstation\\vmplayer.exe","modified":"2014-11-21 01:44:34.0000000","executed":"No","path_size":130}
+{"position":391,"path":"SYSVOL\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe","modified":"2013-08-22 03:36:19.2671549","executed":"No","path_size":122}
+{"position":392,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\mtm.exe","modified":"2015-01-12 08:41:50.0000000","executed":"No","path_size":150}
+{"position":393,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\mfbclient.exe","modified":"2015-01-12 08:41:50.0000000","executed":"No","path_size":162}
+{"position":394,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\Blend.exe","modified":"2015-01-12 08:41:50.0000000","executed":"Yes","path_size":154}
+{"position":395,"path":"SYSVOL\\Program Files\\TrueCrypt\\TrueCrypt Setup.exe","modified":"2012-02-13 20:51:14.0000000","executed":"No","path_size":100}
+{"position":396,"path":"SYSVOL\\Program Files\\TortoiseSVN\\bin\\TortoiseMerge.exe","modified":"2014-08-10 22:10:38.0000000","executed":"No","path_size":108}
+{"position":397,"path":"SYSVOL\\Program Files\\TortoiseSVN\\bin\\TortoiseIDiff.exe","modified":"2014-08-10 22:10:38.0000000","executed":"No","path_size":108}
+{"position":398,"path":"SYSVOL\\Program Files\\TortoiseSVN\\bin\\TortoiseProc.exe","modified":"2014-08-10 22:10:38.0000000","executed":"No","path_size":106}
+{"position":399,"path":"SYSVOL\\Windows\\Installer\\{979028FC-2DBF-4BB4-A9EC-4627A9D63D50}\\SnagitIcon.exe","modified":"2014-10-30 15:26:17.6760257","executed":"No","path_size":156}
+{"position":400,"path":"SYSVOL\\Program Files (x86)\\Sanderson Forensics\\SkypeAlyzer\\unins000.exe","modified":"2014-08-28 20:06:32.4264516","executed":"No","path_size":142}
+{"position":401,"path":"SYSVOL\\Program Files\\Just Great Software\\RegexMagic 2\\UnDeploy64.exe","modified":"2014-10-07 17:54:01.3400000","executed":"No","path_size":136}
+{"position":402,"path":"SYSVOL\\Program Files\\Just Great Software\\RegexBuddy4\\UnDeploy64.exe","modified":"2014-12-12 15:46:36.7680000","executed":"No","path_size":134}
+{"position":403,"path":"SYSVOL\\Program Files\\PremiumSoft\\Navicat for SQLite\\unins000.exe","modified":"2014-08-26 14:22:29.8106510","executed":"No","path_size":128}
+{"position":404,"path":"SYSVOL\\Program Files\\Just Great Software\\PowerGREP4\\UnDeploy64.exe","modified":"2014-09-08 14:52:31.5400000","executed":"No","path_size":132}
+{"position":405,"path":"SYSVOL\\Windows\\Installer\\{91150000-0011-0000-0000-0000000FF1CE}\\wordicon.exe","modified":"2015-02-13 10:06:39.8818370","executed":"No","path_size":152}
+{"position":406,"path":"SYSVOL\\Windows\\Installer\\{91150000-0011-0000-0000-0000000FF1CE}\\msouc.exe","modified":"2015-02-13 10:06:39.8998455","executed":"No","path_size":146}
+{"position":407,"path":"SYSVOL\\Windows\\Installer\\{91150000-0011-0000-0000-0000000FF1CE}\\dbcicons.exe","modified":"2015-02-13 10:06:39.9438674","executed":"No","path_size":152}
+{"position":408,"path":"SYSVOL\\Windows\\Installer\\{91150000-0011-0000-0000-0000000FF1CE}\\lyncicon.exe","modified":"2015-02-13 10:06:39.9308610","executed":"No","path_size":152}
+{"position":409,"path":"SYSVOL\\Windows\\Installer\\{91150000-0011-0000-0000-0000000FF1CE}\\xlicons.exe","modified":"2015-02-13 10:06:39.8498208","executed":"No","path_size":150}
+{"position":410,"path":"SYSVOL\\Windows\\Installer\\{91150000-0011-0000-0000-0000000FF1CE}\\accicons.exe","modified":"2015-02-13 10:06:39.9168540","executed":"No","path_size":152}
+{"position":411,"path":"SYSVOL\\Program Files (x86)\\Malwarebytes Anti-Malware\\unins000.exe","modified":"2014-12-08 13:19:09.4957583","executed":"No","path_size":130}
+{"position":412,"path":"SYSVOL\\Program Files (x86)\\JDownloader\\JDownloaderPortable.exe","modified":"2012-05-22 15:43:16.0000000","executed":"No","path_size":124}
+{"position":413,"path":"SYSVOL\\Program Files (x86)\\JDownloader\\JDUpdate.exe","modified":"2012-05-22 15:45:28.0000000","executed":"No","path_size":102}
+{"position":414,"path":"SYSVOL\\Program Files (x86)\\JDownloader\\JDUninstall.exe","modified":"2012-05-22 15:45:28.0000000","executed":"No","path_size":108}
+{"position":415,"path":"SYSVOL\\Program Files\\nsoftware\\IPWorks ZIP V9 .NET Edition\\uninstall.exe","modified":"2014-05-20 18:22:58.7350592","executed":"No","path_size":144}
+{"position":416,"path":"SYSVOL\\Program Files\\nsoftware\\IPWorks V9 .NET Edition\\uninstall.exe","modified":"2014-05-20 18:21:31.3542173","executed":"No","path_size":136}
+{"position":417,"path":"SYSVOL\\Program Files\\nsoftware\\IPWorks SSL V9 .NET Edition\\uninstall.exe","modified":"2014-05-20 18:19:34.3250710","executed":"No","path_size":144}
+{"position":418,"path":"SYSVOL\\Users\\Public\\Documents\\Infragistics\\2014.2\\Windows Forms\\Samples\\SamplesBrowser.exe","modified":"2014-09-25 05:26:44.0000000","executed":"No","path_size":180}
+{"position":419,"path":"SYSVOL\\Program Files (x86)\\Infragistics\\2014.2\\Windows Forms\\AppStylist for Windows Forms\\Infragistics4.Win.AppStylist.v14.2.exe","modified":"2015-01-21 22:58:30.0000000","executed":"No","path_size":256}
+{"position":420,"path":"SYSVOL\\Users\\Public\\Documents\\Infragistics\\2014.2\\Reporting\\Samples\\Bin\\Infragistics4.Samples.Web.Start.exe","modified":"2014-09-17 16:16:34.0000000","executed":"No","path_size":214}
+{"position":421,"path":"SYSVOL\\Program Files (x86)\\ImgBurn\\uninstall.exe","modified":"2014-07-08 19:22:24.2153119","executed":"No","path_size":96}
+{"position":422,"path":"SYSVOL\\Program Files (x86)\\Gurock Software\\SmartInspect Professional\\SmartInspectBuilder.exe","modified":"2014-06-12 21:53:08.0000000","executed":"No","path_size":184}
+{"position":423,"path":"SYSVOL\\Program Files (x86)\\Garmin\\Express\\Express.exe","modified":"2014-10-21 21:45:34.0000000","executed":"No","path_size":106}
+{"position":424,"path":"SYSVOL\\Program Files (x86)\\Fookes Software\\Aid4Mail3\\unins000.exe","modified":"2014-11-18 18:38:02.9925304","executed":"No","path_size":130}
+{"position":425,"path":"SYSVOL\\Program Files (x86)\\F-Response\\unins000.exe","modified":"2014-05-29 21:33:39.5503670","executed":"No","path_size":100}
+{"position":426,"path":"SYSVOL\\Program Files (x86)\\F-Response\\F-Response TACTICAL\\tac-manager.exe","modified":"2014-04-29 23:22:42.0000000","executed":"No","path_size":146}
+{"position":427,"path":"SYSVOL\\Program Files (x86)\\eMule\\Uninstall.exe","modified":"2014-09-02 19:56:39.4596475","executed":"No","path_size":92}
+{"position":428,"path":"SYSVOL\\Program Files (x86)\\eMule\\LinkCreator.exe","modified":"2006-03-22 21:12:16.0000000","executed":"No","path_size":96}
+{"position":429,"path":"SYSVOL\\Program Files\\Just Great Software\\EditPad Pro 7\\UnDeploy64.exe","modified":"2014-12-05 20:29:28.1990000","executed":"No","path_size":138}
+{"position":430,"path":"SYSVOL\\Program Files (x86)\\DisplayFusion\\unins000.exe","modified":"2015-01-30 22:41:39.8671941","executed":"No","path_size":106}
+{"position":431,"path":"SYSVOL\\Program Files (x86)\\ClipboardFusion\\unins000.exe","modified":"2015-01-04 05:11:49.8150618","executed":"No","path_size":110}
+{"position":432,"path":"SYSVOL\\Program Files\\Classic Shell\\ClassicShellUpdate.exe","modified":"2014-04-20 17:17:38.0000000","executed":"No","path_size":114}
+{"position":433,"path":"SYSVOL\\Program Files\\Classic Shell\\ClassicIE_32.exe","modified":"2014-04-20 17:17:36.0000000","executed":"No","path_size":102}
+{"position":434,"path":"SYSVOL\\Program Files\\Classic Shell\\ClassicExplorerSettings.exe","modified":"2014-04-20 17:17:34.0000000","executed":"No","path_size":124}
+{"position":435,"path":"SYSVOL\\Program Files (x86)\\AppLife Update\\MakeUpdate\\ServiceRegistrationUtility.exe","modified":"2012-03-27 19:24:42.0000000","executed":"No","path_size":166}
+{"position":436,"path":"SYSVOL\\Program Files (x86)\\Beyond Compare 4\\unins000.exe","modified":"2015-02-03 20:17:35.2976359","executed":"No","path_size":112}
+{"position":437,"path":"SYSVOL\\Users\\eric\\AppData\\Roaming\\Microsoft\\Installer\\{A62B4B00-4F1A-46C9-A2EC-BF3A8DA1B545}\\_2872744ADCD28FAFB0F1BE.exe","modified":"2014-10-16 19:59:34.3779174","executed":"No","path_size":240}
+{"position":438,"path":"SYSVOL\\Users\\eric\\AppData\\Roaming\\Microsoft\\Installer\\{A62B4B00-4F1A-46C9-A2EC-BF3A8DA1B545}\\_BEBA166D4854E0B5C6AB0A.exe","modified":"2014-10-16 19:59:34.3799186","executed":"No","path_size":240}
+{"position":439,"path":"SYSVOL\\Users\\eric\\AppData\\Roaming\\Microsoft\\Installer\\{A62B4B00-4F1A-46C9-A2EC-BF3A8DA1B545}\\_90B9AECFF3321604CFE527.exe","modified":"2014-10-16 19:59:34.3779174","executed":"No","path_size":240}
+{"position":440,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JDownloader v2.0\\Uninstall JDownloader.exe","modified":"2014-07-23 21:01:00.0000000","executed":"No","path_size":148}
+{"position":441,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JDownloader v2.0\\JDownloader2Update.exe","modified":"2014-07-23 21:01:00.0000000","executed":"No","path_size":142}
+{"position":442,"path":"SYSVOL\\Program Files (x86)\\AppLife Update\\MakeUpdate\\UpdateLogViewer.exe","modified":"2012-03-14 20:28:48.0000000","executed":"Yes","path_size":144}
+{"position":443,"path":"SYSVOL\\Windows\\Installer\\{6D8C09A5-652A-4350-8972-DE8B5DA3430A}\\XMLSpy.exe","modified":"2015-01-08 19:57:11.0959540","executed":"No","path_size":148}
+{"position":444,"path":"SYSVOL\\Program Files\\010 Editor\\unins000.exe","modified":"2015-02-09 23:02:32.9122124","executed":"No","path_size":88}
+{"position":445,"path":"SYSVOL\\Program Files\\010 Editor\\assistant.exe","modified":"2014-09-26 02:10:38.0000000","executed":"Yes","path_size":90}
+{"position":446,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotTrace01\\dotTrace64.exe","modified":"2015-02-05 13:57:10.6480065","executed":"No","path_size":162}
+{"position":447,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotPeek01\\dotPeek64.exe","modified":"2015-02-05 13:56:50.3452577","executed":"No","path_size":158}
+{"position":448,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotMemory01\\dotMemory64.exe","modified":"2015-02-05 13:56:37.3970392","executed":"Yes","path_size":166}
+{"position":449,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotCover01\\dotCover.Shell.exe","modified":"2015-02-05 13:56:19.4114029","executed":"No","path_size":170}
+{"position":450,"path":"SYSVOL\\Windows\\System32\\mcbuilder.exe","modified":"2014-03-18 10:05:21.7228282","executed":"Yes","path_size":74}
+{"position":451,"path":"SYSVOL\\Program Files (x86)\\Garmin\\Core Update Service\\Garmin.Cartography.MapUpdate.CoreService.exe","modified":"2014-10-21 21:45:20.0000000","executed":"Yes","path_size":196}
+{"position":452,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\PrivateAssemblies\\ScriptedSandbox64.exe","modified":"2015-01-12 05:53:32.0000000","executed":"Yes","path_size":214}
+{"position":453,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.4779.0.exe","modified":"2015-02-13 18:38:09.0000000","executed":"Yes","path_size":168}
+{"position":454,"path":"SYSVOL\\Windows\\System32\\WFS.exe","modified":"2013-08-22 10:13:52.3122169","executed":"No","path_size":62}
+{"position":455,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.4757.0.exe","modified":"2015-02-12 15:50:34.0000000","executed":"Yes","path_size":168}
+{"position":456,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\2331\\G2MInstaller.exe","modified":"2015-02-12 23:22:16.7013532","executed":"Yes","path_size":144}
+{"position":457,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\CitrixUpdates\\GoToMeeting\\2331\\G2MInstaller.exe","modified":"2015-02-12 23:22:16.7013532","executed":"Yes","path_size":168}
+{"position":458,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\CitrixUpdates\\GoToMeeting\\2331\\G2MCoreInstExtractor.exe","modified":"2015-02-12 23:22:15.9599866","executed":"Yes","path_size":184}
+{"position":459,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\2318\\G2MInstaller.exe","modified":"2015-02-12 23:22:09.5358098","executed":"Yes","path_size":144}
+{"position":460,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\CitrixUpdates\\GoToMeeting\\2318\\G2MInstaller.exe","modified":"2015-02-12 23:22:09.5358098","executed":"Yes","path_size":168}
+{"position":461,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\CitrixUpdates\\GoToMeeting\\2318\\G2MCoreInstExtractor.exe","modified":"2015-02-12 23:22:08.7994457","executed":"Yes","path_size":184}
+{"position":462,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\2273\\g2mupdate.exe","modified":"2015-01-27 04:47:08.9208570","executed":"Yes","path_size":138}
+{"position":463,"path":"SYSVOL\\ProjectWorkingFolder\\XWFManager\\XWFManager\\trunk\\XWFRT\\bin\\Release\\XWFRT.vshost.exe","modified":"2015-02-12 21:08:17.9351170","executed":"Yes","path_size":180}
+{"position":464,"path":"SYSVOL\\ProjectWorkingFolder\\XWFManager\\XWFManager\\trunk\\XWFRT\\bin\\Debug\\XWFRT.vshost.exe","modified":"2015-02-12 20:55:17.8521379","executed":"Yes","path_size":176}
+{"position":465,"path":"SYSVOL\\Windows\\SysWOW64\\notepad.exe","modified":"2013-08-22 03:35:48.9829348","executed":"Yes","path_size":70}
+{"position":466,"path":"SYSVOL\\ProjectWorkingFolder\\RegistryViewerZ\\RegistryViewerZ\\bin\\Debug\\RegistryExplorer.exe","modified":"2015-02-12 16:43:20.0394826","executed":"No","path_size":180}
+{"position":467,"path":"SYSVOL\\temp\\RegistryExplorer\\RegistryExplorer.exe","modified":"2015-02-11 16:28:16.3423247","executed":"Yes","path_size":98}
+{"position":468,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework64\\v3.5\\AddInUtil.exe","modified":"2013-08-03 04:42:42.6230293","executed":"Yes","path_size":118}
+{"position":469,"path":"F:\\b0e6b8cb3eca04130f\\install.exe","modified":"2014-09-03 07:27:22.0000000","executed":"Yes","path_size":74}
+{"position":470,"path":"F:\\df0c6ecfd663019c409ef7e4f106f9ee\\vstor40\\vstor40_x64.exe","modified":"2014-09-03 07:33:44.0000000","executed":"Yes","path_size":126}
+{"position":471,"path":"F:\\df0c6ecfd663019c409ef7e4f106f9ee\\Setup.exe","modified":"2014-09-03 12:19:32.0000000","executed":"Yes","path_size":98}
+{"position":472,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\vstor_redist.exe","modified":"2014-10-09 23:48:08.0000000","executed":"Yes","path_size":138}
+{"position":473,"path":"SYSVOL\\Windows\\System32\\Taskmgr.exe","modified":"2014-03-18 10:05:22.0509530","executed":"Yes","path_size":70}
+{"position":474,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\cvtres.exe","modified":"2013-08-10 00:40:00.9718339","executed":"Yes","path_size":124}
+{"position":475,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\vbc.exe","modified":"2014-12-11 21:51:28.6262828","executed":"Yes","path_size":118}
+{"position":476,"path":"SYSVOL\\ProjectWorkingFolder\\eMule Parser\\eMule Parser\\bin\\Debug\\eMuleParser.vshost.exe","modified":"2015-02-11 21:35:40.0902045","executed":"Yes","path_size":172}
+{"position":477,"path":"SYSVOL\\ProjectWorkingFolder\\eMule Parser\\eMule Parser\\bin\\Release\\eMuleParser.vshost.exe","modified":"2015-02-11 21:33:19.9869223","executed":"Yes","path_size":176}
+{"position":478,"path":"SYSVOL\\PROGRA~1\\REDGAT~1\\SMARTA~1\\SMARTA~1.EXE","modified":"2014-10-30 13:01:32.4978034","executed":"Yes","path_size":92}
+{"position":479,"path":"F:\\c100340c360e74e03a05\\Setup.exe","modified":"2012-07-09 07:40:10.0000000","executed":"Yes","path_size":74}
+{"position":480,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\8950f7ce085045bcbef753d3331355f2\\1f67614f409f4a35a2b6c0a49282c813.exe","modified":"2014-07-24 12:58:04.6770081","executed":"Yes","path_size":260}
+{"position":481,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\8950f7ce085045bcbef753d3331355f2\\Kjs.AppLife.Update.Engine.UI.exe","modified":"2014-06-20 01:44:57.0000000","executed":"Yes","path_size":252}
+{"position":482,"path":"SYSVOL\\Windows\\System32\\Macromed\\Flash\\FlashUtil_ActiveX.exe","modified":"2015-02-03 19:31:19.5334604","executed":"Yes","path_size":120}
+{"position":483,"path":"SYSVOL\\Windows\\System32\\OpenWith.exe","modified":"2013-08-22 12:39:50.3827552","executed":"Yes","path_size":72}
+{"position":484,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\sh.exe","modified":"2015-02-03 17:24:46.0500000","executed":"Yes","path_size":82}
+{"position":485,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":110}
+{"position":486,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-remote-https.exe","modified":"2015-02-03 17:24:46.1240000","executed":"Yes","path_size":136}
+{"position":487,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-merge.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":122}
+{"position":488,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\tr.exe","modified":"2015-02-03 17:24:46.0910000","executed":"Yes","path_size":82}
+{"position":489,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\sed.exe","modified":"2015-02-03 17:24:46.0480000","executed":"Yes","path_size":84}
+{"position":490,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\uname.exe","modified":"2015-02-03 17:24:46.0920000","executed":"Yes","path_size":88}
+{"position":491,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\basename.exe","modified":"2015-02-03 17:24:45.9280000","executed":"Yes","path_size":94}
+{"position":492,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-upload-pack.exe","modified":"2015-02-03 17:24:46.1310000","executed":"Yes","path_size":134}
+{"position":493,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-for-each-ref.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":136}
+{"position":494,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-ls-files.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":128}
+{"position":495,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-diff-files.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":132}
+{"position":496,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-diff-index.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":132}
+{"position":497,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-update-index.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":136}
+{"position":498,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-rev-parse.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":130}
+{"position":499,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-config.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":124}
+{"position":500,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\wish.exe","modified":"2015-02-03 17:24:46.1020000","executed":"Yes","path_size":86}
+{"position":501,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-update-ref.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":132}
+{"position":502,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-commit-tree.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":134}
+{"position":503,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-write-tree.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":132}
+{"position":504,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-var.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":118}
+{"position":505,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-mktree.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":124}
+{"position":506,"path":"SYSVOL\\Windows\\System32\\ByteCodeGenerator.exe","modified":"2013-08-22 09:17:04.2503134","executed":"Yes","path_size":90}
+{"position":507,"path":"SYSVOL\\Windows\\Installer\\MSI7575.tmp","modified":"2015-02-11 14:27:22.2954044","executed":"Yes","path_size":72}
+{"position":508,"path":"SYSVOL\\ProgramData\\Package Cache\\{95716cce-fc71-413f-8ad5-56c2892d4b3a}\\vcredist_x86.exe","modified":"2014-05-20 15:32:30.5441684","executed":"Yes","path_size":176}
+{"position":509,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\vcredist_x86.exe","modified":"2015-02-06 01:35:07.0000000","executed":"Yes","path_size":138}
+{"position":510,"path":"SYSVOL\\ProgramData\\Package Cache\\{a1909659-0a08-4554-8af1-2175904903a1}\\vcredist_x64.exe","modified":"2014-05-20 15:32:34.7656548","executed":"Yes","path_size":176}
+{"position":511,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\vcredist_x64.exe","modified":"2015-02-06 01:34:22.0000000","executed":"Yes","path_size":138}
+{"position":512,"path":"F:\\92bbd5a926ad6d2ab15775\\mrtstub.exe","modified":"2015-01-30 00:38:00.0000000","executed":"Yes","path_size":82}
+{"position":513,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\Windows-KB890830-x64-V5.21-delta.exe","modified":"2015-02-05 03:29:03.0000000","executed":"Yes","path_size":178}
+{"position":514,"path":"F:\\731a2b73e693e932b10656d4\\Setup.exe","modified":"2012-07-09 07:40:10.0000000","executed":"Yes","path_size":82}
+{"position":515,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\ff195fa536a241ae8716e13d9ff01f21\\82dbc5a6516e43fd858b02841b570f90.exe","modified":"2014-07-24 12:58:04.6770081","executed":"Yes","path_size":260}
+{"position":516,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\ff195fa536a241ae8716e13d9ff01f21\\Kjs.AppLife.Update.Engine.UI.exe","modified":"2014-06-20 01:44:57.0000000","executed":"Yes","path_size":252}
+{"position":517,"path":"SYSVOL\\Windows\\Temp\\nsb137.tmp\\TvUpdateInfo.exe","modified":"2015-01-20 09:24:16.0000000","executed":"Yes","path_size":94}
+{"position":518,"path":"SYSVOL\\Windows\\System32\\gpscript.exe","modified":"2014-03-18 09:43:17.6818571","executed":"Yes","path_size":72}
+{"position":519,"path":"SYSVOL\\Program Files (x86)\\Common Files\\Microsoft Shared\\VsHub\\1.0.0.0\\Microsoft.VsHub.Server.HttpHostx64.exe","modified":"2015-01-12 05:53:32.0000000","executed":"Yes","path_size":218}
+{"position":520,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.4445.0.exe","modified":"2015-02-10 11:19:00.0000000","executed":"Yes","path_size":168}
+{"position":521,"path":"SYSVOL\\temp\\bin\\ShellBagsExplorer.exe","modified":"2015-02-10 01:41:36.5023074","executed":"Yes","path_size":74}
+{"position":522,"path":"D:\\Dropbox (Personal)\\!Software\\hexinator-64-1.0.3\\Hexinator.exe","modified":"2015-02-08 07:44:34.0000000","executed":"Yes","path_size":136}
+{"position":523,"path":"SYSVOL\\Program Files\\010 Editor\\unins00a.exe","modified":"2015-01-28 20:14:50.0000000","executed":"Yes","path_size":88}
+{"position":524,"path":"F:\\0150c12098721ab4c9c7\\install.exe","modified":"2008-08-08 21:35:26.0000000","executed":"Yes","path_size":78}
+{"position":525,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-2A8EO.tmp\\vcredist_x64.exe","modified":"2014-11-12 22:58:26.0000000","executed":"Yes","path_size":132}
+{"position":526,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-KJ7RA.tmp\\010EditorWin64Installer601.tmp","modified":"2015-02-09 23:02:32.9122124","executed":"Yes","path_size":160}
+{"position":527,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-KJ7R9.tmp\\010EditorWin64Installer601.tmp","modified":"2015-02-09 23:02:32.9052088","executed":"Yes","path_size":160}
+{"position":528,"path":"SYSVOL\\Users\\eric\\Desktop\\010EditorWin64Installer601.exe","modified":"2015-02-09 23:01:54.1838801","executed":"Yes","path_size":112}
+{"position":529,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-4D875.tmp\\010EditorWin64Installer601.tmp","modified":"2015-02-09 23:02:32.3819478","executed":"Yes","path_size":160}
+{"position":530,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-VCITT.tmp\\010EditorWin64Installer601.tmp","modified":"2015-02-09 23:02:32.3819478","executed":"Yes","path_size":160}
+{"position":531,"path":"D:\\Dropbox (Personal)\\.dropbox.cache\\dropbox-upgrade-3.2.4.exe","modified":"2015-02-09 22:27:09.4092047","executed":"Yes","path_size":132}
+{"position":532,"path":"D:\\Dropbox (Personal)\\GnuPG\\gpg2keys_hkp.exe","modified":"2014-02-01 03:05:50.0000000","executed":"Yes","path_size":96}
+{"position":533,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.4397.0.exe","modified":"2015-02-09 16:05:16.0000000","executed":"Yes","path_size":168}
+{"position":534,"path":"D:\\Dropbox (Personal)\\!Software\\hexinator-64-1.0.3\\TurboActivate.exe","modified":"2015-02-08 07:44:34.0000000","executed":"No","path_size":144}
+{"position":535,"path":"F:\\849fcd12fbcefd9186e70d6dbd\\Setup.exe","modified":"2012-07-09 07:40:10.0000000","executed":"Yes","path_size":86}
+{"position":536,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\09cc1f06b3ef48c580d020a3478ae1bb\\66bf315bad7a4e778fa2cfab3cf30453.exe","modified":"2014-07-24 12:58:04.6770081","executed":"Yes","path_size":260}
+{"position":537,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\09cc1f06b3ef48c580d020a3478ae1bb\\Kjs.AppLife.Update.Engine.UI.exe","modified":"2014-06-20 01:44:57.0000000","executed":"Yes","path_size":252}
+{"position":538,"path":"SYSVOL\\ProjectWorkingFolder\\RegistryViewerZ\\RegistryViewerZ\\bin\\Release\\RegistryExplorer.exe","modified":"2015-02-09 17:14:59.4442685","executed":"Yes","path_size":184}
+{"position":539,"path":"D:\\temp\\ShellBagsExplorer\\ShellBagsExplorer.exe","modified":"2014-11-14 18:54:35.6983767","executed":"No","path_size":102}
+{"position":540,"path":"D:\\temp\\ShellBagsExplorer\\SBECmd.exe","modified":"2014-11-14 19:05:03.8082828","executed":"No","path_size":80}
+{"position":541,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotMemory01\\JetBrains.dotMemory.ExternalProcessor.exe","modified":"2015-02-05 13:56:32.9839209","executed":"Yes","path_size":218}
+{"position":542,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotMemory01\\x86\\JetBrains.Profiler.Windows.AttachHelper.exe","modified":"2015-02-05 13:56:34.1764930","executed":"Yes","path_size":230}
+{"position":543,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotMemory01\\x64\\JetBrains.Profiler.Windows.AttachHelper.exe","modified":"2015-02-05 13:56:33.8463342","executed":"Yes","path_size":230}
+{"position":544,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotMemory01\\x64\\JetBrains.Profiler.Windows.WinRTHelper.exe","modified":"2015-02-05 13:56:33.9233715","executed":"Yes","path_size":228}
+{"position":545,"path":"SYSVOL\\Program Files\\Red Gate\\ANTS Performance Profiler 9\\RedGate.Profiler.Trigger_x64.exe","modified":"2014-12-10 20:43:18.2665360","executed":"Yes","path_size":180}
+{"position":546,"path":"SYSVOL\\Program Files\\Red Gate\\ANTS Performance Profiler 9\\RedGate.Profiler.Trigger_x86.exe","modified":"2014-12-10 20:43:18.2855454","executed":"Yes","path_size":180}
+{"position":547,"path":"SYSVOL\\Program Files\\Red Gate\\ANTS Performance Profiler 9\\RedGate.AppHost.Client.exe","modified":"2014-12-10 20:43:17.6352235","executed":"Yes","path_size":168}
+{"position":548,"path":"SYSVOL\\Program Files\\Red Gate\\ANTS Performance Profiler 9\\RedGate.Profiler.UI.exe","modified":"2014-12-10 20:43:18.3555799","executed":"Yes","path_size":162}
+{"position":549,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.4348.0.exe","modified":"2015-02-08 23:33:02.0000000","executed":"Yes","path_size":168}
+{"position":550,"path":"F:\\12e2febd09cab2534074e0\\Setup.exe","modified":"2011-10-06 02:52:10.0000000","executed":"Yes","path_size":78}
+{"position":551,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\VS10sp1-KB983509-web.exe","modified":"2011-10-14 02:18:22.0000000","executed":"Yes","path_size":154}
+{"position":552,"path":"F:\\bf39334492772652b95d6168eabcfcb3\\VS10sp1_x86.exe","modified":"2011-09-13 03:03:06.0000000","executed":"Yes","path_size":110}
+{"position":553,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\VS10sp1_x86.exe","modified":"2011-10-14 02:17:02.0000000","executed":"Yes","path_size":136}
+{"position":554,"path":"F:\\7f24ef1565611d36817b937f832a7e70\\VS10sp1-KB983509.exe","modified":"2011-07-29 00:53:02.0000000","executed":"Yes","path_size":120}
+{"position":555,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\VS10sp1-KB983509.exe","modified":"2011-10-14 02:16:57.0000000","executed":"Yes","path_size":146}
+{"position":556,"path":"F:\\c1ff667acaf7b3edbb91\\VS10sp1-KB983509-Pro.exe","modified":"2011-07-29 01:49:28.0000000","executed":"Yes","path_size":104}
+{"position":557,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\VS10sp1-KB983509-Pro.exe","modified":"2011-10-14 02:05:02.0000000","executed":"Yes","path_size":154}
+{"position":558,"path":"F:\\e6606653bbd0a37995645f5ef42d4e\\vstor40_x64.exe","modified":"2011-07-29 03:12:12.0000000","executed":"Yes","path_size":106}
+{"position":559,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\vstor40_x64.exe","modified":"2011-10-14 01:52:59.0000000","executed":"Yes","path_size":136}
+{"position":560,"path":"F:\\77409c1160c53580c0fe58c0fb388f31\\HelpSetup_x64.exe","modified":"2011-07-29 16:58:12.0000000","executed":"Yes","path_size":114}
+{"position":561,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\HelpSetup_x64.exe","modified":"2011-10-14 00:56:00.0000000","executed":"Yes","path_size":140}
+{"position":562,"path":"F:\\5baeb107793daa1f19444a23\\SharedManagementObjects_x86_enu.exe","modified":"2011-07-29 09:29:58.0000000","executed":"Yes","path_size":134}
+{"position":563,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\SharedManagementObjects_x86_enu.exe","modified":"2011-10-14 01:17:51.0000000","executed":"Yes","path_size":176}
+{"position":564,"path":"F:\\0fa3a1a0c075140c1f5b06386b698df1\\Vc_runtime_x86.exe","modified":"2011-07-29 05:18:04.0000000","executed":"Yes","path_size":116}
+{"position":565,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\Vc_runtime_x86.exe","modified":"2011-10-13 23:28:10.0000000","executed":"Yes","path_size":142}
+{"position":566,"path":"F:\\5f4a9e0463f5e69c79f63694b247a29b\\Vc_runtime_x64.exe","modified":"2011-07-29 05:40:06.0000000","executed":"Yes","path_size":116}
+{"position":567,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\Vc_runtime_x64.exe","modified":"2011-10-13 23:26:37.0000000","executed":"Yes","path_size":142}
+{"position":568,"path":"F:\\88db6efe78697da011\\SQLSysClrTypes_x86_enu.exe","modified":"2011-07-29 07:47:50.0000000","executed":"Yes","path_size":104}
+{"position":569,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\SQLSysClrTypes_x86_enu.exe","modified":"2011-10-13 22:56:30.0000000","executed":"Yes","path_size":158}
+{"position":570,"path":"F:\\3516b176d4cac19b820f495f6cfa\\SQLSysClrTypes_amd64_enu.exe","modified":"2011-07-29 08:52:08.0000000","executed":"Yes","path_size":128}
+{"position":571,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\SQLSysClrTypes_amd64_enu.exe","modified":"2011-10-13 22:50:17.0000000","executed":"Yes","path_size":162}
+{"position":572,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.4286.0.exe","modified":"2015-02-08 01:50:08.0000000","executed":"Yes","path_size":168}
+{"position":573,"path":"SYSVOL\\Program Files (x86)\\Git\\share\\vim\\vim74\\vim.exe","modified":"2014-07-03 05:46:06.0000000","executed":"Yes","path_size":108}
+{"position":574,"path":"SYSVOL\\ProjectWorkingFolder\\RegistryViewerZ\\RegistryViewerZ\\bin\\Release\\RegistryViewerZ.vshost.exe","modified":"2014-12-10 22:07:09.9560004","executed":"Yes","path_size":196}
+{"position":575,"path":"SYSVOL\\Windows\\assembly\\tmp\\MU5G31OT\\Microsoft.Alm.Shared.Remoting.RemoteContainer.dll","modified":"2015-02-05 13:41:02.3551740","executed":"No","path_size":172}
+{"position":576,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.4228.0.exe","modified":"2015-02-07 06:09:32.0000000","executed":"Yes","path_size":168}
+{"position":577,"path":"SYSVOL\\Program Files\\Red Gate\\ANTS Memory Profiler 8\\RedGate.Profiler.Trigger_x86.exe","modified":"2014-05-20 18:26:18.7398387","executed":"Yes","path_size":170}
+{"position":578,"path":"SYSVOL\\Windows\\System32\\msdtc.exe","modified":"2013-08-22 09:40:46.2678384","executed":"Yes","path_size":66}
+{"position":579,"path":"SYSVOL\\Program Files\\Red Gate\\ANTS Memory Profiler 8\\RedGate.MemoryProfiler.UI.exe","modified":"2014-05-20 18:26:18.6848079","executed":"Yes","path_size":164}
+{"position":580,"path":"SYSVOL\\$Recycle.Bin\\S-1-5-21-2417227394-2575385136-2411922467-1105\\$RGVODYE.exe","modified":"2015-02-05 13:40:19.3727182","executed":"No","path_size":158}
+{"position":581,"path":"D:\\temp\\RegExpAlpha\\RegistryExplorer.exe","modified":"2015-02-06 21:58:33.8499537","executed":"Yes","path_size":88}
+{"position":582,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\1.3.26.9\\GoogleUpdateBroker.exe","modified":"2015-02-03 22:45:20.2733333","executed":"Yes","path_size":144}
+{"position":583,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.94\\delegate_execute.exe","modified":"2015-01-27 03:44:03.3157874","executed":"Yes","path_size":172}
+{"position":584,"path":"F:\\fe30c5081c9822cb25d8112c3092a3\\Setup.exe","modified":"2011-10-06 02:52:10.0000000","executed":"Yes","path_size":94}
+{"position":585,"path":"F:\\ed77177cb62044dd3c044ac29114\\VS10sp1_x86.exe","modified":"2011-09-13 03:03:06.0000000","executed":"Yes","path_size":102}
+{"position":586,"path":"F:\\ba9dff61078d6439fe2076\\VS10sp1-KB983509.exe","modified":"2011-07-29 00:53:02.0000000","executed":"Yes","path_size":100}
+{"position":587,"path":"F:\\eaf68d301509f97ac2b0ee\\VS10sp1-KB983509-Pro.exe","modified":"2011-07-29 01:49:28.0000000","executed":"Yes","path_size":108}
+{"position":588,"path":"F:\\8684e19fbb3345d430c39a06d04d75\\vstor40_x64.exe","modified":"2011-07-29 03:12:12.0000000","executed":"Yes","path_size":106}
+{"position":589,"path":"F:\\cbb0450bc9616da794585c17\\HelpSetup_x64.exe","modified":"2011-07-29 16:58:12.0000000","executed":"Yes","path_size":98}
+{"position":590,"path":"F:\\fc8b52864912d7a27f84d3434f\\SharedManagementObjects_x86_enu.exe","modified":"2011-07-29 09:29:58.0000000","executed":"Yes","path_size":138}
+{"position":591,"path":"F:\\f7f0b855783209a927b0c7cd1f446912\\Vc_runtime_x86.exe","modified":"2011-07-29 05:18:04.0000000","executed":"Yes","path_size":116}
+{"position":592,"path":"F:\\0996e028beaf1b1ff802\\Vc_runtime_x64.exe","modified":"2011-07-29 05:40:06.0000000","executed":"Yes","path_size":92}
+{"position":593,"path":"F:\\ed14ee7cc0815f65419550b0e5a3\\SQLSysClrTypes_x86_enu.exe","modified":"2011-07-29 07:47:50.0000000","executed":"Yes","path_size":124}
+{"position":594,"path":"F:\\f94d68869e98ba4c43e0\\SQLSysClrTypes_amd64_enu.exe","modified":"2011-07-29 08:52:08.0000000","executed":"Yes","path_size":112}
+{"position":595,"path":"SYSVOL\\Windows\\Temp\\CR_23308.tmp\\setup.exe","modified":"2015-02-06 05:51:11.9951879","executed":"Yes","path_size":84}
+{"position":596,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\Install\\{F566A949-817D-4DD3-9D1E-4B01C701ACC7}\\40.0.2214.111_40.0.2214.94_chrome_updater.exe","modified":"2015-02-05 16:41:00.0000000","executed":"Yes","path_size":266}
+{"position":597,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.94\\Installer\\setup.exe","modified":"2015-02-02 21:44:59.6488246","executed":"Yes","path_size":170}
+{"position":598,"path":"SYSVOL\\Program Files (x86)\\Mandiant\\Highlighter\\Highlighter.exe","modified":"2011-09-12 22:36:52.0000000","executed":"Yes","path_size":126}
+{"position":599,"path":"SYSVOL\\temp\\re\\RegistryExplorer.exe","modified":"2015-02-05 22:16:17.2025449","executed":"Yes","path_size":70}
+{"position":600,"path":"F:\\a8de5a50690d64ce83\\Setup.exe","modified":"2012-07-09 07:40:10.0000000","executed":"Yes","path_size":70}
+{"position":601,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\8ab6c1a5f90c4eb2b6a72237c0deb4c5\\c07d197552f3426db40cf2b1532c12c1.exe","modified":"2014-07-24 12:58:04.6770081","executed":"Yes","path_size":260}
+{"position":602,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\8ab6c1a5f90c4eb2b6a72237c0deb4c5\\Kjs.AppLife.Update.Engine.UI.exe","modified":"2014-06-20 01:44:57.0000000","executed":"Yes","path_size":252}
+{"position":603,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.4024.0.exe","modified":"2015-02-05 18:13:13.0000000","executed":"Yes","path_size":168}
+{"position":604,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 12.0\\Common7\\IDE\\Extensions\\BugAid Software\\BugAid\\1.0\\NGenManager.exe","modified":"2014-06-23 07:42:42.0000000","executed":"Yes","path_size":242}
+{"position":605,"path":"SYSVOL\\Program Files (x86)\\Microsoft SDKs\\Windows\\v10.0A\\bin\\NETFX 4.6 Tools\\lc.exe","modified":"2014-12-11 05:33:34.0000000","executed":"Yes","path_size":166}
+{"position":606,"path":"SYSVOL\\Windows\\System32\\vds.exe","modified":"2014-03-18 10:05:21.1447038","executed":"Yes","path_size":62}
+{"position":607,"path":"SYSVOL\\Windows\\System32\\vdsldr.exe","modified":"2013-08-22 11:20:21.5967932","executed":"Yes","path_size":68}
+{"position":608,"path":"SYSVOL\\Windows\\System32\\mmc.exe","modified":"2013-08-22 11:01:45.9442062","executed":"Yes","path_size":62}
+{"position":609,"path":"SYSVOL\\Windows\\System32\\CompMgmtLauncher.exe","modified":"2013-08-22 11:14:33.6428984","executed":"Yes","path_size":88}
+{"position":610,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe","modified":"2014-12-11 21:51:46.3645061","executed":"Yes","path_size":114}
+{"position":611,"path":"SYSVOL\\Users\\eric\\Desktop\\ReSharperAndToolsPacked01Update1.exe","modified":"2015-02-05 13:40:19.3727182","executed":"Yes","path_size":124}
+{"position":612,"path":"SYSVOL\\Windows\\SysWOW64\\wermgr.exe","modified":"2014-10-29 03:12:03.2324946","executed":"Yes","path_size":68}
+{"position":613,"path":"F:\\5f5e6555aa0b0336a0aa2f2ee3ff64c8\\VSSetupUtility.exe","modified":"2015-01-12 09:41:50.0000000","executed":"Yes","path_size":116}
+{"position":614,"path":"SYSVOL\\ProgramData\\Package Cache\\1A09B386-44EC-34F1-8460-A34B385948A5\\packages\\vs_ultimate\\VSSetupUtility.exe","modified":"2015-01-12 10:52:20.0000000","executed":"Yes","path_size":218}
+{"position":615,"path":"SYSVOL\\ProgramData\\Package Cache\\ECA02C89740FB98183EA475530D88FE1E3C971AF\\packages\\VS_Clean\\VS_PostClean_vs.exe","modified":"2015-02-05 03:50:45.2651300","executed":"Yes","path_size":222}
+{"position":616,"path":"SYSVOL\\ProgramData\\Package Cache\\E8E0B96EEB0BFFE6EAD07C19BBE9614C4A99A9FF\\packages\\SecondaryInstallerExe\\SecondaryInstaller.exe","modified":"2015-02-05 03:50:12.1147468","executed":"Yes","path_size":254}
+{"position":617,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\VSIXInstaller.exe","modified":"2015-01-12 08:41:50.0000000","executed":"Yes","path_size":170}
+{"position":618,"path":"SYSVOL\\Windows\\Microsoft.NET\\Framework\\v2.0.50727\\ngen.exe","modified":"2014-05-27 04:39:19.0068978","executed":"Yes","path_size":116}
+{"position":619,"path":"F:\\90bc67eb0186bb98f3\\install.exe","modified":"2013-05-14 14:03:54.0000000","executed":"Yes","path_size":74}
+{"position":620,"path":"SYSVOL\\ProgramData\\Package Cache\\EFFBF3BD325EF6B1629D03B4B9B3A1B491F59C5D\\packages\\Silverlight\\5.0_DRT\\Silverlight_Developer.exe","modified":"2014-05-20 15:55:15.6266070","executed":"Yes","path_size":256}
+{"position":621,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\517B91DD-627B-44D7-A778-DB99B0AB0547\\DismHost.exe","modified":"2014-03-18 10:05:07.0822042","executed":"Yes","path_size":172}
+{"position":622,"path":"SYSVOL\\Windows\\System32\\Dism.exe","modified":"2014-03-18 10:05:19.3790784","executed":"Yes","path_size":64}
+{"position":623,"path":"SYSVOL\\ProgramData\\Package Cache\\9C2E2021-F0D5-3DEC-A2AB-5065712EC901\\packages\\WPT\\enableaspnet.exe","modified":"2015-02-05 03:47:31.3382883","executed":"Yes","path_size":198}
+{"position":624,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 14.0\\Common7\\IDE\\DDConfigCA.exe","modified":"2015-01-12 08:41:50.0000000","executed":"Yes","path_size":164}
+{"position":625,"path":"SYSVOL\\Windows\\System32\\wevtutil.exe","modified":"2013-08-22 09:46:45.3452568","executed":"Yes","path_size":72}
+{"position":626,"path":"SYSVOL\\Windows\\SysWOW64\\wevtutil.exe","modified":"2013-08-22 02:43:07.7823228","executed":"Yes","path_size":72}
+{"position":627,"path":"SYSVOL\\ProgramData\\Package Cache\\C63A8157-6B3B-37D5-B2E7-C17DCA80E3EF\\packages\\vcRedistD12\\1033\\vcredist_x86.exe","modified":"2014-10-29 21:54:01.0000000","executed":"Yes","path_size":224}
+{"position":628,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.94\\nacl64.exe","modified":"2015-01-27 03:44:09.7532874","executed":"Yes","path_size":152}
+{"position":629,"path":"SYSVOL\\Users\\eric\\Desktop\\en_visual_studio_2015_ultimate_ctp_5_version_14.0.22512.0.dp_x86_web_installer_6204389.exe","modified":"2015-02-05 03:35:48.8760583","executed":"Yes","path_size":232}
+{"position":630,"path":"SYSVOL\\ProgramData\\Package Cache\\{60e6abde-0696-4d99-aaf5-b2bb46f0d32d}\\vs_ultimate.exe","modified":"2015-02-05 03:37:00.3643890","executed":"Yes","path_size":174}
+{"position":631,"path":"F:\\c4f120a252a85b1b588d3628eb\\Setup.exe","modified":"2011-10-06 02:52:10.0000000","executed":"Yes","path_size":86}
+{"position":632,"path":"F:\\7daca9247147dfd869c2cc6b2667\\VS10sp1_x86.exe","modified":"2011-09-13 03:03:06.0000000","executed":"Yes","path_size":102}
+{"position":633,"path":"F:\\80e6780c561f8325b0\\VS10sp1-KB983509.exe","modified":"2011-07-29 00:53:02.0000000","executed":"Yes","path_size":92}
+{"position":634,"path":"F:\\faeb5c6ff1958bfc40b375\\VS10sp1-KB983509-Pro.exe","modified":"2011-07-29 01:49:28.0000000","executed":"Yes","path_size":108}
+{"position":635,"path":"F:\\7c6e694be2d9be64e1b7cef4f9\\vstor40_x64.exe","modified":"2011-07-29 03:12:12.0000000","executed":"Yes","path_size":98}
+{"position":636,"path":"F:\\c05c2f60dbed5df936\\HelpSetup_x64.exe","modified":"2011-07-29 16:58:12.0000000","executed":"Yes","path_size":86}
+{"position":637,"path":"F:\\2b0e9f4af7cc6883592ccd7c\\SharedManagementObjects_x86_enu.exe","modified":"2011-07-29 09:29:58.0000000","executed":"Yes","path_size":134}
+{"position":638,"path":"F:\\7458c91c8a25125bedb181f1fc\\Vc_runtime_x86.exe","modified":"2011-07-29 05:18:04.0000000","executed":"Yes","path_size":104}
+{"position":639,"path":"F:\\670ec5dfeb7fcdf94f85f165c130240d\\Vc_runtime_x64.exe","modified":"2011-07-29 05:40:06.0000000","executed":"Yes","path_size":116}
+{"position":640,"path":"F:\\3d872d2cb1e4f8655974733b73df\\SQLSysClrTypes_x86_enu.exe","modified":"2011-07-29 07:47:50.0000000","executed":"Yes","path_size":124}
+{"position":641,"path":"F:\\8d1d23005816901f36e407b281c9\\SQLSysClrTypes_amd64_enu.exe","modified":"2011-07-29 08:52:08.0000000","executed":"Yes","path_size":128}
+{"position":642,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.93\\delegate_execute.exe","modified":"2015-01-25 06:08:34.0190944","executed":"Yes","path_size":172}
+{"position":643,"path":"F:\\c559808298b5c7f2687b211f49ec\\SetupUtility.exe","modified":"2014-12-11 05:55:52.0000000","executed":"Yes","path_size":104}
+{"position":644,"path":"F:\\c559808298b5c7f2687b211f49ec\\Setup.exe","modified":"2014-12-11 05:55:52.0000000","executed":"Yes","path_size":90}
+{"position":645,"path":"SYSVOL\\ProgramData\\Package Cache\\A139C241F432C1FDD437C75AAEEC45F78D98F3FF\\packages\\dotNetFramework\\dotNetFx-Web.exe","modified":"2015-01-08 00:00:52.0000000","executed":"Yes","path_size":230}
+{"position":646,"path":"SYSVOL\\ProgramData\\Package Cache\\EBD71C37-AC89-3237-ACEE-D13E68772060\\packages\\vcRedistD11\\1033\\vcredist_x64.exe","modified":"2013-09-11 23:57:37.0000000","executed":"Yes","path_size":224}
+{"position":647,"path":"SYSVOL\\ProgramData\\Package Cache\\FF125DA6-BCB0-3B94-A5B7-6FE45890F299\\packages\\vcRedistD11\\1033\\vcredist_x86.exe","modified":"2013-09-11 23:57:37.0000000","executed":"Yes","path_size":224}
+{"position":648,"path":"SYSVOL\\ProgramData\\Package Cache\\39D4DB09-C3F4-3D2F-B182-73ABB7DAFE43\\packages\\vcRedistD14\\VC_redist.x64.exe","modified":"2015-01-12 10:25:40.0000000","executed":"Yes","path_size":216}
+{"position":649,"path":"SYSVOL\\ProgramData\\Package Cache\\39D4DB09-C3F4-3D2F-B182-73ABB7DAFE43\\packages\\vcRedistD14\\VC_redist.x86.exe","modified":"2015-01-12 10:24:30.0000000","executed":"Yes","path_size":216}
+{"position":650,"path":"SYSVOL\\ProgramData\\Package Cache\\0FAC8B6B-777A-3A0C-9215-F4FCC827404D\\packages\\vcRedistD12\\1033\\vcredist_x64.exe","modified":"2014-10-29 21:54:01.0000000","executed":"Yes","path_size":224}
+{"position":651,"path":"SYSVOL\\ProgramData\\Package Cache\\39D4DB09-C3F4-3D2F-B182-73ABB7DAFE43\\packages\\vs_ultimate\\Preparation.exe","modified":"2015-01-12 09:41:48.0000000","executed":"Yes","path_size":212}
+{"position":652,"path":"SYSVOL\\ProgramData\\Package Cache\\3DC08503582A9D9A2E29283B3614188FE7D6F633\\packages\\VS_Clean\\VS_PreClean_vs.exe","modified":"2015-01-12 09:41:48.0000000","executed":"Yes","path_size":220}
+{"position":653,"path":"F:\\77120aefa3e0e2a2c0939a60ae7535c5\\VSSetupUtility.exe","modified":"2015-01-12 09:41:50.0000000","executed":"Yes","path_size":116}
+{"position":654,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\{60e6abde-0696-4d99-aaf5-b2bb46f0d32d}\\.be\\vs_ultimate.exe","modified":"2015-02-05 03:37:00.3643890","executed":"Yes","path_size":190}
+{"position":655,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\20150204_203555_{C8945D18-B212-3149-A8C7-F5AC66B5F076}\\ManagedUx_v14.0.22512.77.exe","modified":"2015-02-05 03:35:55.8965278","executed":"Yes","path_size":240}
+{"position":656,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3929.0.exe","modified":"2015-02-04 18:41:44.0000000","executed":"Yes","path_size":168}
+{"position":657,"path":"F:\\97ae1401132af00faa6c0583fa50c618\\Setup.exe","modified":"2011-10-06 02:52:10.0000000","executed":"Yes","path_size":98}
+{"position":658,"path":"F:\\d25378ac8a7fb055f6b34f\\VS10sp1_x86.exe","modified":"2011-09-13 03:03:06.0000000","executed":"Yes","path_size":90}
+{"position":659,"path":"F:\\a42356ad7fc24ea437eefc9099\\VS10sp1-KB983509.exe","modified":"2011-07-29 00:53:02.0000000","executed":"Yes","path_size":108}
+{"position":660,"path":"F:\\a037d146cab5e8822b\\VS10sp1-KB983509-Pro.exe","modified":"2011-07-29 01:49:28.0000000","executed":"Yes","path_size":100}
+{"position":661,"path":"F:\\da5b2818bd436ce9345948\\vstor40_x64.exe","modified":"2011-07-29 03:12:12.0000000","executed":"Yes","path_size":90}
+{"position":662,"path":"F:\\89d11e2a5483be71ce34\\HelpSetup_x64.exe","modified":"2011-07-29 16:58:12.0000000","executed":"Yes","path_size":90}
+{"position":663,"path":"F:\\751c3cac64b97acca639980fe0bb\\SharedManagementObjects_x86_enu.exe","modified":"2011-07-29 09:29:58.0000000","executed":"Yes","path_size":142}
+{"position":664,"path":"F:\\7a301ba6addc0be69c3d21\\Vc_runtime_x86.exe","modified":"2011-07-29 05:18:04.0000000","executed":"Yes","path_size":96}
+{"position":665,"path":"F:\\7cabd274139739fb8a659cce5c\\Vc_runtime_x64.exe","modified":"2011-07-29 05:40:06.0000000","executed":"Yes","path_size":104}
+{"position":666,"path":"F:\\3e47fe9332a2537ee836149025e905\\SQLSysClrTypes_x86_enu.exe","modified":"2011-07-29 07:47:50.0000000","executed":"Yes","path_size":128}
+{"position":667,"path":"F:\\89348e2f7df196c1fd6d\\SQLSysClrTypes_amd64_enu.exe","modified":"2011-07-29 08:52:08.0000000","executed":"Yes","path_size":112}
+{"position":668,"path":"SYSVOL\\Windows\\Temp\\{670B4862-AB21-47BB-A927-0578638B7ED8}\\InstallFlashPlayer.exe","modified":"2015-02-04 18:38:42.4136070","executed":"Yes","path_size":162}
+{"position":669,"path":"SYSVOL\\Windows\\SysWOW64\\FlashPlayerInstaller.exe","modified":"2015-02-04 18:38:40.3415834","executed":"Yes","path_size":96}
+{"position":670,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-check-attr.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":132}
+{"position":671,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\pdftotext.exe","modified":"2015-02-03 17:24:46.0420000","executed":"Yes","path_size":96}
+{"position":672,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\perl.exe","modified":"2015-02-03 17:24:46.0420000","executed":"Yes","path_size":86}
+{"position":673,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\env.exe","modified":"2015-02-03 17:24:45.9380000","executed":"Yes","path_size":84}
+{"position":674,"path":"SYSVOL\\ProjectWorkingFolder\\ShellBagsExplorer\\SBE\\bin\\Release\\SBECmd.exe","modified":"2015-02-04 17:08:35.9932326","executed":"No","path_size":144}
+{"position":675,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-cat-file.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":128}
+{"position":676,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\a88940accd1a449890e7d1b06a992211\\Kjs.AppLife.Update.Engine.UI.exe","modified":"2014-06-20 01:44:57.0000000","executed":"Yes","path_size":252}
+{"position":677,"path":"D:\\Dropbox (Personal)\\temp\\XWFRT.exe","modified":"2015-02-04 14:59:26.2091114","executed":"Yes","path_size":80}
+{"position":678,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\4.5.0.10\\0d964b2bba2c4698918b9b70f149d227\\Kjs.AppLife.Update.Engine.UI.exe","modified":"2014-06-20 01:44:57.0000000","executed":"Yes","path_size":254}
+{"position":679,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\4.5.0.10\\Kjs.AppLife.Update.UpdateLauncher.exe","modified":"2015-02-04 15:11:06.4225736","executed":"Yes","path_size":198}
+{"position":680,"path":"D:\\Dropbox (Personal)\\!Software\\xwfim\\XWFIM.exe","modified":"2015-02-04 14:59:32.8043709","executed":"Yes","path_size":102}
+{"position":681,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\249f42b3a9f74116af37d53c8eab37d8\\Kjs.AppLife.Update.Engine.UI.exe","modified":"2014-06-20 01:44:57.0000000","executed":"Yes","path_size":252}
+{"position":682,"path":"SYSVOL\\Program Files (x86)\\Git\\libexec\\git-core\\git-push.exe","modified":"2015-02-03 17:24:45.9450000","executed":"Yes","path_size":120}
+{"position":683,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\bash.exe","modified":"2015-02-03 17:24:45.9290000","executed":"Yes","path_size":86}
+{"position":684,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\kill.exe","modified":"2015-02-03 17:24:45.9650000","executed":"Yes","path_size":86}
+{"position":685,"path":"SYSVOL\\ProjectWorkingFolder\\XWFManager\\XWFManager\\trunk\\XWFManager\\bin\\Debug\\XWFIM.vshost.exe","modified":"2015-02-04 14:07:01.3717599","executed":"Yes","path_size":186}
+{"position":686,"path":"SYSVOL\\ProjectWorkingFolder\\XWFManager\\XWFManager\\trunk\\XWFManager\\bin\\Release\\XWFIM.vshost.exe","modified":"2015-02-04 14:06:58.1911877","executed":"Yes","path_size":190}
+{"position":687,"path":"I:\\xwfportable\\xwforensics.exe","modified":"2015-02-02 01:00:02.0000000","executed":"Yes","path_size":68}
+{"position":688,"path":"I:\\xwfportable\\zip.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":52}
+{"position":689,"path":"I:\\xwfportable\\xwforensics64.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":72}
+{"position":690,"path":"I:\\xwfportable\\WinHex.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":58}
+{"position":691,"path":"I:\\xwfportable\\WinHex64.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":62}
+{"position":692,"path":"I:\\xwfportable\\setup.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":56}
+{"position":693,"path":"I:\\xwfportable\\Indexer.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":60}
+{"position":694,"path":"I:\\xwfportable\\Indexer64.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":64}
+{"position":695,"path":"SYSVOL\\Windows\\hh.exe","modified":"2013-08-22 11:32:56.8532976","executed":"Yes","path_size":42}
+{"position":696,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\1.3.26.9\\GoogleUpdateComRegisterShell64.exe","modified":"2015-02-03 22:45:20.2973449","executed":"Yes","path_size":168}
+{"position":697,"path":"SYSVOL\\Program Files (x86)\\GUM668.tmp\\GoogleUpdate.exe","modified":"2015-02-03 22:45:20.2012980","executed":"Yes","path_size":108}
+{"position":698,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\Install\\{ED22575B-402A-4F78-82A8-386D25CB7372}\\GoogleUpdateSetup.exe","modified":"2015-01-28 21:47:00.0000000","executed":"Yes","path_size":218}
+{"position":699,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3865.0.exe","modified":"2015-02-03 14:46:39.0000000","executed":"Yes","path_size":168}
+{"position":700,"path":"SYSVOL\\Program Files (x86)\\Beyond Compare 4\\UACLaunch.exe","modified":"2015-01-16 21:15:14.0000000","executed":"Yes","path_size":114}
+{"position":701,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-9LTR7.tmp\\BCUpdate.tmp","modified":"2015-02-03 20:17:35.2976359","executed":"Yes","path_size":124}
+{"position":702,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\BCUpdate.exe","modified":"2015-02-03 20:17:32.5032548","executed":"Yes","path_size":98}
+{"position":703,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-FAUTI.tmp\\BCUpdate.tmp","modified":"2015-02-03 20:17:34.9014403","executed":"Yes","path_size":124}
+{"position":704,"path":"D:\\Dropbox (Personal)\\.dropbox.cache\\dropbox-upgrade-3.2.3.exe","modified":"2015-02-03 19:42:10.9671680","executed":"Yes","path_size":132}
+{"position":705,"path":"SYSVOL\\temp\\sbag.exe","modified":"2015-01-09 23:47:46.0000000","executed":"Yes","path_size":40}
+{"position":706,"path":"D:\\Dropbox (Personal)\\!Software\\sbags\\sbag.exe","modified":"2015-01-09 23:47:46.0000000","executed":"Yes","path_size":100}
+{"position":707,"path":"SYSVOL\\Users\\eric\\Desktop\\msysgitVS.exe","modified":"2015-02-03 17:23:57.4711843","executed":"Yes","path_size":78}
+{"position":708,"path":"D:\\temp\\RegistryExplorer.exe","modified":"2015-01-28 14:27:32.8969956","executed":"Yes","path_size":64}
+{"position":709,"path":"SYSVOL\\Program Files (x86)\\Git\\bin\\less.exe","modified":"2015-02-03 17:24:45.9660000","executed":"Yes","path_size":86}
+{"position":710,"path":"SYSVOL\\ProjectWorkingFolder\\XWFManager\\XWFManager\\trunk\\XWFManager\\bin\\XWFIM.exe","modified":"2015-02-03 17:16:25.0818287","executed":"No","path_size":160}
+{"position":711,"path":"SYSVOL\\ProjectWorkingFolder\\XWFManager\\XWFManager\\trunk\\XWFManager\\bin\\XWFIM old.exe","modified":"2014-08-04 14:54:36.7765090","executed":"No","path_size":168}
+{"position":712,"path":"SYSVOL\\Windows\\SysWOW64\\explorer.exe","modified":"2014-08-23 07:13:24.8468810","executed":"Yes","path_size":72}
+{"position":713,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-3KA2V.tmp\\Git-1.9.5-preview20141217.tmp","modified":"2015-02-03 17:24:33.0870187","executed":"Yes","path_size":158}
+{"position":714,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Microsoft\\Web Platform Installer\\installers\\msysgitVS\\21BD5187EF2F7E5124DD7BF1A0A8B7713A7C4953\\Git-1.9.5-preview20141217.exe","modified":"2015-02-03 17:24:32.7368458","executed":"Yes","path_size":312}
+{"position":715,"path":"SYSVOL\\Program Files\\Microsoft\\Web Platform Installer\\WebPlatformInstaller.exe","modified":"2014-04-30 09:22:52.0000000","executed":"Yes","path_size":156}
+{"position":716,"path":"SYSVOL\\ProjectWorkingFolder\\XWFManager\\XWFManager\\trunk\\XWFManager\\bin\\Debug\\XWFIM1 (2).exe","modified":"2015-02-03 16:50:32.1849360","executed":"Yes","path_size":182}
+{"position":717,"path":"SYSVOL\\ProjectWorkingFolder\\XWFManager\\XWFManager\\trunk\\XWFManager\\bin\\Debug\\XWFIM.exe","modified":"2015-02-03 16:50:32.1849360","executed":"No","path_size":172}
+{"position":718,"path":"SYSVOL\\ProjectWorkingFolder\\XWFManager\\XWFManager\\trunk\\XWFManager\\bin\\Debug\\XWFIM1.exe","modified":"2015-02-03 16:47:31.4313752","executed":"Yes","path_size":174}
+{"position":719,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3788.0.exe","modified":"2015-02-02 23:12:57.0000000","executed":"Yes","path_size":168}
+{"position":720,"path":"D:\\Dropbox (Personal)\\temp\\AresFTKConverter.exe","modified":"2013-02-13 22:08:20.0000000","executed":"No","path_size":102}
+{"position":721,"path":"D:\\Dropbox (Personal)\\temp\\eMuleParser.exe","modified":"2014-09-18 14:28:06.0000000","executed":"No","path_size":92}
+{"position":722,"path":"D:\\Dropbox (Personal)\\temp\\GOON2.exe","modified":"2014-10-24 16:17:02.0000000","executed":"No","path_size":80}
+{"position":723,"path":"D:\\Dropbox (Personal)\\temp\\osTriage 2 unknown.exe","modified":"2014-09-01 01:36:31.0000000","executed":"No","path_size":106}
+{"position":724,"path":"D:\\Dropbox (Personal)\\temp\\osTriage1.exe","modified":"2013-08-14 12:59:13.0000000","executed":"No","path_size":88}
+{"position":725,"path":"D:\\Dropbox (Personal)\\temp\\osTriage2RunToExtract.exe","modified":"2014-09-18 15:06:06.0000000","executed":"No","path_size":112}
+{"position":726,"path":"D:\\Dropbox (Personal)\\temp\\osTriage2RunToExtractNonLE.exe","modified":"2014-09-18 15:07:39.0000000","executed":"No","path_size":122}
+{"position":727,"path":"D:\\Dropbox (Personal)\\temp\\XWFIM.exe","modified":"2014-01-09 16:12:45.0000000","executed":"No","path_size":80}
+{"position":728,"path":"D:\\Dropbox (Personal)\\temp\\osTriage2001RunToExtract.exe","modified":"2014-07-25 15:54:55.0000000","executed":"No","path_size":118}
+{"position":729,"path":"D:\\Dropbox (Personal)\\temp\\TwitterParser.exe","modified":"2012-05-31 02:39:27.0000000","executed":"No","path_size":96}
+{"position":730,"path":"D:\\Dropbox (Personal)\\temp\\WinSearchIndexLogParser.exe","modified":"2014-01-15 16:34:26.0000000","executed":"No","path_size":116}
+{"position":731,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\1.3.25.11\\GoogleCrashHandler64.exe","modified":"2014-11-13 00:39:02.8127817","executed":"Yes","path_size":150}
+{"position":732,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\1.3.25.11\\GoogleCrashHandler.exe","modified":"2014-11-13 00:39:02.6687108","executed":"Yes","path_size":146}
+{"position":733,"path":"SYSVOL\\Windows\\Temp\\CR_779A3.tmp\\setup.exe","modified":"2015-02-02 21:44:59.6488246","executed":"Yes","path_size":84}
+{"position":734,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\Install\\{45811E3B-CDDD-4FFB-85F6-1057BB5C8670}\\40.0.2214.94_chrome_installer.exe","modified":"2015-01-29 19:07:00.0000000","executed":"Yes","path_size":242}
+{"position":735,"path":"D:\\Dropbox (Personal)\\!DfirPermalinks\\XWFRT.exe","modified":"2014-07-10 21:16:04.0000000","executed":"Yes","path_size":102}
+{"position":736,"path":"SYSVOL\\xwf\\zip.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":36}
+{"position":737,"path":"SYSVOL\\xwf\\setup.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":40}
+{"position":738,"path":"SYSVOL\\xwf\\WinHex64.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":46}
+{"position":739,"path":"SYSVOL\\xwf\\Indexer64.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":48}
+{"position":740,"path":"SYSVOL\\xwf\\Indexer.exe","modified":"2015-02-02 01:00:02.0000000","executed":"No","path_size":44}
+{"position":741,"path":"SYSVOL\\Program Files (x86)\\VMware\\VMware Workstation\\vprintproxy.exe","modified":"2014-11-21 00:37:40.0000000","executed":"Yes","path_size":136}
+{"position":742,"path":"SYSVOL\\Program Files (x86)\\VMware\\VMware Workstation\\x64\\vmware-vmx.exe","modified":"2014-11-21 01:44:34.0000000","executed":"Yes","path_size":142}
+{"position":743,"path":"SYSVOL\\Program Files (x86)\\VMware\\VMware Workstation\\vmware-unity-helper.exe","modified":"2014-11-21 01:44:36.0000000","executed":"Yes","path_size":152}
+{"position":744,"path":"D:\\Dropbox (Personal)\\Kitty\\WinSCP.exe","modified":"2014-10-23 21:56:24.0000000","executed":"Yes","path_size":84}
+{"position":745,"path":"SYSVOL\\Program Files (x86)\\SmartWhois\\swsetup.exe","modified":"2014-06-10 18:01:41.4638750","executed":"Yes","path_size":98}
+{"position":746,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\sw5.exe","modified":"2015-02-02 13:57:17.1342864","executed":"Yes","path_size":88}
+{"position":747,"path":"SYSVOL\\xwfbyod\\xwforensics64.exe","modified":"2015-02-02 14:45:22.1171122","executed":"No","path_size":64}
+{"position":748,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3762.0.exe","modified":"2015-02-02 00:05:00.0000000","executed":"Yes","path_size":168}
+{"position":749,"path":"SYSVOL\\Program Files (x86)\\VMware\\VMware Workstation\\vixDiskMountServer.exe","modified":"2014-11-21 01:44:36.0000000","executed":"Yes","path_size":150}
+{"position":750,"path":"SYSVOL\\xwfbyod\\zip.exe","modified":"2015-01-28 01:00:02.0000000","executed":"No","path_size":44}
+{"position":751,"path":"SYSVOL\\xwfbyod\\xwforensicsb.exe","modified":"2015-01-28 01:00:02.0000000","executed":"No","path_size":62}
+{"position":752,"path":"SYSVOL\\xwfbyod\\xwforensics64b.exe","modified":"2015-01-28 01:00:02.0000000","executed":"Yes","path_size":66}
+{"position":753,"path":"SYSVOL\\xwfbyod\\winhexb.exe","modified":"2015-01-28 01:00:02.0000000","executed":"Yes","path_size":52}
+{"position":754,"path":"SYSVOL\\xwfbyod\\Indexer.exe","modified":"2015-01-28 01:00:02.0000000","executed":"No","path_size":52}
+{"position":755,"path":"SYSVOL\\xwfbyod\\Indexer64.exe","modified":"2015-01-28 01:00:02.0000000","executed":"No","path_size":56}
+{"position":756,"path":"SYSVOL\\xwfbyod\\winhex.exe","modified":"2015-01-28 01:00:02.0000000","executed":"Yes","path_size":50}
+{"position":757,"path":"SYSVOL\\xwfbyod\\xwforensics64b - Copy.exe","modified":"2015-01-28 01:00:02.0000000","executed":"No","path_size":80}
+{"position":758,"path":"SYSVOL\\$Recycle.Bin\\S-1-5-21-2417227394-2575385136-2411922467-1105\\$RS64835.exe","modified":"2015-01-30 18:14:35.8260775","executed":"No","path_size":158}
+{"position":759,"path":"SYSVOL\\Windows\\Temp\\nss578.tmp\\TvUpdateInfo.exe","modified":"2015-01-20 09:24:16.0000000","executed":"Yes","path_size":94}
+{"position":760,"path":"SYSVOL\\Program Files (x86)\\Infragistics\\2014.2\\Version Utility\\Infragistics.VersionUtility.UI.exe","modified":"2014-09-23 19:28:02.0000000","executed":"Yes","path_size":194}
+{"position":761,"path":"D:\\Dropbox (Personal)\\.dropbox.cache\\dropbox-upgrade-3.2.2.exe","modified":"2015-01-31 21:56:18.1865151","executed":"Yes","path_size":132}
+{"position":762,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.93\\nacl64.exe","modified":"2015-01-25 06:08:40.3784694","executed":"Yes","path_size":152}
+{"position":763,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3639.0.exe","modified":"2015-01-31 10:36:42.0000000","executed":"Yes","path_size":168}
+{"position":764,"path":"SYSVOL\\Program Files (x86)\\DisplayFusion\\DisplayFusionCommand.exe","modified":"2015-01-29 22:27:04.0000000","executed":"No","path_size":130}
+{"position":765,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-H5AHV.tmp\\DisplayFusionSetup.tmp","modified":"2015-01-30 22:41:39.8671941","executed":"Yes","path_size":144}
+{"position":766,"path":"SYSVOL\\Users\\eric\\AppData\\Roaming\\DisplayFusion\\DisplayFusionSetup.exe","modified":"2015-01-30 22:41:35.7291469","executed":"Yes","path_size":140}
+{"position":767,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-BCIN6.tmp\\DisplayFusionSetup.tmp","modified":"2015-01-30 22:41:39.2879074","executed":"Yes","path_size":144}
+{"position":768,"path":"D:\\temp\\ShellBagsTesting\\ShellBagsExplorer\\ShellBagsExplorer.exe","modified":"2015-01-27 18:41:36.7902076","executed":"Yes","path_size":136}
+{"position":769,"path":"D:\\temp\\ShellBags testing\\ShellBagsExplorer\\ShellBagsExplorer.exe","modified":"2015-01-27 18:41:36.7902076","executed":"Yes","path_size":138}
+{"position":770,"path":"D:\\temp\\ShellBagsTesting\\ShellBagsExplorer\\SBECmd.exe","modified":"2015-01-27 18:41:31.1058584","executed":"Yes","path_size":114}
+{"position":771,"path":"D:\\temp\\ShellBags testing\\ShellBagsExplorer\\SBECmd.exe","modified":"2015-01-27 18:41:31.1058584","executed":"Yes","path_size":116}
+{"position":772,"path":"D:\\temp\\ShellBagsTesting\\sbags\\sbag.exe","modified":"2015-01-09 23:47:46.0000000","executed":"Yes","path_size":86}
+{"position":773,"path":"SYSVOL\\Windows\\System32\\help.exe","modified":"2013-08-22 11:33:40.4510314","executed":"Yes","path_size":64}
+{"position":774,"path":"D:\\temp\\ShellBagsTesting\\rrv2.8\\rr.exe","modified":"2015-01-10 13:14:03.0000000","executed":"Yes","path_size":84}
+{"position":775,"path":"D:\\temp\\ShellBagsTesting\\rrv2.8\\rip.exe","modified":"2015-01-10 13:14:03.0000000","executed":"No","path_size":86}
+{"position":776,"path":"D:\\temp\\ShellBagsTesting\\rrv2.8\\pb.exe","modified":"2012-09-14 16:37:02.0000000","executed":"No","path_size":84}
+{"position":777,"path":"D:\\temp\\ShellBags testing\\rrv2.8\\rr.exe","modified":"2015-01-10 13:14:03.0000000","executed":"Yes","path_size":86}
+{"position":778,"path":"SYSVOL\\Program Files (x86)\\Malwarebytes Anti-Malware\\mbampt.exe","modified":"2014-11-21 13:12:52.0000000","executed":"Yes","path_size":126}
+{"position":779,"path":"D:\\temp\\osTriage2\\Plugins\\__tmp\\4d499079-4567-475e-b3da-53a31d55b2f8\\osTriageHelperApp.exe","modified":"2015-01-30 20:46:59.4882495","executed":"Yes","path_size":188}
+{"position":780,"path":"D:\\temp\\osTriage2\\Plugins\\__tmp\\988783e9-074f-4a3a-8f04-9d35975198ff\\osTriageHelperApp.exe","modified":"2015-01-30 20:46:59.3671894","executed":"Yes","path_size":188}
+{"position":781,"path":"D:\\temp\\osTriage2\\Plugins\\__tmp\\7ac78b68-978d-46ee-86ad-a0200f5969f9\\osTriageHelperApp.exe","modified":"2015-01-30 20:46:59.1680910","executed":"Yes","path_size":188}
+{"position":782,"path":"D:\\temp\\osTriage2\\Plugins\\__tmp\\e3a1e2af-a2b3-42a3-8bc5-eaca2fb17a19\\osTriageHelperApp.exe","modified":"2015-01-30 20:46:57.3651996","executed":"Yes","path_size":188}
+{"position":783,"path":"SYSVOL\\Windows\\System32\\ipconfig.exe","modified":"2013-08-22 09:53:02.7367350","executed":"Yes","path_size":72}
+{"position":784,"path":"D:\\temp\\osTriage2\\Plugins\\__tmp\\6c1bcd89-4c2d-4182-a64b-d1647827f2c7\\osTriageHelperApp.exe","modified":"2015-01-30 20:46:57.2761546","executed":"Yes","path_size":188}
+{"position":785,"path":"D:\\temp\\osTriage2\\Plugins\\__tmp\\168c20ba-ea4e-4ce2-b088-2097cea69deb\\osTriageHelperApp.exe","modified":"2015-01-30 20:46:57.1711031","executed":"Yes","path_size":188}
+{"position":786,"path":"SYSVOL\\Windows\\System32\\ARP.EXE","modified":"2013-08-22 10:01:59.4304639","executed":"Yes","path_size":62}
+{"position":787,"path":"D:\\temp\\osTriage2\\osTriage2.exe","modified":"2014-09-16 15:26:39.0888954","executed":"Yes","path_size":70}
+{"position":788,"path":"SYSVOL\\Windows\\System32\\ls.exe","modified":"1999-11-10 23:00:00.0000000","executed":"Yes","path_size":60}
+{"position":789,"path":"F:\\159f87a3c55ad2f24119144cce92\\Setup.exe","modified":"2012-07-09 07:40:10.0000000","executed":"Yes","path_size":90}
+{"position":790,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\ae20013fe4e44447a9115b4e655b3f70\\320e044247e74ccda08e0a1fe2b06358.exe","modified":"2014-07-24 12:58:04.6770081","executed":"Yes","path_size":260}
+{"position":791,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\ae20013fe4e44447a9115b4e655b3f70\\Kjs.AppLife.Update.Engine.UI.exe","modified":"2014-06-20 01:44:57.0000000","executed":"Yes","path_size":252}
+{"position":792,"path":"D:\\Forensics\\rrv2.8\\pb.exe","modified":"2012-09-14 16:37:02.0000000","executed":"No","path_size":60}
+{"position":793,"path":"D:\\Forensics\\rrv2.8\\rip.exe","modified":"2015-01-10 13:14:03.0000000","executed":"No","path_size":62}
+{"position":794,"path":"D:\\Forensics\\rrv2.8\\rr.exe","modified":"2015-01-10 13:14:03.0000000","executed":"Yes","path_size":60}
+{"position":795,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3583.0.exe","modified":"2015-01-30 12:51:03.0000000","executed":"Yes","path_size":168}
+{"position":796,"path":"SYSVOL\\Windows\\SysWOW64\\PING.EXE","modified":"2013-08-22 02:53:47.5481832","executed":"Yes","path_size":64}
+{"position":797,"path":"SYSVOL\\Users\\eric\\Desktop\\ccsetup502.exe","modified":"2015-01-30 18:14:35.8260775","executed":"Yes","path_size":80}
+{"position":798,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\SetupRegexBuddy421EricPeterson.exe","modified":"2015-01-30 15:32:33.5384874","executed":"Yes","path_size":142}
+{"position":799,"path":"SYSVOL\\Users\\eric\\Desktop\\SetupRegexBuddy421EricPeterson.exe","modified":"2015-01-30 15:32:31.6585573","executed":"Yes","path_size":120}
+{"position":800,"path":"SYSVOL\\Program Files\\Just Great Software\\PowerGREP4\\PowerGREPUndoManager4.exe","modified":"2014-09-08 10:06:00.0000000","executed":"Yes","path_size":154}
+{"position":801,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\SetupEditPadPro736EricPeterson.exe","modified":"2015-01-29 20:12:41.3770968","executed":"Yes","path_size":142}
+{"position":802,"path":"SYSVOL\\Users\\eric\\Desktop\\SetupEditPadPro736EricPeterson.exe","modified":"2015-01-29 20:12:38.5226848","executed":"Yes","path_size":120}
+{"position":803,"path":"SYSVOL\\xwf\\decode.dat","modified":"2015-01-28 01:00:02.0000000","executed":"Yes","path_size":42}
+{"position":804,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3461.0.exe","modified":"2015-01-29 02:01:20.0000000","executed":"Yes","path_size":168}
+{"position":805,"path":"SYSVOL\\Users\\eric\\Desktop\\audacity-win-2.0.6\\Audacity\\audacity.exe","modified":"2014-09-21 05:11:36.0000000","executed":"Yes","path_size":132}
+{"position":806,"path":"SYSVOL\\temp\\RegistryExplorer.exe","modified":"2015-01-28 14:31:22.1913941","executed":"Yes","path_size":64}
+{"position":807,"path":"SYSVOL\\Program Files (x86)\\Arsenal Recon\\Registry Recon\\RegistryRecon.exe","modified":"2014-11-13 00:30:12.0000000","executed":"Yes","path_size":146}
+{"position":808,"path":"SYSVOL\\Program Files (x86)\\DisplayFusion\\DisplayFusionService.exe","modified":"2015-01-27 21:30:40.0000000","executed":"Yes","path_size":130}
+{"position":809,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-68F7A.tmp\\DisplayFusionSetup.tmp","modified":"2015-01-28 13:49:43.9146516","executed":"Yes","path_size":144}
+{"position":810,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-PU383.tmp\\DisplayFusionSetup.tmp","modified":"2015-01-28 13:49:43.4694314","executed":"Yes","path_size":144}
+{"position":811,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3390.0.exe","modified":"2015-01-28 08:04:45.0000000","executed":"Yes","path_size":168}
+{"position":812,"path":"F:\\a2fc1d8a3e1bbcf60d3e05\\Setup.exe","modified":"2012-07-09 07:40:10.0000000","executed":"Yes","path_size":78}
+{"position":813,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\d593c3585e4c4972bbfac36cf782fafd\\320e044247e74ccda08e0a1fe2b06358.exe","modified":"2014-07-24 12:58:04.6770081","executed":"Yes","path_size":260}
+{"position":814,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\d593c3585e4c4972bbfac36cf782fafd\\Kjs.AppLife.Update.Engine.UI.exe","modified":"2014-06-20 01:44:57.0000000","executed":"Yes","path_size":252}
+{"position":815,"path":"D:\\Dropbox (Personal)\\dotNetFx40_Full_x86_x64.exe","modified":"2011-04-21 18:27:15.0000000","executed":"No","path_size":106}
+{"position":816,"path":"D:\\Dropbox (Personal)\\dotNetFx451_Full_x86_x64.exe","modified":"2014-08-23 17:13:59.0000000","executed":"No","path_size":108}
+{"position":817,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\LINQPad\\ProcessServerAnyCPU\\LINQPad.UserQuery.exe","modified":"2014-08-28 22:56:35.9217743","executed":"Yes","path_size":162}
+{"position":818,"path":"SYSVOL\\Users\\eric\\Desktop\\ac.exe","modified":"2015-01-27 17:01:17.6498541","executed":"Yes","path_size":64}
+{"position":819,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 12.0\\Common7\\IDE\\Extensions\\Microsoft\\VsGraphics\\vsgraphics.exe","modified":"2014-11-01 07:46:48.0000000","executed":"Yes","path_size":228}
+{"position":820,"path":"SYSVOL\\Windows\\System32\\wbem\\unsecapp.exe","modified":"2013-08-22 09:51:35.4949393","executed":"Yes","path_size":82}
+{"position":821,"path":"SYSVOL\\Program Files (x86)\\Attribute Changer\\acmain.exe","modified":"2014-06-01 20:26:20.0000000","executed":"Yes","path_size":110}
+{"position":822,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-MKCJM.tmp\\ac.tmp","modified":"2015-01-27 17:01:37.1090192","executed":"Yes","path_size":112}
+{"position":823,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-6749G.tmp\\ac.tmp","modified":"2015-01-27 17:01:36.7558446","executed":"Yes","path_size":112}
+{"position":824,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3310.0.exe","modified":"2015-01-27 10:12:04.0000000","executed":"Yes","path_size":168}
+{"position":825,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\2273\\G2MInstaller.exe","modified":"2015-01-27 04:47:08.9208570","executed":"Yes","path_size":144}
+{"position":826,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\CitrixUpdates\\GoToMeeting\\2273\\G2MInstaller.exe","modified":"2015-01-27 04:47:08.9208570","executed":"Yes","path_size":168}
+{"position":827,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\CitrixUpdates\\GoToMeeting\\2273\\G2MCoreInstExtractor.exe","modified":"2015-01-27 04:47:08.2625307","executed":"Yes","path_size":184}
+{"position":828,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\2185\\g2mupdate.exe","modified":"2015-01-14 18:37:11.8939933","executed":"Yes","path_size":138}
+{"position":829,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.91\\delegate_execute.exe","modified":"2015-01-21 03:50:37.8166408","executed":"Yes","path_size":172}
+{"position":830,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.93\\Installer\\setup.exe","modified":"2015-01-27 00:45:14.3582307","executed":"Yes","path_size":170}
+{"position":831,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\1.3.25.11\\GoogleUpdateOnDemand.exe","modified":"2014-11-13 00:39:02.7357439","executed":"Yes","path_size":150}
+{"position":832,"path":"SYSVOL\\Windows\\Temp\\CR_2E673.tmp\\setup.exe","modified":"2015-01-27 00:45:14.3582307","executed":"Yes","path_size":84}
+{"position":833,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\Install\\{4F81B246-0981-4B65-B105-BBC77D3AC28C}\\40.0.2214.93_40.0.2214.91_chrome_updater.exe","modified":"2015-01-26 17:08:00.0000000","executed":"Yes","path_size":264}
+{"position":834,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.91\\Installer\\setup.exe","modified":"2015-01-22 15:03:28.0467438","executed":"Yes","path_size":170}
+{"position":835,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotTrace01\\dotTraceView64.exe","modified":"2015-01-16 17:19:44.6065164","executed":"Yes","path_size":170}
+{"position":836,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotTrace01\\x64\\JetBrains.Profiler.Windows.AttachHelper.exe","modified":"2015-01-16 17:19:38.0802493","executed":"Yes","path_size":228}
+{"position":837,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotTrace01\\x86\\JetBrains.Profiler.Windows.AttachHelper.exe","modified":"2015-01-16 17:19:38.5634916","executed":"Yes","path_size":228}
+{"position":838,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\JetBrains\\Installations\\dotTrace01\\x64\\JetBrains.Profiler.Windows.WinRTHelper.exe","modified":"2015-01-16 17:19:38.1542860","executed":"Yes","path_size":226}
+{"position":839,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\hfind.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":104}
+{"position":840,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\icat.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":102}
+{"position":841,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\ifind.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":104}
+{"position":842,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\ils.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":100}
+{"position":843,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\img_cat.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":108}
+{"position":844,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\img_stat.exe","modified":"2014-01-27 03:52:18.0000000","executed":"Yes","path_size":110}
+{"position":845,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\istat.exe","modified":"2014-01-27 03:52:18.0000000","executed":"Yes","path_size":104}
+{"position":846,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\jcat.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":102}
+{"position":847,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\jls.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":100}
+{"position":848,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\mmcat.exe","modified":"2014-01-27 03:52:18.0000000","executed":"Yes","path_size":104}
+{"position":849,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\blkstat.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":108}
+{"position":850,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\mmls.exe","modified":"2014-01-27 03:52:18.0000000","executed":"Yes","path_size":102}
+{"position":851,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\fcat.exe","modified":"2014-01-27 03:52:18.0000000","executed":"Yes","path_size":102}
+{"position":852,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\mmstat.exe","modified":"2014-01-27 03:52:18.0000000","executed":"Yes","path_size":106}
+{"position":853,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\ffind.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":104}
+{"position":854,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\fsstat.exe","modified":"2014-01-27 03:52:18.0000000","executed":"Yes","path_size":106}
+{"position":855,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\fls.exe","modified":"2014-01-27 03:52:18.0000000","executed":"Yes","path_size":100}
+{"position":856,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\blkls.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":104}
+{"position":857,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\blkcat.exe","modified":"2014-01-27 03:52:18.0000000","executed":"Yes","path_size":106}
+{"position":858,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\blkcalc.exe","modified":"2014-01-27 03:52:18.0000000","executed":"Yes","path_size":108}
+{"position":859,"path":"D:\\Forensics\\autoruns.exe","modified":"2014-09-11 14:57:36.0000000","executed":"No","path_size":58}
+{"position":860,"path":"D:\\Forensics\\ANJPv3_PE_201405.exe","modified":"2014-05-27 19:35:29.9509610","executed":"No","path_size":74}
+{"position":861,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\tsk_comparedir.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":122}
+{"position":862,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\tsk_gettimes.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":118}
+{"position":863,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\tsk_loaddb.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":114}
+{"position":864,"path":"D:\\Forensics\\sleuthkit-4.1.3-win32\\bin\\tsk_recover.exe","modified":"2014-01-27 03:52:18.0000000","executed":"No","path_size":116}
+{"position":865,"path":"D:\\Forensics\\DCode.exe","modified":"2009-11-02 14:20:12.7030000","executed":"No","path_size":52}
+{"position":866,"path":"D:\\Forensics\\SBECmd.exe","modified":"2014-12-10 13:59:26.0699232","executed":"No","path_size":54}
+{"position":867,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3217.0.exe","modified":"2015-01-25 18:51:37.0000000","executed":"Yes","path_size":168}
+{"position":868,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3173.0.exe","modified":"2015-01-25 02:02:00.0000000","executed":"Yes","path_size":168}
+{"position":869,"path":"SYSVOL\\Windows\\Temp\\{18A6A80C-A2C9-4D74-90FC-E69CA78D8FFA}\\InstallFlashPlayer.exe","modified":"2015-01-24 20:38:04.5014187","executed":"Yes","path_size":162}
+{"position":870,"path":"J:\\xwfportable\\zip.exe","modified":"2015-01-23 10:00:00.9510000","executed":"No","path_size":52}
+{"position":871,"path":"J:\\xwfportable\\WinHex64.exe","modified":"2015-01-23 10:00:00.4910000","executed":"No","path_size":62}
+{"position":872,"path":"J:\\xwfportable\\WinHex.exe","modified":"2015-01-23 10:00:00.9310000","executed":"No","path_size":58}
+{"position":873,"path":"J:\\xwfportable\\xwforensics.exe","modified":"2015-01-23 10:00:00.9310000","executed":"No","path_size":68}
+{"position":874,"path":"J:\\xwfportable\\xwforensics64.exe","modified":"2015-01-23 10:00:00.4910000","executed":"No","path_size":72}
+{"position":875,"path":"J:\\xwfportable\\setup.exe","modified":"2015-01-23 10:00:00.9010000","executed":"No","path_size":56}
+{"position":876,"path":"J:\\xwfportable\\Indexer.exe","modified":"2015-01-23 10:00:00.8210000","executed":"No","path_size":60}
+{"position":877,"path":"J:\\xwfportable\\Indexer64.exe","modified":"2015-01-23 10:00:00.8210000","executed":"No","path_size":64}
+{"position":878,"path":"J:\\Windows7-USB-DVD-Download-Tool-Installer-en-US.exe","modified":"2015-01-23 22:17:26.0344270","executed":"No","path_size":114}
+{"position":879,"path":"J:\\SanDiskSecureAccessV2_win.exe","modified":"2014-10-30 22:34:32.0000000","executed":"No","path_size":72}
+{"position":880,"path":"SYSVOL\\Users\\eric\\Desktop\\Windows7-USB-DVD-Download-Tool-Installer-en-US.exe","modified":"2015-01-23 22:17:26.0344270","executed":"No","path_size":152}
+{"position":881,"path":"D:\\temp\\RegistryViewerZ\\RegistryExplorer.exe","modified":"2015-01-23 21:27:32.2884744","executed":"Yes","path_size":96}
+{"position":882,"path":"F:\\3eeb596b4aabc279ecf5711fb3dbe2\\Setup.exe","modified":"2012-07-09 07:40:10.0000000","executed":"Yes","path_size":94}
+{"position":883,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\e2fbb50b2e9d4d32b482120fefefdfe1\\92615344166b469480b10ebaaefe2e58.exe","modified":"2014-07-24 12:58:04.6770081","executed":"Yes","path_size":260}
+{"position":884,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\AppLifeLauncher\\5.0.0.6\\e2fbb50b2e9d4d32b482120fefefdfe1\\Kjs.AppLife.Update.Engine.UI.exe","modified":"2014-06-20 01:44:57.0000000","executed":"Yes","path_size":252}
+{"position":885,"path":"D:\\temp\\RegistryViewerZ\\RegistryViewerZ.exe","modified":"2014-12-10 22:08:20.3538539","executed":"Yes","path_size":94}
+{"position":886,"path":"SYSVOL\\ProjectWorkingFolder\\RegistryViewerZ\\RegistryViewerZ\\bin\\RegistryViewerZ.exe","modified":"2014-12-10 22:08:20.3538539","executed":"No","path_size":166}
+{"position":887,"path":"SYSVOL\\Program Files (x86)\\MarkdownPad 2\\AwesomiumProcess","modified":"2014-12-24 21:05:36.0000000","executed":"Yes","path_size":114}
+{"position":888,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\1.3.25.11\\GoogleUpdateBroker.exe","modified":"2014-11-13 00:39:02.7237382","executed":"Yes","path_size":146}
+{"position":889,"path":"SYSVOL\\Program Files (x86)\\Java\\jre1.8.0_31\\bin\\awt.dll","modified":"2015-01-23 16:40:10.4682321","executed":"No","path_size":110}
+{"position":890,"path":"SYSVOL\\Program Files (x86)\\Java\\jre1.8.0_31\\bin\\jp2launcher.exe","modified":"2015-01-23 16:40:10.8904114","executed":"Yes","path_size":126}
+{"position":891,"path":"SYSVOL\\Program Files (x86)\\Java\\jre1.8.0_31\\bin\\javaw.exe","modified":"2015-01-23 16:40:10.7813652","executed":"Yes","path_size":114}
+{"position":892,"path":"SYSVOL\\Program Files (x86)\\Java\\jre1.8.0_31\\bin\\javacpl.exe","modified":"2015-01-23 16:40:10.7483510","executed":"No","path_size":118}
+{"position":893,"path":"SYSVOL\\Program Files (x86)\\Common Files\\Java\\Java Update\\jaureg.exe","modified":"2014-12-18 05:12:32.0000000","executed":"Yes","path_size":134}
+{"position":894,"path":"SYSVOL\\Program Files (x86)\\Java\\jre7\\bin\\jqs.exe","modified":"2014-10-22 14:28:57.0048517","executed":"Yes","path_size":96}
+{"position":895,"path":"SYSVOL\\Program Files (x86)\\Java\\jre1.8.0_31\\bin\\javaws.exe","modified":"2015-01-23 16:40:10.7973720","executed":"Yes","path_size":116}
+{"position":896,"path":"SYSVOL\\Program Files (x86)\\Java\\jre1.8.0_31\\bin\\unpack200.exe","modified":"2015-01-23 16:40:11.1635274","executed":"Yes","path_size":122}
+{"position":897,"path":"SYSVOL\\ProgramData\\Oracle\\Java\\installcache\\bspatch.exe","modified":"2015-01-23 16:40:09.5738530","executed":"Yes","path_size":110}
+{"position":898,"path":"SYSVOL\\Windows\\Installer\\MSI3DBF.tmp","modified":"2015-01-23 16:40:09.4387952","executed":"Yes","path_size":72}
+{"position":899,"path":"SYSVOL\\Users\\eric\\AppData\\LocalLow\\Sun\\Java\\jre1.8.0_31\\LZMA_EXE","modified":"2015-01-23 16:39:36.8319555","executed":"Yes","path_size":128}
+{"position":900,"path":"SYSVOL\\Users\\eric\\AppData\\LocalLow\\Sun\\Java\\AU\\LZMA_EXE","modified":"2015-01-23 16:39:36.7119046","executed":"Yes","path_size":110}
+{"position":901,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\jre-8u31-windows-au.exe","modified":"2014-12-18 17:29:49.0000000","executed":"Yes","path_size":120}
+{"position":902,"path":"SYSVOL\\Program Files (x86)\\Java\\jre7\\bin\\awt.dll","modified":"2014-10-22 14:28:56.5305179","executed":"No","path_size":96}
+{"position":903,"path":"SYSVOL\\Program Files (x86)\\Java\\jre7\\bin\\javaw.exe","modified":"2014-10-22 14:28:56.8105101","executed":"Yes","path_size":100}
+{"position":904,"path":"SYSVOL\\Program Files (x86)\\Java\\jre7\\bin\\javaws.exe","modified":"2014-10-22 14:28:56.8350532","executed":"Yes","path_size":102}
+{"position":905,"path":"SYSVOL\\Program Files (x86)\\Java\\jre7\\bin\\java.exe","modified":"2014-10-22 14:28:56.7534097","executed":"Yes","path_size":98}
+{"position":906,"path":"SYSVOL\\Program Files (x86)\\Common Files\\Java\\Java Update\\jucheck.exe","modified":"2013-07-02 15:16:32.0000000","executed":"Yes","path_size":136}
+{"position":907,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422030819\\tools-winpre2k-9.9.0.exe","modified":"2015-01-23 16:34:55.6918577","executed":"Yes","path_size":158}
+{"position":908,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422030819\\tools-windows-9.9.0.exe","modified":"2015-01-23 16:34:50.5236566","executed":"Yes","path_size":156}
+{"position":909,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422030819\\tools-solaris-9.9.0.exe","modified":"2015-01-23 16:34:49.1023264","executed":"Yes","path_size":156}
+{"position":910,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422030819\\tools-netware-9.9.0.exe","modified":"2015-01-23 16:34:48.6732270","executed":"Yes","path_size":156}
+{"position":911,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422030819\\tools-linux-9.9.0.exe","modified":"2015-01-23 16:34:43.2479664","executed":"Yes","path_size":152}
+{"position":912,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422030819\\tools-freebsd-9.9.0.exe","modified":"2015-01-23 16:34:41.4987161","executed":"Yes","path_size":156}
+{"position":913,"path":"SYSVOL\\Windows\\SysWOW64\\net1.exe","modified":"2013-08-22 02:52:26.4152273","executed":"Yes","path_size":64}
+{"position":914,"path":"SYSVOL\\Windows\\SysWOW64\\net.exe","modified":"2013-08-22 02:52:54.7617577","executed":"Yes","path_size":62}
+{"position":915,"path":"SYSVOL\\Program Files (x86)\\VMware\\VMware Workstation\\vnetlib64.exe","modified":"2014-11-21 01:44:44.0000000","executed":"Yes","path_size":132}
+{"position":916,"path":"SYSVOL\\Program Files (x86)\\VMware\\VMware Workstation\\vmnetcfg.exe","modified":"2014-11-21 01:44:42.0000000","executed":"No","path_size":130}
+{"position":917,"path":"SYSVOL\\Program Files (x86)\\Common Files\\VMware\\USB\\vnetlib64.exe","modified":"2014-11-18 15:04:48.0000000","executed":"Yes","path_size":128}
+{"position":918,"path":"SYSVOL\\Program Files (x86)\\Common Files\\VMware\\USB\\DriverCache\\vnetlib64.exe","modified":"2014-11-18 15:04:48.0000000","executed":"Yes","path_size":152}
+{"position":919,"path":"SYSVOL\\Program Files (x86)\\Common Files\\Java\\Java Update\\jusched.exe","modified":"2013-07-02 15:16:26.0000000","executed":"Yes","path_size":136}
+{"position":920,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\40.0.2214.91\\nacl64.exe","modified":"2015-01-21 03:50:44.5510158","executed":"Yes","path_size":152}
+{"position":921,"path":"F:\\2dc694bbbec4e3d2606565395030\\install.exe","modified":"2009-07-12 14:35:34.0000000","executed":"Yes","path_size":94}
+{"position":922,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422030819\\vcredist_x64.exe","modified":"2015-01-23 16:33:49.9909726","executed":"Yes","path_size":142}
+{"position":923,"path":"F:\\34c0d1dd2cbc9bb976783ac6b1\\install.exe","modified":"2009-07-12 10:55:40.0000000","executed":"Yes","path_size":90}
+{"position":924,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422030819\\vcredist_x86.exe","modified":"2015-01-23 16:33:47.9276165","executed":"Yes","path_size":142}
+{"position":925,"path":"SYSVOL\\Users\\eric\\Desktop\\VMware-workstation-full-11.0.0-2305329.exe","modified":"2015-01-23 15:46:49.1227423","executed":"Yes","path_size":136}
+{"position":926,"path":"F:\\67b67c473edd9bf0d06fc07de33e60ef\\install.exe","modified":"2009-07-12 14:35:34.0000000","executed":"Yes","path_size":102}
+{"position":927,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422030447\\vcredist_x64.exe","modified":"2015-01-23 16:27:38.5985882","executed":"Yes","path_size":142}
+{"position":928,"path":"F:\\ccf125fb13149f01686eb4b40c\\install.exe","modified":"2009-07-12 10:55:40.0000000","executed":"Yes","path_size":90}
+{"position":929,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422030447\\vcredist_x86.exe","modified":"2015-01-23 16:27:37.0258116","executed":"Yes","path_size":142}
+{"position":930,"path":"F:\\cd09ca0cffc26d0acd407a0244c5\\install.exe","modified":"2009-07-12 14:35:34.0000000","executed":"Yes","path_size":94}
+{"position":931,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422028581\\vcredist_x64.exe","modified":"2015-01-23 16:26:47.5175992","executed":"Yes","path_size":142}
+{"position":932,"path":"F:\\fdcc91329bf404972a3c5f71eac8\\install.exe","modified":"2009-07-12 10:55:40.0000000","executed":"Yes","path_size":94}
+{"position":933,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\vmware_1422028581\\vcredist_x86.exe","modified":"2015-01-23 16:26:45.6876971","executed":"Yes","path_size":142}
+{"position":934,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\VMW5C43.tmp","modified":"2014-11-25 15:28:13.1046566","executed":"Yes","path_size":96}
+{"position":935,"path":"SYSVOL\\ProgramData\\VMware\\VMware Workstation\\Uninstaller\\uninstall.exe","modified":"2014-11-25 15:28:13.2768022","executed":"Yes","path_size":140}
+{"position":936,"path":"SYSVOL\\Program Files (x86)\\MarkdownPad 2\\wyUpdate.exe","modified":"2012-09-05 23:04:06.0000000","executed":"Yes","path_size":106}
+{"position":937,"path":"SYSVOL\\Windows\\SysWOW64\\attrib.exe","modified":"2013-08-22 02:53:52.8612046","executed":"Yes","path_size":68}
+{"position":938,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\EXE76AF.tmp.bat","modified":"2015-01-23 15:43:38.9878857","executed":"No","path_size":104}
+{"position":939,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\EXE767F.tmp.bat","modified":"2015-01-23 15:43:38.9458653","executed":"No","path_size":104}
+{"position":940,"path":"SYSVOL\\Windows\\System32\\pcaui.exe","modified":"2014-03-18 10:05:22.8165781","executed":"Yes","path_size":66}
+{"position":941,"path":"SYSVOL\\Users\\eric\\Desktop\\markdownpad2-setup.exe","modified":"2015-01-23 15:41:43.3017790","executed":"Yes","path_size":96}
+{"position":942,"path":"SYSVOL\\Program Files (x86)\\Infragistics\\2014.2\\Windows Forms\\Toolbox Utility\\ToolboxUtilityCommandLine.exe","modified":"2015-01-21 23:05:08.0000000","executed":"No","path_size":212}
+{"position":943,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\sslcra32.exe","modified":"2015-01-23 14:32:36.0925817","executed":"Yes","path_size":98}
+{"position":944,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\DeleteToolboxRegistryKeys.exe","modified":"2015-01-23 14:32:35.8514626","executed":"Yes","path_size":132}
+{"position":945,"path":"SYSVOL\\ProgramData\\Infragistics\\14.2\\Infragistics_DevTools_20142.exe","modified":"2014-10-28 14:41:20.9867603","executed":"Yes","path_size":136}
+{"position":946,"path":"SYSVOL\\ProgramData\\Infragistics\\14.2\\Infragistics_20142_Platform.exe","modified":"2014-10-28 14:41:34.4098803","executed":"Yes","path_size":136}
+{"position":947,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\Infragistics_PlatformLauncher.exe","modified":"2013-11-27 11:52:33.1459829","executed":"Yes","path_size":140}
+{"position":948,"path":"SYSVOL\\ProgramData\\Infragistics\\14.2\\Infragistics_Ultimate_20142.exe","modified":"2014-10-03 16:45:29.1483177","executed":"Yes","path_size":136}
+{"position":949,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.3014.0.exe","modified":"2015-01-23 06:33:00.0000000","executed":"Yes","path_size":168}
+{"position":950,"path":"SYSVOL\\Windows\\Temp\\{F2F50471-EBC6-4B77-BF7A-3B055325B5EB}\\InstallFlashPlayer.exe","modified":"2015-01-22 18:38:04.5385861","executed":"Yes","path_size":162}
+{"position":951,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.2948.0.exe","modified":"2015-01-22 13:32:37.0000000","executed":"Yes","path_size":168}
+{"position":952,"path":"SYSVOL\\Program Files (x86)\\Siber Systems\\AI RoboForm\\rfwipeout.exe","modified":"2015-01-22 15:35:54.4705615","executed":"No","path_size":132}
+{"position":953,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\RFSFF59.tmp\\rfwipeout.exe","modified":"2015-01-22 15:35:54.4705615","executed":"Yes","path_size":124}
+{"position":954,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\RoboForm-Setup.exe","modified":"2015-01-22 15:35:53.0238473","executed":"Yes","path_size":110}
+{"position":955,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\{6517D4E9-7E50-4514-9EB2-F1B81E91EAE5}\\ISBEW64.exe","modified":"2015-01-22 15:28:08.1713811","executed":"Yes","path_size":174}
+{"position":956,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Downloaded Installations\\UltraEdit\\{87A419C4-CDB4-47E0-BD41-D25B34476B7E}\\UltraEdit.msi","modified":"2015-01-22 15:28:07.6251115","executed":"No","path_size":238}
+{"position":957,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\ueupdate0\\ue_english.exe","modified":"2015-01-22 15:28:04.5035703","executed":"Yes","path_size":122}
+{"position":958,"path":"SYSVOL\\Program Files (x86)\\IDM Computer Solutions\\UltraEdit\\update.exe","modified":"2011-09-06 22:53:32.0000000","executed":"Yes","path_size":140}
+{"position":959,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\39.0.2171.99\\delegate_execute.exe","modified":"2015-01-09 00:35:47.4755224","executed":"Yes","path_size":172}
+{"position":960,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\CR_CDA1C.tmp\\setup.exe","modified":"2015-01-22 15:03:28.0467438","executed":"Yes","path_size":118}
+{"position":961,"path":"SYSVOL\\Program Files (x86)\\Google\\Update\\Install\\{1512CA60-09F0-4A40-85D4-5BA063B9B634}\\40.0.2214.91_39.0.2171.99_chrome_updater.exe","modified":"2015-01-21 18:51:00.0000000","executed":"Yes","path_size":264}
+{"position":962,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\39.0.2171.99\\Installer\\setup.exe","modified":"2015-01-14 02:45:23.7416902","executed":"Yes","path_size":170}
+{"position":963,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 12.0\\Common7\\IDE\\Extensions\\Remco Software\\NCrunch for Visual Studio 2013\\NCrunch.Installer.40.exe","modified":"2015-01-22 19:03:40.0000000","executed":"Yes","path_size":298}
+{"position":964,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 12.0\\Common7\\IDE\\Extensions\\Remco Software\\NCrunch for Visual Studio 2013\\nCrunch.TaskRunner40.x86.exe","modified":"2014-09-16 21:10:56.0000000","executed":"Yes","path_size":306}
+{"position":965,"path":"SYSVOL\\temp\\KnTToolsEnterprise--2.3.0.2898d\\KnTToolsEnterprise\\KnTTools.amd64\\kntdd.exe","modified":"2013-09-18 02:48:30.9999999","executed":"Yes","path_size":174}
+{"position":966,"path":"SYSVOL\\temp\\KnTToolsEnterprise--2.3.0.2898d\\KnTToolsEnterprise\\KnTTools.amd64\\autorun.exe","modified":"2013-09-13 20:39:32.9999999","executed":"Yes","path_size":178}
+{"position":967,"path":"SYSVOL\\temp\\MWMT-v2.1-RTM\\DumpIt.exe","modified":"2014-03-20 11:27:44.0000000","executed":"Yes","path_size":72}
+{"position":968,"path":"SYSVOL\\temp\\winpmem-1.4\\winpmem_1.4.exe","modified":"2013-03-06 18:13:04.0000000","executed":"Yes","path_size":78}
+{"position":969,"path":"SYSVOL\\Users\\eric\\Desktop\\Android tools\\CEAU_Android\\AndroidTools\\Tools\\riffbox_reorder.exe","modified":"2014-09-30 17:08:28.0000000","executed":"Yes","path_size":182}
+{"position":970,"path":"SYSVOL\\Users\\eric\\Desktop\\Android tools\\CEAU_Android\\AndroidTools\\Tools\\rfs_rebuilder.exe","modified":"2014-09-30 17:08:30.0000000","executed":"Yes","path_size":178}
+{"position":971,"path":"SYSVOL\\Users\\eric\\Desktop\\Android tools\\CEAU_Android\\AndroidTools\\Tools\\onenand_obch_decode.exe","modified":"2014-09-30 17:08:28.0000000","executed":"Yes","path_size":190}
+{"position":972,"path":"SYSVOL\\Users\\eric\\Desktop\\Android tools\\CEAU_Android\\AndroidTools\\Tools\\nvidia_partition_extract.exe","modified":"2014-09-30 17:08:28.0000000","executed":"Yes","path_size":200}
+{"position":973,"path":"SYSVOL\\Users\\eric\\Desktop\\Android tools\\CEAU_Android\\AndroidTools\\Tools\\location_parse.exe","modified":"2014-09-30 17:09:02.0000000","executed":"Yes","path_size":180}
+{"position":974,"path":"SYSVOL\\Users\\eric\\Desktop\\Android tools\\CEAU_Android\\AndroidTools\\Tools\\android_mediatek_reorder.exe","modified":"2014-09-30 17:08:24.0000000","executed":"Yes","path_size":200}
+{"position":975,"path":"SYSVOL\\Users\\eric\\Desktop\\Android tools\\CEAU_Android\\AndroidTools\\Tools\\android_freescale_reorder.exe","modified":"2014-09-30 17:08:22.0000000","executed":"Yes","path_size":202}
+{"position":976,"path":"SYSVOL\\ProjectWorkingFolder\\ProccessingConfig\\ExampleApp\\bin\\Debug\\Worker\\ExampleWorker.exe","modified":"2015-01-21 17:15:10.4210883","executed":"Yes","path_size":182}
+{"position":977,"path":"SYSVOL\\ProjectWorkingFolder\\ProccessingConfig\\ExampleApp\\bin\\Debug\\ExampleApp.vshost.exe","modified":"2015-01-21 17:15:11.5216314","executed":"Yes","path_size":176}
+{"position":978,"path":"SYSVOL\\ProjectWorkingFolder\\ProccessingConfig\\ExampleApp\\bin\\Debug\\ExampleApp.exe","modified":"2015-01-21 17:14:09.1248305","executed":"No","path_size":162}
+{"position":979,"path":"SYSVOL\\ProjectWorkingFolder\\ProccessingConfig\\ExampleWorker\\bin\\Release\\ExampleWorker.exe","modified":"2015-01-21 17:15:10.4210883","executed":"No","path_size":178}
+{"position":980,"path":"SYSVOL\\ProjectWorkingFolder\\ProccessingConfig\\ExampleApp\\bin\\Release\\ExampleApp.vshost.exe","modified":"2015-01-21 17:15:09.3465579","executed":"Yes","path_size":180}
+{"position":981,"path":"SYSVOL\\ProjectWorkingFolder\\ProccessingConfig\\ExampleApp\\bin\\Worker\\ExampleWorker.exe","modified":"2015-01-20 18:08:54.9747363","executed":"Yes","path_size":170}
+{"position":982,"path":"SYSVOL\\Windows\\System32\\SndVol.exe","modified":"2014-07-24 15:16:24.9018153","executed":"Yes","path_size":68}
+{"position":983,"path":"SYSVOL\\ProjectWorkingFolder\\ProccessingConfig\\ExampleWorker\\bin\\Debug\\ExampleWorker.exe","modified":"2015-01-21 15:43:40.1038889","executed":"Yes","path_size":174}
+{"position":984,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.2746.0.exe","modified":"2015-01-20 17:52:08.0000000","executed":"Yes","path_size":168}
+{"position":985,"path":"SYSVOL\\ProjectWorkingFolder\\ProccessingConfig\\ExampleApp\\bin\\Release\\ExampleApp.exe","modified":"2015-01-20 18:06:01.8722872","executed":"No","path_size":166}
+{"position":986,"path":"SYSVOL\\ProjectWorkingFolder\\ProccessingConfig\\ExampleWorker\\bin\\Debug\\ExampleWorker.vshost.exe","modified":"2015-01-20 16:51:15.1171116","executed":"Yes","path_size":188}
+{"position":987,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-LLPUF.tmp\\BCUpdate.tmp","modified":"2015-01-20 14:00:42.2384934","executed":"Yes","path_size":124}
+{"position":988,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-PBNK4.tmp\\BCUpdate.tmp","modified":"2015-01-20 14:00:41.9383454","executed":"Yes","path_size":124}
+{"position":989,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.2675.0.exe","modified":"2015-01-19 20:02:12.0000000","executed":"Yes","path_size":168}
+{"position":990,"path":"SYSVOL\\Users\\eric\\Desktop\\DevExpressComponents-14.2.4.exe","modified":"2015-01-19 18:23:10.7247459","executed":"Yes","path_size":114}
+{"position":991,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 12.0\\Common7\\IDE\\VSIXInstaller.exe","modified":"2014-11-01 07:46:50.0000000","executed":"Yes","path_size":170}
+{"position":992,"path":"SYSVOL\\Program Files (x86)\\Microsoft Visual Studio 10.0\\Common7\\IDE\\VSIXInstaller.exe","modified":"2010-03-19 05:21:56.0000000","executed":"Yes","path_size":170}
+{"position":993,"path":"SYSVOL\\Program Files (x86)\\DevExpress 14.2\\CodeRush\\System\\DXCore\\BIN\\DXCoreVersion4.exe","modified":"2015-01-19 18:22:22.2061458","executed":"Yes","path_size":176}
+{"position":994,"path":"SYSVOL\\Users\\eric\\Desktop\\DevExpressCodeRush-14.2.4.exe","modified":"2015-01-19 18:22:09.0300378","executed":"Yes","path_size":110}
+{"position":995,"path":"SYSVOL\\Users\\eric\\Desktop\\RegistryExplorer_Locked 20150117\\RegistryExplorer.exe","modified":"2015-01-18 00:52:14.2017428","executed":"Yes","path_size":158}
+{"position":996,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\39.0.2171.99\\nacl64.exe","modified":"2015-01-09 00:35:53.9598974","executed":"Yes","path_size":152}
+{"position":997,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.2550.0.exe","modified":"2015-01-17 10:34:23.0000000","executed":"Yes","path_size":168}
+{"position":998,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.2478.0.exe","modified":"2015-01-16 16:06:24.0000000","executed":"Yes","path_size":168}
+{"position":999,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\ffmpeg.exe","modified":"2015-01-15 19:45:06.3760382","executed":"Yes","path_size":120}
+{"position":1000,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\282c694f-fa03-465c-b07e-5ceb8982221b\\osTriageHelperApp.exe","modified":"2015-01-15 19:45:20.4160679","executed":"Yes","path_size":216}
+{"position":1001,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\2cfbd2d8-0be9-4465-919b-740dd34f21db\\osTriageHelperApp.exe","modified":"2015-01-15 19:45:20.1439310","executed":"Yes","path_size":216}
+{"position":1002,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\6679ef60-aacf-4581-a3de-899bda15a535\\osTriageHelperApp.exe","modified":"2015-01-15 19:45:20.1059116","executed":"Yes","path_size":216}
+{"position":1003,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\7dbf13d3-e2f4-488e-965b-b480c7773b52\\osTriageHelperApp.exe","modified":"2015-01-15 19:45:20.0678928","executed":"Yes","path_size":216}
+{"position":1004,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\906b9c49-0c86-4fea-86e1-238d09a400d3\\osTriageHelperApp.exe","modified":"2015-01-15 19:45:05.7197096","executed":"Yes","path_size":216}
+{"position":1005,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\aa543f20-6c54-40b8-843c-93ad9c01803d\\osTriageHelperApp.exe","modified":"2015-01-15 19:44:28.0222363","executed":"Yes","path_size":216}
+{"position":1006,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\8a49fc39-c089-41a0-a16f-2cb3b63cf82f\\osTriageHelperApp.exe","modified":"2015-01-15 19:44:27.4699595","executed":"Yes","path_size":216}
+{"position":1007,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\f89a4e21-fc80-4d19-a4f0-695e89ebdf43\\osTriageHelperApp.exe","modified":"2015-01-15 19:44:27.3478990","executed":"Yes","path_size":216}
+{"position":1008,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\c37acf93-6bda-4545-b5a5-4b1b12e327a2\\osTriageHelperApp.exe","modified":"2015-01-15 19:44:25.9972225","executed":"Yes","path_size":216}
+{"position":1009,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\5d328356-8ab7-45e6-8356-95dd58003942\\osTriageHelperApp.exe","modified":"2015-01-15 19:44:25.8981728","executed":"Yes","path_size":216}
+{"position":1010,"path":"D:\\Dropbox (Personal)\\osTriage2\\Plugins\\__tmp\\3a69a75d-e584-45c5-b63e-7cf0f85c4b64\\osTriageHelperApp.exe","modified":"2015-01-15 19:44:25.7941204","executed":"Yes","path_size":216}
+{"position":1011,"path":"D:\\Dropbox (Personal)\\osTriage2\\osTriage2.exe","modified":"2014-09-18 15:02:56.0000000","executed":"Yes","path_size":98}
+{"position":1012,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\AM_Delta_Patch_1.191.2312.0.exe","modified":"2015-01-15 01:09:40.0000000","executed":"Yes","path_size":168}
+{"position":1013,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\2185\\G2MInstaller.exe","modified":"2015-01-14 18:37:11.8939933","executed":"Yes","path_size":144}
+{"position":1014,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\CitrixUpdates\\GoToMeeting\\2185\\G2MInstaller.exe","modified":"2015-01-14 18:37:11.8939933","executed":"Yes","path_size":168}
+{"position":1015,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\CitrixUpdates\\GoToMeeting\\2185\\G2MCoreInstExtractor.exe","modified":"2015-01-14 18:37:11.2506712","executed":"Yes","path_size":184}
+{"position":1016,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Citrix\\GoToMeeting\\2152\\g2mupdate.exe","modified":"2015-01-07 04:31:10.2794863","executed":"Yes","path_size":138}
+{"position":1017,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-DNK8Q.tmp\\BCUpdate.tmp","modified":"2015-01-14 17:04:35.6935421","executed":"Yes","path_size":124}
+{"position":1018,"path":"SYSVOL\\Users\\eric\\AppData\\Local\\Temp\\is-V0212.tmp\\BCUpdate.tmp","modified":"2015-01-14 17:04:35.3223585","executed":"Yes","path_size":124}
+{"position":1019,"path":"F:\\fe87600420b86582cb1bee7329e89b\\mrtstub.exe","modified":"2014-12-31 20:11:38.0000000","executed":"Yes","path_size":98}
+{"position":1020,"path":"SYSVOL\\Windows\\SoftwareDistribution\\Download\\Install\\Windows-KB890830-x64-V5.20-delta.exe","modified":"2015-01-07 20:12:14.0000000","executed":"Yes","path_size":178}
+{"position":1021,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\39.0.2171.95\\delegate_execute.exe","modified":"2014-12-06 01:50:43.3560150","executed":"Yes","path_size":172}
+{"position":1022,"path":"SYSVOL\\Windows\\Temp\\CR_D6728.tmp\\setup.exe","modified":"2015-01-14 02:45:23.7416902","executed":"Yes","path_size":84}
+{"position":1023,"path":"SYSVOL\\Program Files (x86)\\Google\\Chrome\\Application\\39.0.2171.95\\Installer\\setup.exe","modified":"2014-12-10 23:45:16.1588938","executed":"Yes","path_size":170}

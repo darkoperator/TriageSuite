@@ -13,7 +13,7 @@ pub struct ToolEntry {
 /// StubTool is intentionally excluded.
 const ALL_KEYS: &[&str] = &[
     "pe", "jle", "le", "rb", "re", "sbe", "sqle", "srum", "sum", "wxt", "evtx", "mft", "amc",
-    "acc", "browser", "iis",
+    "acc", "browser", "iis", "pca", "rfc",
 ];
 
 /// Tools that run only when named in `--only`. SQLETriage is opt-in because
@@ -130,6 +130,8 @@ fn build(key: &str, opts: &ToolOptions) -> Option<Box<dyn Tool>> {
             opts.iis_detect.clone(),
             opts.detections_only,
         )),
+        "pca" => Box::new(pca_triage::PcaTool),
+        "rfc" => Box::new(rfc_triage::RfcTool),
         _ => return None,
     })
 }
@@ -225,6 +227,14 @@ mod tests {
     fn select(only: &[&str], skip: &[&str]) -> Result<Vec<ToolEntry>, String> {
         let owned = |keys: &[&str]| keys.iter().map(|k| k.to_string()).collect::<Vec<_>>();
         select_with(&owned(only), &owned(skip), &ToolOptions::default())
+    }
+
+    #[test]
+    fn pca_and_rfc_are_registered() {
+        for (key, binary) in [("pca", "PcaTriage"), ("rfc", "RecentFileCacheTriage")] {
+            assert_eq!(tool_for_key(key).unwrap().binary_name(), binary);
+            assert!(all_keys().contains(&key));
+        }
     }
 
     #[test]

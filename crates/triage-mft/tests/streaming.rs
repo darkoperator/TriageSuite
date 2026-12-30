@@ -7,7 +7,9 @@ fn v2_record(name: &str) -> Vec<u8> {
         .encode_utf16()
         .flat_map(u16::to_le_bytes)
         .collect::<Vec<_>>();
-    let length = MIN_RECORD_LENGTH + name_bytes.len();
+    // Records are 8-byte aligned; a length that is not a multiple of 8 is not
+    // a record.
+    let length = (MIN_RECORD_LENGTH + name_bytes.len()).div_ceil(8) * 8;
     let mut record = vec![0u8; length];
     record[0..4].copy_from_slice(&(length as u32).to_le_bytes());
     record[4..6].copy_from_slice(&2u16.to_le_bytes());
@@ -15,7 +17,7 @@ fn v2_record(name: &str) -> Vec<u8> {
     record[16..24].copy_from_slice(&84u64.to_le_bytes());
     record[56..58].copy_from_slice(&(name_bytes.len() as u16).to_le_bytes());
     record[58..60].copy_from_slice(&(MIN_RECORD_LENGTH as u16).to_le_bytes());
-    record[MIN_RECORD_LENGTH..].copy_from_slice(&name_bytes);
+    record[MIN_RECORD_LENGTH..MIN_RECORD_LENGTH + name_bytes.len()].copy_from_slice(&name_bytes);
     record
 }
 

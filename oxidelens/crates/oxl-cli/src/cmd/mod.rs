@@ -27,11 +27,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-/// What a command returns on success.
+/// What a command returns when it did its work, or a part of it.
 pub struct Reply {
     pub data: Value,
     /// True when the result was cut short (a row limit, say).
     pub truncated: bool,
+    /// Why the command fails although `data` says what it did: it did a part
+    /// of its work, and that part stays done.
+    pub failed: Option<EngineError>,
 }
 
 impl Reply {
@@ -39,6 +42,7 @@ impl Reply {
         Reply {
             data,
             truncated: false,
+            failed: None,
         }
     }
 }
@@ -286,6 +290,7 @@ pub fn execute(cli: &Cli, command: &str, access: CaseAccess) -> Result<Reply> {
             host,
             sheet,
         }) => load::file(&ctx, path, name.clone(), host.clone(), sheet.clone()),
+        Command::Load(LoadCmd::Trace { folder }) => load::trace(&ctx, folder),
         Command::Sources => load::sources(&ctx),
         Command::Source(SourceCmd::Remove {
             id,
@@ -363,7 +368,8 @@ pub fn execute(cli: &Cli, command: &str, access: CaseAccess) -> Result<Reply> {
         } => read::stack(&ctx, relation, by, *order, query, &page.page()),
         Command::Find(args) => read::find(&ctx, args),
         Command::Around(args) => read::around(&ctx, args),
-        Command::Row { id } => read::row(&ctx, *id),
+        Command::Row(args) if args.sources => read::row_sources(&ctx, args.id, &args.page.page()),
+        Command::Row(args) => read::row(&ctx, args.id),
         Command::Query { sql, timeout, page } => read::query(&ctx, sql, *timeout, page),
         Command::Mark(MarkCmd::Set {
             rows,

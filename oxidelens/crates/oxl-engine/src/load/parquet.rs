@@ -567,7 +567,7 @@ mod tests {
     /// `first_row` order.
     #[test]
     fn view_numbers_rows_from_each_files_first_row() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let case = table_case(d.path());
         add_parquet_source(&case, 2, &[("WS01", Some(3), 100), ("SRV01", Some(2), 200)]);
         create_source_view(case.conn(), &case.data_dir(), 2, REL).unwrap();
@@ -606,7 +606,7 @@ mod tests {
     /// the same `_ox_hash`, row for row.
     #[test]
     fn view_hash_equals_table_hash_for_same_rows() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let case = table_case(d.path());
         add_parquet_source(&case, 2, &[("WS01", None, 1000), ("SRV01", None, 2000)]);
         create_source_view(case.conn(), &case.data_dir(), 2, REL).unwrap();
@@ -634,7 +634,7 @@ mod tests {
     /// why it cannot. A case where it was made needs nothing.
     #[test]
     fn moved_case_rebuilds_views_on_open() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let case = table_case(d.path());
         add_parquet_source(&case, 2, &[("WS01", None, 1000), ("SRV01", None, 2000)]);
         rebuild_source_views(case.conn(), &case.data_dir()).unwrap();
@@ -702,7 +702,7 @@ mod tests {
     /// does not make the view again.
     #[test]
     fn sync_without_a_change_leaves_the_view_alone() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let mut case = Case::create(&d.path().join("t.case.duckdb"), "T", &analyst()).unwrap();
         crate::load::load_run(
             &mut case,

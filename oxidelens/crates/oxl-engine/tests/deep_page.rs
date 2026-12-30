@@ -69,6 +69,7 @@ fn write_big_run(dir: &Path) -> PathBuf {
             tool: "EvtxTriage".into(),
             dataset_id: "deep".into(),
             source: "internal".into(),
+            reader: Default::default(),
             metadata_columns: MetadataColumns {
                 run_id: "_triage_run_id".into(),
                 host: "_triage_host".into(),
@@ -107,7 +108,7 @@ fn write_big_run(dir: &Path) -> PathBuf {
 #[test]
 #[ignore = "builds a 3M-row run; run with --ignored"]
 fn deep_page_of_three_million_rows_fits_in_one_gib() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = oxl_fixtures::tempdir().unwrap();
     let root = write_big_run(dir.path());
     let mut case = oxl_fixtures::new_case(dir.path());
     load_run(&mut case, &root, &Actor::Analyst("tester".into())).unwrap();

@@ -1,0 +1,305 @@
+{"os":"Windows7x64_Windows2008R2","entries":304,"errors":[]}
+{"position":0,"path":"C:\\Windows\\system32\\wuauclt.exe","modified":"2014-05-14 16:23:46.5538772","executed":"Yes","path_size":70}
+{"position":1,"path":"C:\\Windows\\system32\\vssvc.exe","modified":"2010-11-21 03:23:55.3609012","executed":"Yes","path_size":66}
+{"position":2,"path":"C:\\Windows\\system32\\SearchFilterHost.exe","modified":"2011-05-04 05:19:28.2240000","executed":"Yes","path_size":88}
+{"position":3,"path":"C:\\Windows\\system32\\LogonUI.exe","modified":"2010-11-21 03:24:09.5725262","executed":"Yes","path_size":70}
+{"position":4,"path":"C:\\Windows\\system32\\wbem\\wmiprvse.exe","modified":"2010-11-21 03:24:15.5005366","executed":"Yes","path_size":82}
+{"position":5,"path":"C:\\Program Files (x86)\\Google\\Update\\GoogleUpdate.exe","modified":"2014-03-18 14:12:21.7562082","executed":"Yes","path_size":114}
+{"position":6,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\41.0.2272.76\\Installer\\setup.exe","modified":"2015-03-09 15:47:43.6764462","executed":"Yes","path_size":170}
+{"position":7,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe","modified":"2015-02-28 01:56:32.1255486","executed":"No","path_size":126}
+{"position":8,"path":"C:\\Windows\\system32\\dllhost.exe","modified":"2009-07-14 01:39:06.9260000","executed":"Yes","path_size":70}
+{"position":9,"path":"C:\\Windows\\system32\\SearchProtocolHost.exe","modified":"2011-05-04 05:19:28.5050000","executed":"Yes","path_size":92}
+{"position":10,"path":"C:\\Windows\\TEMP\\CR_D83D0.tmp\\setup.exe","modified":"2015-03-09 15:47:43.6764462","executed":"Yes","path_size":84}
+{"position":11,"path":"C:\\Program Files (x86)\\Google\\Update\\Install\\{0A338C64-EA07-4B7F-87DC-465762918091}\\41.0.2272.76_chrome_installer.exe","modified":"2015-03-03 18:45:00.0000000","executed":"Yes","path_size":242}
+{"position":12,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.26.9\\GoogleCrashHandler64.exe","modified":"2015-03-09 15:42:32.7846695","executed":"Yes","path_size":148}
+{"position":13,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.26.9\\GoogleCrashHandler.exe","modified":"2015-03-09 15:42:32.7621691","executed":"Yes","path_size":144}
+{"position":14,"path":"C:\\Windows\\system32\\wbem\\WMIADAP.EXE","modified":"2009-07-14 01:39:55.0820000","executed":"Yes","path_size":80}
+{"position":15,"path":"C:\\Windows\\system32\\wuauclt.exe","modified":"2012-06-02 22:19:42.0025645","executed":"Yes","path_size":70}
+{"position":16,"path":"C:\\Windows\\SoftwareDistribution\\SelfUpdate\\Handler\\WuSetupV.exe","modified":"2014-05-22 20:34:06.0000000","executed":"Yes","path_size":134}
+{"position":17,"path":"C:\\Windows\\System32\\wpdshext.dll","modified":"2010-11-21 03:24:52.5818018","executed":"No","path_size":72}
+{"position":18,"path":"C:\\Windows\\System32\\networkexplorer.dll","modified":"2010-11-21 03:24:02.7241142","executed":"No","path_size":86}
+{"position":19,"path":"C:\\Windows\\System32\\shdocvw.dll","modified":"2013-07-26 02:24:56.9930000","executed":"No","path_size":70}
+{"position":20,"path":"C:\\Windows\\System32\\ntshrui.dll","modified":"2012-01-04 10:44:20.5390000","executed":"No","path_size":70}
+{"position":21,"path":"C:\\Windows\\System32\\cscui.dll","modified":"2010-11-21 03:24:41.4277822","executed":"No","path_size":66}
+{"position":22,"path":"C:\\Windows\\System32\\EhStorShell.dll","modified":"2009-07-14 01:40:36.8430000","executed":"No","path_size":78}
+{"position":23,"path":"C:\\Windows\\Explorer.EXE","modified":"2011-02-25 06:19:30.2150000","executed":"Yes","path_size":54}
+{"position":24,"path":"C:\\Program Files\\VMware\\VMware Tools\\VMwareResolutionSet.exe","modified":"2014-03-21 23:31:56.0000000","executed":"Yes","path_size":128}
+{"position":25,"path":"C:\\Windows\\system32\\svchost.exe","modified":"2009-07-14 01:39:46.5030000","executed":"Yes","path_size":70}
+{"position":26,"path":"C:\\Windows\\servicing\\TrustedInstaller.exe","modified":"2010-11-21 03:24:03.2389151","executed":"Yes","path_size":90}
+{"position":27,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 11\\Snagit32.exe","modified":"2014-03-03 21:59:42.0000000","executed":"Yes","path_size":118}
+{"position":28,"path":"C:\\Program Files (x86)\\Common Files\\TechSmith Shared\\Updater\\TSCUpdClt.exe","modified":"2013-10-04 22:17:46.0000000","executed":"Yes","path_size":156}
+{"position":29,"path":"C:\\Windows\\system32\\sppsvc.exe","modified":"2010-11-21 03:23:56.4841032","executed":"Yes","path_size":68}
+{"position":30,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\mscorsvw.exe","modified":"2013-09-12 01:39:06.0000000","executed":"Yes","path_size":128}
+{"position":31,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\mscorsvw.exe","modified":"2013-09-12 03:21:54.0000000","executed":"Yes","path_size":124}
+{"position":32,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.26.9\\GoogleUpdateComRegisterShell64.exe","modified":"2015-03-09 15:42:32.7746693","executed":"Yes","path_size":168}
+{"position":33,"path":"C:\\Program Files (x86)\\GUM7FB9.tmp\\GoogleUpdate.exe","modified":"2015-03-09 15:42:32.7621691","executed":"Yes","path_size":110}
+{"position":34,"path":"C:\\Program Files (x86)\\Google\\Update\\Install\\{1632C2A5-255B-443C-9881-CB9AD5A6F24C}\\GoogleUpdateSetup.exe","modified":"2015-01-28 21:47:00.0000000","executed":"Yes","path_size":218}
+{"position":35,"path":"C:\\Windows\\System32\\DeviceCenter.dll","modified":"2010-11-21 03:23:51.5544946","executed":"No","path_size":80}
+{"position":36,"path":"C:\\Windows\\regedit.exe","modified":"2009-07-14 01:39:29.6390000","executed":"Yes","path_size":52}
+{"position":37,"path":"C:\\Windows\\SysWOW64\\shdocvw.dll","modified":"2013-07-26 01:55:59.6790000","executed":"No","path_size":70}
+{"position":38,"path":"C:\\Windows\\SysWOW64\\ntshrui.dll","modified":"2012-01-04 08:58:41.9110000","executed":"No","path_size":70}
+{"position":39,"path":"C:\\Windows\\SysWOW64\\EhStorShell.dll","modified":"2009-07-14 01:15:14.4960000","executed":"No","path_size":78}
+{"position":40,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 11\\SnagitEditor.exe","modified":"2014-03-03 21:59:42.0000000","executed":"Yes","path_size":126}
+{"position":41,"path":"C:\\Program Files\\Windows Media Player\\wmpnscfg.exe","modified":"2009-07-14 01:39:56.6110000","executed":"Yes","path_size":108}
+{"position":42,"path":"C:\\Windows\\system32\\msiexec.exe","modified":"2010-11-21 03:24:15.2353362","executed":"Yes","path_size":70}
+{"position":43,"path":"C:\\Windows\\System32\\gameux.dll","modified":"2012-12-07 13:15:31.6080000","executed":"No","path_size":68}
+{"position":44,"path":"C:\\Windows\\System32\\ieframe.dll","modified":"2014-03-01 03:18:25.1668083","executed":"No","path_size":70}
+{"position":45,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.25.11\\GoogleCrashHandler64.exe","modified":"2015-02-01 18:59:59.8057082","executed":"Yes","path_size":150}
+{"position":46,"path":"C:\\Program Files\\Windows Media Player\\wmpnetwk.exe","modified":"2010-11-21 03:25:05.1554238","executed":"Yes","path_size":108}
+{"position":47,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.25.11\\GoogleCrashHandler.exe","modified":"2015-02-01 18:59:59.8007081","executed":"Yes","path_size":146}
+{"position":48,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 11\\SnagPriv.exe","modified":"2014-03-03 21:59:42.0000000","executed":"Yes","path_size":118}
+{"position":49,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 11\\TSCHelp.exe","modified":"2014-03-03 21:31:52.0000000","executed":"Yes","path_size":116}
+{"position":50,"path":"C:\\Windows\\system32\\SearchIndexer.exe","modified":"2011-05-04 05:19:28.4270000","executed":"Yes","path_size":82}
+{"position":51,"path":"C:\\Windows\\System32\\prnfldr.dll","modified":"2010-11-21 03:23:48.9648900","executed":"No","path_size":70}
+{"position":52,"path":"C:\\Program Files (x86)\\GigaTribe\\gigatribe.exe","modified":"2010-12-27 16:04:56.0000000","executed":"Yes","path_size":100}
+{"position":53,"path":"C:\\Program Files\\Locktime Software\\NetLimiter 4\\NLClientApp.exe","modified":"2014-04-13 20:54:53.5464748","executed":"Yes","path_size":134}
+{"position":54,"path":"C:\\Program Files\\VMware\\VMware Tools\\vmtoolsd.exe","modified":"2014-03-21 23:31:46.0000000","executed":"Yes","path_size":106}
+{"position":55,"path":"C:\\Windows\\system32\\taskhost.exe","modified":"2012-11-23 03:13:57.3046590","executed":"Yes","path_size":72}
+{"position":56,"path":"C:\\Windows\\System32\\msdtc.exe","modified":"2009-07-14 01:39:21.6050000","executed":"Yes","path_size":66}
+{"position":57,"path":"C:\\Program Files\\VMware\\VMware Tools\\TPAutoConnect.exe","modified":"2014-03-21 22:22:54.0000000","executed":"Yes","path_size":116}
+{"position":58,"path":"C:\\Windows\\system32\\Dwm.exe","modified":"2009-07-14 01:39:08.5490000","executed":"Yes","path_size":62}
+{"position":59,"path":"C:\\Windows\\system32\\taskeng.exe","modified":"2010-11-21 03:24:27.1225570","executed":"Yes","path_size":70}
+{"position":60,"path":"C:\\Windows\\system32\\userinit.exe","modified":"2010-11-21 03:24:28.9321602","executed":"Yes","path_size":72}
+{"position":61,"path":"C:\\Windows\\system32\\cmd.exe","modified":"2010-11-21 03:23:55.5325016","executed":"Yes","path_size":62}
+{"position":62,"path":"C:\\Program Files\\VMware\\VMware Tools\\TPAutoConnSvc.exe","modified":"2014-03-21 22:22:52.0000000","executed":"Yes","path_size":116}
+{"position":63,"path":"C:\\Program Files\\VMware\\VMware Tools\\poweron-vm-default.bat","modified":"2014-03-21 23:31:34.0000000","executed":"No","path_size":126}
+{"position":64,"path":"C:\\Windows\\system32\\net1.exe","modified":"2010-11-21 03:24:07.5757227","executed":"Yes","path_size":64}
+{"position":65,"path":"C:\\Windows\\system32\\net.exe","modified":"2009-07-14 01:39:25.0840000","executed":"Yes","path_size":62}
+{"position":66,"path":"C:\\Program Files\\Locktime Software\\NetLimiter 4\\NLSvc.exe","modified":"2014-04-13 20:54:54.1515516","executed":"Yes","path_size":122}
+{"position":67,"path":"C:\\Windows\\System32\\spoolsv.exe","modified":"2012-02-11 06:36:02.1520000","executed":"Yes","path_size":70}
+{"position":68,"path":"C:\\Windows\\system32\\lsm.exe","modified":"2010-11-21 03:23:53.9724988","executed":"Yes","path_size":62}
+{"position":69,"path":"C:\\Windows\\system32\\lsass.exe","modified":"2013-09-25 01:03:24.0971934","executed":"Yes","path_size":66}
+{"position":70,"path":"C:\\Windows\\system32\\services.exe","modified":"2009-07-14 01:39:37.5950000","executed":"Yes","path_size":72}
+{"position":71,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.25.11\\GoogleUpdateComRegisterShell64.exe","modified":"2015-02-01 18:59:59.8057082","executed":"Yes","path_size":170}
+{"position":72,"path":"C:\\Program Files (x86)\\GUMD6CE.tmp\\GoogleUpdate.exe","modified":"2015-02-01 18:59:59.8007081","executed":"Yes","path_size":110}
+{"position":73,"path":"C:\\Program Files (x86)\\Google\\Update\\Install\\{59925495-E81B-4F65-B987-518AB9A3777B}\\GoogleUpdateSetup.exe","modified":"2014-11-21 23:25:00.0000000","executed":"Yes","path_size":218}
+{"position":74,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.23.9\\GoogleCrashHandler64.exe","modified":"2014-04-04 17:15:45.8471047","executed":"Yes","path_size":148}
+{"position":75,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.23.9\\GoogleCrashHandler.exe","modified":"2014-04-04 17:15:45.8471047","executed":"Yes","path_size":144}
+{"position":76,"path":"C:\\Windows\\System32\\sdclt.exe","modified":"2010-11-21 03:25:06.3254259","executed":"Yes","path_size":66}
+{"position":77,"path":"C:\\Windows\\system32\\PING.EXE","modified":"2009-07-14 01:39:26.8630000","executed":"Yes","path_size":64}
+{"position":78,"path":"C:\\Windows\\system32\\w32tm.exe","modified":"2009-07-14 01:39:50.5590000","executed":"Yes","path_size":66}
+{"position":79,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v2.0.50727\\cvtres.exe","modified":"2010-11-21 03:24:28.4641594","executed":"Yes","path_size":124}
+{"position":80,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v2.0.50727\\csc.exe","modified":"2009-06-10 20:39:47.3284827","executed":"Yes","path_size":118}
+{"position":81,"path":"C:\\Windows\\system32\\mcbuilder.exe","modified":"2010-11-21 03:24:26.2801556","executed":"Yes","path_size":74}
+{"position":82,"path":"C:\\Windows\\System32\\sdiagnhost.exe","modified":"2009-07-14 01:39:37.0020000","executed":"Yes","path_size":76}
+{"position":83,"path":"C:\\Windows\\System32\\rundll32.exe","modified":"2009-07-14 01:39:31.4330000","executed":"Yes","path_size":72}
+{"position":84,"path":"C:\\Windows\\system32\\lpremove.exe","modified":"2009-07-14 01:39:16.1140000","executed":"Yes","path_size":72}
+{"position":85,"path":"C:\\Windows\\System32\\slui.exe","modified":"2010-11-21 03:24:16.9357391","executed":"Yes","path_size":64}
+{"position":86,"path":"C:\\Windows\\system32\\Wat\\WatAdminSvc.exe","modified":"2014-03-18 17:04:45.2305253","executed":"Yes","path_size":86}
+{"position":87,"path":"C:\\Windows\\System32\\powercfg.exe","modified":"2009-07-14 01:39:27.0810000","executed":"Yes","path_size":72}
+{"position":88,"path":"C:\\Windows\\system32\\defrag.exe","modified":"2009-07-14 01:39:02.9480000","executed":"Yes","path_size":68}
+{"position":89,"path":"C:\\Windows\\system32\\aitagent.EXE","modified":"2010-11-21 03:24:08.9641251","executed":"Yes","path_size":72}
+{"position":90,"path":"C:\\Windows\\system32\\winsat.exe","modified":"2010-11-21 03:24:35.7337722","executed":"Yes","path_size":68}
+{"position":91,"path":"C:\\Windows\\system32\\wermgr.exe","modified":"2009-07-14 01:39:51.7750000","executed":"Yes","path_size":68}
+{"position":92,"path":"C:\\Program Files (x86)\\CommView\\Updater.exe","modified":"2013-09-09 20:35:36.4465690","executed":"Yes","path_size":94}
+{"position":93,"path":"C:\\Windows\\System32\\docprop.dll","modified":"2009-07-14 01:40:32.4130000","executed":"No","path_size":70}
+{"position":94,"path":"C:\\Windows\\System32\\rshx32.dll","modified":"2009-07-14 01:41:53.8590000","executed":"No","path_size":68}
+{"position":95,"path":"C:\\Windows\\System32\\cryptext.dll","modified":"2009-07-14 01:40:24.1450000","executed":"No","path_size":72}
+{"position":96,"path":"C:\\Windows\\system32\\WFS.exe","modified":"2010-11-21 03:25:07.1990274","executed":"No","path_size":62}
+{"position":97,"path":"C:\\Windows\\System32\\mydocs.dll","modified":"2010-11-21 03:24:01.6321123","executed":"No","path_size":68}
+{"position":98,"path":"C:\\Windows\\System32\\sendmail.dll","modified":"2009-07-14 01:41:53.9830000","executed":"No","path_size":72}
+{"position":99,"path":"C:\\Windows\\System32\\acppage.dll","modified":"2010-11-21 03:24:23.6125509","executed":"No","path_size":70}
+{"position":100,"path":"C:\\Program Files\\7-Zip\\7-zip.dll","modified":"2010-11-19 03:08:50.0000000","executed":"No","path_size":72}
+{"position":101,"path":"C:\\Windows\\System32\\syncui.dll","modified":"2010-11-21 03:24:51.4741998","executed":"No","path_size":68}
+{"position":102,"path":"C:\\Program Files (x86)\\TechSmith\\Snagit 11\\DLLx64\\SnagitShellExt64.dll","modified":"2014-03-03 21:59:38.0000000","executed":"No","path_size":148}
+{"position":103,"path":"C:\\Windows\\System32\\zipfldr.dll","modified":"2010-11-21 03:24:01.1953115","executed":"No","path_size":70}
+{"position":104,"path":"C:\\Windows\\System32\\twext.dll","modified":"2010-11-21 03:24:16.0777376","executed":"No","path_size":66}
+{"position":105,"path":"C:\\Program Files (x86)\\GigaTribe\\linguist.exe","modified":"2010-11-03 12:40:20.0000000","executed":"No","path_size":98}
+{"position":106,"path":"C:\\Windows\\system32\\MpSigStub.exe","modified":"2014-03-31 15:35:08.0000000","executed":"Yes","path_size":74}
+{"position":107,"path":"c:\\f267d8dd24ede52e6d51f7\\MpMiniSigStub.exe","modified":"2014-03-31 15:35:08.0000000","executed":"Yes","path_size":94}
+{"position":108,"path":"C:\\Windows\\SoftwareDistribution\\Download\\Install\\mpas-d_bd_1.173.291.0.exe","modified":"2014-04-25 04:31:42.0000000","executed":"Yes","path_size":156}
+{"position":109,"path":"C:\\Windows\\System32\\PhotoMetadataHandler.dll","modified":"2009-07-14 01:41:53.3910000","executed":"No","path_size":96}
+{"position":110,"path":"C:\\Windows\\system32\\schtasks.exe","modified":"2010-11-21 03:24:26.3269556","executed":"Yes","path_size":72}
+{"position":111,"path":"C:\\Windows\\System32\\wsqmcons.exe","modified":"2010-11-21 03:24:49.1341957","executed":"Yes","path_size":72}
+{"position":112,"path":"C:\\Windows\\system32\\sc.exe","modified":"2009-07-14 01:39:35.9420000","executed":"Yes","path_size":60}
+{"position":113,"path":"C:\\Program Files (x86)\\GigaTribe\\unins000.exe","modified":"2014-04-18 20:37:28.8180751","executed":"No","path_size":98}
+{"position":114,"path":"C:\\Program Files (x86)\\CommView\\helper_64_lb.exe","modified":"2012-10-06 15:41:35.7510000","executed":"Yes","path_size":104}
+{"position":115,"path":"C:\\Program Files (x86)\\CommView\\helper_64_dr.exe","modified":"2012-10-06 15:41:37.3840000","executed":"Yes","path_size":104}
+{"position":116,"path":"C:\\Program Files (x86)\\CommView\\cv2k64.exe","modified":"2012-10-06 15:42:11.7460000","executed":"Yes","path_size":92}
+{"position":117,"path":"C:\\Program Files (x86)\\CommView\\cv.exe","modified":"2014-03-11 16:52:42.0167302","executed":"Yes","path_size":84}
+{"position":118,"path":"C:\\Program Files (x86)\\CommView\\dhelper.exe","modified":"2013-12-12 20:04:33.5760000","executed":"Yes","path_size":94}
+{"position":119,"path":"C:\\Program Files (x86)\\CommView\\Uninst_CommView.exe","modified":"2014-03-18 14:28:18.9441371","executed":"No","path_size":110}
+{"position":120,"path":"C:\\Windows\\ehome\\ehshell.exe","modified":"2009-07-14 01:39:09.1730000","executed":"No","path_size":64}
+{"position":121,"path":"C:\\Program Files (x86)\\Windows Media Player\\wmplayer.exe","modified":"2013-05-10 03:48:09.9960000","executed":"No","path_size":120}
+{"position":122,"path":"C:\\Windows\\system32\\xpsrchvw.exe","modified":"2009-07-14 01:39:59.6380000","executed":"No","path_size":72}
+{"position":123,"path":"C:\\Windows\\system32\\wuapp.exe","modified":"2012-06-02 21:15:12.0000000","executed":"Yes","path_size":66}
+{"position":124,"path":"C:\\Program Files\\Internet Explorer\\iexplore.exe","modified":"2014-03-01 22:33:45.9070576","executed":"No","path_size":102}
+{"position":125,"path":"C:\\Windows\\System32\\control.exe","modified":"2009-07-14 01:39:01.8410000","executed":"Yes","path_size":70}
+{"position":126,"path":"C:\\Program Files\\DVD Maker\\DVDMaker.exe","modified":"2009-07-14 01:39:08.5020000","executed":"No","path_size":86}
+{"position":127,"path":"C:\\Program Files (x86)\\Fiddler2\\Fiddler.exe","modified":"2014-04-07 22:02:38.0000000","executed":"Yes","path_size":94}
+{"position":128,"path":"C:\\Windows\\system32\\WindowsAnytimeUpgradeUI.exe","modified":"2009-07-14 01:39:52.6020000","executed":"No","path_size":102}
+{"position":129,"path":"C:\\Program Files\\Windows Sidebar\\sidebar.exe","modified":"2010-11-21 03:24:51.5365999","executed":"No","path_size":96}
+{"position":130,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\osTriage2.exe","modified":"2014-04-23 19:15:09.9334141","executed":"Yes","path_size":106}
+{"position":131,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\b72ffced-bda0-4fcf-9018-0a2a06ffda28\\osTriageHelperApp.exe","modified":"2014-04-23 19:15:53.4845909","executed":"Yes","path_size":224}
+{"position":132,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\73490e55-a95b-4df3-baad-fb9de6a91677\\osTriageHelperApp.exe","modified":"2014-04-23 19:15:53.4415884","executed":"Yes","path_size":224}
+{"position":133,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\8df87789-b85e-490b-864e-a91fca27deba\\osTriageHelperApp.exe","modified":"2014-04-23 19:15:53.2705786","executed":"Yes","path_size":224}
+{"position":134,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\957c96d8-d800-43a9-8965-5ff24db60850\\osTriageHelperApp.exe","modified":"2014-04-23 19:15:52.9595609","executed":"Yes","path_size":224}
+{"position":135,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\690b3d5a-ba3d-41ba-bb5e-1fda0c376a5a\\osTriageHelperApp.exe","modified":"2014-04-23 19:15:53.0725673","executed":"Yes","path_size":224}
+{"position":136,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\e7731561-72c6-4c5b-81db-df97da60cb98\\osTriageHelperApp.exe","modified":"2014-04-23 19:15:53.0115638","executed":"Yes","path_size":224}
+{"position":137,"path":"C:\\Windows\\system32\\ipconfig.exe","modified":"2009-07-14 01:39:13.5400000","executed":"Yes","path_size":72}
+{"position":138,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\cd9e41d2-58ba-409a-89d5-3d786f94cba0\\osTriageHelperApp.exe","modified":"2014-04-23 19:15:52.3885282","executed":"Yes","path_size":224}
+{"position":139,"path":"C:\\Windows\\system32\\arp.exe","modified":"2009-07-14 01:38:55.5850000","executed":"Yes","path_size":62}
+{"position":140,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\851b0ee7-2c34-48d8-a8b9-2fc4aaf51621\\osTriageHelperApp.exe","modified":"2014-04-23 19:15:51.3724701","executed":"Yes","path_size":224}
+{"position":141,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\00d4d37f-25f4-48ec-aa8f-fbd448a8cd2a\\osTriageHelperApp.exe","modified":"2014-04-23 19:15:51.3724701","executed":"Yes","path_size":224}
+{"position":142,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\osTriage2.exe","modified":"2014-04-23 19:10:25.0240963","executed":"Yes","path_size":106}
+{"position":143,"path":"C:\\Program Files\\Windows Sidebar\\sbdrop.dll","modified":"2009-07-14 01:41:53.8900000","executed":"No","path_size":94}
+{"position":144,"path":"C:\\Windows\\system32\\makecab.exe","modified":"2009-07-14 01:39:16.8480000","executed":"Yes","path_size":70}
+{"position":145,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\720fc527-d901-4f3a-8e1f-42e575cb9d31\\osTriageHelperApp.exe","modified":"2014-04-23 19:03:21.3205696","executed":"Yes","path_size":224}
+{"position":146,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\07324241-dd1c-47b3-ba38-252f9ee00f25\\osTriageHelperApp.exe","modified":"2014-04-23 19:03:21.2695667","executed":"Yes","path_size":224}
+{"position":147,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\35a1e3a8-07f8-4458-9849-f18fbf340254\\osTriageHelperApp.exe","modified":"2014-04-23 19:03:16.7803099","executed":"Yes","path_size":224}
+{"position":148,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\9966753b-4a65-4095-b42c-d48ce76f3ce6\\osTriageHelperApp.exe","modified":"2014-04-23 19:03:15.5852415","executed":"Yes","path_size":224}
+{"position":149,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\cc76020f-9cb9-4a6a-b4cf-3613d2d023a3\\osTriageHelperApp.exe","modified":"2014-04-23 19:03:16.0012653","executed":"Yes","path_size":224}
+{"position":150,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\b6053dba-d436-435e-9bc4-6872e7588d60\\osTriageHelperApp.exe","modified":"2014-04-23 19:03:15.7972537","executed":"Yes","path_size":224}
+{"position":151,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\7b3aa2f2-aa73-4757-b456-b47992c61c19\\osTriageHelperApp.exe","modified":"2014-04-23 19:03:14.2831671","executed":"Yes","path_size":224}
+{"position":152,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\30e595ee-4eee-4547-9397-df3214d37360\\osTriageHelperApp.exe","modified":"2014-04-23 19:03:13.3581141","executed":"Yes","path_size":224}
+{"position":153,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\179616ce-bf5b-45e1-9bf0-4ef50d3a395f\\osTriageHelperApp.exe","modified":"2014-04-23 19:03:13.3081113","executed":"Yes","path_size":224}
+{"position":154,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\osTriage2.exe","modified":"2014-04-15 20:24:44.4469387","executed":"Yes","path_size":106}
+{"position":155,"path":"C:\\Windows\\system32\\UI0Detect.exe","modified":"2009-07-14 01:39:48.6240000","executed":"Yes","path_size":74}
+{"position":156,"path":"C:\\Program Files\\Common Files\\VMware\\Drivers\\vss\\comreg.exe","modified":"2014-03-21 23:35:16.0000000","executed":"Yes","path_size":126}
+{"position":157,"path":"C:\\Windows\\syswow64\\WOWReg32.exe","modified":"2009-07-13 23:16:09.3980000","executed":"Yes","path_size":72}
+{"position":158,"path":"C:\\Windows\\system32\\DrvInst.exe","modified":"2009-07-14 01:39:07.4720000","executed":"Yes","path_size":70}
+{"position":159,"path":"C:\\Program Files\\VMware\\VMware Tools\\TPVCGateway.exe","modified":"2014-03-21 22:22:54.0000000","executed":"Yes","path_size":112}
+{"position":160,"path":"C:\\Windows\\system32\\printui.exe","modified":"2009-07-14 01:39:27.5180000","executed":"Yes","path_size":70}
+{"position":161,"path":"C:\\Program Files\\VMware\\VMware Tools\\TPVCGateway.exe","modified":"2013-10-18 00:25:14.0000000","executed":"Yes","path_size":112}
+{"position":162,"path":"C:\\Program Files\\VMware\\VMware Tools\\TPAutoConnSvc.exe","modified":"2013-10-18 00:25:12.0000000","executed":"Yes","path_size":116}
+{"position":163,"path":"C:\\Program Files\\VMware\\VMware Tools\\TPAutoConnect.exe","modified":"2013-10-18 00:25:14.0000000","executed":"Yes","path_size":116}
+{"position":164,"path":"C:\\Program Files\\Common Files\\VMware\\Drivers\\vss\\comreg.exe","modified":"2013-10-18 01:31:46.0000000","executed":"Yes","path_size":126}
+{"position":165,"path":"C:\\Program Files\\VMware\\VMware Tools\\vmtoolsd.exe","modified":"2013-10-18 01:28:34.0000000","executed":"Yes","path_size":106}
+{"position":166,"path":"C:\\Windows\\TEMP\\vmware-SYSTEM\\00001187\\setup64.exe","modified":"2014-04-23 18:58:21.6048483","executed":"Yes","path_size":108}
+{"position":167,"path":"C:\\Windows\\TEMP\\vmware-SYSTEM\\00001187\\setup.exe","modified":"2014-04-23 18:58:21.3708479","executed":"Yes","path_size":104}
+{"position":168,"path":"C:\\Windows\\TEMP\\vmware-SYSTEM\\VMwareToolsUpgrader.exe","modified":"2014-03-21 23:43:00.0000000","executed":"Yes","path_size":114}
+{"position":169,"path":"C:\\Program Files\\VMware\\VMware Tools\\poweron-vm-default.bat","modified":"2013-10-18 01:28:26.0000000","executed":"No","path_size":126}
+{"position":170,"path":"C:\\Windows\\Installer\\{1FB78CB6-F4EA-474F-8B0B-100EFACF3558}\\Icon0E6ED661.exe","modified":"2014-03-18 14:43:46.6634055","executed":"No","path_size":160}
+{"position":171,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe","modified":"2014-04-02 01:58:05.1313834","executed":"Yes","path_size":126}
+{"position":172,"path":"C:\\Program Files\\VMware\\VMware Tools\\VMwareResolutionSet.exe","modified":"2013-10-18 01:28:32.0000000","executed":"Yes","path_size":128}
+{"position":173,"path":"C:\\Program Files\\Windows Photo Viewer\\PhotoViewer.dll","modified":"2010-11-21 03:25:06.0290254","executed":"No","path_size":114}
+{"position":174,"path":"C:\\Windows\\system32\\notepad.exe","modified":"2009-07-14 01:39:25.4900000","executed":"Yes","path_size":70}
+{"position":175,"path":"C:\\Windows\\System32\\appwiz.cpl","modified":"2010-11-21 03:24:00.4153101","executed":"No","path_size":68}
+{"position":176,"path":"C:\\Windows\\System32\\wscui.cpl","modified":"2009-07-14 01:38:52.3870000","executed":"No","path_size":66}
+{"position":177,"path":"C:\\Windows\\SysWOW64\\DllHost.exe","modified":"2009-07-14 01:14:18.2430000","executed":"Yes","path_size":70}
+{"position":178,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\3df83482-544c-407b-acfc-a711cfa3fa27\\osTriageHelperApp.exe","modified":"2014-04-23 18:24:00.4447607","executed":"Yes","path_size":224}
+{"position":179,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\7bda7037-8fb7-43b3-a1e5-8b9ab4af2881\\osTriageHelperApp.exe","modified":"2014-04-23 18:24:00.3997582","executed":"Yes","path_size":224}
+{"position":180,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\69aa9682-ef7a-49a3-be39-8c42f897c45e\\osTriageHelperApp.exe","modified":"2014-04-23 18:23:55.0224506","executed":"Yes","path_size":224}
+{"position":181,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\18cf1419-40c5-4470-99c4-fc435fe92fdb\\osTriageHelperApp.exe","modified":"2014-04-23 18:23:54.6204276","executed":"Yes","path_size":224}
+{"position":182,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\a0d04901-6a50-4247-a17c-55724494cab3\\osTriageHelperApp.exe","modified":"2014-04-23 18:23:54.5804253","executed":"Yes","path_size":224}
+{"position":183,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\157839ec-df39-4503-bb43-6bf4d41174dc\\osTriageHelperApp.exe","modified":"2014-04-23 18:23:54.4654187","executed":"Yes","path_size":224}
+{"position":184,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\a78cd6cf-b787-422f-8464-ec99516d5358\\osTriageHelperApp.exe","modified":"2014-04-23 18:23:53.3383543","executed":"Yes","path_size":224}
+{"position":185,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\94571cb7-1fc1-44e5-89ef-b975dba22127\\osTriageHelperApp.exe","modified":"2014-04-23 18:23:52.3973004","executed":"Yes","path_size":224}
+{"position":186,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\ccdec171-cb3c-4a8a-a998-629b3bd2f981\\osTriageHelperApp.exe","modified":"2014-04-23 18:23:52.3963004","executed":"Yes","path_size":224}
+{"position":187,"path":"C:\\Windows\\system32\\taskmgr.exe","modified":"2010-11-21 03:24:24.0649517","executed":"Yes","path_size":70}
+{"position":188,"path":"C:\\Windows\\System32\\wbem\\ServDeps.dll","modified":"2009-07-14 01:41:54.0300000","executed":"No","path_size":82}
+{"position":189,"path":"C:\\Windows\\System32\\devmgr.dll","modified":"2009-07-14 01:40:28.4350000","executed":"No","path_size":68}
+{"position":190,"path":"C:\\Windows\\System32\\dmdskmgr.dll","modified":"2009-07-14 01:40:31.2430000","executed":"No","path_size":72}
+{"position":191,"path":"C:\\Windows\\System32\\wdc.dll","modified":"2010-11-21 03:24:19.9621445","executed":"No","path_size":62}
+{"position":192,"path":"C:\\Windows\\System32\\localsec.dll","modified":"2010-11-21 03:24:15.0325358","executed":"No","path_size":72}
+{"position":193,"path":"C:\\Windows\\System32\\wbem\\wbemcntl.dll","modified":"2009-07-14 01:41:56.2300000","executed":"No","path_size":82}
+{"position":194,"path":"C:\\Windows\\System32\\filemgmt.dll","modified":"2009-07-14 01:40:53.7840000","executed":"No","path_size":72}
+{"position":195,"path":"C:\\Windows\\System32\\mycomput.dll","modified":"2009-07-14 01:41:52.1110000","executed":"No","path_size":72}
+{"position":196,"path":"C:\\Windows\\System32\\els.dll","modified":"2009-07-14 01:40:37.0770000","executed":"No","path_size":62}
+{"position":197,"path":"C:\\Windows\\system32\\mmc.exe","modified":"2009-07-14 01:39:19.9050000","executed":"Yes","path_size":62}
+{"position":198,"path":"C:\\Windows\\system32\\CompMgmtLauncher.exe","modified":"2009-07-14 01:39:31.0280000","executed":"Yes","path_size":88}
+{"position":199,"path":"C:\\Windows\\system32\\mstsc.exe","modified":"2013-10-01 23:31:09.4275920","executed":"No","path_size":66}
+{"position":200,"path":"c:\\df49c6048f2c9e992961f1d0407234e0\\MpMiniSigStub.exe","modified":"2014-03-31 15:35:08.0000000","executed":"Yes","path_size":114}
+{"position":201,"path":"C:\\Windows\\SoftwareDistribution\\Download\\Install\\mpas-d_bd_1.173.27.0.exe","modified":"2014-04-22 04:31:46.0000000","executed":"Yes","path_size":154}
+{"position":202,"path":"C:\\Windows\\TEMP\\vmware-SYSTEM\\00006ccd\\setup.exe","modified":"2014-04-23 18:10:22.2508635","executed":"Yes","path_size":104}
+{"position":203,"path":"C:\\Windows\\system32\\MRT.exe","modified":"2014-04-18 20:53:59.5811876","executed":"Yes","path_size":62}
+{"position":204,"path":"c:\\9c7eccaf637a558eb4dd2b5141\\mrtstub.exe","modified":"2014-03-31 09:50:44.0000000","executed":"Yes","path_size":90}
+{"position":205,"path":"C:\\Windows\\SoftwareDistribution\\Download\\Install\\Windows-KB890830-x64-V5.11-delta.exe","modified":"2014-04-02 20:29:06.0000000","executed":"Yes","path_size":178}
+{"position":206,"path":"C:\\Windows\\SysWOW64\\ieframe.dll","modified":"2014-03-01 02:57:18.9074791","executed":"No","path_size":70}
+{"position":207,"path":"C:\\Windows\\SysWOW64\\wpdshext.dll","modified":"2010-11-21 03:25:10.9586340","executed":"No","path_size":72}
+{"position":208,"path":"C:\\Windows\\system32\\mspaint.exe","modified":"2009-07-14 01:39:24.2110000","executed":"No","path_size":70}
+{"position":209,"path":"C:\\Windows\\system32\\SnippingTool.exe","modified":"2009-07-14 01:39:41.7450000","executed":"No","path_size":80}
+{"position":210,"path":"C:\\Windows\\system32\\StikyNot.exe","modified":"2009-07-14 01:39:46.4090000","executed":"No","path_size":72}
+{"position":211,"path":"C:\\Windows\\system32\\calc.exe","modified":"2009-07-14 01:38:57.7690000","executed":"No","path_size":64}
+{"position":212,"path":"C:\\Windows\\system32\\displayswitch.exe","modified":"2009-07-14 01:39:06.7700000","executed":"No","path_size":82}
+{"position":213,"path":"C:\\Program Files (x86)\\SmartWhois\\sw.exe","modified":"2013-12-11 14:55:56.1625000","executed":"Yes","path_size":88}
+{"position":214,"path":"C:\\Program Files (x86)\\TechSmith\\Camtasia Studio 8\\CamtasiaStudio.exe","modified":"2014-01-10 16:29:24.0000000","executed":"No","path_size":146}
+{"position":215,"path":"C:\\Windows\\SysWOW64\\cmd.exe","modified":"2010-11-21 03:24:03.3325153","executed":"Yes","path_size":62}
+{"position":216,"path":"C:\\Windows\\system32\\cmd.exe","modified":"2010-11-21 03:24:03.3325153","executed":"No","path_size":62}
+{"position":217,"path":"C:\\Windows\\syswow64\\MsiExec.exe","modified":"2010-11-21 03:24:28.8073600","executed":"Yes","path_size":70}
+{"position":218,"path":"C:\\Program Files (x86)\\GigaTribe\\gigatribe.exe","modified":"2013-07-11 00:50:20.0000000","executed":"Yes","path_size":100}
+{"position":219,"path":"C:\\Users\\chambers\\AppData\\Local\\Temp\\is-79I1S.tmp\\gigatribe_setup3.01.007.tmp","modified":"2014-04-18 20:51:44.1589978","executed":"Yes","path_size":162}
+{"position":220,"path":"C:\\Users\\chambers\\Desktop\\gigatribe_setup3.01.007.exe","modified":"2011-04-19 19:21:35.0000000","executed":"Yes","path_size":114}
+{"position":221,"path":"C:\\Users\\chambers\\Desktop\\netlimiter-4.0.5.0.exe","modified":"2014-04-18 20:17:16.2330382","executed":"Yes","path_size":104}
+{"position":222,"path":"C:\\Program Files (x86)\\Windows Defender\\MpOAV.dll","modified":"2013-05-27 04:57:26.2640000","executed":"No","path_size":106}
+{"position":223,"path":"C:\\Program Files (x86)\\Fiddler2\\MakeCert.exe","modified":"2009-07-15 05:10:42.0000000","executed":"Yes","path_size":96}
+{"position":224,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\34.0.1847.116\\Installer\\setup.exe","modified":"2014-04-18 20:17:25.8185865","executed":"Yes","path_size":172}
+{"position":225,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe","modified":"2014-03-15 00:50:42.7512946","executed":"Yes","path_size":126}
+{"position":226,"path":"C:\\Program Files\\Locktime Software\\NetLimiter 4\\NLClientApp.exe","modified":"2014-01-27 23:03:22.6418363","executed":"Yes","path_size":134}
+{"position":227,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\ngen.exe","modified":"2013-09-12 01:39:06.0000000","executed":"Yes","path_size":120}
+{"position":228,"path":"C:\\Windows\\SysWOW64\\netsh.exe","modified":"2009-07-14 01:14:27.5560000","executed":"Yes","path_size":66}
+{"position":229,"path":"C:\\Windows\\system32\\netsh.exe","modified":"2009-07-14 01:14:27.5560000","executed":"No","path_size":66}
+{"position":230,"path":"C:\\Users\\chambers\\Desktop\\fiddler4setup.exe","modified":"2014-04-18 20:37:09.5869752","executed":"Yes","path_size":94}
+{"position":231,"path":"C:\\Users\\chambers\\AppData\\Local\\Temp\\is-39T1F.tmp\\setup_gigatribe_v3.04.013.6884.tmp","modified":"2014-04-18 20:37:28.8180751","executed":"Yes","path_size":176}
+{"position":232,"path":"C:\\Users\\chambers\\Desktop\\setup_gigatribe_v3.04.013.6884.exe","modified":"2014-04-18 20:25:36.1183110","executed":"Yes","path_size":128}
+{"position":233,"path":"C:\\Users\\chambers\\AppData\\Local\\Temp\\is-SGKOK.tmp\\gigatribe_setup3.01.007.tmp","modified":"2014-04-18 20:30:31.7432198","executed":"Yes","path_size":162}
+{"position":234,"path":"C:\\Users\\chambers\\AppData\\Local\\Temp\\is-RKKFA.tmp\\setup_gigatribe_v3.04.013.6884.tmp","modified":"2014-04-18 20:28:13.3133021","executed":"Yes","path_size":176}
+{"position":235,"path":"C:\\Users\\chambers\\Desktop\\setup_gigatribe_v3.04.013.6884.exe","modified":"2014-04-18 20:25:28.8878975","executed":"No","path_size":128}
+{"position":236,"path":"C:\\Windows\\SysWOW64\\audiodev.dll","modified":"2010-11-21 03:25:10.8806339","executed":"No","path_size":72}
+{"position":237,"path":"C:\\Windows\\SysWOW64\\networkexplorer.dll","modified":"2010-11-21 03:24:15.6565369","executed":"No","path_size":86}
+{"position":238,"path":"c:\\910c9626d3ec71fb7fa2\\MpSigStub.exe","modified":"2014-03-31 15:35:08.0000000","executed":"Yes","path_size":82}
+{"position":239,"path":"C:\\Windows\\SoftwareDistribution\\Download\\Install\\mpas-fe.exe","modified":"2014-04-18 04:31:39.0000000","executed":"Yes","path_size":128}
+{"position":240,"path":"C:\\Windows\\TEMP\\CR_84D20.tmp\\setup.exe","modified":"2014-04-18 20:17:25.8185865","executed":"Yes","path_size":84}
+{"position":241,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\33.0.1750.154\\Installer\\setup.exe","modified":"2014-03-18 14:12:45.9926535","executed":"Yes","path_size":172}
+{"position":242,"path":"C:\\Program Files (x86)\\Google\\Update\\Install\\{9840B10B-52F6-46DD-8495-5197B047FB3A}\\34.0.1847.116_33.0.1750.154_chrome_updater.exe","modified":"2014-04-08 17:02:00.0000000","executed":"Yes","path_size":268}
+{"position":243,"path":"C:\\Program Files\\Locktime Software\\NetLimiter 4\\NLSvc.exe","modified":"2014-01-27 23:03:23.1908677","executed":"Yes","path_size":122}
+{"position":244,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.23.9\\GoogleUpdateComRegisterShell64.exe","modified":"2014-04-04 17:15:45.8471047","executed":"Yes","path_size":168}
+{"position":245,"path":"c:\\61f7725f0a0a4e21798b\\MpSigStub.exe","modified":"2014-03-31 15:35:08.0000000","executed":"Yes","path_size":82}
+{"position":246,"path":"C:\\Windows\\SoftwareDistribution\\Download\\Install\\mpas-d.exe","modified":"2014-04-04 05:34:05.0000000","executed":"Yes","path_size":126}
+{"position":247,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\3e80e4ff-d944-44f0-9fa7-e25c002d1a3b\\osTriageHelperApp.exe","modified":"2014-04-04 17:19:16.2872399","executed":"Yes","path_size":224}
+{"position":248,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\79ad1d77-cd64-470b-8796-88df99b489de\\osTriageHelperApp.exe","modified":"2014-04-04 17:19:15.9392200","executed":"Yes","path_size":224}
+{"position":249,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\51678b05-61fb-4165-b812-ed434a1e335b\\osTriageHelperApp.exe","modified":"2014-04-04 17:19:10.2248932","executed":"Yes","path_size":224}
+{"position":250,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\9ede6632-817b-42a0-9589-f5c12ea93e82\\osTriageHelperApp.exe","modified":"2014-04-04 17:19:10.2058921","executed":"Yes","path_size":224}
+{"position":251,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\c3d26c06-12df-440f-9704-1e4116c4ae60\\osTriageHelperApp.exe","modified":"2014-04-04 17:19:06.5026803","executed":"Yes","path_size":224}
+{"position":252,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\d0fdd0d2-b7ef-4512-9bb0-f9f79840144b\\osTriageHelperApp.exe","modified":"2014-04-04 17:19:09.8048691","executed":"Yes","path_size":224}
+{"position":253,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\266962b7-e59a-4395-b87f-90a37814a0cb\\osTriageHelperApp.exe","modified":"2014-04-04 17:19:02.4454482","executed":"Yes","path_size":224}
+{"position":254,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\46ef91c3-658c-4d00-a398-23b3dcded5f2\\osTriageHelperApp.exe","modified":"2014-04-04 17:19:01.9834218","executed":"Yes","path_size":224}
+{"position":255,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\__tmp\\66db1661-a0ab-4ae4-b26c-a71854423f05\\osTriageHelperApp.exe","modified":"2014-04-04 17:19:01.8854162","executed":"Yes","path_size":224}
+{"position":256,"path":"C:\\Windows\\System32\\ExplorerFrame.dll","modified":"2010-11-21 03:24:09.6193263","executed":"No","path_size":82}
+{"position":257,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\Plugins\\wpm.exe","modified":"2014-04-04 17:16:38.0861913","executed":"Yes","path_size":110}
+{"position":258,"path":"C:\\Users\\chambers\\Desktop\\osTriage2\\osTriage2.exe","modified":"2014-04-04 17:09:02.9848391","executed":"Yes","path_size":106}
+{"position":259,"path":"C:\\Users\\chambers\\Desktop\\osTriage2_RELEASE.exe","modified":"2014-04-04 17:10:40.4335688","executed":"Yes","path_size":102}
+{"position":260,"path":"C:\\Program Files (x86)\\GUMAB7A.tmp\\GoogleUpdate.exe","modified":"2014-04-04 17:15:45.8471047","executed":"Yes","path_size":110}
+{"position":261,"path":"C:\\Program Files (x86)\\Google\\Update\\Install\\{4E3056A7-EF6A-4E70-B742-30A626B7ED81}\\GoogleUpdateSetup.exe","modified":"2014-04-04 17:15:45.5039041","executed":"Yes","path_size":218}
+{"position":262,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.22.5\\GoogleCrashHandler64.exe","modified":"2014-03-18 14:12:21.7874083","executed":"Yes","path_size":148}
+{"position":263,"path":"C:\\Program Files (x86)\\Google\\Update\\1.3.22.5\\GoogleCrashHandler.exe","modified":"2014-03-18 14:12:21.7562082","executed":"Yes","path_size":144}
+{"position":264,"path":"C:\\Windows\\System32\\spoolsv.exe","modified":"2010-11-21 03:24:27.6373579","executed":"Yes","path_size":70}
+{"position":265,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\ngen.exe","modified":"2013-09-12 03:21:54.0000000","executed":"Yes","path_size":116}
+{"position":266,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\regtlibv12.exe","modified":"2013-09-12 03:21:54.0000000","executed":"Yes","path_size":128}
+{"position":267,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\regtlibv12.exe","modified":"2013-09-12 01:39:06.0000000","executed":"Yes","path_size":132}
+{"position":268,"path":"C:\\0b44245b28bdbe5d58266f36\\Setup.exe","modified":"2013-10-31 01:17:12.0000000","executed":"Yes","path_size":82}
+{"position":269,"path":"C:\\Windows\\SoftwareDistribution\\Download\\Install\\NDP45-KB2898869-x64.exe","modified":"2013-12-19 00:12:21.0000000","executed":"Yes","path_size":152}
+{"position":270,"path":"C:\\Windows\\SysWOW64\\lodctr.exe","modified":"2009-07-14 01:14:22.8290000","executed":"Yes","path_size":68}
+{"position":271,"path":"C:\\Windows\\system32\\lodctr.exe","modified":"2009-07-14 01:39:15.8490000","executed":"Yes","path_size":68}
+{"position":272,"path":"C:\\Windows\\SysWOW64\\wbem\\mofcomp.exe","modified":"2009-07-14 01:14:24.5450000","executed":"Yes","path_size":80}
+{"position":273,"path":"C:\\Windows\\system32\\wbem\\mofcomp.exe","modified":"2009-07-14 01:14:24.5450000","executed":"No","path_size":80}
+{"position":274,"path":"C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\aspnet_regiis.exe","modified":"2013-09-12 03:21:54.0000000","executed":"Yes","path_size":134}
+{"position":275,"path":"C:\\Windows\\system32\\wbem\\mofcomp.exe","modified":"2009-07-14 01:39:20.0300000","executed":"Yes","path_size":80}
+{"position":276,"path":"C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\aspnet_regiis.exe","modified":"2013-09-12 01:39:06.0000000","executed":"Yes","path_size":138}
+{"position":277,"path":"C:\\eb13737e260a72821189ee67\\Setup.exe","modified":"2013-11-09 10:43:48.0000000","executed":"Yes","path_size":82}
+{"position":278,"path":"C:\\Windows\\SoftwareDistribution\\Download\\Install\\NDP45-KB2901126-x64.exe","modified":"2013-12-18 17:48:27.0000000","executed":"Yes","path_size":152}
+{"position":279,"path":"C:\\Windows\\Explorer.EXE","modified":"2010-11-21 03:24:11.6785299","executed":"Yes","path_size":54}
+{"position":280,"path":"C:\\Windows\\SysWOW64\\ExplorerFrame.dll","modified":"2010-11-21 03:24:23.5033507","executed":"No","path_size":82}
+{"position":281,"path":"C:\\Windows\\SysWOW64\\ieframe.dll","modified":"2014-03-18 15:04:07.1697816","executed":"No","path_size":70}
+{"position":282,"path":"C:\\Windows\\helppane.exe","modified":"2009-07-14 01:39:12.1830000","executed":"Yes","path_size":54}
+{"position":283,"path":"C:\\Windows\\System32\\mobsync.exe","modified":"2010-11-21 03:24:51.4585998","executed":"Yes","path_size":70}
+{"position":284,"path":"C:\\Windows\\System32\\mssvp.dll","modified":"2011-05-04 05:22:25.8900000","executed":"No","path_size":66}
+{"position":285,"path":"C:\\Windows\\System32\\ieframe.dll","modified":"2014-03-18 15:04:04.3922389","executed":"No","path_size":70}
+{"position":286,"path":"C:\\Users\\chambers\\Desktop\\GOON\\GOON.exe","modified":"2014-03-18 14:59:53.2128844","executed":"Yes","path_size":86}
+{"position":287,"path":"C:\\Users\\chambers\\Desktop\\GOON\\GOON.exe","modified":"2014-01-07 22:06:30.4423816","executed":"No","path_size":86}
+{"position":288,"path":"C:\\Windows\\WinSxS\\amd64_microsoft-windows-g..ewowregisteredowner_31bf3856ad364e35_6.1.7601.17671_none_e3b3f68bbb72a87b\\UpdateWowRegisteredOwner.exe","modified":"2011-08-20 05:30:55.7540000","executed":"Yes","path_size":302}
+{"position":289,"path":"C:\\Windows\\System32\\rdrmemptylst.exe","modified":"2012-04-26 05:34:27.5850000","executed":"Yes","path_size":80}
+{"position":290,"path":"C:\\Windows\\System32\\gameux.dll","modified":"2010-11-21 03:24:49.0873956","executed":"No","path_size":68}
+{"position":291,"path":"C:\\Program Files (x86)\\SmartWhois\\swsetup.exe","modified":"2012-05-23 17:46:41.7995000","executed":"Yes","path_size":98}
+{"position":292,"path":"C:\\Program Files\\Common Files\\System\\wab32.dll","modified":"2011-10-01 05:45:21.2770000","executed":"No","path_size":100}
+{"position":293,"path":"C:\\Windows\\System32\\sbe.dll","modified":"2010-12-23 10:42:53.7600000","executed":"No","path_size":62}
+{"position":294,"path":"C:\\Windows\\System32\\mf.dll","modified":"2010-11-21 03:24:52.8002021","executed":"No","path_size":60}
+{"position":295,"path":"C:\\Windows\\system32\\magnify.exe","modified":"2009-07-14 01:39:16.6600000","executed":"No","path_size":70}
+{"position":296,"path":"C:\\Program Files\\Internet Explorer\\iexplore.exe","modified":"2014-03-18 15:04:04.9272472","executed":"No","path_size":102}
+{"position":297,"path":"C:\\Windows\\System32\\regsvr32.exe","modified":"2009-07-14 01:39:29.7330000","executed":"Yes","path_size":72}
+{"position":298,"path":"C:\\Windows\\System32\\unregmp2.exe","modified":"2009-07-14 01:39:48.8110000","executed":"Yes","path_size":72}
+{"position":299,"path":"C:\\Windows\\System32\\ie4uinit.exe","modified":"2014-03-18 15:04:03.6047268","executed":"Yes","path_size":72}
+{"position":300,"path":"C:\\Program Files (x86)\\Google\\Chrome\\Application\\33.0.1750.154\\Installer\\chrmstp.exe","modified":"2014-03-18 14:12:45.9926535","executed":"Yes","path_size":176}
+{"position":301,"path":"C:\\Windows\\System32\\reg.exe","modified":"2009-07-14 01:39:29.4210000","executed":"Yes","path_size":62}
+{"position":302,"path":"C:\\Windows\\system32\\runonce.exe","modified":"2010-11-21 03:24:27.1849571","executed":"Yes","path_size":70}
+{"position":303,"path":"C:\\Windows\\WinSxS\\amd64_microsoft-windows-ie-pdm-configuration_31bf3856ad364e35_11.2.9600.16428_none_32a601ad2b7a554f\\PDMSetup.exe","modified":"2014-03-18 15:04:02.9747172","executed":"Yes","path_size":268}

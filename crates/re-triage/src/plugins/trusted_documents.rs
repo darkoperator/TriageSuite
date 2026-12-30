@@ -117,7 +117,7 @@ fn get_username(key_path: &str, hive: &mut Hive) -> String {
     if let Some(ss_key) = hive.get_key(&suggested_sites_path) {
         for v in ss_key.value_iter() {
             if v.get_pretty_name().eq_ignore_ascii_case("LogFileFolder") {
-                let (content, _) = v.get_content();
+                let content = triage_registry::value::value_content(&v);
                 let val_data = triage_registry::value::render_value_data(&content);
                 let parts: Vec<&str> = val_data.split('\\').collect();
                 if parts.len() > 2 {
@@ -198,7 +198,7 @@ impl RegistryPlugin for TrustedDocuments {
                 key.value_iter()
                     .find(|kv| kv.get_pretty_name() == v.name)
                     .map(|kv| {
-                        let (content, _) = kv.get_content();
+                        let content = triage_registry::value::value_content(&kv);
                         plugin_raw_bytes(&content)
                     })
                     .unwrap_or_default()

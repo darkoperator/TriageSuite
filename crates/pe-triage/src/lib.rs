@@ -6,14 +6,14 @@
 
 use serde::Serialize;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 use triage_core::error::TriageError;
-use triage_core::output::dataset::{DatasetSpec, JsonFraming};
+use triage_core::output::dataset::{DatasetSpec, DotNetBool, JsonFraming};
 use triage_core::output::duckdb::types::{ColumnType, DatasetColumnTypes, SqlType, TimeSemantics};
 use triage_core::output::router::OutputRouter;
 use triage_core::timestamp::WinTimestamp;
 use triage_core::tool::{Scope, Tool};
 use triage_prefetch::format::{parse_file_bytes, PrefetchFile};
+use triage_prefetch::hash::resolve_executable_path;
 
 /// One row of the main output. Column names and order match PECmd's CsvOut
 /// (verified against the PECmd fixture header).
@@ -42,6 +42,12 @@ pub struct PrefetchRecord {
     pub source_accessed: String,
     #[serde(rename = "ExecutableName")]
     pub executable_name: String,
+    /// PECmd 2026.10: the executable's path, validated against the header
+    /// hash when possible (see `triage_prefetch::hash::resolve_executable_path`).
+    #[serde(rename = "FullPath")]
+    pub full_path: String,
+    #[serde(rename = "PathValidated")]
+    pub path_validated: DotNetBool,
     /// Header hash as uppercase hex without zero-padding
     /// (Header.cs: `ToString("X")`).
     #[serde(rename = "Hash")]
@@ -55,9 +61,11 @@ pub struct PrefetchRecord {
     #[serde(rename = "RunCount")]
     pub run_count: String,
     /// "" when the file records no run times (PECmd initializes lrTime to
-    /// string.Empty), so the JSON property is always present.
-    #[serde(rename = "LastRun")]
-    pub last_run: String,
+    /// string.Empty), so the JSON property is always present. Held as a
+    /// `WinTimestamp` rather than a pre-rendered `String` so its shape is
+    /// the same as `PreviousRunN`'s and it can be declared a TIMESTAMP.
+    #[serde(rename = "LastRun", serialize_with = "none_as_empty_string")]
+    pub last_run: WinTimestamp,
     /// None (omitted from JSON) when the file records fewer runs, exactly
     /// like PECmd's nullable PreviousRunN strings.
     #[serde(rename = "PreviousRun0")]
@@ -109,11 +117,14 @@ pub struct PrefetchRecord {
 pub struct TimelineRecord {
     #[serde(rename = "RunTime")]
     pub run_time: WinTimestamp,
-    /// Volume-qualified path of the executable: the files-loaded entry that
-    /// ends with the header executable name, falling back to the bare name
-    /// when no entry matches (Program.cs timeline loop).
+    /// PECmd 2026.10: the main record's `FullPath`, or the header executable
+    /// name when that is empty.
     #[serde(rename = "ExecutableName")]
     pub executable_name: String,
+    #[serde(rename = "SourceFilename")]
+    pub source_filename: String,
+    #[serde(rename = "PathValidated")]
+    pub path_validated: DotNetBool,
 }
 
 pub const DATASETS: &[DatasetSpec] = &[
@@ -133,17 +144,28 @@ pub const DATASETS: &[DatasetSpec] = &[
     },
 ];
 
-/// Declared SQL types for the DuckDB view layer. Only the native
-/// `WinTimestamp` fields (`PreviousRun0..6`, `RunTime`) are declared; the
-/// PECmd-parity `String` fields (`SourceCreated`, `LastRun`,
-/// `Volume0Created`, ...) are pre-rendered by this crate for JSON
-/// null-vs-empty-string fidelity (see the doc comment on `PrefetchRecord`)
-/// and are not proven by their Rust type to hold a fixed shape, so they stay
-/// undeclared.
+/// Serializes an unset timestamp as `""` instead of `WinTimestamp`'s `null`,
+/// for PECmd's string.Empty fields. A set value renders exactly as
+/// `WinTimestamp` does, so the CSV cell is the same either way.
+fn none_as_empty_string<S: serde::Serializer>(ts: &WinTimestamp, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&ts.to_string())
+}
+
+/// Declared SQL types for the DuckDB view layer. Only the `WinTimestamp`
+/// fields (`LastRun`, `PreviousRun0..6`, `RunTime`) are declared; the
+/// PECmd-parity `String` fields (`SourceCreated`, `Volume0Created`, ...)
+/// are pre-rendered by this crate for JSON null-vs-empty-string fidelity
+/// (see the doc comment on `PrefetchRecord`) and are not proven by their
+/// Rust type to hold a fixed shape, so they stay undeclared.
 pub const COLUMN_TYPES: &[DatasetColumnTypes] = &[
     DatasetColumnTypes {
         dataset_id: "main",
         columns: &[
+            ColumnType {
+                column: "LastRun",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
             ColumnType {
                 column: "PreviousRun0",
                 sql_type: SqlType::Timestamp,
@@ -204,25 +226,6 @@ fn version_description(version: u32) -> String {
     }
 }
 
-/// Full-precision WinTimestamp from a filesystem SystemTime.
-fn from_system_time(t: SystemTime) -> WinTimestamp {
-    match t.duration_since(UNIX_EPOCH) {
-        Ok(d) => WinTimestamp::from_unix_nanos(d.as_secs() as i64, d.subsec_nanos()),
-        // Pre-1970 mtimes are legal on disk; carry the negative offset.
-        Err(e) => {
-            let d = e.duration();
-            if d.subsec_nanos() == 0 {
-                WinTimestamp::from_unix_nanos(-(d.as_secs() as i64), 0)
-            } else {
-                WinTimestamp::from_unix_nanos(
-                    -(d.as_secs() as i64) - 1,
-                    1_000_000_000 - d.subsec_nanos(),
-                )
-            }
-        }
-    }
-}
-
 /// Volume0Created with PECmd's year-1601 blanking (GetCsvFormat blanks the
 /// volume 0 creation time when its year is 1601; volume 1 is NOT blanked).
 fn volume0_created(filetime: u64) -> WinTimestamp {
@@ -243,18 +246,19 @@ fn run_time(pf: &PrefetchFile, idx: usize) -> WinTimestamp {
 }
 
 fn build_record(pf: &PrefetchFile, path: &Path) -> PrefetchRecord {
+    let resolved = resolve_executable_path(pf);
     let meta = std::fs::metadata(path);
     // created() is unavailable on some filesystems; unset rather than invented.
     let (created, modified, accessed) = match &meta {
         Ok(m) => (
             m.created()
-                .map(from_system_time)
+                .map(WinTimestamp::from_system_time)
                 .unwrap_or_else(|_| WinTimestamp::none()),
             m.modified()
-                .map(from_system_time)
+                .map(WinTimestamp::from_system_time)
                 .unwrap_or_else(|_| WinTimestamp::none()),
             m.accessed()
-                .map(from_system_time)
+                .map(WinTimestamp::from_system_time)
                 .unwrap_or_else(|_| WinTimestamp::none()),
         ),
         Err(_) => (
@@ -304,11 +308,13 @@ fn build_record(pf: &PrefetchFile, path: &Path) -> PrefetchRecord {
         source_modified: modified.to_string(),
         source_accessed: accessed.to_string(),
         executable_name: pf.executable_name.clone(),
+        full_path: resolved.full_path,
+        path_validated: DotNetBool(resolved.validated),
         hash: format!("{:X}", pf.hash),
         size: pf.file_size.to_string(),
         version: version_description(pf.version),
         run_count: pf.run_count.to_string(),
-        last_run: run_time(pf, 0).to_string(),
+        last_run: run_time(pf, 0),
         previous_run0: run_time(pf, 1),
         previous_run1: run_time(pf, 2),
         previous_run2: run_time(pf, 3),
@@ -326,16 +332,6 @@ fn build_record(pf: &PrefetchFile, path: &Path) -> PrefetchRecord {
         files_loaded: pf.files_loaded.join(", "),
         parsing_error: "False".to_string(),
     }
-}
-
-/// Timeline executable path: the files-loaded entry ending with the
-/// executable name, else the bare executable name (Program.cs).
-fn timeline_exe_path(pf: &PrefetchFile) -> String {
-    pf.files_loaded
-        .iter()
-        .find(|f| f.ends_with(&pf.executable_name))
-        .cloned()
-        .unwrap_or_else(|| pf.executable_name.clone())
 }
 
 pub struct PeTool {
@@ -371,7 +367,7 @@ impl Tool for PeTool {
         if f.read_exact(&mut magic).is_err() {
             return false;
         }
-        &magic[..4] == b"MAM\x04" || &magic[4..8] == b"SCCA"
+        &magic[..3] == b"MAM" || &magic[4..8] == b"SCCA"
     }
 
     fn invalid_content_is_corrupt(&self) -> bool {
@@ -405,15 +401,24 @@ impl Tool for PeTool {
             tracing::warn!("keyword hit in {}: {}", path.display(), hits.join(", "));
         }
 
-        out.write("main", &build_record(&pf, path))?;
+        let record = build_record(&pf, path);
+        let exe_path = if record.full_path.is_empty() {
+            pf.executable_name.clone()
+        } else {
+            record.full_path.clone()
+        };
+        let path_validated = record.path_validated;
+        let source_filename = record.source_filename.clone();
+        out.write("main", &record)?;
 
-        let exe_path = timeline_exe_path(&pf);
         for &ft in &pf.run_times {
             out.write(
                 "timeline",
                 &TimelineRecord {
                     run_time: WinTimestamp::from_filetime(ft),
                     executable_name: exe_path.clone(),
+                    source_filename: source_filename.clone(),
+                    path_validated,
                 },
             )?;
         }
@@ -445,6 +450,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn validate_accepts_any_mam_variant() {
+        // PrefetchFile.IsCompressed sniffs only "MAM"; the format byte is
+        // judged later by the decompressor.
+        let dir = tempfile::tempdir().unwrap();
+        let pf = dir.path().join("X.EXE-12345678.pf");
+        let mut bytes = b"MAM\x84".to_vec();
+        bytes.extend(0x1000u32.to_le_bytes());
+        bytes.extend([0xEF, 0xBE, 0xAD, 0xDE, 0, 0, 0, 0]);
+        std::fs::write(&pf, &bytes).unwrap();
+        assert!(PeTool::default().validate_legacy(&pf));
+    }
+
+    #[test]
     fn version_descriptions_match_prefetch_library_enum() {
         assert_eq!(version_description(17), "Windows XP or Windows Server 2003");
         assert_eq!(version_description(23), "Windows Vista or Windows 7");
@@ -473,6 +491,31 @@ mod tests {
     }
 
     #[test]
+    fn last_run_is_declared_a_utc_timestamp_like_previous_runs() {
+        let main = COLUMN_TYPES
+            .iter()
+            .find(|d| d.dataset_id == "main")
+            .expect("main dataset declared");
+        let last_run = main
+            .columns
+            .iter()
+            .find(|c| c.column == "LastRun")
+            .expect("LastRun declared");
+        assert_eq!(last_run.sql_type, SqlType::Timestamp);
+        assert_eq!(last_run.time_semantics, Some(TimeSemantics::Utc));
+    }
+
+    #[test]
+    fn last_run_without_runs_stays_an_empty_json_string() {
+        // PECmd initializes lrTime to string.Empty, so the property is
+        // present as "" -- never null, never omitted -- while the
+        // PreviousRunN beside it are omitted.
+        let json = serde_json::to_value(empty_record()).unwrap();
+        assert_eq!(json["LastRun"], serde_json::json!(""));
+        assert_eq!(json["PreviousRun0"], serde_json::Value::Null);
+    }
+
+    #[test]
     fn main_csv_header_matches_pecmd_fixture() {
         let mut buf = Vec::new();
         {
@@ -485,7 +528,7 @@ mod tests {
         assert_eq!(
             header,
             "Note,SourceFilename,SourceCreated,SourceModified,SourceAccessed,\
-             ExecutableName,Hash,Size,Version,RunCount,LastRun,PreviousRun0,\
+             ExecutableName,FullPath,PathValidated,Hash,Size,Version,RunCount,LastRun,PreviousRun0,\
              PreviousRun1,PreviousRun2,PreviousRun3,PreviousRun4,PreviousRun5,\
              PreviousRun6,Volume0Name,Volume0Serial,Volume0Created,Volume1Name,\
              Volume1Serial,Volume1Created,Directories,FilesLoaded,ParsingError"
@@ -500,12 +543,17 @@ mod tests {
             w.write(&TimelineRecord {
                 run_time: WinTimestamp::none(),
                 executable_name: String::new(),
+                source_filename: String::new(),
+                path_validated: DotNetBool(false),
             })
             .unwrap();
             w.finish().unwrap();
         }
         let text = String::from_utf8(buf).unwrap();
-        assert_eq!(text.lines().next().unwrap(), "RunTime,ExecutableName");
+        assert_eq!(
+            text.lines().next().unwrap(),
+            "RunTime,ExecutableName,SourceFilename,PathValidated"
+        );
     }
 
     fn empty_record() -> PrefetchRecord {
@@ -516,11 +564,13 @@ mod tests {
             source_modified: String::new(),
             source_accessed: String::new(),
             executable_name: String::new(),
+            full_path: String::new(),
+            path_validated: DotNetBool(false),
             hash: String::new(),
             size: String::new(),
             version: String::new(),
             run_count: String::new(),
-            last_run: String::new(),
+            last_run: WinTimestamp::none(),
             previous_run0: WinTimestamp::none(),
             previous_run1: WinTimestamp::none(),
             previous_run2: WinTimestamp::none(),

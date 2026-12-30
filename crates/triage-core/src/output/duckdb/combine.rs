@@ -230,6 +230,7 @@ mod tests {
             tool: tool.into(),
             dataset_id: id.into(),
             source: "internal".into(),
+            reader: Default::default(),
             metadata_columns: MetadataColumns {
                 run_id: "_triage_run_id".into(),
                 host: "_triage_host".into(),
@@ -433,7 +434,7 @@ mod tests {
 
         let mut newer = inventory(
             "R1",
-            3,
+            SCHEMA_VERSION + 1,
             vec![dataset(
                 "evtxtriage",
                 "events",
@@ -456,11 +457,49 @@ mod tests {
         assert_eq!(got.datasets[0].files.len(), 1);
         assert!(!got.warnings.is_empty());
 
-        newer.schema_version = 2;
+        newer.schema_version = SCHEMA_VERSION;
         newer.status = Status::NoCsvOutput;
         let got = combine(new, Some(newer), &present);
         assert_eq!(got.datasets[0].files.len(), 1);
         assert!(!got.warnings.is_empty());
+    }
+
+    /// A dataset kept from an earlier run keeps its reader, and one recorded
+    /// before readers were (schema 2) is the CSV it was.
+    #[test]
+    fn a_carried_dataset_keeps_its_reader() {
+        use crate::output::duckdb::inventory::DatasetReader;
+        let mut json = dataset(
+            "ext_hayabusa-json",
+            "timeline",
+            vec![file("WS01", None, &["A"])],
+        );
+        json.reader = DatasetReader::ReadJsonAuto;
+        let csv = dataset(
+            "ext_hayabusa-csv",
+            "timeline",
+            vec![file("WS01", None, &["A"])],
+        );
+        let mut old = serde_json::to_value(inventory("R1", 2, vec![json, csv])).expect("json");
+        old["datasets"][1]
+            .as_object_mut()
+            .expect("object")
+            .remove("reader");
+        let old = parse_previous(&old.to_string()).expect("schema 2 reads");
+        let got = combine(inventory("R2", SCHEMA_VERSION, vec![]), Some(old), &present);
+        let readers: Vec<_> = got
+            .datasets
+            .iter()
+            .map(|d| (d.tool.as_str(), d.reader))
+            .collect();
+        assert_eq!(
+            readers,
+            [
+                ("ext_hayabusa-json", DatasetReader::ReadJsonAuto),
+                ("ext_hayabusa-csv", DatasetReader::ReadCsv),
+            ]
+        );
+        assert_eq!(got.schema_version, SCHEMA_VERSION);
     }
 
     fn typed(text: &str) -> crate::output::duckdb::inventory::EffectiveType {

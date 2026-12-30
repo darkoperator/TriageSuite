@@ -54,11 +54,43 @@ pub fn read(db: &Database) -> Result<Identity, EseError> {
                     Some(ts) => *ts,
                     None => filetime_to_wints(row[ct].as_i64().unwrap_or(0)),
                 };
+                let text = |n: &str| {
+                    g(n).and_then(|i| row.get(i))
+                        .and_then(|v| v.as_text())
+                        .map(|t| t.trim_matches('\0').to_string())
+                        .unwrap_or_default()
+                };
+                let int = |n: &str| g(n).and_then(|i| row.get(i)).and_then(|v| v.as_i64());
+                // SumECmd retrieves each at a fixed .NET width; truncate the same way.
+                let byte = |n: &str| int(n).map(|v| v as u8);
+                let word = |n: &str| int(n).map(|v| v as u16);
                 system_idents.push(SystemIdentInfo {
                     creation_time,
                     os_major: row[maj].as_i64().unwrap_or(0),
                     os_minor: row[min].as_i64().unwrap_or(0),
                     os_build: row[bld].as_i64().unwrap_or(0),
+                    system_dns_host_name: text("SystemDNSHostName"),
+                    system_domain_name: text("SystemDomainName"),
+                    system_manufacturer: text("SystemManufacturer"),
+                    system_product_name: text("SystemProductName"),
+                    system_serial_number: text("SystemSerialNumber"),
+                    system_smbios_uuid: text("SystemSMBIOSUUID"),
+                    os_serial_number: text("OSSerialNumber"),
+                    os_last_boot_up_time: text("OSLastBootUpTime"),
+                    os_country_code: text("OSCountryCode"),
+                    os_current_time_zone: int("OSCurrentTimeZone").map(|v| v as i16),
+                    os_daylight_in_effect: int("OSDaylightInEffect").map(|v| v as u8 != 0),
+                    os_product_type: byte("OSProductType"),
+                    os_suite_mask: word("OSSuiteMask"),
+                    os_platform_id: word("OSPlatformId"),
+                    service_pack_major: byte("ServicePackMajor"),
+                    service_pack_minor: byte("ServicePackMinor"),
+                    physical_processor_count: byte("PhysicalProcessorCount"),
+                    cores_per_physical_processor: byte("CoresPerPhysicalProcessor"),
+                    logical_processors_per_physical_processor: byte(
+                        "LogicalProcessorsPerPhysicalProcessor",
+                    ),
+                    maximum_memory: int("MaximumMemory"),
                 });
             }
         }

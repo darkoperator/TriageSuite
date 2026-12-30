@@ -12,6 +12,7 @@ pub mod search_record;
 pub(crate) mod testsupport;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use triage_core::attribution::{sanitize_component, Identity};
 use triage_core::error::TriageError;
@@ -21,7 +22,8 @@ use triage_core::output::duckdb::types::{
 };
 use triage_core::output::router::OutputRouter;
 use triage_core::tool::{Scope, Tool};
-use triage_registry::hive::Hive;
+use triage_registry::deleted::Recovery;
+use triage_registry::{log_siblings, Hive};
 
 use batch::{process_entry, HiveSource};
 use plugins::registry;
@@ -72,7 +74,12 @@ pub const COLUMN_TYPES: &[DatasetColumnTypes] = &[DatasetColumnTypes {
 /// which is the point of prefix matching.
 ///
 /// Every column here was proven to `TRY_CAST` with zero failures against a
-/// real collection. Five candidates whose *names* say time were rejected
+/// real collection, except `SWD_`, `USBSTOR_` and `WindowsPortableDevices_`.
+/// Those have no real-collection cast yet: the captures hold no USBSTOR or WPD
+/// device, and DFIRBatch never runs SWD. Their columns are the same `Installed`
+/// … `LastRemoved`/`Timestamp` cells that `USB_` and the other plugins render
+/// through `dt_to_iso8601`, and the synthetic RECmd oracle checks them only as
+/// text. Five candidates whose *names* say time were rejected
 /// because their values are not timestamps:
 ///
 /// - `ETW_SYSTEM.LastWriteTimestamp` -- `8/31/2022 2:17:27 AM +00:00`, RECmd's
@@ -194,6 +201,31 @@ pub const DYNAMIC_COLUMN_TYPES: &[DynamicColumnTypes] = &[
         ],
     },
     DynamicColumnTypes {
+        prefix: "SWD_",
+        columns: &[
+            ColumnType {
+                column: "Installed",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "FirstInstalled",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "LastConnected",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "LastRemoved",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+        ],
+    },
+    DynamicColumnTypes {
         prefix: "TrustedDocuments_",
         columns: &[ColumnType {
             column: "Timestamp",
@@ -218,6 +250,91 @@ pub const DYNAMIC_COLUMN_TYPES: &[DynamicColumnTypes] = &[
         }],
     },
     DynamicColumnTypes {
+        prefix: "USB_",
+        columns: &[
+            ColumnType {
+                column: "Installed",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "FirstInstalled",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "LastConnected",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "LastRemoved",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+        ],
+    },
+    DynamicColumnTypes {
+        prefix: "USBSTOR_",
+        columns: &[
+            ColumnType {
+                column: "Timestamp",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "Installed",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "FirstInstalled",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "LastConnected",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "LastRemoved",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+        ],
+    },
+    DynamicColumnTypes {
+        prefix: "UserAccounts_",
+        columns: &[
+            ColumnType {
+                column: "CreatedOn",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "LastLoginTime",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "LastPasswordChange",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "LastIncorrectPassword",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+            ColumnType {
+                column: "ExpiresOn",
+                sql_type: SqlType::Timestamp,
+                time_semantics: Some(TimeSemantics::Utc),
+            },
+        ],
+    },
+    DynamicColumnTypes {
         prefix: "VolumeInfoCache_",
         columns: &[ColumnType {
             column: "Timestamp",
@@ -229,6 +346,14 @@ pub const DYNAMIC_COLUMN_TYPES: &[DynamicColumnTypes] = &[
         prefix: "Windows App_",
         columns: &[ColumnType {
             column: "InstallTime",
+            sql_type: SqlType::Timestamp,
+            time_semantics: Some(TimeSemantics::Utc),
+        }],
+    },
+    DynamicColumnTypes {
+        prefix: "WindowsPortableDevices_",
+        columns: &[ColumnType {
+            column: "Timestamp",
             sql_type: SqlType::Timestamp,
             time_semantics: Some(TimeSemantics::Utc),
         }],
@@ -355,16 +480,28 @@ impl Tool for RegistryTool {
         let logs: Vec<PathBuf> = if self.no_logs {
             Vec::new()
         } else {
-            find_log_siblings(path)
+            log_siblings(path)
         };
 
-        let mut hive =
-            Hive::open(path, &logs, self.recover_deleted).map_err(|e| TriageError::Artifact {
-                path: path.to_path_buf(),
-                message: e.to_string(),
-            })?;
+        // recovery is ours (Registry 2026.10 port); notatin's recover_deleted adds nothing RECmd prints (Task 23 ruling)
+        let mut hive = Hive::open(path, &logs, false).map_err(|e| TriageError::Artifact {
+            path: path.to_path_buf(),
+            message: e.to_string(),
+        })?;
 
         let hive_path = path.display().to_string();
+
+        // RECmd's `--recover` (default true): the deleted keys and values
+        // Registry 2026.10.1 recovers, read once per hive and attached to
+        // it before search or batch runs. Search and every plugin snapshot
+        // read it from the hive; the batch engine is handed this same Arc.
+        // All of them see Registry's recovered `key.Values`/`key.SubKeys`.
+        let recovery = self
+            .recover_deleted
+            .then(|| Arc::new(Recovery::build(&mut hive)));
+        if let Some(r) = &recovery {
+            hive.attach_recovery(Arc::clone(r));
+        }
 
         // Route to search mode when any search flag is set.
         let search_mode =
@@ -449,6 +586,7 @@ impl Tool for RegistryTool {
                 },
                 entry,
                 &plugin_registry,
+                recovery.as_deref(),
                 &mut |record| {
                     out.write("batch", &record)?;
                     count += 1;
@@ -604,45 +742,6 @@ impl RegistryTool {
     }
 }
 
-/// Return existing `.LOG1` and `.LOG2` siblings for `primary` in the same
-/// directory, in LOG1-before-LOG2 order.
-///
-/// Case-insensitive: on evidence captured from Windows, the primary hive may
-/// be `NTUSER.DAT` (uppercase) while the logs are `ntuser.dat.LOG1` (lowercase).
-/// macOS's HFS+ / APFS can be case-sensitive, so a direct `join(stem + ext)`
-/// would fail. We scan the directory entries and match by case-insensitive name.
-fn find_log_siblings(primary: &Path) -> Vec<PathBuf> {
-    let Some(dir) = primary.parent() else {
-        return Vec::new();
-    };
-    let Some(stem) = primary.file_name().and_then(|n| n.to_str()) else {
-        return Vec::new();
-    };
-    let stem_lower = stem.to_ascii_lowercase();
-
-    // Collect all directory entries once.
-    let entries: Vec<PathBuf> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-
-    let mut logs = Vec::new();
-    for ext in [".log1", ".log2"] {
-        let target = format!("{stem_lower}{ext}");
-        if let Some(found) = entries.iter().find(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.to_ascii_lowercase() == target)
-                .unwrap_or(false)
-        }) {
-            logs.push(found.clone());
-        }
-    }
-    logs
-}
-
 #[cfg(test)]
 mod detail_stem_tests {
     use super::*;
@@ -713,5 +812,23 @@ mod detail_stem_tests {
             let stem = detail_stem(Path::new(path), &Identity::System);
             assert!(!stem.is_empty(), "empty stem for {path:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod dynamic_column_tests {
+    use super::DYNAMIC_COLUMN_TYPES;
+
+    /// `USBSTOR_SYSTEM` must take the `USBSTOR_` declaration, not `USB_`'s:
+    /// the prefix carries its separator, so `USB_` never claims it.
+    #[test]
+    fn usbstor_detail_is_not_claimed_by_usb() {
+        assert!(!"USBSTOR_SYSTEM".starts_with("USB_"));
+        let claims: Vec<&str> = DYNAMIC_COLUMN_TYPES
+            .iter()
+            .map(|d| d.prefix)
+            .filter(|p| "USBSTOR_SYSTEM".starts_with(p))
+            .collect();
+        assert_eq!(claims, ["USBSTOR_"]);
     }
 }

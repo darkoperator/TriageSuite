@@ -33,7 +33,7 @@ fn relation_names(case: &Case) -> Vec<String> {
 /// was faster. Both loads run on at most 8, and leave the setting as it was.
 #[test]
 fn a_load_runs_on_at_most_eight_threads_and_leaves_the_setting_as_it_was() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let threads = |c: &Case| c.scalar_i64("SELECT current_setting('threads')").unwrap();
     let before = threads(&case);
@@ -61,7 +61,7 @@ fn a_load_runs_on_at_most_eight_threads_and_leaves_the_setting_as_it_was() {
 
 #[test]
 fn per_channel_copies_of_the_event_log_are_left_out_unless_asked_for() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::with_channels(&d.path().join("run"), true);
     let mut case = oxl_fixtures::new_case(d.path());
     let report = load_run(&mut case, &run, &analyst()).unwrap();
@@ -94,7 +94,7 @@ fn per_channel_copies_of_the_event_log_are_left_out_unless_asked_for() {
     );
 
     // Asked for, they load.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::with_channels(&d.path().join("run"), true);
     let mut case = oxl_fixtures::new_case(d.path());
     let report = load_run_with(
@@ -123,7 +123,7 @@ fn per_channel_copies_of_the_event_log_are_left_out_unless_asked_for() {
 /// included file for keeps its per-channel rows, the only ones it has.
 #[test]
 fn a_per_channel_file_loads_for_a_host_the_aggregate_lacks() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::with_channels(&d.path().join("run"), true);
     // SRV01 has a Security copy (the same CSV, as SRV01's) and no aggregate.
     let path = run.join("duckdb").join("datasets.json");
@@ -179,7 +179,7 @@ fn a_per_channel_file_loads_for_a_host_the_aggregate_lacks() {
 /// earlier source takes it out.
 #[test]
 fn an_earlier_per_channel_load_stays_until_its_source_is_removed() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let first = oxl_fixtures::with_channels(&d.path().join("first"), true);
     let mut case = oxl_fixtures::new_case(d.path());
     let earlier = load_run_with(
@@ -214,7 +214,7 @@ fn an_earlier_per_channel_load_stays_until_its_source_is_removed() {
 /// columns.
 #[test]
 fn a_left_out_copy_does_not_bind_a_later_load() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let first = oxl_fixtures::with_channels(&d.path().join("first"), true);
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(&mut case, &first, &analyst()).unwrap();
@@ -251,7 +251,7 @@ fn a_left_out_copy_does_not_bind_a_later_load() {
 /// Without the aggregate a per-channel dataset is no copy of anything.
 #[test]
 fn per_channel_datasets_load_when_the_run_has_no_aggregate() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::with_channels(&d.path().join("run"), false);
     let mut case = oxl_fixtures::new_case(d.path());
     let report = load_run(&mut case, &run, &analyst()).unwrap();
@@ -381,7 +381,7 @@ fn row_ids_are_unique_and_identical_rows_share_a_hash() {
 
 #[test]
 fn the_hash_ignores_run_id_and_output_path() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let dir1 = d.path().join("one");
     let root1 = oxl_fixtures::two_hosts(&dir1);
     let mut a = Case::create(&d.path().join("a.case.duckdb"), "A", &analyst()).unwrap();
@@ -439,7 +439,7 @@ fn records_the_source_and_the_inventory() {
 /// names, and under an ordinary output root their paths passed the limit.
 #[test]
 fn a_run_whose_csv_paths_pass_the_windows_path_limit_loads() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&long_dir(d.path()));
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(&mut case, &root, &analyst()).unwrap();
@@ -466,7 +466,7 @@ fn a_run_whose_csv_paths_pass_the_windows_path_limit_loads() {
 
 #[test]
 fn the_same_run_twice_is_refused() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(d.path());
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(&mut case, &root, &analyst()).unwrap();
@@ -482,7 +482,7 @@ fn the_same_run_twice_is_refused() {
 /// writing of a run's output. The same generation twice is the same run.
 #[test]
 fn same_run_id_new_generation_loads() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let first = oxl_fixtures::two_hosts(&d.path().join("a"));
     let second = edited_copy(&d.path().join("b"), |json| {
         assert_eq!(json["run_id"], "20260101000000-aaaa");
@@ -558,7 +558,7 @@ fn assert_only_the_file(case: &Case, name: &str) {
 
 #[test]
 fn a_dataset_whose_raw_view_a_file_has_is_refused() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(&d.path().join("run"));
     let mut case = oxl_fixtures::new_case(d.path());
     load_fw_as(&mut case, d.path(), "raw_evtxtriage_events").unwrap();
@@ -573,7 +573,7 @@ fn a_dataset_whose_raw_view_a_file_has_is_refused() {
 
 #[test]
 fn a_dataset_named_like_a_files_raw_view_is_refused_whatever_its_case() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = edited_copy(&d.path().join("run"), |json| {
         for dataset in json["datasets"].as_array_mut().unwrap() {
             if dataset["view"] == "petriage_timeline" {
@@ -594,7 +594,7 @@ fn a_dataset_named_like_a_files_raw_view_is_refused_whatever_its_case() {
 
 #[test]
 fn a_file_named_like_a_datasets_raw_view_is_refused() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let (_run, mut case) = loaded();
     let (c, message) = code(load_fw_as(&mut case, d.path(), "raw_evtxtriage_events"));
     assert_eq!(c, "refused", "{message}");
@@ -604,7 +604,7 @@ fn a_file_named_like_a_datasets_raw_view_is_refused() {
 
 #[test]
 fn a_status_other_than_ok_is_invalid_with_the_reason() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = edited_copy(d.path(), |json| json["status"] = "no-csv-output".into());
     let mut case = oxl_fixtures::new_case(d.path());
     let (c, message) = code(load_run(&mut case, &root, &analyst()));
@@ -684,7 +684,7 @@ fn an_empty_run_loads_only_as_a_zero_hit_detection_run() {
         ),
     ];
     for (what, host, prepare) in refused {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let mut case = oxl_fixtures::new_case(d.path());
         let run = oxl_fixtures::iis_run(d.path(), "20260201000000-iiss", &[host]);
         prepare(&run);
@@ -694,7 +694,7 @@ fn an_empty_run_loads_only_as_a_zero_hit_detection_run() {
         assert!(sources(&case).unwrap().is_empty(), "{what}");
     }
 
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let run = oxl_fixtures::iis_run(d.path(), "20260201000000-iiss", &[quiet]);
     let report = load_run(&mut case, &run, &analyst()).unwrap();
@@ -708,7 +708,7 @@ fn an_empty_run_loads_only_as_a_zero_hit_detection_run() {
 
 #[test]
 fn an_unknown_sql_type_in_the_inventory_is_refused() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = edited_copy(d.path(), |json| {
         json["datasets"][0]["effective_types"]["TimeCreated"]["sql_type"] =
             "TIMESTAMP); DROP TABLE x; --".into();
@@ -721,7 +721,7 @@ fn an_unknown_sql_type_in_the_inventory_is_refused() {
 
 #[test]
 fn a_missing_csv_fails_cleanly_and_leaves_nothing() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = edited_copy(d.path(), |_| {});
     std::fs::remove_file(
         root.join("Processed-SRV01-20260101000000")
@@ -767,7 +767,7 @@ fn a_missing_csv_fails_cleanly_and_leaves_nothing() {
 
 #[test]
 fn a_moved_collection_loads_without_regenerate() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let built = oxl_fixtures::two_hosts(&d.path().join("before"));
     let moved = d.path().join("after-the-move");
     std::fs::rename(&built, &moved).unwrap();
@@ -791,7 +791,7 @@ fn loads_a_real_run_when_one_is_provided() {
     if triage_testkit::skip_if_missing(&p, "a real TriageSuite run for OxideLens") {
         return;
     }
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let report = load_run(&mut case, Path::new(&p), &analyst()).unwrap();
     let mut any_rows = false;

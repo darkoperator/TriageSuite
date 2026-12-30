@@ -193,3 +193,20 @@ fn a_preferences_file_without_extensions_produces_nothing_and_no_error() {
     let (_td, out) = setup(None, Some(r#"{"some_other_app": {"setting": 1}}"#));
     assert!(!output_exists(&out, "BrowserTriage_Output_Extensions.csv"));
 }
+
+/// Edge writes its `Snapshots/<version>/Default/Preferences` copy with a UTF-8
+/// byte-order mark, and a JSON parser rejects U+FEFF as "expected value at
+/// line 1 column 1". WS-Laptop02 lost that profile's extensions to it.
+#[test]
+fn a_preferences_file_with_a_byte_order_mark_still_yields_its_extensions() {
+    let (_td, out) = setup(None, Some(&format!("\u{feff}{PREFERENCES}")));
+    let csv_text = read_output(&out, "BrowserTriage_Output_Extensions.csv");
+    assert_eq!(rows(&csv_text).len(), 3, "{csv_text}");
+}
+
+#[test]
+fn a_bookmarks_file_with_a_byte_order_mark_still_yields_its_bookmarks() {
+    let (_td, out) = setup(Some(&format!("\u{feff}{BOOKMARKS}")), None);
+    let csv_text = read_output(&out, "BrowserTriage_Output_Bookmarks.csv");
+    assert_eq!(rows(&csv_text).len(), 4, "{csv_text}");
+}

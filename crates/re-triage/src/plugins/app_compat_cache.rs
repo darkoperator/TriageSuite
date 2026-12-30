@@ -9,13 +9,15 @@
 //!
 //! Detail-CSV column order (fixture-authoritative,
 //! from <host>__<user>_SYSTEM__plugin_AppCompat_SYSTEM.csv):
-//!   CacheEntryPosition, BatchKeyPath, ProgramName, BatchValueName, ModifiedTime
+//!   CacheEntryPosition, BatchKeyPath, ProgramName, BatchValueName, ModifiedTime,
+//!   Executed, FromSlack   (RegistryPlugin.AppCompatCache 0.6, RECmd 2026.10)
 //!
 //! Batch row format (C# ValuesOut):
 //!   BatchValueData1 = "{ProgramName}"
 //!   BatchValueData2 = "Modified: {ModifiedTime?.ToUniversalTime():yyyy-MM-dd HH:mm:ss.fffffff}"
 //!                     (empty fractional if no time → "Modified: " if ModifiedTime is null)
-//!   BatchValueData3 = "Position: {CacheEntryPosition}"
+//!   BatchValueData3 = "Position: {CacheEntryPosition}, Executed: {Executed}"
+//!                     (+ ", from slack" for slack entries, which RECmd's plugin never has)
 //!
 //! ModifiedTime is a STANDALONE detail column — emitted as WinTimestamp ISO-8601 UTC.
 //!
@@ -35,7 +37,7 @@ use notatin::cell_key_node::CellKeyNode;
 use triage_core::timestamp::WinTimestamp;
 use triage_registry::plugin::{PluginRow, PluginValue, RegistryPlugin};
 
-use super::shimcache::parse_win10;
+use super::shimcache::{parse_win10, ShimEntry};
 use triage_core::timestamp::dt_to_recmd_literal;
 
 pub struct AppCompatCache;
@@ -79,29 +81,35 @@ impl RegistryPlugin for AppCompatCache {
         let entries = parse_win10(&raw);
 
         // ── Emit one PluginRow per entry ──────────────────────────────────────
-        entries
-            .iter()
-            .map(|e| {
-                let position_str = e.position.to_string();
-                let program_name = e.path.clone();
-                let modified_recmd = e.modified_time.map(dt_to_recmd_literal).unwrap_or_default();
-                let modified_iso = e.modified_time.map(dt_to_win_timestamp).unwrap_or_default();
+        entries.iter().map(|e| entry_row(e, &key_path)).collect()
+    }
+}
 
-                PluginRow {
-                    batch_value_name: "AppCompatCache".to_string(),
-                    batch_value_data1: program_name.clone(),
-                    batch_value_data2: format!("Modified: {modified_recmd}"),
-                    batch_value_data3: format!("Position: {position_str}"),
-                    detail_columns: vec![
-                        ("CacheEntryPosition".to_string(), position_str),
-                        ("BatchKeyPath".to_string(), key_path.clone()),
-                        ("ProgramName".to_string(), program_name),
-                        ("BatchValueName".to_string(), "AppCompatCache".to_string()),
-                        ("ModifiedTime".to_string(), modified_iso),
-                    ],
-                }
-            })
-            .collect()
+/// One cache entry as the plugin's batch row and detail columns.
+fn entry_row(e: &ShimEntry, key_path: &str) -> PluginRow {
+    let position_str = e.position.to_string();
+    let program_name = e.path.clone();
+    let modified_recmd = e.modified_time.map(dt_to_recmd_literal).unwrap_or_default();
+    let modified_iso = e.modified_time.map(dt_to_win_timestamp).unwrap_or_default();
+    // Win10 entries always carry the flag, so never "NA" here.
+    let executed = e.executed.as_str();
+    // RECmd's plugin uses the byte-array AppCompatCache constructor, which
+    // never fills SlackEntries, so FromSlack is always False (parity, not a
+    // gap) and ValueData3 never gets ", from slack".
+    PluginRow {
+        batch_value_name: "AppCompatCache".to_string(),
+        batch_value_data1: program_name.clone(),
+        batch_value_data2: format!("Modified: {modified_recmd}"),
+        batch_value_data3: format!("Position: {position_str}, Executed: {executed}"),
+        detail_columns: vec![
+            ("CacheEntryPosition".to_string(), position_str),
+            ("BatchKeyPath".to_string(), key_path.to_string()),
+            ("ProgramName".to_string(), program_name),
+            ("BatchValueName".to_string(), "AppCompatCache".to_string()),
+            ("ModifiedTime".to_string(), modified_iso),
+            ("Executed".to_string(), executed.to_string()),
+            ("FromSlack".to_string(), "False".to_string()),
+        ],
     }
 }
 
@@ -109,6 +117,7 @@ impl RegistryPlugin for AppCompatCache {
 mod tests {
     use super::*;
     use crate::plugins::shimcache::filetime_to_utc;
+    use triage_appcompat::Executed;
 
     #[test]
     fn plugin_name_and_key_paths() {
@@ -134,6 +143,44 @@ mod tests {
         // WinTimestamp outputs ISO-8601 UTC with 7 digits
         assert!(wts.starts_with("2024-07-17T14:42:23."), "got: {wts}");
         assert!(wts.ends_with('Z'), "got: {wts}");
+    }
+
+    /// RegistryPlugin.AppCompatCache 0.6 (RECmd 2026.10): ValueData3 carries
+    /// Executed, and the detail CSV gains Executed and FromSlack.
+    #[test]
+    fn entry_row_carries_executed_and_from_slack() {
+        let entry = |executed| ShimEntry {
+            position: 3,
+            path: r"C:\Windows\x.exe".into(),
+            path_size: 32,
+            modified_time: None,
+            filetime: 0,
+            executed,
+            from_slack: false,
+        };
+        let row = entry_row(
+            &entry(Executed::Yes),
+            "ControlSet001\\Control\\Session Manager\\AppCompatCache",
+        );
+        assert_eq!(row.batch_value_data3, "Position: 3, Executed: Yes");
+        let names: Vec<&str> = row.detail_columns.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "CacheEntryPosition",
+                "BatchKeyPath",
+                "ProgramName",
+                "BatchValueName",
+                "ModifiedTime",
+                "Executed",
+                "FromSlack"
+            ]
+        );
+        assert_eq!(row.detail_columns[5].1, "Yes");
+        assert_eq!(row.detail_columns[6].1, "False");
+        let row = entry_row(&entry(Executed::No), "k");
+        assert_eq!(row.batch_value_data3, "Position: 3, Executed: No");
+        assert_eq!(row.detail_columns[5].1, "No");
     }
 
     #[test]

@@ -9,14 +9,15 @@ use common::{analyst, n};
 use duckdb::types::Value as SqlValue;
 use oxl_engine::Outcome;
 use oxl_engine::{
-    candidates, delete_record, entry_candidates, load_run, upsert_account, upsert_ioc, AccountSpec,
-    Candidate, CandidateKey, Case, IocSpec, IocType, Listing, RecordKind,
+    candidates, delete_record, entry_candidates, load_run, load_traces, upsert_account, upsert_ioc,
+    AccountSpec, Candidate, CandidateKey, Case, IocSpec, IocType, Listing, RecordKind,
 };
+use serde_json::{json, Value};
 
 /// A new case with `two_hosts_logons` and `candidate_sources_run` loaded.
 /// Keep the directory alive for as long as the case.
-fn loaded() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn loaded() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let logons = oxl_fixtures::two_hosts_logons(&d.path().join("logons"));
     let sources = oxl_fixtures::candidate_sources_run(&d.path().join("sources"));
     let mut case = oxl_fixtures::new_case(d.path());
@@ -118,7 +119,7 @@ fn an_event_remote_host_is_an_ip_when_it_is_one() {
 
 #[test]
 fn an_event_remote_host_offers_the_ip_in_its_parentheses() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::remote_hosts_run(&d.path().join("run"));
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(&mut case, &run, &analyst()).unwrap();
@@ -477,7 +478,7 @@ fn an_unknown_row_is_not_found() {
 
 #[test]
 fn below_format_3_candidates_name_no_record() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("old.case.duckdb");
     let logons = oxl_fixtures::two_hosts_logons(&d.path().join("logons"));
     {
@@ -536,7 +537,7 @@ fn account_key(name: &str, domain: Option<&str>) -> CandidateKey {
 /// entries below: every call reads every row of its entry.)
 #[test]
 fn candidates_cover_evidence_past_the_first_hundred() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut names = vec!["-"; 150];
     names[0] = r"ACME\early";
     names[139] = r"ACME\late";
@@ -583,7 +584,7 @@ fn candidates_cover_evidence_past_the_first_hundred() {
 /// rows'.
 #[test]
 fn entry_candidates_pages() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let distinct: Vec<String> = (0..120)
         .rev()
         .map(|i| format!(r"ACME\user{i:03}"))
@@ -633,7 +634,7 @@ fn entry_candidates_pages() {
 #[test]
 fn entry_candidates_hold_a_page_and_one_more() {
     use oxl_engine::entry_candidates_held;
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let distinct: Vec<String> = (0..20).rev().map(|i| format!(r"ACME\user{i:03}")).collect();
     let again: Vec<String> = (0..5).map(|i| format!(r"acme\USER{i:03}")).collect();
     let names: Vec<&str> = distinct.iter().chain(&again).map(String::as_str).collect();
@@ -715,7 +716,7 @@ fn entry_candidates_hold_a_page_and_one_more() {
 /// many as there are.
 #[test]
 fn entry_candidates_offer_a_record_once_across_pages() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let names = [
         r"CORP\Dave",
         r"ACME\Zed",
@@ -776,4 +777,414 @@ fn entry_candidates_offer_a_record_once_across_pages() {
     let five = entry_candidates(&case, entry, 5, None).unwrap();
     assert_eq!(five.items, found);
     assert!(!five.truncated);
+}
+
+/// A new case with a trace of the rows given (sessions, actions, edges),
+/// their `id`s `r0`, `r1` and so on in each file. Keep the directory alive
+/// for as long as the case.
+fn traced(rows: [Vec<Value>; 3]) -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
+    let [sessions, actions, edges] = rows.map(|rows| {
+        let numbered = rows.into_iter().enumerate().map(|(i, mut row)| {
+            row["id"] = format!("r{i}").into();
+            row["host"] = "WS01".into();
+            row["time_utc"] = "2026-01-05T02:40:00.0000000Z".into();
+            row
+        });
+        numbered.collect::<Vec<Value>>()
+    });
+    let rows = [sessions, actions, edges, Vec::new()];
+    let folder = oxl_fixtures::trace_of_rows(d.path(), "WS01-1", "WS01", rows);
+    let mut case = oxl_fixtures::new_case(d.path());
+    let report = load_traces(&mut case, &folder, &analyst()).unwrap();
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    (d, case)
+}
+
+/// The candidates of row `r<i>` of `relation`.
+fn of_trace(case: &Case, relation: &str, i: usize) -> Vec<Candidate> {
+    of(
+        case,
+        &format!("select _ox_row from {relation} where id = 'r{i}'"),
+    )
+}
+
+/// What `column` of `relation` offers for each of `cells`, a row for each
+/// with the cells of `beside` too.
+fn offered_by(relation: &str, column: &str, beside: &Value, cells: &[&str]) -> Vec<Vec<Candidate>> {
+    let rows: Vec<Value> = cells
+        .iter()
+        .map(|cell| {
+            let mut row = beside.clone();
+            row[column] = (*cell).into();
+            row
+        })
+        .collect();
+    let at = ["trace_sessions", "trace_actions", "trace_edges"]
+        .iter()
+        .position(|r| *r == relation)
+        .unwrap();
+    let mut files = [const { Vec::new() }; 3];
+    files[at] = rows;
+    let (_d, case) = traced(files);
+    (0..cells.len())
+        .map(|i| of_trace(&case, relation, i))
+        .collect()
+}
+
+/// Text that names an account, an address, a host and a file, for the
+/// columns no candidate comes from.
+const PROSE: &str = r"ACME\mallory from 198.51.100.77 on evil.example ran C:\Temp\evil.exe";
+const TRACE_SID: &str = "S-1-5-21-1-2-3-1104";
+
+#[test]
+fn a_trace_session_offers_its_account_and_address() {
+    let (_d, case) = traced([
+        vec![json!({
+            "account": r"ACME\jdoe", "sid": TRACE_SID, "from_ip": "203.0.113.7",
+            "summary": PROSE, "basis": PROSE, "from_host": "evil.example",
+            "from_name": "198.51.100.77", "client_name": "198.51.100.77",
+            "outbound_account": r"ACME\mallory", "taken_up": PROSE,
+        })],
+        Vec::new(),
+        Vec::new(),
+    ]);
+    assert_eq!(
+        of_trace(&case, "trace_sessions", 0),
+        vec![
+            account("jdoe", Some("ACME"), Some(TRACE_SID), "account"),
+            ioc(IocType::Ip, "203.0.113.7", "from_ip"),
+        ]
+    );
+}
+
+#[test]
+fn a_trace_action_offers_its_accounts_address_and_files() {
+    let (_d, case) = traced([
+        Vec::new(),
+        vec![json!({
+            "kind": "process", "account": r"ACME\jdoe", "account_sid": TRACE_SID,
+            "run_as": r"ACME\svc_task", "from_ip": "2001:db8::5",
+            "image": r"C:\Users\Public\svch0st.exe", "first_file": r"Windows\Temp\drop.exe",
+            "summary": PROSE, "basis": PROSE, "command_line": PROSE, "name": PROSE,
+            "parent_image": r"C:\Temp\evil.exe", "client_image": r"C:\Temp\evil.exe",
+            "first_written": r"Temp\evil.exe",
+        })],
+        Vec::new(),
+    ]);
+    assert_eq!(
+        of_trace(&case, "trace_actions", 0),
+        vec![
+            account("jdoe", Some("ACME"), Some(TRACE_SID), "account"),
+            account("svc_task", Some("ACME"), None, "run_as"),
+            ioc(IocType::Ip, "2001:db8::5", "from_ip"),
+            ioc(IocType::FilePath, r"C:\Users\Public\svch0st.exe", "image"),
+            ioc(IocType::FilePath, r"Windows\Temp\drop.exe", "first_file"),
+        ]
+    );
+}
+
+#[test]
+fn a_trace_edge_offers_its_account_and_what_its_target_is() {
+    let edge = |kind: &str, to: &str| {
+        json!({
+            "account": r"ACME\jdoe", "to_kind": kind, "to": to, "from": "198.51.100.77",
+            "summary": PROSE, "basis": PROSE, "made_by": PROSE,
+        })
+    };
+    let (_d, case) = traced([
+        Vec::new(),
+        Vec::new(),
+        vec![
+            edge("address", "10.0.0.9"),
+            edge("host", "FS02"),
+            edge("service_account", "svc_sql"),
+            // The suite gives no `to` with these; one that is there is not
+            // read, whatever it looks like.
+            edge("unknown", "10.0.0.9"),
+            edge("", "10.0.0.9"),
+            edge("Host", "FS02"),
+            // The kind and the value do not agree.
+            edge("address", "FS02"),
+            edge("address", "10.0.0.9:445"),
+            edge("host", "10.0.0.9"),
+            edge("host", "::1"),
+            edge("host", "a host, or two"),
+            edge("service_account", "S-1-5-18"),
+            edge("unknown", ""),
+        ],
+    ]);
+    let offers = |i| of_trace(&case, "trace_edges", i);
+    let user = account("jdoe", Some("ACME"), None, "account");
+    for (i, target) in [
+        ioc(IocType::Ip, "10.0.0.9", "to"),
+        ioc(IocType::Hostname, "fs02", "to"),
+        account("svc_sql", None, None, "to"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(offers(i), vec![user.clone(), target], "r{i}");
+    }
+    for i in 3..13 {
+        assert_eq!(offers(i), vec![user.clone()], "r{i}");
+    }
+}
+
+/// An account cell holds a SID when no record gives the name: that is no
+/// account's name. What else it holds is read as in other relations.
+#[test]
+fn a_trace_account_is_a_name_and_not_a_sid() {
+    let cells = [
+        "S-1-5-18",
+        TRACE_SID,
+        "s-1-5-21-1",
+        r"ACME\S-1-5-21-1-2-3-1104",
+        "",
+        "-",
+        r"ACME\",
+        r"ACME\WS01$",
+        r"NT AUTHORITY\SYSTEM",
+        "nosuchuser",
+        "=cmd|' /C calc'!A0",
+        "jdoe\u{1b}[31m",
+    ];
+    for (relation, sid) in [
+        ("trace_sessions", Some("sid")),
+        ("trace_actions", Some("account_sid")),
+        ("trace_edges", None),
+    ] {
+        let mut beside = json!({});
+        if let Some(column) = sid {
+            // No SID, so the account is offered without one.
+            beside[column] = "not a SID".into();
+        }
+        let offered = offered_by(relation, "account", &beside, &cells);
+        for (cell, none) in cells.iter().zip(&offered).take(7) {
+            assert!(none.is_empty(), "{relation} {cell:?}: {none:?}");
+        }
+        let named = |name, domain| vec![account(name, domain, None, "account")];
+        assert_eq!(offered[7], named("WS01$", Some("ACME")));
+        assert_eq!(offered[8], named("SYSTEM", Some("NT AUTHORITY")));
+        assert_eq!(offered[9], named("nosuchuser", None));
+        assert_eq!(offered[10], named("=cmd|' /C calc'!A0", None));
+        assert!(offered[11].is_empty(), "{:?}", offered[11]);
+    }
+}
+
+/// The formula of the fixture's service, from the trace as a whole.
+#[test]
+fn a_formula_for_an_account_is_offered_as_its_text() {
+    let d = oxl_fixtures::tempdir().unwrap();
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-1",
+        lead: "WS01",
+        source_times: true,
+    };
+    let folder = oxl_fixtures::trace_folder(d.path(), spec);
+    let mut case = oxl_fixtures::new_case(d.path());
+    load_traces(&mut case, &folder, &analyst()).unwrap();
+    assert_eq!(
+        of(&case, "select _ox_row from trace_actions where id = 'a2'"),
+        vec![account("=cmd|' /C calc'!A0", None, None, "account")]
+    );
+}
+
+/// A task can name several principals, which the suite joins with `, `, and
+/// most name theirs by SID.
+#[test]
+fn a_trace_task_runs_as_one_named_account_or_offers_none() {
+    let cells = [
+        "S-1-5-18",
+        r"ACME\a, ACME\b",
+        r"S-1-5-18, ACME\b",
+        "a,b",
+        "",
+        r"NT AUTHORITY\SYSTEM",
+    ];
+    let offered = offered_by("trace_actions", "run_as", &json!({"kind": "task"}), &cells);
+    for (cell, none) in cells.iter().zip(&offered).take(5) {
+        assert!(none.is_empty(), "{cell:?}: {none:?}");
+    }
+    assert_eq!(
+        offered[5],
+        vec![account("SYSTEM", Some("NT AUTHORITY"), None, "run_as")]
+    );
+}
+
+#[test]
+fn a_trace_address_is_an_ip_or_nothing() {
+    let cells = [
+        "::1",
+        "127.0.0.1",
+        "10.0.0.9:445",
+        "WS02",
+        "10.0.0.9, 10.0.0.8",
+        "",
+    ];
+    for relation in ["trace_sessions", "trace_actions"] {
+        let offered = offered_by(relation, "from_ip", &json!({}), &cells);
+        // A loopback address is offered, as in an event's RemoteHost.
+        assert_eq!(offered[0], vec![ioc(IocType::Ip, "::1", "from_ip")]);
+        assert_eq!(offered[1], vec![ioc(IocType::Ip, "127.0.0.1", "from_ip")]);
+        for (cell, none) in cells.iter().zip(&offered).skip(2) {
+            assert!(none.is_empty(), "{relation} {cell:?}: {none:?}");
+        }
+    }
+}
+
+/// A name is a file's when it has an extension: what Windows calls some
+/// processes, a variable and a text for no name are no file.
+#[test]
+fn a_trace_image_is_a_path_or_a_file_name_or_nothing() {
+    let paths = [
+        r"\SystemRoot\System32\drivers\x.sys",
+        r"C:\Temp\noextension",
+        r"C:\evil.exe",
+        r"\\srv\share\evil.exe",
+        r"C:\Temp\a..b.exe",
+    ];
+    let names = ["cmd.exe", "a b.tar.gz", "x.abcdefghij"];
+    let nothing = [
+        "Registry",
+        "MemCompression",
+        "<unknown process>",
+        "%COMSPEC%",
+        "<unknown>.exe",
+        "C:evil.exe",
+        "evil.txt:hidden.exe",
+        "%TOOL%.exe",
+        "a\"b.exe",
+        ".exe",
+        " .exe",
+        "cmd.",
+        "x.abcdefghijk",
+        "x.e e",
+        "",
+        r"C:\Temp\",
+        r"\evil.exe",
+        r"\\evil.exe",
+        r"\\.\pipe\evil",
+        r"C:\Temp\..\evil.exe",
+        r"C:\Temp\..",
+        r"C:/Temp/./evil.exe",
+        r#"C:\Temp\a"b.exe"#,
+    ];
+    let cells = [&paths[..], &names, &nothing].concat();
+    let beside = json!({"kind": "process"});
+    let offered = offered_by("trace_actions", "image", &beside, &cells);
+    for (i, cell) in cells.iter().enumerate() {
+        let expected = if i < paths.len() {
+            vec![ioc(IocType::FilePath, cell, "image")]
+        } else if i < paths.len() + names.len() {
+            vec![ioc(IocType::FileName, cell, "image")]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(offered[i], expected, "{cell:?}");
+    }
+}
+
+/// The suite cuts a service's program out of its command. Without quotes it
+/// can keep too little of a path with blanks, or too much of the command.
+#[test]
+fn a_trace_service_image_that_may_be_cut_wrong_is_not_offered() {
+    let row = |image: &str, command: &str| json!({"kind": "service", "image": image, "command_line": command});
+    let path = IocType::FilePath;
+    let whole = [
+        (path, r"C:\Temp\upd.EXE", r"C:\Temp\upd.EXE -k x"),
+        (path, r"C:\Temp\drv.sys", r" C:\Temp\drv.sys "),
+        (path, r"C:\My Files\run.cmd", r#""C:\My Files\run.cmd" -x"#),
+        (path, r"C:\Acme\my svc.exe", r#""C:\Acme\my svc.exe" -x"#),
+        (
+            path,
+            r"C:\Program Files\Acme\svc.exe",
+            r"C:\Program Files\Acme\svc.exe -k",
+        ),
+        (IocType::FileName, "cmd.exe", "cmd.exe /c x"),
+    ];
+    let cut = [
+        (r"C:\Program", r"C:\Program Files\Acme\drv.sys"),
+        (r"C:\Program", r#""C:\Program Files\Acme\drv.sys"#),
+        (
+            r"C:\Windows\System32\cmd run.exe",
+            r"C:\Windows\System32\cmd run.exe",
+        ),
+        (
+            r"C:\Windows\System32\cmd run.exe",
+            r"C:\Windows\System32\cmd run.exe -x",
+        ),
+        (
+            r"C:\drivers\my.sys helper.exe",
+            r"C:\drivers\my.sys helper.exe",
+        ),
+        ("cmd run.exe", "cmd run.exe"),
+        ("cmd", "cmd run.exe"),
+        ("run.cmd", "run.cmd -x"),
+    ];
+    let rows = whole.iter().map(|(_, i, c)| row(i, c));
+    let rows = rows.chain(cut.iter().map(|(i, c)| row(i, c))).collect();
+    let (_d, case) = traced([Vec::new(), rows, Vec::new()]);
+    for (i, (kind, image, _)) in whole.iter().enumerate() {
+        assert_eq!(
+            of_trace(&case, "trace_actions", i),
+            vec![ioc(*kind, image, "image")]
+        );
+    }
+    for (i, (image, command)) in cut.iter().enumerate() {
+        let none = of_trace(&case, "trace_actions", whole.len() + i);
+        assert!(none.is_empty(), "{image:?} of {command:?}: {none:?}");
+    }
+}
+
+/// What is accessed at `IPC$` is a pipe, and `\` is the share itself.
+#[test]
+fn a_trace_share_offers_a_file_and_no_pipe() {
+    let share = |name: &str| json!({"kind": "share", "name": name});
+    let first =
+        |name: &str, cells: &[&str]| offered_by("trace_actions", "first_file", &share(name), cells);
+    let path = r"Windows\Temp\drop.exe";
+    let offered = first(r"\\*\ADMIN$", &[path, "PSEXESVC.exe", r"\", "Windows"]);
+    assert_eq!(offered[0], vec![ioc(IocType::FilePath, path, "first_file")]);
+    assert_eq!(
+        offered[1],
+        vec![ioc(IocType::FileName, "PSEXESVC.exe", "first_file")]
+    );
+    assert!(
+        offered[2].is_empty() && offered[3].is_empty(),
+        "{offered:?}"
+    );
+    for share in [r"\\*\ipc$", r"\\*\IPC$\"] {
+        let pipes = first(
+            share,
+            &["svcctl", "pipe.exe", r"Winsock2\CatalogChangeListener-1"],
+        );
+        assert!(pipes.iter().all(Vec::is_empty), "{share}: {pipes:?}");
+    }
+}
+
+/// Text of a trace row is read as that of any other row: split at the last
+/// `\` only, and an address with a zone is none.
+#[test]
+fn a_trace_row_is_read_by_the_rules_of_other_rows() {
+    let names = [r"ACME\\jdoe", "jdoe@acme.local"];
+    let zone = ["fe80::1%12"];
+    for relation in ["trace_sessions", "trace_actions", "trace_edges"] {
+        let offered = offered_by(relation, "account", &json!({}), &names);
+        assert_eq!(
+            offered[0],
+            vec![account("jdoe", Some(r"ACME\"), None, "account")]
+        );
+        assert_eq!(
+            offered[1],
+            vec![account("jdoe@acme.local", None, None, "account")]
+        );
+    }
+    for relation in ["trace_sessions", "trace_actions"] {
+        let offered = offered_by(relation, "from_ip", &json!({}), &zone);
+        assert!(offered[0].is_empty(), "{relation}: {offered:?}");
+    }
+    let edge = json!({"to_kind": "address"});
+    let offered = offered_by("trace_edges", "to", &edge, &zone);
+    assert!(offered[0].is_empty(), "{offered:?}");
 }

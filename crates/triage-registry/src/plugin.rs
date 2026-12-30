@@ -4,6 +4,8 @@
 
 use notatin::cell_key_node::CellKeyNode;
 
+use crate::deleted::Recovery;
+
 /// One row a plugin contributes to the BatchCsvOut (ValueData1/2/3) and to its
 /// detail CSV (`detail_columns`, ordered to match the RECmd plugin grid).
 #[derive(Debug, Clone)]
@@ -53,6 +55,39 @@ pub trait RegistryPlugin {
         _hive: &mut crate::hive::Hive,
     ) -> Vec<PluginRow> {
         self.process(key, values)
+    }
+
+    /// Process one matched key with the hive and its recovery overlay
+    /// (`None` under `--recover false`). This is what the batch engine calls.
+    ///
+    /// With recovery on, RECmd's plugins walk Registry's `key.SubKeys` and
+    /// `key.Values`, which then hold deleted subkeys (after the live ones, at
+    /// every level) and the values past a key's count. What a plugin sees of
+    /// them depends on how it reads the tree:
+    ///
+    /// - `values` always holds the matched key's extra values after its
+    ///   live ones;
+    /// - a plugin snapshot (re-triage's `key_snapshot::snapshot`) reads the
+    ///   overlay attached to the hive ([`crate::hive::Hive::attach_recovery`])
+    ///   and so holds recovered values and deleted subkeys at every depth;
+    /// - a direct `Hive::sub_keys`, `Hive::get_key` or
+    ///   `CellKeyNode::value_iter` walk reads notatin's live tree only.
+    ///
+    /// A plugin that walks the live tree directly but must see recovered
+    /// records overrides this method and reads them through
+    /// [`Recovery::deleted_sub_keys_of`] and [`Recovery::extra_values_of`]
+    /// (UnInstall, UserAccounts). The default ignores `recovery` and
+    /// delegates to [`RegistryPlugin::process_with_hive`]. Plugins never run
+    /// on a recovered key itself (a known divergence from RECmd, which
+    /// activates them there too).
+    fn process_with_recovery(
+        &self,
+        key: &mut CellKeyNode,
+        values: &[PluginValue],
+        hive: &mut crate::hive::Hive,
+        _recovery: Option<&Recovery>,
+    ) -> Vec<PluginRow> {
+        self.process_with_hive(key, values, hive)
     }
 }
 

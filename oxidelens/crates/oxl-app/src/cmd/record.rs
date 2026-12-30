@@ -1028,8 +1028,8 @@ mod tests {
     const LIMIT: Duration = Duration::from_secs(60);
 
     /// A case with the two-host run loaded, and its directory.
-    fn setup() -> (tempfile::TempDir, Arc<AppState>) {
-        let d = tempfile::tempdir().unwrap();
+    fn setup() -> (oxl_fixtures::TempDir, Arc<AppState>) {
+        let d = oxl_fixtures::tempdir().unwrap();
         let state = Arc::new(AppState::new(SettingsStore::in_memory(), Arc::new(NoSink)));
         case::case_new(&state, &d.path().join("case.duckdb"), "WS01 triage").unwrap();
         load::load_run(&state, &oxl_fixtures::two_hosts(d.path())).unwrap();

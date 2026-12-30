@@ -21,9 +21,9 @@ use std::sync::Arc;
 const DECIDED: [&str; 4] = ["entries", "marks", "records", "review"];
 
 struct Open {
-    _dir: tempfile::TempDir,
     events: Arc<Recorder>,
     state: Arc<AppState>,
+    _dir: oxl_fixtures::TempDir,
 }
 
 /// `agent_case`, made by the engine, then opened in a new app state.
@@ -34,7 +34,7 @@ fn open() -> Open {
 /// `agent_case` with `more` done to it by the engine, then opened in a new
 /// app state.
 fn open_with(more: impl FnOnce(&mut oxl_engine::Case)) -> Open {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = oxl_fixtures::tempdir().unwrap();
     let path = dir.path().join("t.case.duckdb");
     let mut made = oxl_fixtures::agent_case(dir.path());
     more(&mut made);

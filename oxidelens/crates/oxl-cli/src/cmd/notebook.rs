@@ -110,6 +110,7 @@ pub fn list(ctx: &Ctx, page: &PageArgs) -> Result<Reply> {
             })),
         }),
         truncated: offset.saturating_add(shown.len()) < total,
+        failed: None,
     })
 }
 
@@ -223,5 +224,6 @@ pub fn run(
             "untrusted": wrap(&json!({"columns": r.columns, "types": r.types, "rows": r.rows})),
         }),
         truncated: r.truncated,
+        failed: None,
     })
 }

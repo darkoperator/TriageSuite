@@ -24,6 +24,7 @@ use crate::case::Case;
 use crate::catalog::{catalog_file, ColumnRole, FileColumn, SqlType, TimeSemantics};
 use crate::error::{EngineError, Result};
 use crate::time::now_iso;
+use crate::trace::{is_trace_relation, TRACE_RELATIONS};
 use duckdb::{params, Connection};
 use std::path::Path;
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal, NameAllocator};
@@ -218,7 +219,7 @@ fn extension(path: &Path) -> Option<String> {
 /// DuckDB's `read_csv` with the dialect stated outright. `path_sql` is the
 /// SQL for the path: `?` in a query, so the path is a bound parameter, or a
 /// quoted literal inside the CREATE TABLE AS, which cannot bind.
-fn read_csv(path_sql: &str, delim: char, tail: &str) -> String {
+pub(super) fn read_csv(path_sql: &str, delim: char, tail: &str) -> String {
     format!(
         "read_csv({path_sql}, delim = {}, quote = '\"', escape = '\"', header = true{tail})",
         quote_literal(&delim.to_string())
@@ -227,7 +228,7 @@ fn read_csv(path_sql: &str, delim: char, tail: &str) -> String {
 
 /// `(name, type)` of every column `read_csv` yields for `path`, which is
 /// bound as a parameter.
-fn describe(
+pub(super) fn describe(
     conn: &Connection,
     path: &str,
     delim: char,
@@ -247,10 +248,11 @@ fn describe(
 /// (a dialect it cannot sniff, text that is not UTF-8, a row it cannot
 /// parse), is the file's fault: `Invalid`, naming the file, with DuckDB's
 /// reason and without its list of options to try, which are not this
-/// loader's. Found by the step 1 check: a small CRLF file saved as UTF-16
+/// loader's; of a long one, which can quote a whole line of the file, the
+/// ends. Found by the step 1 check: a small CRLF file saved as UTF-16
 /// (as Windows PowerShell 5.1's `>` writes text) or with every CR doubled
 /// was reported as an engine failure. Any other error is unchanged.
-fn unreadable(path: &str, e: EngineError) -> EngineError {
+pub(super) fn unreadable(path: &str, e: EngineError) -> EngineError {
     let EngineError::Db(db) = e else {
         return e;
     };
@@ -268,10 +270,23 @@ fn unreadable(path: &str, e: EngineError) -> EngineError {
     .min()
     .map_or(message.as_str(), |end| &message[..end])
     .trim_end();
+    let reason = ends_of(reason);
     EngineError::Invalid(format!(
         "{path} cannot be read as CSV: {reason}. A file loads when it is UTF-8 text \
          with a header row and lines ending in LF or CRLF"
     ))
+}
+
+/// `text`, or its first and last thousand characters.
+fn ends_of(text: &str) -> String {
+    const END: usize = 1000;
+    let long = text.char_indices().nth(2 * END).is_some();
+    let first = text.char_indices().nth(END).map(|(at, _)| at);
+    let last = text.char_indices().nth_back(END - 1).map(|(at, _)| at);
+    match (first, last) {
+        (Some(first), Some(last)) if long => format!("{} … {}", &text[..first], &text[last..]),
+        _ => text.to_string(),
+    }
 }
 
 /// The engine's type for a type DuckDB detected, or `None` to stay text.
@@ -539,12 +554,14 @@ fn time_semantics(
 }
 
 /// The relation this file feeds: `requested` (made safe, and refused when
-/// something has it), or a name derived from the file's that nothing has.
+/// something has it), or a name derived from the file's that nothing has. The
+/// names of a trace's relations count as had: a trace loaded later needs them.
 fn choose_relation(conn: &Connection, file_name: &str, requested: Option<&str>) -> Result<String> {
-    let existing: Vec<String> = conn
+    let mut existing: Vec<String> = conn
         .prepare("SELECT name FROM ox.relation")?
         .query_map([], |r| r.get(0))?
         .collect::<std::result::Result<_, _>>()?;
+    existing.extend(TRACE_RELATIONS.map(String::from));
     // Each relation also owns the view `raw_<name>`.
     let mut taken: Vec<String> = existing
         .iter()
@@ -565,6 +582,11 @@ fn choose_relation(conn: &Connection, file_name: &str, requested: Option<&str>) 
             )));
         }
         let name = relation_name_for_file(requested, &[]);
+        if is_trace_relation(name.strip_prefix("raw_").unwrap_or(&name)) {
+            return Err(EngineError::Refused(format!(
+                "the name {name} is kept for trace reports; choose another name"
+            )));
+        }
         if matches!(name.as_str(), "ox" | "main")
             || taken.iter().any(|t| fold_name(t) == fold_name(&name))
             || clashes(&name)
@@ -581,5 +603,25 @@ fn choose_relation(conn: &Connection, file_name: &str, requested: Option<&str>) 
             return Ok(name);
         }
         taken.push(name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A name derived from a file's is never one of a trace's relations or
+    /// of their `raw_` views.
+    #[test]
+    fn a_derived_name_leaves_a_trace_its_names() {
+        let d = oxl_fixtures::tempdir().unwrap();
+        let analyst = Actor::Analyst("tester".into());
+        let case = Case::create(&d.path().join("t.case.duckdb"), "T", &analyst).unwrap();
+        for name in TRACE_RELATIONS {
+            for name in [name.to_string(), format!("raw_{name}")] {
+                let chosen = choose_relation(case.conn(), &name.to_uppercase(), None).unwrap();
+                assert_eq!(chosen, format!("{name}_2"));
+            }
+        }
     }
 }

@@ -82,6 +82,7 @@ import type { Session } from "./Session";
 import type { Settings } from "./Settings";
 import type { SettingsReply } from "./SettingsReply";
 import type { Sightings } from "./Sightings";
+import type { SourceRecord } from "./SourceRecord";
 import type { SqlCheck } from "./SqlCheck";
 import type { SqlResult } from "./SqlResult";
 import type { SqlType } from "./SqlType";
@@ -91,6 +92,7 @@ import type { TagInfo } from "./TagInfo";
 import type { TimeSemantics } from "./TimeSemantics";
 import type { ToolsProgress } from "./ToolsProgress";
 import type { ToolsStatus } from "./ToolsStatus";
+import type { TraceLoadReport } from "./TraceLoadReport";
 import type { ValueCount } from "./ValueCount";
 import type { ValueOrder } from "./ValueOrder";
 import type { ViewDoc } from "./ViewDoc";
@@ -106,6 +108,7 @@ export const COMMANDS = [
   "case_summary",
   "load_run",
   "load_file",
+  "load_trace",
   "source_removal_preview",
   "source_remove",
   "columns",
@@ -135,6 +138,7 @@ export const COMMANDS = [
   "row_view",
   "cell_value",
   "around_totals",
+  "source_records",
   "merged_page",
   "views_list",
   "views_matching",
@@ -246,6 +250,7 @@ export type CommandArgs = {
   case_summary: { queryId: string; slot: string };
   load_run: { path: string };
   load_file: { path: string; options?: FileOptions | null };
+  load_trace: { path: string };
   source_removal_preview: { queryId: string; slot: string; id: number };
   source_remove: { id: number; confirmOrphans: boolean };
   columns: { queryId: string; slot: string; relation: string };
@@ -275,6 +280,7 @@ export type CommandArgs = {
   row_view: { queryId: string; slot: string; rowId: number; zone: string };
   cell_value: { queryId: string; slot: string; rowId: number; column: string };
   around_totals: { queryId: string; slot: string; rowId: number; windows: Array<number> };
+  source_records: { queryId: string; slot: string; rowId: number; limit: number; offset: number };
   merged_page: { queryId: string; slot: string; source: MergedSource; limit: number; offset: number; zone: string };
   views_list: { queryId: string; slot: string; relation?: string | null; limit: number; offset: number };
   views_matching: { queryId: string; slot: string; limit: number; offset: number };
@@ -383,6 +389,7 @@ export type CommandResult = {
   case_summary: CaseSummary;
   load_run: LoadReport;
   load_file: LoadReport;
+  load_trace: TraceLoadReport;
   source_removal_preview: RemovalPreview;
   source_remove: RemoveReport;
   columns: Array<ColumnMeta>;
@@ -412,6 +419,7 @@ export type CommandResult = {
   row_view: RowView;
   cell_value: CellValue;
   around_totals: Array<WindowTotal>;
+  source_records: Listing<SourceRecord>;
   merged_page: MergedListing<MergedView>;
   views_list: ViewListing<SavedView>;
   views_matching: ViewListing<MatchingView>;

@@ -19,8 +19,8 @@ const EVENTS: &str = "evtxtriage_events";
 
 /// A new case with `two_hosts_logons` loaded. Keep the directory alive for
 /// as long as the case.
-fn loaded() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn loaded() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts_logons(&d.path().join("run"));
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(&mut case, &root, &analyst()).unwrap();
@@ -256,8 +256,8 @@ fn logon(t: &str, id: u32, channel: &str, host: &str, account: &str, ty: &str) -
 
 /// A new case with `two_hosts_logons` loaded, `ws01` and `srv01` (made by
 /// `logon`) appended to each host's event file first.
-fn with_logons(ws01: &[String], srv01: &[String]) -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn with_logons(ws01: &[String], srv01: &[String]) -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts_logons(&d.path().join("run"));
     for (host, rows) in [("WS01", ws01), ("SRV01", srv01)] {
         let path = root
@@ -280,7 +280,7 @@ fn with_logons(ws01: &[String], srv01: &[String]) -> (tempfile::TempDir, Case) {
 /// with another type; one spelled in other case, which is the same account
 /// and is counted with the first; and one whose `target: ` is in other
 /// case, which S6 does not read, so it is unparsed and no count opens it.
-fn near_misses() -> (tempfile::TempDir, Case) {
+fn near_misses() -> (oxl_fixtures::TempDir, Case) {
     let ws01 = |t, id, channel, account| logon(t, id, channel, "WS01", account, "10");
     with_logons(
         &[
@@ -339,7 +339,7 @@ fn each_logon_count_opens_its_rows() {
 
 #[test]
 fn no_event_log_dataset_says_so() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let fw = oxl_fixtures::loose_fw_csv(d.path());
     load_file(&mut case, &fw, FileOptions::default(), None, &analyst()).unwrap();

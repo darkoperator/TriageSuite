@@ -11,7 +11,14 @@
 
 pub mod boundary;
 pub mod captures;
+pub mod cit;
+pub mod evtx;
 pub mod fake_github;
+pub mod guard;
+pub mod hex;
+pub mod hostile;
+pub mod large;
+pub mod regf;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -205,13 +212,22 @@ fn read_csv(path: &Path) -> (Vec<String>, Vec<Vec<String>>) {
 }
 
 fn header_mismatch(reference: &[String], ours: &[String]) -> Diff {
+    let mut msg = format!("header mismatch:\n  reference: {reference:?}\n  ours:      {ours:?}");
+    // Name the columns on each side, so a reference that gained columns says
+    // which ones; an equal set means only the order differs.
+    let missing: Vec<&String> = reference.iter().filter(|h| !ours.contains(h)).collect();
+    let extra: Vec<&String> = ours.iter().filter(|h| !reference.contains(h)).collect();
+    if !missing.is_empty() {
+        msg.push_str(&format!("\n  missing from ours: {missing:?}"));
+    }
+    if !extra.is_empty() {
+        msg.push_str(&format!("\n  extra in ours: {extra:?}"));
+    }
     Diff {
         header_ok: false,
         reference_rows: 0,
         our_rows: 0,
-        mismatches: vec![format!(
-            "header mismatch:\n  reference: {reference:?}\n  ours:      {ours:?}"
-        )],
+        mismatches: vec![msg],
         missing_dup_occurrences: 0,
     }
 }
@@ -881,6 +897,25 @@ mod tests {
         assert_eq!(
             normalize_reference_timestamp("2024-06-29T13:52:19.3446519Z"),
             "2024-06-29T13:52:19.3446519Z"
+        );
+    }
+
+    /// A newer reference that appends columns (EZ 2026.10 does, per tool) must
+    /// fail against output that lacks them, and the diff must name each missing
+    /// column so the Phase 3 migration knows what to add.
+    #[test]
+    fn compare_csv_reports_missing_reference_columns() {
+        let tmp = tempfile::tempdir().unwrap();
+        let r = write(tmp.path(), "ref.csv", "A,B,C\nk,1,2\n");
+        let o = write(tmp.path(), "ours.csv", "A,B\nk,1\n");
+        let d = compare_csv(&r, &o, "A", &[]);
+        assert!(!d.is_match());
+        assert!(
+            d.mismatches
+                .iter()
+                .any(|m| m.contains("missing from ours: [\"C\"]")),
+            "{:?}",
+            d.mismatches
         );
     }
 

@@ -21,6 +21,10 @@ pub struct DeletedEntry {
     pub file_size: i64,
     /// Deletion time as a Windows FILETIME (0 = unset).
     pub deleted_on: u64,
+    /// INFO2 only: the file has left the Recycle Bin (restored or emptied),
+    /// which Windows marks by clearing the ANSI path's first byte. Always
+    /// false for `$I`.
+    pub removed: bool,
 }
 
 /// Read a little-endian i64 at `off`, bounds-checked.

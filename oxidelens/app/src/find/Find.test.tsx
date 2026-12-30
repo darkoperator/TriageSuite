@@ -11,7 +11,9 @@ import type { FindHit } from "../contract/generated/FindHit";
 import type { FindRequest } from "../contract/generated/FindRequest";
 import type { FindResult } from "../contract/generated/FindResult";
 import type { GridState } from "../contract/generated/GridState";
+import type { MergedListing } from "../contract/generated/MergedListing";
 import type { MergedSource } from "../contract/generated/MergedSource";
+import type { MergedView } from "../contract/generated/MergedView";
 import { MAX_ACTION_ROWS } from "../contract/generated/limits";
 import { mockCall } from "../mock/backend";
 import Shell from "../shell/Shell";
@@ -337,6 +339,21 @@ describe("find everywhere", () => {
     expect(screen.queryByRole("status", { name: "Highlights" })).toBeNull();
     await waitFor(() => expect(lastGridState().highlight).toEqual([]));
     await waitFor(() => expect(document.querySelectorAll(".cell-hl")).toHaveLength(0));
+  });
+
+  it("the_first_hits_say_which_rows_are_from_a_trace", async () => {
+    overrideCommand("merged_page", async (args) => {
+      const page = (await mockCall("merged_page", args)) as MergedListing<MergedView>;
+      return { ...page, items: page.items.map((v, i) => (i === 0 ? { ...v, row: { ...v.row, relation: "trace_actions", derived: true } } : v)) };
+    });
+    const user = await openCase();
+    await find(user, IP);
+    await waitFor(() => expect(footer()).toHaveTextContent("4 hits in 2 datasets"));
+    const preview = within(findPanel()).getByRole("table", { name: "All hits, time order" });
+    await waitFor(() => expect(within(preview).getAllByRole("row").length).toBeGreaterThan(1));
+    const [first, second] = within(preview).getAllByRole("row");
+    expect(within(first).getByRole("cell", { name: "trace_actions from a trace" })).toBeInTheDocument();
+    expect(within(second).queryByText("from a trace")).toBeNull();
   });
 
   it("open_all_hits_opens_a_merged_tab", async () => {

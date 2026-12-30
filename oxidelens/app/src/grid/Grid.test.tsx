@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type { ReactNode } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { caseOpen, caseSummary, settingsGet } from "../api";
+import { caseOpen, caseSummary, settingsGet, settingsUpdate } from "../api";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { GridPage } from "../contract/generated/GridPage";
 import type { GridState } from "../contract/generated/GridState";
@@ -11,10 +11,12 @@ import { mockCall, setMockRecorded } from "../mock/backend";
 import { FIXTURES } from "../test/fixtures";
 import { callsOf, overrideCommand } from "../test/backend";
 import { ShellCtx, type ShellContext } from "../shell/context";
-import type { Tab } from "../shell/tabs";
+import { initialTabs, openFromList, type Tab } from "../shell/tabs";
+import { traceRelation } from "../test/traces";
 import { displaySafe } from "../text";
 import * as copy from "./copy";
 import Grid from "./Grid";
+import { initialGridState } from "./gridState";
 
 vi.mock("./copy", async (orig) => ({ ...(await orig<typeof import("./copy")>()), writeClipboard: vi.fn(async () => {}) }));
 
@@ -83,6 +85,13 @@ const cellOf = (row: HTMLElement, name: string) => {
   const c = within(row).getAllByRole("gridcell").find((el) => Number(el.getAttribute("aria-colindex")) === at);
   if (!c) throw new Error(`no cell ${name}`);
   return c;
+};
+/** The ids of `relation`'s rows, in the order it opens in. */
+const rowIds = async (relation: string): Promise<number[]> => {
+  const page = await mockCall<GridPage>("grid_page", {
+    queryId: "t", slot: "t", state: initialGridState(relation), limit: 200, offset: 0, options: { zone: "UTC", rules: [] },
+  });
+  return page.row_ids;
 };
 const lastState = (): GridState => (callsOf("grid_page").at(-1)!.args as { state: GridState }).state;
 
@@ -755,5 +764,98 @@ describe("grid", () => {
     await waitFor(() => expect(callsOf("grid_page").some((c) => (c.args as { offset: number }).offset === 200)).toBe(true));
     await scrollToRow(10);
     expect(onScroll).toHaveBeenLastCalledWith(220);
+  });
+});
+
+describe("a relation of traces", () => {
+  const trace = (tab: Partial<Tab> = {}): Tab => ({ id: "dataset:trace_sessions", kind: "dataset", relation: "trace_sessions", ...tab });
+  const listed = () => openFromList(initialTabs(), "trace_sessions", "dataset").tabs.at(-1)!;
+  const bar = () => screen.getByRole("region", { name: "Filters" });
+  const chipLabels = () => within(bar()).queryAllByRole("listitem").map((c) => c.textContent);
+  beforeEach(() => setMockRecorded([...FIXTURES.overview_relations(), traceRelation()]));
+
+  it("opened_from_the_dataset_list_hides_routine_rows_with_a_chip_that_can_go", async () => {
+    const { user } = await mount(listed());
+    expect(lastState().chips).toEqual([
+      {
+        id: "routine-hidden", label: "Routine hidden", enabled: true, origin: "preset",
+        filter: { column: "routine", op: "is_empty", value: null, case_sensitive: false },
+      },
+    ]);
+    expect(within(bar()).getByText("Routine hidden")).toBeInTheDocument();
+    await waitFor(() => expect(dataRows()).toHaveLength(2));
+    // Off, and on again.
+    const box = within(bar()).getByRole("switch", { name: "Use filter Routine hidden" });
+    expect(box).toBeChecked();
+    await user.click(box);
+    await waitFor(() => expect(dataRows()).toHaveLength(3));
+    expect(within(bar()).getByText("Routine hidden")).toBeInTheDocument();
+    await user.click(box);
+    await waitFor(() => expect(dataRows()).toHaveLength(2));
+    // Removed, it stays away.
+    await user.click(within(bar()).getByRole("button", { name: /^Remove filter/ }));
+    await waitFor(() => expect(dataRows()).toHaveLength(3));
+    expect(chipLabels()).toEqual([]);
+  });
+
+  it("open_unfiltered_has_no_routine_chip", async () => {
+    const { ctx, rerender } = await mount(listed());
+    const openScoped = vi.fn();
+    // The third row, which is routine: this tab's chip hides it.
+    const hidden = { tabId: "dataset:trace_sessions", rowId: (await rowIds("trace_sessions"))[2] };
+    rerender(
+      <ShellCtx.Provider value={{ ...ctx, openScoped, pendingRow: hidden, clearPendingRow: () => {} }}>
+        <Grid tab={listed()} active scrollOffset={0} onScroll={() => {}} />
+      </ShellCtx.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /unfiltered/i }));
+    expect((openScoped.mock.calls[0][0] as Tab).seed!.state.chips).toEqual([]);
+  });
+
+  it("a_time_only_link_shows_a_clock_and_words_and_exact_is_text", async () => {
+    const { user } = await mount(trace());
+    await waitFor(() => expect(dataRows()).toHaveLength(3));
+    const link = (row: number) => cellOf(rowOf(row), "link");
+    expect(link(0)).toHaveTextContent(/^exact$/);
+    expect(link(0).querySelector(".time-only")).toBeNull();
+    const mark = link(1).querySelector(".time-only")!;
+    expect(mark).toHaveTextContent("◷ time only");
+    expect(mark.querySelector("[aria-hidden='true']")).toHaveTextContent("◷");
+    // The same text in another column is left as it is.
+    expect(cellOf(rowOf(1), "summary")).toHaveTextContent(/^time_only$/);
+    // Copy and the filter take the stored value.
+    fireEvent.contextMenu(link(1));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy cell" }));
+    await waitFor(() => expect(copy.writeClipboard).toHaveBeenLastCalledWith("time_only"));
+    fireEvent.contextMenu(link(1));
+    await user.click(await screen.findByRole("menuitem", { name: "Filter in" }));
+    await waitFor(() => expect(lastState().chips[0]?.filter).toMatchObject({ column: "link", op: "eq", value: "time_only" }));
+  });
+
+  it("the_summary_is_wide_enough_to_tell_rows_apart_unless_a_layout_says_otherwise", async () => {
+    const width = () => {
+      const head = screen.getAllByRole("columnheader").find((h) => h.querySelector(".col-name")?.textContent === "summary")!;
+      return parseInt(head.style.width, 10);
+    };
+    const first = await mount(trace());
+    expect(width()).toBe(480);
+    first.unmount();
+    const { settings } = await settingsGet();
+    const layout = { order: [], widths: { summary: 90 }, hidden: [], pinned: [] };
+    await settingsUpdate({ ...settings, layouts: { ...settings.layouts, trace_sessions: layout } });
+    const second = await mount(trace());
+    expect(width()).toBe(90);
+    second.unmount();
+    // Another dataset's `summary` is a text like any other.
+    setMockRecorded([...FIXTURES.overview_relations(), traceRelation("web_links")]);
+    await mount({ id: "dataset:web_links", kind: "dataset", relation: "web_links" });
+    expect(width()).toBe(160);
+  });
+
+  it("a_link_column_of_any_other_dataset_is_shown_as_written", async () => {
+    setMockRecorded([...FIXTURES.overview_relations(), traceRelation("web_links")]);
+    await mount({ id: "dataset:web_links", kind: "dataset", relation: "web_links" });
+    await waitFor(() => expect(dataRows()).toHaveLength(3));
+    expect(cellOf(rowOf(1), "link")).toHaveTextContent(/^time_only$/);
   });
 });

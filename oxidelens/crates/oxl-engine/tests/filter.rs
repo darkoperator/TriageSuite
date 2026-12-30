@@ -13,7 +13,7 @@ use oxl_engine::{columns, mark_suspicious, Case, ColumnInfo};
 const RELATION: &str = "evtxtriage_events";
 
 /// A loaded case and the catalogued columns of the events relation.
-fn setup() -> (tempfile::TempDir, Case, Vec<ColumnInfo>) {
+fn setup() -> (oxl_fixtures::TempDir, Case, Vec<ColumnInfo>) {
     let (d, case) = loaded();
     let cols = columns(&case, RELATION).unwrap();
     (d, case, cols)

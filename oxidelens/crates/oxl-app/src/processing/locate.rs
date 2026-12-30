@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn the_first_that_exists_and_is_ok_is_found() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let file = |name: &str| {
             let path = d.path().join(name);
             std::fs::write(&path, b"x").unwrap();

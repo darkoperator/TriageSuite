@@ -20,8 +20,11 @@ use triage_lnk::LnkFile;
 ///
 /// Automatic (Program.cs ~1330): network share present → `{share}\{common}`,
 /// else `{local}\{common}`.
-/// Custom (Program.cs ~1518): always `{share}\{common}` (the share name is
-/// empty when there is no network info, yielding `\{common}`).
+/// Custom (Program.cs 1185-1188): no fallback; the column is set only
+/// `if (lnk.TargetIDs?.Count > 0)`, so a link without target IDs leaves it
+/// empty (JLECmd 2026.10.1 on private/fixtures/jlecmd/synthetic). The
+/// `{share}\\{common}` fallback at Program.cs ~1517 belongs to the Automatic
+/// "Found in Directory, not DestList" rows, not to custom destinations.
 pub enum AbsPathFallback {
     Automatic,
     Custom,
@@ -40,9 +43,7 @@ fn resolve_abs_path(lnk: &LnkFile, base: String, kind: AbsPathFallback) -> Strin
             Some(share) => format!("{share}\\{common}"),
             None => format!("{}\\{common}", local.unwrap_or_default()),
         },
-        AbsPathFallback::Custom => {
-            format!("{}\\{common}", network.unwrap_or_default())
-        }
+        AbsPathFallback::Custom => String::new(),
     }
 }
 
@@ -184,5 +185,30 @@ impl LnkFields {
             extra_blocks_present: None,
             arguments: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bare 0x4C header: no target IDs, no LinkInfo.
+    fn bare_link() -> LnkFile {
+        let mut raw = vec![0u8; 0x50];
+        raw[0] = 0x4C;
+        raw[4..20].copy_from_slice(&[
+            0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x46,
+        ]);
+        triage_lnk::parse(&raw).unwrap()
+    }
+
+    #[test]
+    fn custom_link_without_target_ids_has_no_absolute_path() {
+        let f = LnkFields::from_lnk(&bare_link(), AbsPathFallback::Custom);
+        assert_eq!(f.target_id_absolute_path, None);
+        // The Automatic writer still falls back to `{local}\{common}`.
+        let f = LnkFields::from_lnk(&bare_link(), AbsPathFallback::Automatic);
+        assert_eq!(f.target_id_absolute_path.as_deref(), Some("\\"));
     }
 }

@@ -3,6 +3,7 @@
 //! which column a relation's timeline runs on.
 
 use super::{SqlType, TimeSemantics};
+use crate::trace::is_trace_relation;
 
 /// A column the app types at load, beside the suite's own typing.
 #[derive(Debug, Clone, Copy)]
@@ -131,7 +132,16 @@ pub const PRIMARY_TIME: &[(&str, &str)] = &[
     // Its BagMRU key's last write, which SBETriage writes on every row;
     // LastInteracted is the same time on the most recent slot alone.
     ("sbetriage_shellbags", "LastWriteTime"),
+    ("trace_sessions", "time_utc"),
+    ("trace_actions", "time_utc"),
+    ("trace_edges", "time_utc"),
+    ("trace_gaps", "time_utc"),
 ];
+
+/// The relations that take no primary time by default, though they have a
+/// timestamp. A row of `trace_sources` names an event record that the case
+/// can hold itself, so a timeline would show the event twice.
+const NO_PRIMARY_TIME: &[&str] = &["trace_sources"];
 
 /// The columns whose texts make a row's one-line summary in the merged row
 /// list, in order: what the row is (a path, a program, a task), not the
@@ -190,7 +200,7 @@ pub const SUMMARY: &[(&str, &[&str])] = &[
     ),
     ("amcachetriage_shortcuts", &["LnkName"]),
     (
-        "amcachetriage_drive_binaries",
+        "amcachetriage_driver_binaries",
         &["DriverName", "DriverCompany"],
     ),
     (
@@ -317,6 +327,11 @@ pub const SUMMARY: &[(&str, &[&str])] = &[
     ),
     ("sumetriage_dns_info", &["HostName", "Address"]),
     ("sumetriage_role_accesses", &["RoleDescription"]),
+    // Traces: `link` says whether the records or only the time tie the row.
+    ("trace_sessions", &["summary", "link"]),
+    ("trace_actions", &["summary", "link"]),
+    ("trace_edges", &["summary", "link"]),
+    ("trace_gaps", &["summary", "link"]),
 ];
 
 /// The column that locates a row's record inside its evidence file, per
@@ -333,8 +348,13 @@ pub const LOCATOR: &[(&str, &str)] = &[
 /// The relation whose entries `relation` takes: for RETriage's copy of a
 /// dataset read from a hive's RegBack backup (`retriage_<dataset>_regback`),
 /// the dataset it copies, which the same plugin wrote with the same columns;
-/// for any other, `relation` itself.
+/// for AmcacheTriage's driver dataset under the name it had up to 0.4.0, its
+/// name now, so that a case loaded then reads the same; for any other,
+/// `relation` itself.
 fn base_relation(relation: &str) -> &str {
+    if relation == "amcachetriage_drive_binaries" {
+        return "amcachetriage_driver_binaries";
+    }
     match relation.strip_suffix("_regback") {
         Some(base) if base.starts_with("retriage_") => base,
         _ => relation,
@@ -348,6 +368,13 @@ pub(crate) fn summary_for(relation: &str) -> Option<&'static [&'static str]> {
         .iter()
         .find(|(r, _)| *r == relation)
         .map(|(_, c)| *c)
+}
+
+/// The column a cut summary of `relation` always ends with, if it has one:
+/// the `link` of a trace's row. That only the time ties the row to a logon
+/// must not be lost behind a long text.
+pub(crate) fn summary_end_for(relation: &str) -> Option<&'static str> {
+    is_trace_relation(relation).then_some("link")
 }
 
 /// The `LOCATOR` column of `relation`, if it has one.
@@ -381,6 +408,11 @@ pub(crate) fn primary_time_for(relation: &str) -> Option<&'static str> {
         .map(|(_, c)| *c)
 }
 
+/// Whether `relation` gets no primary time unless an analyst sets one.
+pub(crate) fn has_no_primary_time(relation: &str) -> bool {
+    NO_PRIMARY_TIME.contains(&relation)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -403,6 +435,13 @@ mod tests {
         // the same way is its own relation.
         assert_eq!(base_relation("othertool_x_regback"), "othertool_x_regback");
         assert_eq!(base_relation("retriage_regback"), "retriage_regback");
+    }
+
+    #[test]
+    fn the_driver_dataset_keeps_its_entry_under_its_old_name() {
+        let now = summary_for("amcachetriage_driver_binaries");
+        assert_eq!(now, Some(&["DriverName", "DriverCompany"][..]));
+        assert_eq!(summary_for("amcachetriage_drive_binaries"), now);
     }
 
     #[test]

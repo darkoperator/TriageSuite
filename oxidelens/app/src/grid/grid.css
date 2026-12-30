@@ -26,6 +26,7 @@
 .grid-row.row-hit { background: var(--search-hit); }
 .cell { box-sizing: border-box; flex: none; display: flex; align-items: center; padding: 0 8px; overflow: hidden; white-space: nowrap; }
 .cell-text { overflow: hidden; text-overflow: ellipsis; }
+.time-only { color: var(--muted); } /* a trace's link by the time alone; its clock and words say it */
 .cell-ioc { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .cell-failed { text-decoration: underline dotted; text-underline-offset: 3px; }
 /* Both signs at once: the dotted "did not convert" line keeps its style, in the IOC accent. */

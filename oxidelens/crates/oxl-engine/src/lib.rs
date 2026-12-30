@@ -22,6 +22,7 @@ pub mod record;
 pub mod review;
 pub mod search;
 pub mod time;
+pub mod trace;
 #[cfg(feature = "ts")]
 pub mod ts;
 pub mod view;
@@ -49,11 +50,12 @@ pub use error::{EngineError, Result};
 pub use filter::{compile_filter, parse_filter, FilterNode, Leaf, Op, SqlFragment, MARK_COLUMN};
 pub use listing::Listing;
 pub use load::{
-    conversion_counts, load_file, load_run, load_run_with, refuse_agent_load,
+    conversion_counts, load_file, load_run, load_run_with, load_traces, refuse_agent_load,
     relation_name_for_file, removal_preview, remove_source, sessions, sources, xlsx_cell_text,
-    ConversionCount, FileOptions, LoadReport, LoadedRelation, RemovalPreview, RemoveReport,
-    RunOptions, Session, SessionRelation, SkippedDataset, SourceInfo, Superseded,
-    MAX_RELATION_NAME, MAX_XLSX_BYTES, MAX_XLSX_CELLS, MAX_XLSX_EXPANDED_BYTES,
+    ConversionCount, FileOptions, LoadReport, LoadedRelation, LoadedTrace, RemovalPreview,
+    RemoveReport, RunOptions, Session, SessionRelation, SkippedDataset, SourceInfo, Superseded,
+    TraceFailure, TraceLoadReport, MAX_RELATION_NAME, MAX_TRACE_JSON_BYTES, MAX_XLSX_BYTES,
+    MAX_XLSX_CELLS, MAX_XLSX_EXPANDED_BYTES,
 };
 pub use notebook::{
     fill, notebook_add, notebook_edit, notebook_export, notebook_import, notebook_list,
@@ -117,6 +119,9 @@ pub use review::{
 };
 pub use search::{compile_search, parse_search, Search, SearchExpr, SearchOptions, Term};
 pub use time::{now_iso, parse_utc_text};
+pub use trace::{
+    is_trace_relation, source_records, RecordMatch, SourceRecord, EVENT_RELATION, TRACE_RELATIONS,
+};
 #[cfg(feature = "test-support")]
 pub use view::export_csv_checkpointed;
 pub use view::{

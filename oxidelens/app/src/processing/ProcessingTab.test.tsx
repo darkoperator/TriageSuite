@@ -285,6 +285,19 @@ describe("the Processing tab", () => {
     await waitFor(() => expect(states()[0]).toBe("WS02-partial.zip:queued"));
   });
 
+  it("partial_for_damaged_files_names_no_tool", async () => {
+    // The suite exits 5 with every tool ok when event logs lost data: retrying a tool would read no more.
+    const user = await openProcessing();
+    await runQueue(user, ["/captures/WS02-damaged.zip"]);
+    await step(8);
+    await waitFor(() => expect(states()).toEqual(["WS02-damaged.zip:partial"]));
+    expect(itemNamed("WS02-damaged.zip")).toHaveTextContent("Partial · damaged files");
+    await select(user, "WS02-damaged.zip");
+    expect(within(detail()).getByText(/partial: damaged files were read only in part/)).toBeInTheDocument();
+    expect(within(detail()).queryByRole("button", { name: "Retry failed tools" })).toBeNull();
+    expect(within(detail()).getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+
   it("done_names_a_failed_external_tool", async () => {
     // Hayabusa fails but the run exits 0 (an external tool never changes the exit code): the item is Done, and says so.
     const user = await openProcessing();

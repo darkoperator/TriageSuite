@@ -68,7 +68,8 @@ pub struct MergeReport {
 /// 162 characters: `<stem>_<RECLAIM_LABEL>.csv` stays comfortably under the
 /// common 255-byte filename-component limit even for the longest realistic
 /// stem (a 32-character `TRIAGE_RUN_STAMP` plus the longest
-/// `velo_basename` output in the registry is well under 80 characters),
+/// `velo_basename` output of a tool that writes per-user slices, i.e. one
+/// that is not `Scope::SystemWide`, is well under 80 characters),
 /// see `reclaim_label_leaves_headroom_under_the_255_byte_filename_limit`.
 const RECLAIM_LABEL: &str = "__triagesuite_internal_reclaimed_system_scope_slice_never_a_real_account_name_longer_than_attribution_rs_max_identity_label_incl_full_sha256_suffix_see_merge_rs__";
 
@@ -830,11 +831,23 @@ mod tests {
         use triage_core::output::router::velo_basename;
         use triage_core::tool::Tool;
 
+        // Two bounds: tools that can write per-user slices (and so can be
+        // reclaimed) must keep headroom (`< 255`); every tool, system-wide
+        // ones included, must at least fit (`<= 255`), so a scope change on a
+        // long-named tool cannot quietly produce an unwritable name.
         let mut longest_basename_chars = 0usize;
+        let mut longest_any_basename_chars = 0usize;
         let mut note_basename = |tool: &dyn Tool| {
             for spec in tool.datasets() {
                 let chars = velo_basename(tool.binary_name(), spec).chars().count();
-                longest_basename_chars = longest_basename_chars.max(chars);
+                longest_any_basename_chars = longest_any_basename_chars.max(chars);
+                // A system-wide tool publishes no per-user slice, so the merge
+                // never reclaims for it and no `<stem>_<RECLAIM_LABEL>` file is
+                // built from its stems (AmcacheTriage's 55-character
+                // `..._OldFormat_UnassociatedFileEntries` is one).
+                if tool.scope() != triage_core::tool::Scope::SystemWide {
+                    longest_basename_chars = longest_basename_chars.max(chars);
+                }
             }
         };
         for key in crate::registry::all_keys() {
@@ -871,6 +884,19 @@ mod tests {
              RECLAIM_LABEL {} + \".csv\"), at or over the common 255-byte \
              filename-component limit",
             RECLAIM_LABEL.chars().count()
+        );
+
+        let any_filename_chars = MAX_STAMP_CHARS
+            + 1
+            + longest_any_basename_chars
+            + 1
+            + RECLAIM_LABEL.chars().count()
+            + ".csv".len();
+        assert!(
+            any_filename_chars <= 255,
+            "PerUser/<stem>_<RECLAIM_LABEL>.csv for the longest basename of any \
+             tool would be {any_filename_chars} characters, over the common \
+             255-byte filename-component limit"
         );
     }
 

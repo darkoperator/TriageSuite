@@ -11,7 +11,7 @@
 use std::path::Path;
 
 use triage_registry::value::raw_bytes;
-use triage_registry::Hive;
+use triage_registry::{Hive, OpenOptions};
 
 use crate::aggregate::TzOffset;
 
@@ -28,7 +28,15 @@ fn bias_to_tz_offset(total_bias_minutes: i32) -> TzOffset {
 }
 
 pub fn detect_from_system_hive(path: &Path) -> Result<TzOffset, String> {
-    let mut hive = Hive::open(path, &[], true).map_err(|e| format!("cannot open hive: {e}"))?;
+    // SrumECmd reads SYSTEM with RegistryHiveOnDemand (Srum.cs:1358), which
+    // never replays, so a dirty hive is read as it is, without a warning.
+    let options = OpenOptions {
+        recover_deleted: true,
+        read_as_is: true,
+        ..OpenOptions::default()
+    };
+    let mut hive =
+        Hive::open_with(path, &[], options).map_err(|e| format!("cannot open hive: {e}"))?;
 
     let current_control_set = hive
         .get_key("Select")

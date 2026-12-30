@@ -17,7 +17,8 @@
 //! so replaces the host's older detections by the same rule.
 //!
 //! Only runs supersede and are superseded. A loose file feeds a relation of
-//! its own and is left alone.
+//! its own and is left alone. Every trace stays: a second trace of a host
+//! answers another question than the first.
 
 use super::occurrence::{find_matches, occurrences};
 use super::stage::{host_column, source_schema};

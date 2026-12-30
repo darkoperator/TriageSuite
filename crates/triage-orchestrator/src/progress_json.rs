@@ -154,8 +154,9 @@ impl Event {
 
     /// `tool_finished` for an in-process tool: `tool` is its `--only` key,
     /// `rows` its record count, and `message` the run-level error or, for
-    /// artifact failures, the count the console summary prints, or for a tool
-    /// that never started, `cancel::NOT_STARTED`.
+    /// artifact failures, the count the console summary prints, or for an `ok`
+    /// tool how many of its artifacts were damaged, or for a tool that never
+    /// started, `cancel::NOT_STARTED`.
     pub fn in_process_tool_finished(
         host: &HostCapture,
         result: &ToolRunResult,
@@ -164,7 +165,8 @@ impl Event {
         let message = match (&result.error, result.failed) {
             _ if result.cancelled => Some(crate::cancel::NOT_STARTED.to_string()),
             (Some(error), _) => Some(error.clone()),
-            (None, 0) => None,
+            (None, 0) if result.damaged.is_empty() => None,
+            (None, 0) => Some(crate::progress_ui::damaged_text(result.damaged.len())),
             (None, failed) => Some(format!("{failed} artifact(s) failed")),
         };
         Event::ToolFinished {

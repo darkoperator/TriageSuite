@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use triage_registry::hive::Hive;
+use triage_registry::hive::{Hive, OpenOptions};
 
 const PROFILE_LIST: &str = r"Microsoft\Windows NT\CurrentVersion\ProfileList";
 
@@ -12,7 +12,14 @@ const PROFILE_LIST: &str = r"Microsoft\Windows NT\CurrentVersion\ProfileList";
 /// empty map on any failure (SID then stands as the identity).
 pub fn sid_to_user(software_path: &Path) -> HashMap<String, String> {
     let mut out = HashMap::new();
-    let Ok(mut hive) = Hive::open(software_path, &[], true) else {
+    // SrumECmd reads SOFTWARE with RegistryHiveOnDemand (Srum.cs:1358), which
+    // never replays, so a dirty hive is read as it is, without a warning.
+    let options = OpenOptions {
+        recover_deleted: true,
+        read_as_is: true,
+        ..OpenOptions::default()
+    };
+    let Ok(mut hive) = Hive::open_with(software_path, &[], options) else {
         return out;
     };
     let Some(mut key) = hive.get_key(PROFILE_LIST) else {
@@ -24,7 +31,7 @@ pub fn sid_to_user(software_path: &Path) -> HashMap<String, String> {
         let sid = sub.key_name.clone();
         for v in sub.value_iter() {
             if v.get_pretty_name().eq_ignore_ascii_case("ProfileImagePath") {
-                let (content, _) = v.get_content();
+                let content = triage_registry::value::value_content(&v);
                 let path = triage_registry::value::render_value_data(&content);
                 if let Some(name) = path.rsplit(['\\', '/']).next() {
                     if !name.is_empty() {

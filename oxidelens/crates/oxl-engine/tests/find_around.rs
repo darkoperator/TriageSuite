@@ -5,11 +5,11 @@ mod common;
 use common::{analyst, loaded, n};
 use duckdb::types::Value as SqlValue;
 use oxl_engine::{
-    anchor_of, around, find, load_file, load_run, mark_suspicious, merged_rows, set_primary_time,
-    EngineError, FileOptions, FindMode, FindRequest, MarkState, MergedListing, MergedSource,
-    TimeSemantics, MAX_VALUE,
+    anchor_of, around, find, is_trace_relation, load_file, load_run, load_traces, mark_suspicious,
+    merged_rows, merged_view, set_primary_time, EngineError, FileOptions, FindMode, FindRequest,
+    MarkState, MergedListing, MergedSource, TimeSemantics, MAX_VALUE,
 };
-use oxl_fixtures::{empty_dataset, loose_fw_csv, new_case};
+use oxl_fixtures::{empty_dataset, loose_fw_csv, new_case, trace_folder, TraceSpec};
 use triage_core::output::duckdb::sql::quote_ident;
 
 fn req(v: &str, mode: FindMode) -> FindRequest {
@@ -276,7 +276,7 @@ fn a_host_matches_without_regard_to_case_and_an_unknown_one_is_not_found() {
 /// is: a path, a program, a task.
 #[test]
 fn merged_rows_outside_the_event_log_have_readable_summaries() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::app_timed(&d.path().join("run"));
     let mut case = new_case(d.path());
     load_run(&mut case, &run, &analyst()).unwrap();
@@ -313,7 +313,7 @@ fn merged_rows_outside_the_event_log_have_readable_summaries() {
 /// key paths, where the dataset it copies reads as its task.
 #[test]
 fn browser_sum_mru_and_regback_rows_have_readable_summaries() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::app_timed_more(&d.path().join("run"));
     let mut case = new_case(d.path());
     load_run(&mut case, &run, &analyst()).unwrap();
@@ -747,7 +747,7 @@ fn progress_is_called_per_relation_and_can_cancel() {
 
 #[test]
 fn an_empty_relation_is_searched_without_hits() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     load_run(&mut case, &empty_dataset(d.path()), &analyst()).unwrap();
     let r = find(&case, &req("x", FindMode::Contains), "UTC", &mut |_| true).unwrap();
@@ -1063,8 +1063,8 @@ fn find_ids(case: &oxl_engine::Case, req: &FindRequest, cap: u32) -> oxl_engine:
 
 /// A case of its own holding `csv` loaded as `<name>.csv`, so a test reads
 /// cells it wrote itself; its relation is `<name>_csv`.
-fn csv_case(name: &str, csv: &str) -> (tempfile::TempDir, oxl_engine::Case) {
-    let d = tempfile::tempdir().unwrap();
+fn csv_case(name: &str, csv: &str) -> (oxl_fixtures::TempDir, oxl_engine::Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let p = d.path().join(format!("{name}.csv"));
     std::fs::write(&p, csv).unwrap();
@@ -1590,4 +1590,49 @@ fn a_hits_open_chips_select_exactly_its_rows() {
         opened_ids(&net, &r.hits[0]),
         ids_of(&net, "net_csv", &["1", "4"])
     );
+}
+
+/// A trace's row stands beside the event it was read from, so every merged
+/// list says which of the two a row is.
+#[test]
+fn a_merged_row_says_whether_it_is_from_a_trace() {
+    let (d, mut case) = loaded();
+    let spec = TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    load_traces(&mut case, &trace_folder(d.path(), spec), &analyst()).unwrap();
+    let event = svch0st_row(&case);
+    let action = n(
+        &case,
+        "select _ox_row from trace_actions where summary = 'svch0st.exe started'",
+    );
+    mark_suspicious(&mut case, &[event, action], &analyst()).unwrap();
+    let marked = MergedSource::Marked {
+        marks: vec![MarkState::Suspicious],
+    };
+    for source in [
+        around_ws01(),
+        marked,
+        MergedSource::Find(req("svch0st.exe", FindMode::Contains)),
+    ] {
+        let rows = merged_rows(&case, &source, 1000, 0).unwrap().items;
+        let derived = |id: i64| {
+            rows.iter()
+                .find(|r| r.row_id == id)
+                .unwrap_or_else(|| panic!("{source:?} does not list row {id}"))
+                .derived
+        };
+        assert!(!derived(event), "{source:?}");
+        assert!(derived(action), "{source:?}");
+        for r in &rows {
+            assert_eq!(r.derived, is_trace_relation(&r.relation), "{r:?}");
+        }
+        let shown = merged_view(&case, &source, 1000, 0, "UTC").unwrap().items;
+        assert_eq!(
+            shown.iter().map(|v| v.row.derived).collect::<Vec<_>>(),
+            rows.iter().map(|r| r.derived).collect::<Vec<_>>()
+        );
+    }
 }

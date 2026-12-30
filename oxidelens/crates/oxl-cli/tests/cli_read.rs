@@ -4,8 +4,8 @@ use common::{inner, ox};
 use serde_json::{json, Value};
 
 /// A case with the two-host run loaded; the directory keeps it alive.
-fn loaded() -> (tempfile::TempDir, String) {
-    let d = tempfile::tempdir().unwrap();
+fn loaded() -> (oxl_fixtures::TempDir, String) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d
         .path()
         .join("t.case.duckdb")
@@ -472,6 +472,166 @@ fn row_shows_full_detail() {
     assert_eq!(time[1], "2026-01-05T02:15:44.3800000Z");
     assert_eq!(time[2], false);
     assert_eq!(ox(&["--case", p, "row", "999999"]).0, 3);
+}
+
+/// The records a trace row cites: what was found of each outside the wrapper,
+/// what the trace says of it inside.
+#[test]
+fn row_sources_lists_the_records_of_a_trace_row() {
+    let d = oxl_fixtures::tempdir().unwrap();
+    let p = d.path().join("t.case.duckdb");
+    let p = p.to_str().unwrap();
+    let run = oxl_fixtures::event_records_run(
+        d.path(),
+        "20260106000000-tttt",
+        &oxl_fixtures::trace_events(),
+        true,
+    );
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    let trace = oxl_fixtures::trace_folder(d.path(), spec);
+    let first =
+        |relation: &str| -> String { ids(&ox(&["--case", p, "rows", relation]).1)[0].to_string() };
+    for args in [
+        &["case", "new", p, "--name", "T"][..],
+        &["--case", p, "load", "run", run.to_str().unwrap()],
+        &["--case", p, "load", "trace", trace.to_str().unwrap()],
+    ] {
+        assert_eq!(ox(args).0, 0, "{args:?}");
+    }
+    let edge = first("trace_edges");
+    let args = ["--case", p, "row", &edge, "--sources"];
+    let (code, v) = ox(&args);
+    assert_eq!((code, &v["truncated"]), (0, &json!(false)), "{v}");
+    let found = v["data"]["found"].as_array().unwrap();
+    let records = inner(&v["data"]["untrusted"])["records"].clone();
+    assert_eq!((found.len(), records.as_array().unwrap().len()), (25, 25));
+    assert_eq!(
+        records[3],
+        json!({"host": "WS01", "file": "Security.evtx", "channel": "Security",
+               "event_id": 4625, "record_id": 42, "time": "2026-01-05T02:41:03.0000000Z"})
+    );
+    assert_eq!(found[3], json!({"kind": "not_found"}));
+    assert_eq!(found[5]["kind"], "several");
+    assert_eq!(found[5]["row_ids"].as_array().unwrap().len(), 2);
+    assert_eq!(found[5]["total"], 2);
+    // The row found is the event itself.
+    assert_eq!(found[0]["kind"], "row");
+    assert_eq!(found[0]["time_checked"], true);
+    let (_, event) = ox(&["--case", p, "row", &found[0]["row_id"].to_string()]);
+    let event = inner(&event["data"]["untrusted"]);
+    assert_eq!(event["relation"], "evtxtriage_events");
+    assert_eq!(event["fields"][4], json!(["EventRecordId", "12", false]));
+
+    // The pages follow each other.
+    let page = |offset| {
+        let more = ["--limit", "20", "--offset", offset];
+        ox(&[&args[..], &more[..]].concat()).1
+    };
+    let (one, two) = (page("0"), page("20"));
+    assert_eq!(
+        (&one["truncated"], &two["truncated"]),
+        (&json!(true), &json!(false))
+    );
+    let mut both = one["data"]["found"].as_array().unwrap().clone();
+    both.extend(two["data"]["found"].as_array().unwrap().clone());
+    assert_eq!(&both, found);
+
+    // A page is of the records, and only a trace's row cites any.
+    assert_invalid(&["--case", p, "row", &edge, "--limit", "5"]);
+    assert_invalid(&["--case", p, "row", &edge, "--offset", "5"]);
+    assert_invalid(&["--case", p, "row", &edge, "--sources", "--limit", "0"]);
+    assert_invalid(&["--case", p, "row", &first("evtxtriage_events"), "--sources"]);
+    let agent = ["--as", "agent:claude"];
+    let (code, v) = ox(&[&agent[..], &args[..]].concat());
+    assert_eq!((code, v["data"]["found"].as_array().unwrap()), (0, found));
+}
+
+/// A record of a run that a newer one replaced is told with its row, which
+/// `row` reads.
+#[test]
+fn row_sources_tells_a_superseded_record() {
+    let d = oxl_fixtures::tempdir().unwrap();
+    let p = d.path().join("t.case.duckdb");
+    let p = p.to_str().unwrap();
+    let events = oxl_fixtures::trace_events();
+    let run = |id: &str, n: usize| {
+        let run = oxl_fixtures::event_records_run(d.path(), id, &events[..n], true);
+        run.to_str().unwrap().to_string()
+    };
+    // The newer run lacks record 13.
+    let (old, new) = (run("20260106000000-tttt", 5), run("20260107000000-uuuu", 4));
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    let trace = oxl_fixtures::trace_folder(d.path(), spec);
+    for args in [
+        &["case", "new", p, "--name", "T"][..],
+        &["--case", p, "load", "run", &old],
+        &["--case", p, "load", "trace", trace.to_str().unwrap()],
+        &["--case", p, "load", "run", &new],
+    ] {
+        assert_eq!(ox(args).0, 0, "{args:?}");
+    }
+    let sessions = ids(&ox(&["--case", p, "rows", "trace_sessions"]).1);
+    let found = sessions.iter().find_map(|id| {
+        let (_, v) = ox(&["--case", p, "row", &id.to_string(), "--sources"]);
+        let found = v["data"]["found"][0].clone();
+        (found["kind"] == "superseded").then_some(found)
+    });
+    let found = found.expect("a superseded record");
+    let row = found["row_ids"][0].to_string();
+    assert_eq!(
+        found,
+        json!({"kind": "superseded", "row_ids": [found["row_ids"][0]], "total": 1,
+               "time_checked": true})
+    );
+    let (code, v) = ox(&["--case", p, "row", &row]);
+    assert_eq!(
+        (code, &v["data"]["standing"]),
+        (0, &json!("superseded")),
+        "{v}"
+    );
+}
+
+/// The hosts a cited one can be are names out of evidence, so they are in the
+/// wrapper with the record.
+#[test]
+fn row_sources_wraps_the_hosts_a_name_can_be() {
+    let d = oxl_fixtures::tempdir().unwrap();
+    let p = d.path().join("t.case.duckdb");
+    let p = p.to_str().unwrap();
+    let hosts = ["WS01.corp.local", "WS01.lab.local"];
+    let mut records = oxl_fixtures::trace_events();
+    records.truncate(hosts.len());
+    for (record, host) in records.iter_mut().zip(hosts) {
+        record.host = host;
+    }
+    let run = oxl_fixtures::event_records_run(d.path(), "20260106000000-tttt", &records, true);
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    let trace = oxl_fixtures::trace_folder(d.path(), spec);
+    for args in [
+        &["case", "new", p, "--name", "T"][..],
+        &["--case", p, "load", "trace", trace.to_str().unwrap()],
+        &["--case", p, "load", "run", run.to_str().unwrap()],
+    ] {
+        assert_eq!(ox(args).0, 0, "{args:?}");
+    }
+    let session = ids(&ox(&["--case", p, "rows", "trace_sessions"]).1)[0].to_string();
+    let (code, v) = ox(&["--case", p, "row", &session, "--sources"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["found"], json!([{"kind": "host_unclear"}]));
+    let record = &inner(&v["data"]["untrusted"])["records"][0];
+    assert_eq!(record["could_be"], json!(hosts));
 }
 
 #[test]

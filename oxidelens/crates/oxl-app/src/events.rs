@@ -53,7 +53,8 @@ pub struct CaseChanged {
     pub generation: u64,
 }
 
-/// A job's kind: `load_run`, `load_file`, `source_remove` or `export`.
+/// A job's kind: `load_run`, `load_file`, `load_trace`, `source_remove` or
+/// `export`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct JobStarted {
     pub kind: String,

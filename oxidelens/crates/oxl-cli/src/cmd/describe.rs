@@ -37,6 +37,10 @@ const COMMANDS: &[(&str, &str)] = &[
         "Load a loose CSV, TSV or XLSX file: load file <path> [--name <relation>] [--host <host>] [--sheet <worksheet>]; a workbook loads its first worksheet unless --sheet names another",
     ),
     (
+        "load trace",
+        "Load the reports of TriageSuite trace: load trace <folder>, a trace's folder or one that holds traces. Each trace is a source of its own; one that is in the case already is left alone. loaded, already and failed count the traces, and name them inside the untrusted wrapper. When any failed, the answer is an error (invalid, exit 2) that has data too: the traces it counts as loaded are in the case",
+    ),
+    (
         "sources",
         "List every source loaded into the case, removed ones included",
     ),
@@ -71,13 +75,13 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "find",
-        "Find a value in every relation: find <value> [--mode exact|contains|subnet24 (default exact)] [--host h]... [--from <utc>] [--to <utc>] [--relation r]... [--break-down r]... [--rows] [--limit N] [--offset N]. time_semantics says, per hit or row, whether its time is utc or unknown (compared with --from/--to as written). A relation the value is found in more than 1,000,000 rows of is listed in common (with the chips that open those rows) instead of broken down, unless named in --break-down; --relation searches only the relations named. --rows leaves common relations out and names them in left_out, each with its note in left_out_notes",
+        "Find a value in every relation: find <value> [--mode exact|contains|subnet24 (default exact)] [--host h]... [--from <utc>] [--to <utc>] [--relation r]... [--break-down r]... [--rows] [--limit N] [--offset N]. time_semantics says, per hit or row, whether its time is utc or unknown (compared with --from/--to as written). A relation the value is found in more than 1,000,000 rows of is listed in common (with the chips that open those rows) instead of broken down, unless named in --break-down; --relation searches only the relations named. --rows leaves common relations out and names them in left_out, each with its note in left_out_notes; its derived says, per row, whether the row is from a trace: read from event records, and none itself",
     ),
     (
         "around",
-        "What happened near a row or a moment: around (--row <id> | --host <h> --at <utc>) --window <30s|1m|5m|1h> [--rows] [--limit N] [--offset N]. time_semantics says, per count or row, whether its time is utc or unknown (written without a zone, compared as written)",
+        "What happened near a row or a moment: around (--row <id> | --host <h> --at <utc>) --window <30s|1m|5m|1h> [--rows] [--limit N] [--offset N]. time_semantics says, per count or row, whether its time is utc or unknown (written without a zone, compared as written). With --rows, derived says, per row, whether the row is from a trace: read from event records, and none itself",
     ),
-    ("row", "One row in full: row <id>. standing is active, superseded or removed; for a superseded row current_row names the row now in the view with the same content, where its annotations usually moved (a run in between that lacked the row leaves them on an earlier superseded copy; each supersede history entry lists what it moved, with from_row and to_row, and what it left behind, with from_row)"),
+    ("row", "One row in full: row <id> [--sources [--limit N] [--offset N]]. standing is active, superseded or removed; for a superseded row current_row names the row now in the view with the same content, where its annotations usually moved (a run in between that lacked the row leaves them on an earlier superseded copy; each supersede history entry lists what it moved, with from_row and to_row, and what it left behind, with from_row). --sources lists instead the event records a trace row cites (no other row has any; none for a removed trace), with found per record: row (row_id is the event), several (total events match; row_ids has the first 20 of them), superseded (no current event is this record, and total events of earlier runs of the host, which newer runs replaced, are: row_ids has the first 20 of them. They are in the case and in no view: read one with row), not_found (the host has events in the case, and this record is not among them), host_not_in_case (the case has no events of that host, or not the host), host_unclear (the names do not tell which host of the case it is, so no row is given; could_be in the wrapped record names at most 20 it can be) or log_only (the trace cites a log or file as a whole). time_checked false: the trace gave no usable time, and record numbers start again when a log is cleared, so the event can be another one. --limit and --offset are refused without --sources"),
     (
         "mark set",
         "Mark rows suspicious: mark set --rows <1,2,3 | @file> [--reason <text>]. An agent's call is one batch for the analyst to accept or reject, with the reason. A row id given twice counts once. An agent may mark at most 1,000 rows per call (a row id given twice counts once toward that) and never changes a mark that exists",
@@ -132,7 +136,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "entry show",
-        "One entry and every row attached to it: entry show <id>. Each evidence row says whether it is unchanged, changed, superseded or source_removed",
+        "One entry and every row attached to it: entry show <id>. Each evidence row says whether it is unchanged, changed, superseded or source_removed, and derived says whether it is from a trace",
     ),
     (
         "entry add",
@@ -164,7 +168,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "evidence list",
-        "The rows attached to an entry, each compared with the case now: evidence list --entry <id> [--limit N] [--offset N]. The relation, host and summary text are inside the untrusted wrapper",
+        "The rows attached to an entry, each compared with the case now: evidence list --entry <id> [--limit N] [--offset N]. Each row's derived says whether it is from a trace. The relation, host and summary text are inside the untrusted wrapper",
     ),
     (
         "host list",

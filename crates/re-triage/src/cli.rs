@@ -13,9 +13,8 @@ pub struct RegistryArgs {
     #[arg(long = "nl")]
     pub no_logs: bool,
 
-    /// Recover deleted registry records (slower; requires full hive parse).
-    /// Matches RECmd default (--recover default is true in Program.cs).
-    /// Pass --no-recover to skip deleted record recovery.
+    /// Recover deleted keys and values as RECmd 2026.10 does (RECmd's
+    /// default, true). `--recover false` reads the live tree only.
     #[arg(long = "recover", default_value_t = true, action = clap::ArgAction::Set)]
     pub recover: bool,
 

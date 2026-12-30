@@ -3,7 +3,7 @@
 // keeps: the settings, the case summary, the open tabs, the job line. Screens inside it read `useShell()`.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  caseClose, caseSummary, exportReport, exportTimeline, exportWorkbook, isCmdError, newQueryId, loadFile, loadRun, onJob, onProcessingQuitRequested, onSettingsDamaged,
+  caseClose, caseSummary, exportReport, exportTimeline, exportWorkbook, isCmdError, newQueryId, loadFile, loadRun, loadTrace, onJob, onProcessingQuitRequested, onSettingsDamaged,
   processingCancel, processingQuitConfirmed, processingState, queryCancel, recentClear, recentRemove, sessions as readSessions, settingsGet, settingsUpdate,
 } from "../api";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
@@ -16,13 +16,14 @@ import type { GridState } from "../contract/generated/GridState";
 import type { Session } from "../contract/generated/Session";
 import type { Settings as SettingsData } from "../contract/generated/Settings";
 import type { SettingsReply } from "../contract/generated/SettingsReply";
-import { pickCsvFile, pickRecordExportPath, pickRunFolder, type RecordExport } from "../dialogs";
+import { pickCsvFile, pickRecordExportPath, pickRunFolder, pickTraceFolder, type RecordExport } from "../dialogs";
 import ConfirmDialog from "../processing/ConfirmDialog";
 import Settings, { type SettingsPatch } from "../settings/Settings";
 import { ToolsInstall } from "../settings/toolsInstall";
 import { displaySafe } from "../text";
 import { applyAppearance } from "../theme/appearance";
 import Welcome from "../welcome/Welcome";
+import LoadNotices, { sourceNotices, traceNotices, type LoadNotice } from "./LoadNotices";
 import { ShellCtx, type AppliedDelivery, type ExportJob, type ShellContext } from "./context";
 import KeyStrip from "./KeyStrip";
 import LeftPane from "./LeftPane";
@@ -36,7 +37,7 @@ import TabPanel from "./TabPanel";
 import StatusBar from "./StatusBar";
 import TabStrip from "./TabStrip";
 import {
-  activate, closeGone, closeTab, datasetTabId, findTitle, sqlTitle, stackTitle, initialTabs, loadTabs, SHEETS, openDataset, openScoped, retitle, saveTabs, sheetTabId, OVERVIEW_ID, REVIEW_ID, ScrollStore, type SheetKind, type SqlOpening, type Tab,
+  activate, closeGone, closeTab, datasetTabId, findTitle, sqlTitle, stackTitle, initialTabs, loadTabs, SHEETS, openDataset, openFromList, openScoped, retitle, saveTabs, sheetTabId, OVERVIEW_ID, REVIEW_ID, ScrollStore, type SheetKind, type SqlOpening, type Tab,
   type TabsState,
 } from "./tabs";
 import TopBar from "./TopBar";
@@ -101,6 +102,8 @@ export default function Shell() {
   const [error, setError] = useState<string | null>(null);
   // A neutral line beside the job line (an export was cancelled); not an error.
   const [note, setNote] = useState<string | null>(null);
+  // What the last load left to say: traces not loaded, and warnings.
+  const [loadNotices, setLoadNotices] = useState<readonly LoadNotice[]>([]);
   const [gridStatus, setGridStatus] = useState<ReactNode>(null);
   // What the right pane shows and its title, set together so a render never pairs one content with another's title.
   const [pane, setPane] = useState<{ node: ReactNode; title: string }>({ node: null, title: ROW_DETAIL });
@@ -352,6 +355,7 @@ export default function Shell() {
       setSummary(s);
       setError(null);
       setNote(null);
+      setLoadNotices([]);
       setGridStatus(null);
       setRightPane(null);
       readSessionsNow();
@@ -481,12 +485,17 @@ export default function Shell() {
     }
   };
 
-  const runLoad = async (pick: () => Promise<string | null>, load: (path: string) => Promise<unknown>) => {
+  const runLoad = async (pick: () => Promise<string | null>, load: (path: string) => Promise<LoadNotice[]>) => {
     setLoading(true);
     setError(null);
     try {
       const path = await pick();
-      if (path !== null) await load(path);
+      if (path !== null) {
+        setLoadNotices([]);
+        const epoch = caseEpoch.current;
+        const notices = await load(path);
+        if (epoch === caseEpoch.current) setLoadNotices(notices);
+      }
     } catch (e) {
       reportError(e);
     } finally {
@@ -512,6 +521,10 @@ export default function Shell() {
   useEffect(() => () => store.dispose(), [caseId, store]);
 
   const openTab = useCallback((relation: string) => setTabs((t) => openDataset(t, relation)), []);
+  const openListed = useCallback((relation: string) => {
+    const kind = summary?.relations.find((r) => r.name === relation)?.kind;
+    setTabs((t) => openFromList(t, relation, kind));
+  }, [summary]);
   const openScopedTab = useCallback((tab: Tab) => setTabs((t) => openScoped(t, tab)), []);
   // The merged tab's *open* link: the dataset tab opens and shows the row; the tab takes the request once it is mounted.
   const [pendingRow, setPendingRow] = useState<{ tabId: string; rowId: number } | null>(null);
@@ -696,8 +709,9 @@ export default function Shell() {
           busy={loading || job !== null}
           exporting={exportJob !== null}
           onExport={(kind) => void runRecordExport(kind)}
-          onLoadRun={() => void runLoad(pickRunFolder, loadRun)}
-          onOpenCsv={() => void runLoad(pickCsvFile, (p) => loadFile(p))}
+          onLoadRun={() => void runLoad(pickRunFolder, async (p) => sourceNotices("Run", p, await loadRun(p)))}
+          onLoadTrace={() => void runLoad(pickTraceFolder, async (p) => traceNotices(await loadTrace(p)))}
+          onOpenCsv={() => void runLoad(pickCsvFile, async (p) => sourceNotices("File", p, await loadFile(p)))}
           onClose={() => void requestClose()}
           onFind={() => openFind("")}
           onSql={() => openSql()}
@@ -705,6 +719,7 @@ export default function Shell() {
           onReview={() => setTabs((t) => activate(t, REVIEW_ID))}
           onError={reportError}
         />
+        {loadNotices.length > 0 && <LoadNotices notices={loadNotices} onDismiss={() => setLoadNotices([])} />}
         {settingsOpen !== null && (
           <Settings
             settings={settings!} actor={actor} toolsInstall={toolsInstall} update={updateSettings} save={saveSettings} onForgetRecent={() => forgetRecent(null)} onError={reportError} returnTo={settingsOpen}
@@ -713,7 +728,7 @@ export default function Shell() {
         )}
         <div className="shell-main">
           {left === "open" ? (
-            <LeftPane summary={summary} sessions={sessions} host={datasetHost} focusDatasets={focusDatasets} onClearHost={() => setDatasetHost(null)} onOpenDataset={openTab} onOpenSession={openSession} onOpenWorklist={openWorklist} onCollapse={() => togglePane("left_pane")} />
+            <LeftPane summary={summary} sessions={sessions} host={datasetHost} focusDatasets={focusDatasets} onClearHost={() => setDatasetHost(null)} onOpenDataset={openListed} onOpenSession={openSession} onOpenWorklist={openWorklist} onCollapse={() => togglePane("left_pane")} />
           ) : (
             <Rail side="left" counts={summary.mark_counts} onExpand={() => togglePane("left_pane")} />
           )}

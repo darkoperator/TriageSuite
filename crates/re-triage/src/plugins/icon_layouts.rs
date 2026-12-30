@@ -109,7 +109,7 @@ impl RegistryPlugin for IconLayouts {
         // Find the "IconLayouts" value in the key.
         let raw = key.value_iter().find_map(|v| {
             if v.get_pretty_name().eq_ignore_ascii_case("IconLayouts") {
-                let (content, _) = v.get_content();
+                let content = triage_registry::value::value_content(&v);
                 Some(plugin_raw_bytes(&content))
             } else {
                 None

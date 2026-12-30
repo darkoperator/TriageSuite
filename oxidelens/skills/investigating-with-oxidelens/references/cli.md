@@ -83,7 +83,21 @@ oxidelens histogram evtxtriage_events --host DC01 --buckets 48
 oxidelens row 5120
 ```
 
-`candidates`: the accounts and indicators a row names.
+`row --sources`: the event records a row of a `trace_*` relation was read from. `found`
+has one outcome for each, in the order of the wrapped list: `row` (`row_id` is the
+event), `several` (`total` events match, and `row_ids` has the first 20), `superseded`
+(only an earlier run, which a newer one replaced, has it: no relation or query shows the
+rows in `row_ids`, but `row <id>` does), `not_found`, `host_not_in_case`, `host_unclear` (`could_be` in the wrapped record names the hosts) or
+`log_only` (a log or file as a whole). With `time_checked` false the trace gave no time,
+and the event can be another one with the same number.
+
+```
+oxidelens rows trace_sessions --host WS01 --filter '{"column":"routine","op":"is_empty"}' --columns time_utc,summary,link,basis
+oxidelens row 5210 --sources
+```
+
+`candidates`: the accounts and indicators a row names. For a service in `trace_actions`
+whose path has blanks and no quotes, the path can be wrong: check `command_line`.
 
 ```
 oxidelens candidates --row 5120

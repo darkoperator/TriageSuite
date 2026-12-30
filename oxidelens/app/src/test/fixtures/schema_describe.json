@@ -2062,7 +2062,7 @@
         {
           "name": "kind",
           "sql_type": "VARCHAR",
-          "comment": "run (a TriageSuite output root) or file (a loose file).",
+          "comment": "run (a TriageSuite output root), file (a loose file) or trace (the folder of one trace report).",
           "time_semantics": null
         },
         {

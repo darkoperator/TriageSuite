@@ -3,7 +3,7 @@
      checks the version in the title, writes licence.txt and builds the two
      packages. -->
 <installer-gui-script minSpecVersion="2">
-    <title>TriageSuite 0.4.0</title>
+    <title>TriageSuite 0.5.0</title>
     <welcome file="welcome.html" mime-type="text/html"/>
     <license file="licence.txt" mime-type="text/plain"/>
     <options customize="never" require-scripts="false" hostArchitectures="arm64"/>

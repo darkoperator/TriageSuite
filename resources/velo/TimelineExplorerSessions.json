@@ -7,7 +7,11 @@
         "FileSystem/*_PETriage_results.csv",
         "Registry/*_AppCompatTriage_results*.csv",
         "Registry/*_AmcacheTriage_results_UnassociatedFileEntries.csv",
-        "ThreatHunting/*_LolTriage_results.csv"
+        "Registry/*_AmcacheTriage_results_OldFormat_UnassociatedFileEntries.csv",
+        "Registry/*_AmcacheTriage_results_Databases_UnassociatedFileEntries.csv",
+        "ThreatHunting/*_LolTriage_results.csv",
+        "SystemActivity/*_PcaTriage_results*.csv",
+        "FileSystem/*_RecentFileCacheTriage_results.csv"
       ]
     },
     {

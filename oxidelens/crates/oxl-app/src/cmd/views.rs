@@ -201,7 +201,7 @@ mod tests {
     /// Whether importing a file of `len` bytes reached the open, and the
     /// error it answered.
     fn import_of(len: u64) -> (bool, CmdError) {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let state = AppState::new(SettingsStore::in_memory(), Arc::new(NoSink));
         let path = d.path().join("view.oxlview.json");
         std::fs::File::create(&path).unwrap().set_len(len).unwrap();

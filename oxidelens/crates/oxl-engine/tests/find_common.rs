@@ -36,8 +36,8 @@ fn s(names: &[&str]) -> Vec<String> {
     names.iter().map(|n| n.to_string()).collect()
 }
 
-fn loaded() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn loaded() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::common_term_run(d.path());
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(&mut case, &root, &analyst()).unwrap();
@@ -252,12 +252,12 @@ fn progress_carries_the_note() {
 }
 
 /// A case of one relation, `probe_cells` on WS01, header `A,B`, untyped.
-fn probe(rows: &[&str]) -> (tempfile::TempDir, Case) {
+fn probe(rows: &[&str]) -> (oxl_fixtures::TempDir, Case) {
     probe_with("A,B", rows)
 }
 
-fn probe_with(header: &str, rows: &[&str]) -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn probe_with(header: &str, rows: &[&str]) -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let root =
         oxl_fixtures::probe_cells_run(d.path(), "20260122000000-pppp", "WS01", header, &[], rows);
     let mut case = oxl_fixtures::new_case(d.path());
@@ -489,7 +489,7 @@ fn all_hits_leaves_out_every_relation_over_the_cap() {
 
 #[test]
 fn mark_all_keeps_relation_order_around_a_left_out_relation() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::common_between_run(d.path());
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(&mut case, &root, &analyst()).unwrap();

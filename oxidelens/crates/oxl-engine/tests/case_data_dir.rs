@@ -13,7 +13,7 @@ fn text(case: &Case, sql: &str) -> String {
 
 #[test]
 fn new_case_is_format_7_with_source_file_table() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = oxl_fixtures::new_case(d.path());
     assert_eq!(case.format(), 7);
     assert_eq!(case.info().unwrap().format, 7);
@@ -39,7 +39,7 @@ fn new_case_is_format_7_with_source_file_table() {
 
 #[test]
 fn format_6_case_upgrades_and_its_sources_are_table_storage() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("v6.case.duckdb");
     let mut case = Case::create_at_format_6(&path, "IR-1", &analyst()).unwrap();
     assert_eq!(case.format(), 6);
@@ -66,7 +66,7 @@ fn format_6_case_upgrades_and_its_sources_are_table_storage() {
 
 #[test]
 fn data_dir_sits_beside_the_case_file() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = oxl_fixtures::new_case(d.path());
     let stem = case
         .path()
@@ -86,7 +86,7 @@ fn data_dir_sits_beside_the_case_file() {
 
 #[test]
 fn case_temp_directory_is_inside_data_dir() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = oxl_fixtures::new_case(d.path());
     let temp = text(&case, "SELECT current_setting('temp_directory')");
     let temp = temp.replace('\\', "/");
@@ -97,7 +97,7 @@ fn case_temp_directory_is_inside_data_dir() {
 
 #[test]
 fn opening_a_case_does_not_need_the_data_dir() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = oxl_fixtures::new_case(d.path());
     let path = case.path().to_path_buf();
     drop(case);
@@ -108,7 +108,7 @@ fn opening_a_case_does_not_need_the_data_dir() {
 
 #[test]
 fn orphan_source_folder_is_removed_on_open() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(
         &mut case,
@@ -143,7 +143,7 @@ fn orphan_source_folder_is_removed_on_open() {
 /// read-write open removes it, as it does a crashed load's.
 #[test]
 fn removed_source_folder_is_removed_on_open() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(
         &mut case,

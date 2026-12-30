@@ -47,7 +47,7 @@ fn a_query_over_the_memory_limit_is_invalid_and_spills_nothing() {
     let (d, case) = loaded();
     let path = case.path().to_path_buf();
     drop(case);
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = oxl_fixtures::tempdir().unwrap();
 
     let result = in_dir(scratch.path(), || {
         query_sql(
@@ -73,7 +73,7 @@ fn a_bare_database_file_name_in_the_cwd_is_not_scanned() {
     let (_d, case) = loaded();
     let path = case.path().to_path_buf();
     drop(case);
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = oxl_fixtures::tempdir().unwrap();
     std::fs::copy(&path, scratch.path().join("one.duckdb")).unwrap();
 
     let result = in_dir(scratch.path(), || {
@@ -90,7 +90,7 @@ fn a_qualified_file_name_in_the_cwd_is_not_scanned_in_the_app() {
     // walk allows (`main.csv`, schema `main`, table `csv`) would be answered
     // by scanning ./main.csv. Each is refused as no relation of the case.
     let (_d, case) = loaded();
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = oxl_fixtures::tempdir().unwrap();
     for name in ["main.csv", "ox.csv", "ox_case.csv", "temp.csv"] {
         std::fs::write(
             scratch.path().join(name),

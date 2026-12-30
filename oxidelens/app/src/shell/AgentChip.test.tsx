@@ -248,8 +248,9 @@ describe("the agent chip", () => {
     // model takes 7.5 px), each button's padding and border, the gaps and the bar's padding: at 1277 px they leave room
     // for the case's own text.
     const CHAR_PX = 7.5;
-    const BUTTON_PX = 22; // 10 px padding a side and a 1 px border
-    const GAP_PX = 12;
+    const px = (css: string, pattern: RegExp) => Number(css.match(pattern)?.[1]);
+    const BUTTON_PX = 2 * (px(rule("\\.top-bar > button:not\\(\\.icon-button\\)"), /padding: \d+px (\d+)px/) + 1); // and a 1 px border
+    const GAP_PX = px(rule("\\.top-bar"), /gap: (\d+)px/);
     const BAR_PADDING_PX = 24;
     const ROOM_LEFT_PX = 120;
     const bar = banner;

@@ -1,7 +1,7 @@
 use crate::error::TriageError;
 use crate::output::dataset::DatasetSpec;
 use crate::output::router::OutputRouter;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Whether a tool's artifacts belong to a user or to the system when the
 /// path carries no user information.
@@ -14,6 +14,17 @@ pub enum Scope {
     /// Attribute to the in-capture user when derivable; otherwise system
     /// (e.g. LNK files: user profile -> users/<u>, else system-wide).
     UserElseSystem,
+}
+
+/// An artifact that was parsed, but not in full (`Tool::damaged`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Damaged {
+    pub path: PathBuf,
+    /// What was lost, such as `2 chunks (64 KB blocks) lost`.
+    pub reason: String,
+    /// Whether the loss makes the run a partial one (exit 5). A smaller loss
+    /// is reported and leaves the exit code alone.
+    pub partial: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,6 +162,13 @@ pub trait Tool {
     /// published unless the router itself failed.
     fn finish(&self, _out: &mut OutputRouter) -> Result<(), TriageError> {
         Ok(())
+    }
+
+    /// The artifacts parsed so far that count as parsed though part of what
+    /// they held is lost, in the order they were read. Their other rows are
+    /// written, so nothing else tells of the loss. Read once, after `finish`.
+    fn damaged(&self) -> Vec<Damaged> {
+        Vec::new()
     }
 
     /// A tool-specific `(field name, value)` for this tool's entry in the

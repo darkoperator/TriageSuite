@@ -114,7 +114,11 @@ impl RegistryPlugin for LastVisitedPidlMru {
             let pidl_bytes = &raw[pidl_offset..];
 
             // Parse the PIDL bytes.
-            let items = triage_shellitems::parse_id_list(pidl_bytes);
+            // RECmd 2026.10 renders shell items with ExtensionBlocks 2026.10.
+            let items = triage_shellitems::parse_id_list_opts(
+                pidl_bytes,
+                &triage_shellitems::ParseOptions::ez2026_10(1252),
+            );
             let abs_path = triage_shellitems::absolute_path(&items);
 
             let opened_on = if mru_pos == 0 { Some(key_lw) } else { None };

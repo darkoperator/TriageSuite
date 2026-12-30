@@ -31,6 +31,7 @@ import type { MergedListing } from "../contract/generated/MergedListing";
 import type { MergedView } from "../contract/generated/MergedView";
 import IocForm from "../records/IocForm";
 import MarkGlyph from "../records/MarkGlyph";
+import { FromTrace } from "../records/TraceMarks";
 import { isStale, messageOf, markReport } from "../records/outcomes";
 import { useCaseRead } from "../records/useCaseRead";
 import { useShell } from "../shell/context";
@@ -498,7 +499,10 @@ export default function FindTab({ tab, active }: { tab: Tab; active: boolean }):
                     <td className="find-glyph"><MarkGlyph mark={row.mark} /></td>
                     <td>{display_time !== null ? displaySafe(display_time) : row.time !== null ? `${displaySafe(row.time)} ?tz` : "—"}</td>
                     <td className="find-host">{row.host === null ? <span className="find-faint">no host</span> : displaySafe(row.host)}</td>
-                    <td className="find-name">{displaySafe(row.relation)}</td>
+                    <td className="find-name">
+                      {displaySafe(row.relation)}
+                      {row.derived && <> <FromTrace /></>}
+                    </td>
                     <td>{displaySafe(row.summary)}</td>
                   </tr>
                 ))}

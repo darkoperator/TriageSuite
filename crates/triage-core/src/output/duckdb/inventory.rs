@@ -15,7 +15,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Inventory schema version, independent of `run_manifest.json`'s.
-pub const SCHEMA_VERSION: u32 = 2;
+///
+/// 2 added `DatasetFile::run_id`, the run that wrote a file, for a folder that
+/// several runs share. 3 added `Dataset::reader`: a dataset may not be a CSV
+/// at all. Both read back as before when absent (the inventory's own `run_id`,
+/// and [`DatasetReader::ReadCsv`]), so an older inventory still regenerates.
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// Why this inventory looks the way it does.
 ///
@@ -36,8 +41,36 @@ pub enum Status {
     GenerationFailed,
 }
 
+/// Which DuckDB table function a dataset is scanned with.
+///
+/// Recorded per dataset rather than per run because one run holds both:
+/// Hayabusa publishes the same timeline as CSV and as JSONL, and a single
+/// top-level block cannot describe two formats at once.
+///
+/// The variants are named after the function they select, so the inventory
+/// says what was actually called rather than restating a file extension the
+/// path already carries.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DatasetReader {
+    #[default]
+    ReadCsv,
+    /// No `all_varchar` counterpart: the whole point of scanning Hayabusa's
+    /// JSONL instead of its CSV is that `Details` arrives as a
+    /// `MAP(VARCHAR, JSON)` rather than a packed string, and forcing every
+    /// value to text would throw that away.
+    ReadJsonAuto,
+}
+
 /// The `read_csv` options every generated call passes, recorded so a
 /// consumer can reproduce a scan by hand.
+///
+/// These describe `read_csv` only. A dataset whose `reader` is
+/// [`DatasetReader::ReadJsonAuto`] ignores them: `delim`, `quote`, `escape`
+/// and `all_varchar` have no meaning for `read_json_auto`, and the generated
+/// call passes none of them. They stay at the top level, where a version-1
+/// consumer already looks for them, rather than moving per-dataset and
+/// breaking that consumer for no gain.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReaderOptions {
     pub header: bool,
@@ -158,6 +191,11 @@ pub struct Dataset {
     pub dataset_id: String,
     /// `"internal"` or `"external"`.
     pub source: String,
+    /// Which table function the generated scan calls. Defaulted rather than
+    /// required so a version-1 inventory -- every one written before 0.3.1 --
+    /// still reads back and regenerates.
+    #[serde(default)]
+    pub reader: DatasetReader,
     pub metadata_columns: MetadataColumns,
     /// The dataset's own column naming the *evidence* path, when it has one.
     /// Never invented: `None` when no known column is present.

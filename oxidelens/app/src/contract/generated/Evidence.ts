@@ -17,4 +17,9 @@ standing: EvidenceStanding,
  * The row's one-line summary, as a merged row's: read from the row
  * while its table is in the case, else made from the snapshot.
  */
-summary: string, attached_by: string, attached_at: string, };
+summary: string, 
+/**
+ * The row is from a trace: it was read from event records and is none
+ * itself. Said of a removed source's row too.
+ */
+derived: boolean, attached_by: string, attached_at: string, };

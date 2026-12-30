@@ -175,7 +175,10 @@ impl<'a> EvtxRecord<'a> {
         let ansi_codec = self.settings.get_ansi_codec();
         let mut out: Vec<crate::binxml::BinXmlTemplateValues<'a>> = Vec::new();
 
-        let mut cursor = ByteCursor::with_pos(self.chunk.data, self.binxml_offset as usize)?;
+        // TriageSuite patch: nothing past the record's BinXML is read.
+        let start = self.binxml_offset as usize;
+        let mut cursor = ByteCursor::with_pos(self.chunk.data, start)?
+            .ending_at(start + self.binxml_size as usize)?;
         let mut data_read: u32 = 0;
         let data_size = self.binxml_size;
         let mut eof = false;

@@ -4,8 +4,8 @@ use common::{inner, ox};
 use serde_json::json;
 
 /// A case with the two-host run and the loose firewall file loaded.
-fn loaded() -> (tempfile::TempDir, String) {
-    let d = tempfile::tempdir().unwrap();
+fn loaded() -> (oxl_fixtures::TempDir, String) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d
         .path()
         .join("t.case.duckdb")

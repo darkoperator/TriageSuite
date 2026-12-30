@@ -18,6 +18,11 @@ rules = "./rules"
 rules_config = "./rules/config"
 min_level = "informational"
 proven_rules = false
+# Hayabusa output profile. Default: "verbose" (adds MitreTactics/MitreTags,
+# which Takajo's TTPSummary.csv needs). "super-verbose" also works.
+# Do NOT use "all-field-info" or "all-field-info-verbose": they drop the
+# Details column and TriageSuite then writes no duckdb/stacks.sql.
+# profile = "verbose"
 # threads: omit to let Hayabusa pick (one worker per core). Do NOT set 0 --
 # it is passed through as `--threads 0`, and Hayabusa 4 panics on it with
 # "Worker threads cannot be set to 0", which surfaces here as a failed

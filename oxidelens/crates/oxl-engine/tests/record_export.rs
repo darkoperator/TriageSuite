@@ -8,9 +8,10 @@ mod common;
 use common::{analyst, loaded, n};
 use oxl_engine::Outcome;
 use oxl_engine::{
-    edit_entry, export_report, export_timeline_csv, export_workbook, history, new_entry,
-    promote_rows, sources, upsert_account, upsert_host, upsert_ioc, AccountSpec, Case, EngineError,
-    EntryEdit, HostSpec, IocSpec, IocType, MAX_TITLE,
+    edit_entry, evidence, export_report, export_timeline_csv, export_workbook, history,
+    load_traces, merged_rows, new_entry, promote_rows, remove_source, row_view, sources,
+    upsert_account, upsert_host, upsert_ioc, AccountSpec, Case, EngineError, EntryEdit, HostSpec,
+    IocSpec, IocType, MarkState, MergedSource, MAX_TITLE,
 };
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -227,7 +228,7 @@ fn zip_text(archive: &mut zip::ZipArchive<std::fs::File>, name: &str) -> String 
 
 #[test]
 fn workbook_cells_are_strings() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     hostile_record(&mut case);
     let undated = entry(&mut case, "no time yet", "", None);
@@ -289,7 +290,7 @@ fn bare_pipes(line: &str) -> usize {
 
 #[test]
 fn report_escapes_case_text() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = Case::create(
         &d.path().join("t.case.duckdb"),
         "Case <b>one</b> | *two* [x](y) `z` _w_ \\",
@@ -450,7 +451,7 @@ fn exports_refuse_the_case_and_evidence_paths() {
 
 #[test]
 fn history_of_one_entry() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let one = entry(&mut case, "one", "", None);
     let two = entry(&mut case, "two", "", None);
@@ -678,7 +679,7 @@ fn an_export_is_cancelled_inside_the_evidence_loop() {
 /// second, so 3 statements, and the file as written entry by entry.
 #[test]
 fn a_page_of_entries_has_its_evidence_read_together() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let names: Vec<String> = (0..1_010).map(|i| format!(r"ACME\user{i}")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let run = oxl_fixtures::ws01_user_names_run(&d.path().join("run"), &names);
@@ -801,7 +802,7 @@ fn timeline_record(e: &oxl_engine::Entry, evidence: &[String]) -> Vec<String> {
 /// once and turns this red.
 #[test]
 fn a_timeline_export_reads_evidence_a_page_at_a_time() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let names: Vec<String> = (0..2_500).map(|i| format!(r"ACME\user{i}")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let run = oxl_fixtures::ws01_user_names_run(&d.path().join("run"), &names);
@@ -904,4 +905,79 @@ fn a_timeline_export_reads_evidence_a_page_at_a_time() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+}
+
+/// However long its text, what is cut of a trace's row says that only the
+/// time ties it: in the lists, the entry M makes and the exports, which the
+/// row itself does not go with. Red when the summary is cut with its `link`.
+#[test]
+fn a_time_only_row_says_so_wherever_its_summary_is_cut() {
+    let d = oxl_fixtures::tempdir().unwrap();
+    let mut case = oxl_fixtures::new_case(d.path());
+    let texts = [200, 189, 188, 5000].map(|n| "é".repeat(n));
+    let long_link = "x".repeat(5000);
+    let mut cells: Vec<(&str, &str)> = texts.iter().map(|t| (t.as_str(), "time_only")).collect();
+    cells.extend([
+        (texts[0].as_str(), "exact"),
+        (texts[0].as_str(), ""),
+        ("", "time_only"),
+        (texts[0].as_str(), long_link.as_str()),
+    ]);
+    let rows = cells.iter().enumerate().map(|(i, (summary, link))| {
+        serde_json::json!({
+            "id": format!("a{i}"), "host": "WS01", "summary": summary, "link": link,
+            "time_utc": format!("2026-01-05T10:00:{i:02}.0000000Z"),
+        })
+    });
+    let rows = [vec![], rows.collect(), vec![], vec![]];
+    let folder = oxl_fixtures::trace_of_rows(d.path(), "WS01-1", "WS01", rows);
+    let report = load_traces(&mut case, &folder, &analyst()).unwrap();
+    let source = report.loaded[0].report.source_id;
+
+    let within = |max: usize, (text, link): &(&str, &str)| -> String {
+        let link: String = link.chars().take(32).collect();
+        if text.is_empty() || link.is_empty() {
+            return format!("{text}{link}").chars().take(max).collect();
+        }
+        let room = max - 3 - link.chars().count();
+        let text: String = text.chars().take(room).collect();
+        format!("{text} · {link}")
+    };
+    let summaries: Vec<String> = cells.iter().map(|c| within(300, c)).collect();
+    let titles: Vec<String> = cells.iter().map(|c| within(MAX_TITLE, c)).collect();
+    assert!(titles[0].ends_with(" · time_only") && titles[4].ends_with(" · exact"));
+    assert_eq!(titles[0].chars().count(), MAX_TITLE);
+
+    let first = n(&case, "SELECT min(_ox_row) FROM trace_actions");
+    let ids: Vec<i64> = (first..).take(cells.len()).collect();
+    let entries = promote_rows(&mut case, &ids, &analyst(), None).unwrap();
+    let marked = MergedSource::Marked {
+        marks: vec![MarkState::Malicious],
+    };
+    let merged = merged_rows(&case, &marked, 100, 0).unwrap();
+    let merged: Vec<&String> = merged.items.iter().map(|r| &r.summary).collect();
+    assert_eq!(merged, summaries.iter().collect::<Vec<_>>());
+    for (row, summary) in ids.iter().zip(&summaries) {
+        let view = row_view(&case, *row, "UTC").unwrap();
+        assert_eq!(view.summary.as_ref(), Some(summary));
+    }
+    let attached = |case: &Case| -> Vec<String> {
+        let of = |o: &oxl_engine::PromoteOutcome| {
+            let mut list = evidence(case, o.entry_id.unwrap(), 10, 0).unwrap();
+            list.items.remove(0).summary
+        };
+        entries.iter().map(of).collect()
+    };
+    assert_eq!(attached(&case), summaries);
+
+    let out = d.path().join("timeline.csv");
+    export_timeline_csv(&case, &out, &go()).unwrap();
+    let (header, rows) = read_csv(&out);
+    let title = at(&header, "title");
+    let exported: Vec<&String> = rows.iter().map(|r| &r[title]).collect();
+    assert_eq!(exported, titles.iter().collect::<Vec<_>>());
+
+    // From the snapshot, once the trace is gone.
+    remove_source(&mut case, source, true, &analyst()).unwrap();
+    assert_eq!(attached(&case), summaries);
 }

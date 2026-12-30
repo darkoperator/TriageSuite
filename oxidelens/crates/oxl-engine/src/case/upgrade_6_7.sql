@@ -47,3 +47,5 @@ COMMENT ON COLUMN ox.source_file.host IS 'The host whose rows the file holds; NU
 COMMENT ON COLUMN ox.source_file.file IS 'The file, relative to the case data folder (for example src_12/3.parquet).';
 COMMENT ON COLUMN ox.source_file.first_row IS 'The _ox_row of the file''s first row; its rows are numbered consecutively from it.';
 COMMENT ON COLUMN ox.source_file.rows IS 'Row count of the file.';
+
+COMMENT ON COLUMN ox.source.kind IS 'run (a TriageSuite output root), file (a loose file) or trace (the folder of one trace report).';

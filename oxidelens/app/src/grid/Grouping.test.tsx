@@ -8,10 +8,12 @@ import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { GridState } from "../contract/generated/GridState";
 import type { GroupView } from "../contract/generated/GroupView";
 import { HOSTILE } from "../mock/generated";
-import { mockCall } from "../mock/backend";
+import { mockCall, setMockRecorded } from "../mock/backend";
 import { ShellCtx, type ShellContext } from "../shell/context";
 import type { Tab } from "../shell/tabs";
 import { callsOf, overrideCommand } from "../test/backend";
+import { FIXTURES } from "../test/fixtures";
+import { traceRelation } from "../test/traces";
 import Grid from "./Grid";
 
 // jsdom has no layout: every element is 1200 x 440, and scrollTop is kept per element so a test can scroll.
@@ -434,5 +436,41 @@ describe("grouping: stale answers and hostile text", () => {
     await scrollToEnd();
     await waitFor(() => expect(screen.queryByRole("button", { name: /more groups/ })).toBeNull());
     expect(screen.getByText("g249", { exact: false })).toBeTruthy();
+  });
+});
+
+describe("grouping a relation of traces", () => {
+  it("a_time_only_link_shows_a_clock_and_words", async () => {
+    setMockRecorded([...FIXTURES.overview_relations(), traceRelation()]);
+    await mount({ id: "dataset:trace_sessions", kind: "dataset", relation: "trace_sessions" });
+    await groupBy("basis");
+    toggle(groupRow("the time"));
+    await waitFor(() => expect(memberRows()).toHaveLength(1));
+    expect(memberRows()[0].querySelector(".time-only")).toHaveTextContent("◷ time only");
+  });
+
+  it("the_header_of_the_time_only_links_has_the_same_mark", async () => {
+    setMockRecorded([...FIXTURES.overview_relations(), traceRelation()]);
+    const { openScoped } = await mount({ id: "dataset:trace_sessions", kind: "dataset", relation: "trace_sessions" });
+    await groupBy("link");
+    const head = groupRow("◷ time only");
+    expect(head.querySelector(".group-value .time-only")).not.toBeNull();
+    expect(within(head).getByRole("button", { name: "Expand link time only" })).toBeInTheDocument();
+    expect(groupRow("exact").querySelector(".time-only")).toBeNull();
+    // Opened as a tab, it asks for the stored value.
+    fireEvent.doubleClick(head);
+    const opened = openScoped.mock.calls[0][0] as Tab;
+    expect(opened.seed!.state.chips.at(-1)!.filter).toMatchObject({ column: "link", value: "time_only" });
+  });
+
+  it("a_loose_file_with_a_trace_s_name_is_shown_as_written", async () => {
+    const file = traceRelation();
+    setMockRecorded([...FIXTURES.overview_relations(), { ...file, info: { ...file.info, kind: "file", tool: null } }]);
+    await mount({ id: "dataset:trace_sessions", kind: "dataset", relation: "trace_sessions" });
+    expect(document.querySelector(".time-only")).toBeNull();
+    await groupBy("link");
+    toggle(groupRow("time_only"));
+    await waitFor(() => expect(memberRows()).toHaveLength(1));
+    expect(document.querySelector(".time-only")).toBeNull();
   });
 });

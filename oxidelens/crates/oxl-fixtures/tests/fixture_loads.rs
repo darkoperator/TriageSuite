@@ -33,7 +33,7 @@ fn views(root: &Path) -> duckdb::Connection {
 
 #[test]
 fn the_two_host_fixture_renders_views_duckdb_accepts() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(d.path());
     let inv = inventory(&root);
     assert_eq!(
@@ -87,7 +87,7 @@ fn the_two_host_fixture_renders_views_duckdb_accepts() {
 
 #[test]
 fn the_rerun_has_five_ws01_prefetch_rows() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::rerun_ws01_prefetch(d.path());
     let inv = inventory(&root);
     assert_eq!(inv.run_id, "20260102000000-bbbb");
@@ -105,7 +105,7 @@ fn the_rerun_has_five_ws01_prefetch_rows() {
 
 #[test]
 fn the_empty_dataset_has_a_header_and_no_rows() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::empty_dataset(d.path());
     assert_eq!(inventory(&root).run_id, "20260103000000-cccc");
     let conn = views(&root);
@@ -114,7 +114,7 @@ fn the_empty_dataset_has_a_header_and_no_rows() {
 
 #[test]
 fn the_fixtures_coexist_in_one_directory() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let a = oxl_fixtures::two_hosts(d.path());
     let b = oxl_fixtures::rerun_ws01_prefetch(d.path());
     let c = oxl_fixtures::empty_dataset(d.path());
@@ -138,7 +138,7 @@ type Logon = (i64, String, String, Option<String>, Option<String>);
 /// of the run is `two_hosts`'s, which itself is unchanged.
 #[test]
 fn the_logons_run_adds_three_security_rows_to_ws01() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let plain = views(&oxl_fixtures::two_hosts(&d.path().join("a")));
     let root = oxl_fixtures::two_hosts_logons(&d.path().join("b"));
     assert_eq!(inventory(&root).run_id, "20260101000000-aaaa");
@@ -213,7 +213,7 @@ type ChangedRow<'a> = (usize, Vec<(&'a str, &'a str, &'a str)>);
 /// `MapDescription` changed: seven rows match `two_hosts`'s exactly.
 #[test]
 fn the_event_rerun_changes_one_ws01_row() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::rerun_ws01_events(d.path());
     let inv = inventory(&root);
     assert_eq!(inv.run_id, "20260108000000-gggg");
@@ -277,7 +277,7 @@ fn the_event_rerun_changes_one_ws01_row() {
 /// The file comparison above cannot see a view that misreads the column.
 #[test]
 fn the_loaded_view_shows_the_edited_map_description() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let conn = views(&oxl_fixtures::rerun_ws01_events(d.path()));
     let edited: Vec<(String, String)> = conn
         .prepare(
@@ -303,7 +303,7 @@ fn the_loaded_view_shows_the_edited_map_description() {
 
 #[test]
 fn the_untimed_file_has_a_zoneless_time_and_a_blank_one() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = oxl_fixtures::untimed_file(d.path());
     assert_eq!(path.file_name().unwrap(), "notes.csv");
     assert_eq!(
@@ -354,7 +354,7 @@ fn rows(conn: &duckdb::Connection, sql: &str) -> Vec<String> {
 /// changed row that adds or moves a finding turns this red.
 #[test]
 fn the_attention_run_holds_exactly_the_findings_it_documents() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::attention_run(d.path());
     let inv = inventory(&root);
     assert_eq!(inv.run_id, "20260120000000-nnnn");
@@ -520,7 +520,7 @@ fn the_attention_run_holds_exactly_the_findings_it_documents() {
 /// logons keep 2 rows of 4 under Takajo's default filter.
 #[test]
 fn the_hayabusa_stacks_run_feeds_every_stack() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::hayabusa_stacks_run(d.path());
     assert_eq!(inventory(&root).run_id, "20260121000000-pppp");
     let conn = views(&root);
@@ -592,7 +592,7 @@ fn the_hayabusa_stacks_run_feeds_every_stack() {
 /// `xlsx_file` writes a workbook (a zip), named as the step 4 tests expect.
 #[test]
 fn the_xlsx_file_is_a_workbook() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = oxl_fixtures::xlsx_file(d.path());
     assert_eq!(path.file_name().unwrap(), "fw_export.xlsx");
     let bytes = std::fs::read(&path).unwrap();

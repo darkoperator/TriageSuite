@@ -47,7 +47,7 @@ fn partial(path: &Path) -> PathBuf {
 }
 
 /// A loaded case with one entry, so `ox.entry` has a row to lose.
-fn with_entry() -> (tempfile::TempDir, Case) {
+fn with_entry() -> (oxl_fixtures::TempDir, Case) {
     let (d, mut case) = loaded();
     let edit = EntryEdit {
         title: Some("Lateral movement from WS01".to_string()),
@@ -152,7 +152,7 @@ fn the_hostile_suite_is_refused_in_the_app() {
     let (_d, case) = with_entry();
     let before = written(&case);
     assert_eq!(before.0, 1);
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = oxl_fixtures::tempdir().unwrap();
     let out = scratch.path().join("x.csv");
     let out = out.to_str().unwrap();
     let db = scratch.path().join("x.duckdb");
@@ -1022,7 +1022,7 @@ const AROUND: &str = "WITH anchor AS (SELECT TIMESTAMP '2026-01-05 02:15:44' AS 
 /// contains, with the error both paths must give: the relation (or column)
 /// the fixture lacks, or the refusal of a statement that reads a file. No
 /// fixture is added for them (ruling R-4b).
-const CANNOT_RUN: [(&str, &str); 14] = [
+const CANNOT_RUN: [(&str, &str); 21] = [
     (
         "WHERE KeyLastWriteTimestamp > TIMESTAMP",
         "Table with name amcachetriage_device_containers does not exist",
@@ -1048,8 +1048,8 @@ const CANNOT_RUN: [(&str, &str); 14] = [
         "may not read from the table function read_json",
     ),
     (
-        "FROM mftriage_mft",
-        "Table with name mftriage_mft does not exist",
+        "FROM triage_coverage",
+        "Table with name triage_coverage does not exist",
     ),
     (
         "FROM jletriage_auto",
@@ -1064,8 +1064,8 @@ const CANNOT_RUN: [(&str, &str); 14] = [
         "Referenced column \"Provider\" not found",
     ),
     (
-        "FROM rbtriage_main",
-        "Table with name rbtriage_main does not exist",
+        "FROM triage_timeline, anchor",
+        "Table with name triage_timeline does not exist",
     ),
     (
         "FROM amcachetriage_unassociated_file_entries",
@@ -1078,6 +1078,34 @@ const CANNOT_RUN: [(&str, &str); 14] = [
     (
         "FROM some_untyped_view",
         "Table with name some_untyped_view does not exist",
+    ),
+    (
+        "FROM stack_hayabusa_events",
+        "Table with name stack_hayabusa_events does not exist",
+    ),
+    (
+        "FROM ext_hayabusa_json_timeline",
+        "Table with name ext_hayabusa_json_timeline does not exist",
+    ),
+    (
+        "FROM stack_logons_unfiltered",
+        "Table with name stack_logons_unfiltered does not exist",
+    ),
+    (
+        "FROM triage_events",
+        "Table with name triage_events does not exist",
+    ),
+    (
+        "FROM triage_timeline\nWHERE",
+        "Table with name triage_timeline does not exist",
+    ),
+    (
+        "FROM mftriage_mft",
+        "Table with name mftriage_mft does not exist",
+    ),
+    (
+        "FROM rbtriage_main",
+        "Table with name rbtriage_main does not exist",
     ),
 ];
 
@@ -1169,7 +1197,7 @@ expected {error:?}: {e}"
     // answered, is seen: the doc's SELECTs, every one that cannot run (each
     // `CANNOT_RUN` entry once, in the doc's order), and those the fixture
     // answers (by their first line).
-    assert_eq!(documented, 21, "{selects:#?}");
+    assert_eq!(documented, 28, "{selects:#?}");
     let expected: Vec<&str> = CANNOT_RUN.iter().map(|(label, _)| *label).collect();
     assert_eq!(failed, expected);
     assert_eq!(
