@@ -489,9 +489,24 @@ const EVAL_LESSONS: &[(&str, &str, &str)] = &[
         "a lead inside the question's scope that you did not resolve makes the answer \"unknown\", not a negative",
     ),
     (
-        "a span is dated, never a placeholder",
+        "a span is dated in its own cell, on every row",
         "references/report-template.md",
-        "\"the host's span\", \"all\" or \"as above\" is not a span",
+        "the span cell holds that row's own window: the first and last time per host and relation, written out in full on every row",
+    ),
+    (
+        "a placeholder span means the row is not ready",
+        "references/report-template.md",
+        "\"as above\", \"same\", \"n/a\", \"all\", \"the host's span\", \"each artifact's own span\", \"not spanned\") means the row is not ready",
+    ),
+    (
+        "an unread search or an unspanned host is a lead, not a negative",
+        "references/report-template.md",
+        "a search whose hits you did not read, and a host you did not span, are leads, not rows here",
+    ),
+    (
+        "the span column is checked before the report is finished",
+        "references/report-template.md",
+        "read down the span column: every cell holds dates or \"untimed\"",
     ),
     (
         "an untimed relation is named as having no span",
