@@ -142,6 +142,8 @@ fn network(random: &mut Random, kind: Kind) -> Vec<Machine> {
     for (own, machine) in machines.iter_mut().enumerate() {
         machine.addresses = [own; LEASES];
     }
+    // One lease is dealt out over several machines, so there is no one array to iterate.
+    #[allow(clippy::needless_range_loop)]
     for lease in 0..LEASES {
         let mut addresses = moving.clone();
         random.shuffle(&mut addresses);
