@@ -25,6 +25,10 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 
 ### Added
 
+- **`TriageSuite trace`** follows one host through the event logs of several captures: who came in, what
+  they ran, where they went next, and what the logs cannot show. It prints a page and writes
+  `trace.json` and four CSV files. See `docs/tools/Trace.md`.
+- `run_manifest.json` of a reused archive now carries the true `skipped_entries` of its extraction.
 - **More DuckDB files beside `views.sql`:** `timeline.sql` (one row per timestamped event across
   artifacts), `coverage.sql` (rows and time span per host and view), `events.sql` (event logs with an
   `event_data` map) and `stacks.sql` (Takajo's frequency stacks across hosts, when Hayabusa ran).
@@ -80,6 +84,17 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
   the NTFS 1.x offsets, so `SecurityId` was wrong on every row; `Copied` used the wrong rule;
   `ReferenceCount`, `uSecZeros` and `SiFlags` differed from MFTECmd; `ReparseTarget`,
   `ObjectIdFileDroid` and `LoggedUtilStream` were empty. Re-run old cases that relied on them.
+- EvtxTriage and `trace` escape control and text-direction characters of log file names in warnings, so a
+  name in the evidence cannot steer the terminal.
+- EvtxTriage: a record whose event ID is missing or not a number has an empty `EventId` (no such
+  key in JSON) and a warning says so. It was shown as event 0, as EvtxECmd does, and could match a filter for 0.
+- **A crafted 20 MB event log made EvtxTriage write 1.6 GB of CSV.** The text of all rows is now limited
+  to 16 times the size of the log, where the most of 941 real logs is 4.4 times. Every record that holds
+  more than its share still has a row, which says that its text was left out. A warning names the first
+  one, and the log counts as failed.
+- EvtxTriage warns of the records it skips, with their numbers (the first five of a log, then how many
+  more), and of zeroed, cut-off and incomplete chunks. Some were left out without a word.
+  When a log lost chunks, its exit code is now 5 instead of 0.
 
 ## [0.4.0]
 

@@ -688,7 +688,7 @@ ORDER BY ds;
 WITH anchor AS (SELECT TIMESTAMP '2026-02-14 15:04:07' AS t, INTERVAL 30 MINUTE AS w)
 SELECT e.ts, e.src, e.what, e.who FROM (
   SELECT TimeCreated AS ts, 'EVTX' AS src,
-         Channel || ' ' || EventId || ' ' || coalesce(MapDescription, '') AS what,
+         Channel || ' ' || coalesce(EventId::VARCHAR, '') || ' ' || coalesce(MapDescription, '') AS what,
          coalesce(UserName, '') AS who                          FROM evtxtriage_events
   UNION ALL SELECT RunTime,   'Prefetch',   ExecutableName, ''   FROM petriage_timeline
   UNION ALL SELECT DeletedOn, 'RecycleBin', FileName, TriageUser FROM rbtriage_main

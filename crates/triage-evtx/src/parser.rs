@@ -1,14 +1,22 @@
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::{Read, Seek as _, SeekFrom};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use evtx::{EvtxParser, ParserSettings};
+use evtx::err::EvtxError;
+use evtx::{Budget, EvtxParser, ParserSettings, MAX_CHUNK_COST};
 use roxmltree::Document;
 use time::OffsetDateTime;
 
 use crate::error::{EvtxTriageError, Result};
 use crate::maps::MapIndex;
 use crate::record::EventRecord;
+use crate::refine::MapWork;
+use crate::warn;
+use triage_core::text::printable;
 
 // ---------------------------------------------------------------------------
 // Timestamp utilities
@@ -48,6 +56,9 @@ pub struct ParseOptions {
     pub end_date: Option<OffsetDateTime>,
     /// Time discrepancy threshold in seconds (default 1).
     pub tdt_threshold_secs: f64,
+    /// Whether the text of all records together is limited to what a log of its
+    /// size can hold (see `TEXT_PER_BYTE`): for who writes every record out.
+    pub limit_text: bool,
 }
 
 impl ParseOptions {
@@ -59,7 +70,8 @@ impl ParseOptions {
     }
 }
 
-fn passes_filters(channel: &str, event_id: u32, time: OffsetDateTime, opts: &ParseOptions) -> bool {
+/// Whether the filters for channel and time let a record through.
+fn passes_filters(channel: &str, time: OffsetDateTime, opts: &ParseOptions) -> bool {
     if let Some(ch) = &opts.channel_filter {
         if !channel.to_lowercase().contains(&ch.to_lowercase()) {
             return false;
@@ -75,13 +87,100 @@ fn passes_filters(channel: &str, event_id: u32, time: OffsetDateTime, opts: &Par
             return false;
         }
     }
-    if !opts.include_ids.is_empty() && !opts.include_ids.contains(&event_id) {
-        return false;
-    }
-    if opts.exclude_ids.contains(&event_id) {
-        return false;
-    }
     true
+}
+
+/// Whether the filters for event IDs let `event_id` through. An unknown one is
+/// not among those asked for, nor among those to leave out.
+fn passes_id_filters(event_id: Option<u32>, opts: &ParseOptions) -> bool {
+    let is_in = |ids: &HashSet<u32>| event_id.is_some_and(|id| ids.contains(&id));
+    (opts.include_ids.is_empty() || is_in(&opts.include_ids)) && !is_in(&opts.exclude_ids)
+}
+
+/// `System/EventID`. EvtxECmd makes 0 of one that is not a number; 0 is an ID
+/// that events have, so here it is `None`.
+fn read_event_id(text: &str) -> Option<u32> {
+    text.trim().parse().ok()
+}
+
+/// The records without an event ID that is a number, of those that the filters
+/// for channel and time let through. Shown, it is a sentence that ends at the
+/// first one: whoever read the log adds what became of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WithoutId {
+    pub count: u64,
+    /// The number of the first one.
+    pub first: u64,
+    /// The start of what that one has for an ID, as it is in the log.
+    pub id: String,
+}
+
+impl WithoutId {
+    /// The most characters of an ID that are kept.
+    const KEPT: usize = 40;
+
+    /// Counts `record`, which has `id`.
+    fn add(to: &mut Option<Self>, record: u64, id: &str) {
+        let first = || Self {
+            count: 0,
+            first: record,
+            id: id.trim().chars().take(Self::KEPT).collect(),
+        };
+        to.get_or_insert_with(first).count += 1;
+    }
+}
+
+impl std::fmt::Display for WithoutId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.count {
+            1 => write!(f, "1 record has no event ID that is a number, record")?,
+            n => write!(
+                f,
+                "{n} records have no event ID that is a number, the first is record"
+            )?,
+        }
+        match &*self.id {
+            "" => write!(f, " {} (none)", self.first),
+            id => write!(f, " {} (\"{}\")", self.first, printable(id)),
+        }
+    }
+}
+
+/// Warnings of one kind about a log, of which a crafted one can cause any
+/// number: the first ones, and then how many more there are. What loses
+/// more than another thing is a kind of its own, not one more of the other.
+struct FewWarnings {
+    /// What one is about, and what more than one are.
+    one: &'static str,
+    many: &'static str,
+    count: u64,
+}
+
+impl FewWarnings {
+    const SHOWN: u64 = 5;
+
+    fn new(one: &'static str, many: &'static str) -> Self {
+        Self {
+            one,
+            many,
+            count: 0,
+        }
+    }
+
+    fn warn(&mut self, message: &str) {
+        self.count += 1;
+        if self.count <= Self::SHOWN {
+            warn(message);
+        }
+    }
+
+    /// To be called when the log at `path` was read.
+    fn end(&self, path: &Path) {
+        if let Some(more @ 1..) = self.count.checked_sub(Self::SHOWN) {
+            let what = if more == 1 { self.one } else { self.many };
+            warn(&format!("in {}: {more} more {what}", path.display()));
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -116,6 +215,7 @@ fn xml_attr<'a>(doc: &'a Document<'a>, path: &[&str], attr: &str) -> &'a str {
     node.attribute(attr).unwrap_or("")
 }
 
+/// The first six `Data` values: there are six columns for them.
 fn extract_event_data_raw(doc: &Document<'_>) -> Vec<String> {
     let event = doc.root_element();
     let event_data = match event
@@ -129,6 +229,7 @@ fn extract_event_data_raw(doc: &Document<'_>) -> Vec<String> {
     event_data
         .children()
         .filter(|n| n.is_element() && n.tag_name().name() == "Data")
+        .take(6)
         .map(|n| {
             let name = n.attribute("Name").unwrap_or("");
             let val = n.text().unwrap_or("");
@@ -320,24 +421,30 @@ fn json_element(e: roxmltree::Node<'_, '_>, out: &mut String) {
         out.push(':');
         json_string(a.value(), out);
     }
-    let name_of = |n: &roxmltree::Node<'_, '_>| -> String {
-        if n.is_text() {
-            "#text".to_string()
-        } else {
-            n.tag_name().name().to_string()
-        }
-    };
-    let mut order: Vec<(String, Vec<roxmltree::Node<'_, '_>>)> = Vec::new();
+    // Nested elements mostly have one child: no groups are needed for that.
+    if let [only] = children.as_slice() {
+        comma(out);
+        json_string(json_name(*only), out);
+        out.push(':');
+        json_value(*only, out);
+        out.push('}');
+        return;
+    }
+    let mut order: Vec<(&str, Vec<roxmltree::Node<'_, '_>>)> = Vec::new();
+    let mut places: HashMap<&str, usize> = HashMap::new();
     for c in children {
-        let name = name_of(&c);
-        match order.iter_mut().find(|(n, _)| *n == name) {
-            Some((_, group)) => group.push(c),
-            None => order.push((name, vec![c])),
+        let name = json_name(c);
+        match places.entry(name) {
+            Entry::Occupied(place) => order[*place.get()].1.push(c),
+            Entry::Vacant(place) => {
+                place.insert(order.len());
+                order.push((name, vec![c]));
+            }
         }
     }
     for (name, group) in order {
         comma(out);
-        json_string(&name, out);
+        json_string(name, out);
         out.push(':');
         if let [only] = group.as_slice() {
             json_value(*only, out);
@@ -353,6 +460,14 @@ fn json_element(e: roxmltree::Node<'_, '_>, out: &mut String) {
         out.push(']');
     }
     out.push('}');
+}
+
+fn json_name<'i>(n: roxmltree::Node<'_, 'i>) -> &'i str {
+    if n.is_text() {
+        "#text"
+    } else {
+        n.tag_name().name()
+    }
 }
 
 fn json_value(n: roxmltree::Node<'_, '_>, out: &mut String) {
@@ -372,24 +487,30 @@ fn lf(s: &str) -> String {
 fn json_string(s: &str, out: &mut String) {
     use std::fmt::Write as _;
     out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            '\u{85}' | '\u{2028}' | '\u{2029}' => {
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
-            }
-            c if c < ' ' => {
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
-            }
-            c => out.push(c),
+    let mut plain = 0;
+    for (at, b) in s.bytes().enumerate() {
+        let (len, escaped) = match b {
+            b'"' => (1, "\\\""),
+            b'\\' => (1, "\\\\"),
+            b'\n' => (1, "\\n"),
+            b'\r' => (1, "\\r"),
+            b'\t' => (1, "\\t"),
+            0x08 => (1, "\\b"),
+            0x0C => (1, "\\f"),
+            0..b' ' => (1, ""),
+            0xC2 if s[at..].starts_with('\u{85}') => (2, "\\u0085"),
+            0xE2 if s[at..].starts_with('\u{2028}') => (3, "\\u2028"),
+            0xE2 if s[at..].starts_with('\u{2029}') => (3, "\\u2029"),
+            _ => continue,
+        };
+        out.push_str(&s[plain..at]);
+        out.push_str(escaped);
+        if escaped.is_empty() {
+            let _ = write!(out, "\\u{b:04x}");
         }
+        plain = at + len;
     }
+    out.push_str(&s[plain..]);
     out.push('"');
 }
 
@@ -419,16 +540,204 @@ pub enum VisitError<E> {
     Visitor(E),
 }
 
+/// What a read could not turn into rows. A record the [`ParseOptions`]
+/// filters reject is not counted here.
+///
+/// A zero report does not prove a log whole. These cannot be detected:
+/// - a file header declaring fewer chunks than the log had (stale in a dirty
+///   log, or past the u16 it is held in): chunks cut off at a chunk boundary,
+///   or zeroed at or beyond that count, leave no trace;
+/// - records dropped from a chunk whose header was rewritten, or zeroed with
+///   them, to match what is left.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ReadReport {
+    /// Chunks that could not be read or parsed, that are all zeros though the
+    /// file header counts them, or that a cut-off file no longer holds whole.
+    pub chunks_skipped: u64,
+    /// Records (hidden ones too) that could not be read, or whose XML or time
+    /// could not be parsed, plus one for each chunk whose records end before
+    /// the last one its header names. This is a lower bound: after a bad record
+    /// header or size there is no way to find the next record, so the chunk's
+    /// records end there and those behind it are not counted one by one.
+    pub records_skipped: u64,
+    /// Set when the log was not read in full, for one or both of:
+    /// - Reading stopped before the end of the file, because its records cost
+    ///   far more to read than a log of its size does (see
+    ///   `FILE_COST_PER_BYTE`): how far it was read. What follows is counted
+    ///   neither here nor above.
+    /// - Records hold far more text than they can in a log of its size (see
+    ///   `ParseOptions::limit_text`): how many are given without it, and the
+    ///   first of them.
+    pub stopped: Option<String>,
+    /// Set when the maps cost far more than those of a log of its size do:
+    /// the record from which on values are left as they are logged, where a
+    /// map would have shortened them. No record or column is lost.
+    pub unrefined: Option<String>,
+    /// Those of the records read that have no event ID. The visitor gets them,
+    /// but for when `ParseOptions::include_ids` names some. No warning is
+    /// printed.
+    pub without_id: Option<WithoutId>,
+}
+
+/// The charge for each byte of the event data's text in a visited record.
+const TEXT_COST: usize = 3;
+/// The charge for warning of a record that is skipped. Real logs have none.
+const SKIPPED_COST: u64 = 20 << 10;
+
+/// What a file may cost for each of its bytes, in the unit of
+/// [`evtx::Budget`]: three times the densest of 941 real logs. See
+/// `vendor/evtx/PATCHES.md` for the measurement.
+const FILE_COST_PER_BYTE: u64 = 352;
+/// What the files read together may cost beside that, so that a small dense
+/// one is read.
+const COST_ALLOWANCE: u64 = 1 << 30;
+/// What the maps may cost for each byte of a file, in the same unit: three
+/// times the costliest ordinary event of any bundled map, with values of up to
+/// 30,000 characters.
+const MAP_COST_PER_BYTE: u64 = 640;
+
+/// The text that a record's columns may hold for each byte the record takes in
+/// the log, whatever the others hold. Of 1,381,325 real records the most is
+/// 5.7 (a hardware error of 5,752 bytes with 32,563 of text); the longest text
+/// is 57,000 bytes. A template can show one value any number of times, so a
+/// crafted record can hold hundreds of bytes for each of its own.
+const TEXT_PER_BYTE: u64 = 8;
+/// What the records of a file may hold beyond that, for each byte of the file.
+/// No real record needs any of it. With both, a file's text is at most 16 times
+/// its size. The most of 941 real logs is 4.4 (3.2 MB with 14.0 MB of text).
+const EXTRA_TEXT_PER_BYTE: u64 = 8;
+
+/// What reading may cost beside what the files' sizes allow. A file always
+/// has what its own size allows; files that need more take it from here, and
+/// no real one does. Share one between the files of a run: a fixed allowance
+/// for each would let a folder of small crafted files cost any amount.
+#[derive(Debug)]
+pub struct Allowance(AtomicU64);
+
+impl Default for Allowance {
+    fn default() -> Self {
+        Self(AtomicU64::new(COST_ALLOWANCE))
+    }
+}
+
+impl Allowance {
+    /// For one file by itself: no more than its size allows, so that this at
+    /// most doubles what a folder of files can cost.
+    fn of_file(size: u64) -> Self {
+        let own = size.saturating_mul(FILE_COST_PER_BYTE);
+        Self(AtomicU64::new(own.min(COST_ALLOWANCE)))
+    }
+
+    fn left(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    fn take(&self, cost: u64) {
+        let pay = |left: u64| Some(left.saturating_sub(cost));
+        let _ = self.0.try_update(Ordering::Relaxed, Ordering::Relaxed, pay);
+    }
+}
+
+/// The file header's size; chunks follow it.
+const FILE_HEADER_SIZE: u64 = 0x1000;
+const CHUNK_SIZE: u64 = 0x1_0000;
+/// Where the file header holds its chunk count (u16 LE).
+const CHUNK_COUNT_OFFSET: u64 = 42;
+
+/// How many chunks a log lost that the `evtx` crate says nothing about, read
+/// from the file:
+/// - whole chunks that are all zeros, which the crate steps over, below the
+///   header's chunk count (preallocated ones lie at or beyond it);
+/// - a cut-off end, which the crate never reads: a partial last chunk that is
+///   not all zeros, or more chunks declared than the file holds whole,
+///   whichever is more. A header declaring fewer is a normal dirty log.
+fn chunks_lost(path: &Path) -> std::io::Result<u64> {
+    let mut file = File::open(path)?;
+    let data = file.metadata()?.len().saturating_sub(FILE_HEADER_SIZE);
+    let whole = data / CHUNK_SIZE;
+
+    let mut declared = [0u8; 2];
+    file.seek(SeekFrom::Start(CHUNK_COUNT_OFFSET))?;
+    file.read_exact(&mut declared)?;
+    let declared = u64::from(u16::from_le_bytes(declared));
+
+    let mut zeroed = 0;
+    for index in 0..declared.min(whole) {
+        file.seek(SeekFrom::Start(FILE_HEADER_SIZE + index * CHUNK_SIZE))?;
+        // A chunk in use starts with its signature, so most need only this.
+        let mut start = [0u8; 8];
+        file.read_exact(&mut start)?;
+        if start == [0; 8] && all_zeros((&mut file).take(CHUNK_SIZE - 8))? {
+            zeroed += 1;
+        }
+    }
+
+    let mut partial = 0;
+    if !data.is_multiple_of(CHUNK_SIZE) {
+        file.seek(SeekFrom::Start(FILE_HEADER_SIZE + whole * CHUNK_SIZE))?;
+        partial = u64::from(!all_zeros(file.take(CHUNK_SIZE))?);
+    }
+
+    Ok(zeroed + declared.saturating_sub(whole).max(partial))
+}
+
+fn all_zeros(mut reader: impl Read) -> std::io::Result<bool> {
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    Ok(bytes.iter().all(|&b| b == 0))
+}
+
 /// Stream records to a fallible visitor without collecting the complete log.
+/// A log that was not read to its end is an error, after the records before
+/// that were visited. What else a [`ReadReport`] says is not told.
 pub fn visit_evtx_file<E>(
     path: &Path,
     opts: &ParseOptions,
     maps: &MapIndex,
     on_record: &mut impl FnMut(EventRecord) -> std::result::Result<(), E>,
 ) -> std::result::Result<(), VisitError<E>> {
+    match visit_evtx_file_reported(path, opts, maps, on_record)?.stopped {
+        None => Ok(()),
+        Some(stopped) => Err(VisitError::Parse(EvtxTriageError::evtx_parse(
+            path, stopped,
+        ))),
+    }
+}
+
+/// [`visit_evtx_file`], also returning what had to be skipped.
+pub fn visit_evtx_file_reported<E>(
+    path: &Path,
+    opts: &ParseOptions,
+    maps: &MapIndex,
+    on_record: &mut impl FnMut(EventRecord) -> std::result::Result<(), E>,
+) -> std::result::Result<ReadReport, VisitError<E>> {
+    let size = std::fs::metadata(path).map_or(0, |m| m.len());
+    visit_evtx_file_sharing(path, (opts, maps), &Allowance::of_file(size), on_record)
+}
+
+/// [`visit_evtx_file_reported`] for one of many files, which share
+/// `allowance`.
+pub fn visit_evtx_file_sharing<E>(
+    path: &Path,
+    (opts, maps): (&ParseOptions, &MapIndex),
+    allowance: &Allowance,
+    on_record: &mut impl FnMut(EventRecord) -> std::result::Result<(), E>,
+) -> std::result::Result<ReadReport, VisitError<E>> {
+    let mut report = ReadReport::default();
     let mut parser = EvtxParser::from_path(path)
         .map_err(|e| VisitError::Parse(EvtxTriageError::evtx_parse(path, e.to_string())))?;
     let settings = Arc::new(ParserSettings::default());
+    let size = std::fs::metadata(path).map_or(0, |m| m.len());
+    let mut budget = size.saturating_mul(FILE_COST_PER_BYTE);
+    let mut file = FileState::new(size, opts);
+    let mut skipped_chunks = FewWarnings::new("skipped chunk", "skipped chunks");
+    let mut short_chunks = FewWarnings::new(
+        "chunk that ends before its last record",
+        "chunks that end before their last record",
+    );
+
+    // The last record read whole.
+    let mut last_read = None;
 
     // Iterate chunk-by-chunk so each record carries EvtxECmd's ChunkNumber (the
     // 0-based index of the chunk it lives in). `records()` would flatten this away.
@@ -436,23 +745,48 @@ pub fn visit_evtx_file<E>(
         let mut chunk_data = match chunk_res {
             Ok(c) => c,
             Err(e) => {
-                eprintln!("warning: skipping chunk in {}: {e}", path.display());
+                skipped_chunks.warn(&format!("skipping chunk in {}: {e}", path.display()));
+                report.chunks_skipped += 1;
                 continue;
             }
         };
         let mut chunk = match chunk_data.parse(Arc::clone(&settings)) {
             Ok(c) => c,
             Err(e) => {
-                eprintln!("warning: cannot parse chunk in {}: {e}", path.display());
+                skipped_chunks.warn(&format!("cannot parse chunk in {}: {e}", path.display()));
+                report.chunks_skipped += 1;
                 continue;
             }
         };
-        let mut records = chunk.iter();
+        let last_id = chunk.header.last_event_record_id;
+        // The last record the iterator came to, if it is known which one, and
+        // whether it stopped on an error. It can also stop without one.
+        let mut read_id = None;
+        let mut ended_in_error = false;
+        let chunk_budget = usize::try_from(budget.saturating_add(allowance.left()))
+            .unwrap_or(usize::MAX)
+            .min(MAX_CHUNK_COST);
+        // Whether the file's budget ran out, and not just the chunk's.
+        let out_of_budget = |spent: &Budget| spent.refused() && chunk_budget < MAX_CHUNK_COST;
+        let skipped_before = report.records_skipped;
+        let mut records = chunk.iter_within(chunk_budget);
         while let Some(rec_res) = records.next() {
+            ended_in_error = rec_res.is_err();
             let record = match rec_res {
-                Ok(r) => r,
+                Ok(r) => {
+                    read_id = Some(r.event_record_id);
+                    r
+                }
                 Err(e) => {
-                    eprintln!("warning: skipping record in {}: {e}", path.display());
+                    if let EvtxError::FailedToParseRecord { record_id, .. } = &e {
+                        read_id = Some(*record_id);
+                    }
+                    file.skipped_records
+                        .warn(&format!("skipping record in {}: {e}", path.display()));
+                    report.records_skipped += 1;
+                    if out_of_budget(records.budget()) {
+                        break;
+                    }
                     continue;
                 }
             };
@@ -463,39 +797,143 @@ pub fn visit_evtx_file<E>(
                 records
                     .record_at(at)
                     .map_err(|e| {
-                        eprintln!(
-                            "warning: a hidden record in {} could not be read: {e}",
+                        file.skipped_records.warn(&format!(
+                            "a hidden record in {} could not be read: {e}",
                             path.display()
-                        );
+                        ));
+                        report.records_skipped += 1;
                     })
                     .ok()
             });
+            // Its bytes are in the slack: they count for that record alone.
+            let hidden_size = hidden.as_ref().map_or(0, |r| Slack::of(r).size);
             for (record, is_hidden) in
                 std::iter::once((record, false)).chain(hidden.map(|r| (r, true)))
             {
+                let slack = Slack::of(&record);
                 let at = RecordAt {
                     event_record_id: record.event_record_id,
                     chunk_number: chunk_idx as i64,
                     hidden: is_hidden,
-                    extra_data_offset: Slack::of(&record).extra_data_offset,
+                    extra_data_offset: slack.extra_data_offset,
+                    stored: match is_hidden {
+                        true => slack.size,
+                        false => slack.size.saturating_sub(hidden_size),
+                    } as u64,
                 };
-                let xml = crate::render::render_xml(&record.tree);
-                let mut visitor_error = None;
-                process_record(&xml, &at, path, opts, maps, &mut |record| {
-                    if visitor_error.is_none() {
-                        if let Err(error) = on_record(record) {
-                            visitor_error = Some(error);
-                        }
+                let xml = match crate::render::render_xml(&record.tree, records.budget()) {
+                    Ok(xml) => xml,
+                    Err(e) => {
+                        file.skipped_records.warn(&format!(
+                            "skipping record {} in {}: {e}",
+                            at.event_record_id,
+                            path.display()
+                        ));
+                        report.records_skipped += 1;
+                        continue;
                     }
-                });
+                };
+                let mut visitor_error = None;
+                let parsed = process_record(
+                    &xml,
+                    &at,
+                    path,
+                    (opts, maps),
+                    (records.budget(), &mut file),
+                    &mut |record| {
+                        if visitor_error.is_none() {
+                            if let Err(error) = on_record(record) {
+                                visitor_error = Some(error);
+                            }
+                        }
+                    },
+                );
+                if file.map_work.incomplete() && report.unrefined.is_none() {
+                    let why = format!(
+                        "values from record {} on may be shown as logged where a map would \
+                         have shortened them: that costs far more than for a log of its size",
+                        at.event_record_id
+                    );
+                    warn(&format!("in {}: {why}", path.display()));
+                    report.unrefined = Some(why);
+                }
+                match parsed {
+                    Err(why) => {
+                        file.skipped_records.warn(&format!(
+                            "skipping record {} in {}: {why}",
+                            at.event_record_id,
+                            path.display()
+                        ));
+                        report.records_skipped += 1;
+                    }
+                    Ok(()) if !is_hidden => last_read = Some(at.event_record_id),
+                    Ok(()) => {}
+                }
                 if let Some(error) = visitor_error {
                     return Err(VisitError::Visitor(error));
                 }
             }
+            if out_of_budget(records.budget()) {
+                break;
+            }
+        }
+        let warned = (report.records_skipped - skipped_before) * SKIPPED_COST;
+        let cost = records.budget().spent() as u64 + warned;
+        allowance.take(cost.saturating_sub(budget));
+        budget = budget.saturating_sub(cost);
+        if out_of_budget(records.budget()) {
+            let chunks = size.saturating_sub(FILE_HEADER_SIZE) / CHUNK_SIZE;
+            let read = last_read.map_or_else(
+                || "before the first record".to_owned(),
+                |id| format!("after record {id}"),
+            );
+            report.stopped = Some(format!(
+                "reading stopped {read}, in chunk {} of {chunks}: the log costs far more to read \
+                 than a log of its size should",
+                chunk_idx + 1,
+            ));
+            break;
+        }
+        // An empty chunk names no last record (0, or -1).
+        let stopped_short = match read_id {
+            Some(id) => id < last_id,
+            None => last_id != 0 && last_id != u64::MAX,
+        };
+        if stopped_short {
+            short_chunks.warn(&format!(
+                "in {}: chunk {} should end with record {last_id}, and ends before it",
+                path.display(),
+                chunk_idx + 1
+            ));
+            // An error is counted already.
+            if !ended_in_error {
+                report.records_skipped += 1;
+            }
         }
     }
 
-    Ok(())
+    file.skipped_records.end(path);
+    short_chunks.end(path);
+    skipped_chunks.end(path);
+    report.without_id = file.without_id;
+
+    if let Some(note) = file.room.note() {
+        warn(&format!("in {}: {note}", path.display()));
+        add_note(&mut report.stopped, note);
+    }
+
+    // None of these reached the loop above. A file that cannot be re-read is
+    // not called whole either.
+    let lost = chunks_lost(path).unwrap_or(1);
+    if lost > 0 {
+        warn(&format!(
+            "chunks (64 KB blocks) zeroed, cut off or unreadable in {}: {lost}",
+            path.display()
+        ));
+    }
+    report.chunks_skipped += lost;
+
+    Ok(report)
 }
 
 /// EvtxECmd's ProcessId and ThreadId are `int`s read with `int.TryParse`
@@ -504,12 +942,112 @@ fn dotnet_int(s: &str) -> String {
     s.trim().parse::<i32>().unwrap_or(0).to_string()
 }
 
+/// The room for the text of a file's records, if that is limited.
+struct TextRoom {
+    /// What is left for records that hold more than their own size allows.
+    extra: Option<u64>,
+    /// How many records did not get what they hold, and the first of them.
+    refused: u64,
+    first: u64,
+}
+
+impl TextRoom {
+    /// For a file of `size` bytes.
+    fn new(size: u64, limited: bool) -> Self {
+        Self {
+            extra: limited.then(|| size.saturating_mul(EXTRA_TEXT_PER_BYTE)),
+            refused: 0,
+            first: 0,
+        }
+    }
+
+    /// Takes room for `text` bytes of a record that takes `stored` in the log.
+    /// False, and nothing taken, without enough.
+    fn take(&mut self, stored: u64, text: u64) -> bool {
+        let Some(extra) = &mut self.extra else {
+            return true;
+        };
+        let own = stored.saturating_mul(TEXT_PER_BYTE);
+        let left = extra.checked_sub(text.saturating_sub(own));
+        *extra = left.unwrap_or(*extra);
+        left.is_some()
+    }
+
+    /// `row` as there is room for it: without its text if need be, which it
+    /// then says, or `None`.
+    fn fit(&mut self, stored: u64, mut row: EventRecord) -> Option<EventRecord> {
+        if self.extra.is_none() {
+            return Some(row);
+        }
+        let text = row.text_size();
+        if self.take(stored, text) {
+            return Some(row);
+        }
+        self.refused += 1;
+        if self.refused == 1 {
+            self.first = row.event_record_id;
+        }
+        row.leave_text_out(&format!(
+            "Left out by TriageSuite: {text} bytes of text, far more than a record of {stored} \
+             bytes in a log of this size should hold"
+        ));
+        self.take(stored, row.text_size()).then_some(row)
+    }
+
+    /// What to say of the records whose text was left out, if there are any.
+    fn note(&self) -> Option<String> {
+        let which = match self.refused {
+            0 => return None,
+            1 => "the text of record".to_owned(),
+            n => format!("the text of {n} records is left out, the first is record"),
+        };
+        let what = match self.refused {
+            1 => " is left out: it holds",
+            _ => ": they hold",
+        };
+        Some(format!(
+            "{which} {}{what} far more than a log of its size should",
+            self.first
+        ))
+    }
+}
+
+/// `note` after what `notes` has.
+fn add_note(notes: &mut Option<String>, note: String) {
+    *notes = Some(match notes.take() {
+        Some(before) => format!("{before}; {note}"),
+        None => note,
+    });
+}
+
+/// What is kept count of over all records of a file.
+struct FileState {
+    map_work: MapWork,
+    room: TextRoom,
+    without_id: Option<WithoutId>,
+    skipped_records: FewWarnings,
+}
+
+impl FileState {
+    /// For a file of `size` bytes.
+    fn new(size: u64, opts: &ParseOptions) -> Self {
+        Self {
+            map_work: MapWork::new(size.saturating_mul(MAP_COST_PER_BYTE)),
+            room: TextRoom::new(size, opts.limit_text),
+            without_id: None,
+            skipped_records: FewWarnings::new("skipped record", "skipped records"),
+        }
+    }
+}
+
 /// What a record's header and place in the chunk say about it.
 struct RecordAt {
     event_record_id: u64,
     chunk_number: i64,
     hidden: bool,
     extra_data_offset: i64,
+    /// The bytes it takes in the log, without those of a record in its slack.
+    stored: u64,
 }
 
 /// A record's slack: what follows its BinXML, before the copy of its size.
@@ -592,35 +1130,39 @@ impl<'a> Slack<'a> {
 }
 
 /// Parse one record's XML into an `EventRecord`, applying filters and maps.
-/// Skips the record (no callback) on malformed XML, an unparseable timestamp,
-/// or a filter miss.
+/// Makes no callback on a filter miss, nor for a record that cannot be a row,
+/// for which it returns why.
 fn process_record(
     xml: &str,
     at: &RecordAt,
     path: &Path,
-    opts: &ParseOptions,
-    maps: &MapIndex,
+    (opts, maps): (&ParseOptions, &MapIndex),
+    (budget, file): (&mut Budget, &mut FileState),
     on_record: &mut impl FnMut(EventRecord),
-) {
+) -> std::result::Result<(), &'static str> {
     let doc = match Document::parse(xml) {
         Ok(d) => d,
-        Err(_) => return,
+        Err(_) => return Err("it does not make a whole event"),
     };
 
     let channel = xml_text(&doc, &["System", "Channel"]).to_owned();
-    let event_id: u32 = xml_text(&doc, &["System", "EventID"])
-        .trim()
-        .parse()
-        .unwrap_or(0);
+    let event_id_text = xml_text(&doc, &["System", "EventID"]);
+    let event_id = read_event_id(event_id_text);
 
     let system_time_str = xml_attr(&doc, &["System", "TimeCreated"], "SystemTime");
     let system_time = match parse_system_time(system_time_str) {
         Some(t) => t,
-        None => return,
+        None => return Err("its time cannot be read"),
     };
 
-    if !passes_filters(&channel, event_id, system_time, opts) {
-        return;
+    if !passes_filters(&channel, system_time, opts) {
+        return Ok(());
+    }
+    if event_id.is_none() {
+        WithoutId::add(&mut file.without_id, at.event_record_id, event_id_text);
+    }
+    if !passes_id_filters(event_id, opts) {
+        return Ok(());
     }
 
     let provider = xml_attr(&doc, &["System", "Provider"], "Name").to_owned();
@@ -634,6 +1176,10 @@ fn process_record(
     let keywords = keywords_name(xml_text(&doc, &["System", "Keywords"]));
     let rendering_info = rendering_info(&doc);
     let payload = build_payload(&doc);
+    // Twice: the columns that no map fills repeat the payload's text.
+    if budget.charge(TEXT_COST * 2 * payload.len()).is_err() {
+        return Err("chunk costs too much to read");
+    }
 
     // Maps: resolve each entry's template, assign to its named output column.
     let mut map_description = String::new();
@@ -642,8 +1188,8 @@ fn process_record(
     let mut executable_info = String::new();
     let mut payload_slots: [String; 6] = Default::default();
 
-    if let Some(map) = maps.lookup(event_id, &channel, &provider) {
-        let mapped = map.apply(&doc);
+    if let Some(map) = event_id.and_then(|id| maps.lookup(id, &channel, &provider)) {
+        let mapped = map.apply(&doc, &mut file.map_work);
         map_description = mapped.description;
         user_name = mapped.user_name.unwrap_or_default();
         remote_host = mapped.remote_host.unwrap_or_default();
@@ -653,13 +1199,13 @@ fn process_record(
         }
     } else {
         let raw = extract_event_data_raw(&doc);
-        for (i, v) in raw.into_iter().take(6).enumerate() {
+        for (i, v) in raw.into_iter().enumerate() {
             payload_slots[i] = v;
         }
     }
 
     let [p1, p2, p3, p4, p5, p6] = payload_slots;
-    on_record(EventRecord {
+    let record = EventRecord {
         // EvtxECmd's RecordNumber equals the EventRecordId.
         record_number: at.event_record_id,
         event_record_id: at.event_record_id,
@@ -690,7 +1236,12 @@ fn process_record(
         extra_data_offset: at.extra_data_offset,
         payload,
         rendering_info,
-    });
+    };
+    let Some(record) = file.room.fit(at.stored, record) else {
+        return Err("it holds far more text than a log of its size should");
+    };
+    on_record(record);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -779,6 +1330,51 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn taking_room_for_text_is_total() {
+        let values = [0, 1, 7, 8, 9, 1 << 32, u64::MAX / 8, u64::MAX - 1, u64::MAX];
+        for size in values {
+            triage_testkit::boundary::assert_total2("take", &values, &values, |stored, text| {
+                let mut room = TextRoom::new(size, true);
+                let before = room.extra;
+                assert!(room.take(stored, text) || room.extra == before);
+                assert!(room.extra <= before);
+                assert!(TextRoom::new(size, false).take(stored, text));
+            });
+        }
+    }
+
+    #[test]
+    fn reading_an_event_id_is_total() {
+        let long = "9".repeat(100_000);
+        let texts = [
+            "",
+            " ",
+            "0",
+            "-0",
+            "-1",
+            "+1",
+            "65535",
+            "4294967295",
+            "4294967296",
+            "1e3",
+            "0x1",
+            "\u{661}",
+            "\u{202e}1",
+            "\0",
+            &long,
+        ];
+        triage_testkit::boundary::assert_total("read_event_id", &texts, |text| {
+            let mut without = None;
+            if read_event_id(text).is_none() {
+                WithoutId::add(&mut without, u64::MAX, text);
+            }
+            assert!(without.is_none_or(|w| w.to_string().len() < 1000));
+        });
+        assert_eq!(read_event_id(" 4624\n"), Some(4624));
+        assert_eq!(read_event_id("\u{661}"), None);
     }
 
     #[test]
@@ -968,7 +1564,9 @@ mod tests {
             return;
         }
 
-        let exclude_id = all_records[0].event_id;
+        let Some(exclude_id) = all_records[0].event_id else {
+            return;
+        };
         let mut opts_ex = ParseOptions::new();
         opts_ex.exclude_ids.insert(exclude_id);
 
@@ -976,7 +1574,7 @@ mod tests {
         for path in &files {
             parse_evtx_file(path, &opts_ex, &maps, &mut |r| filtered.push(r)).unwrap();
         }
-        assert!(filtered.iter().all(|r| r.event_id != exclude_id));
+        assert!(filtered.iter().all(|r| r.event_id != Some(exclude_id)));
     }
 
     #[test]
@@ -1061,21 +1659,26 @@ Maps:
             chunk_number: 0,
             hidden: false,
             extra_data_offset: 0,
+            stored: 0,
         };
         process_record(
             SECURITY_4624_XML,
             &at,
             std::path::Path::new("Security.evtx"),
-            &opts,
-            &maps,
+            (&opts, &maps),
+            (
+                &mut Budget::new(MAX_CHUNK_COST),
+                &mut FileState::new(u64::MAX, &opts),
+            ),
             &mut |r| out.push(r),
-        );
+        )
+        .unwrap();
         assert_eq!(out.len(), 1);
         let r = &out[0];
         assert_eq!(r.record_number, 1837248);
         assert_eq!(r.event_record_id, 1837248);
         assert_eq!(r.time_created, "2026-02-22T07:41:39.5117297Z");
-        assert_eq!(r.event_id, 4624);
+        assert_eq!(r.event_id, Some(4624));
         assert_eq!(r.level, "LogAlways");
         assert_eq!(r.process_id, "796");
         assert_eq!(r.thread_id, "9456");

@@ -83,6 +83,7 @@ reference.
 | SrumNetTriage | Rolls up SrumETriage's NetworkUsages/NetworkConnections output into per-day exfil-volume and per-hour-of-day activity tables; no Zimmerman equivalent | [docs/tools/SrumNetTriage.md](docs/tools/SrumNetTriage.md) |
 | IISTriage | IIS W3C access logs and HTTP.sys HTTPERR logs, one row per request; no Zimmerman equivalent | [docs/tools/IISTriage.md](docs/tools/IISTriage.md) |
 | TriageSuite | Orchestrator: runs every applicable tool over a capture in one command | [docs/tools/TriageSuite.md](docs/tools/TriageSuite.md) |
+| TriageSuite trace | Traces one host through the event logs of several captures: who came in, what they ran, where they went next | [docs/tools/Trace.md](docs/tools/Trace.md) |
 | BrowserTriage | Browser artifacts (Chromium + Firefox): history, downloads, cookies, autofill, bookmarks, login metadata, searches, extensions; no Zimmerman equivalent | [docs/tools/BrowserTriage.md](docs/tools/BrowserTriage.md) |
 | Hayabusa | Optional external tool, installed with `TriageSuite tools install`; no Zimmerman equivalent | [docs/tools/Hayabusa.md](docs/tools/Hayabusa.md) |
 | Takajo | Optional external tool, chained off Hayabusa's output; no Zimmerman equivalent | [docs/tools/Takajo.md](docs/tools/Takajo.md) |
@@ -374,6 +375,9 @@ TriageSuite run ./engagement-zips      --out ./results
 
 # Check a capture without processing it (exit 0 valid, 3 invalid)
 TriageSuite validate ./Collection-HOST1.zip
+
+# Trace one host across all captures: who came in, what they ran, where they went next
+TriageSuite trace ./engagement-zips --host HOST1 --out ./results
 ```
 
 Archives are extracted to `<out>/_extracted/` and kept, so re-runs skip extraction; anything

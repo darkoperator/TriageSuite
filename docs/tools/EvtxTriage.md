@@ -91,7 +91,7 @@ The base `EventRecord` struct (`crates/triage-evtx/src/record.rs`) has 28 fields
 | 1 | `RecordNumber` | Mirrors `EventRecordId` (EvtxECmd parity). |
 | 2 | `EventRecordId` | The event's record ID within the log. |
 | 3 | `TimeCreated` | ISO 8601 UTC, `yyyy-MM-ddTHH:mm:ss.fffffffZ`: `System/TimeCreated@SystemTime` at full 100ns precision. |
-| 4 | `EventId` | |
+| 4 | `EventId` | Empty (no `EventId` key in JSON) when the record's `EventID` is missing or not a number, where EvtxECmd writes `0`. A warning says how many records and the first one. `--id` leaves such records out, `--ex` keeps them. |
 | 5 | `Level` | EvtxECmd's names: `0` `LogAlways`, `1` `Critical`, `2` `Error`, `3` `Warning`, `4` `Info`, `5` `Verbose`, `8` `Success`, `16` `Failure`; any other value as it is. |
 | 6 | `Provider` | `System/Provider@Name`. |
 | 7 | `Channel` | |
@@ -124,6 +124,14 @@ Values are rendered as EvtxECmd renders them (EricZimmerman/evtx `ValueFormatter
 A record whose slack holds a whole record with another record number (DanderSpritz's `eventlogedit` hides records this way) is followed by that record, with `HiddenRecord` `True`, as EvtxECmd does.
 
 One difference remains: Json.NET writes an empty element that was written as an empty tag (`<x/>`) as `null` in `Payload`, and the `evtx` crate does not keep that distinction, so EvtxTriage writes `""` for both.
+
+### Damaged logs
+
+A log is held in chunks of 64 KB. When some of them are unreadable, zeroed or cut off, the rows of the others are written, a warning names the log and says what was lost, and the exit code is 5. The summary still counts such a log as parsed. `TriageSuite run` gives the same warning, but its exit code does not change.
+
+### Limit on text
+
+A crafted log can show one value thousands of times through its templates. A record's columns may therefore hold 8 bytes of text for each byte it takes in the log, and the records of a log together another 8 for each byte of the log. Of 1.38 million real records none needs more than 5.7, and of 941 real logs none more than 4.4. A record over the limit keeps its row, with the record number, time, event ID, provider, channel and computer; `PayloadData1` says `Left out by TriageSuite: ...`, `Payload` holds the same as `{"TriageSuite":"..."}`, and the other columns of the event's data are empty. One whose provider or other fields of `System` alone are too long is skipped, with a warning. Either way a warning names the first such record, and the log counts as failed: exit code 5, or 6 when no log was read in full. `TriageSuite trace` writes no such rows and does not apply this limit.
 
 Map-derived extra fields are not a separate side payload — they are written directly into the base record's own named columns (`MapDescription`, `UserName`, `RemoteHost`, `ExecutableInfo`, `PayloadData1`–`PayloadData6`). There is no separate `ExtraDataMapped`-style column; the full raw event body is always available in the `Payload` JSON column regardless of whether a map matched.
 

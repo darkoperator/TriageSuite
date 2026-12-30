@@ -301,6 +301,7 @@ mod tests {
 
     /// A stand-in orchestrator: counts its invocations and writes a file
     /// into the directory it is handed with `--out`.
+    #[cfg(unix)]
     fn fake_binary(dir: &Path, counter: &Path, tag: &str) -> PathBuf {
         let bin = dir.join("fake.sh");
         crate::synthetic::write_executable(
@@ -313,6 +314,7 @@ mod tests {
         bin
     }
 
+    #[cfg(unix)]
     fn runs(counter: &Path) -> usize {
         std::fs::read_to_string(counter)
             .map(|s| s.lines().count())

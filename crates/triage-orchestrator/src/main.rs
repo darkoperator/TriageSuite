@@ -20,6 +20,7 @@ use triage_orchestrator::protocol;
 use triage_orchestrator::registry::{self, ToolEntry, ToolOptions};
 use triage_orchestrator::setup_cmd::{self, SetupAction};
 use triage_orchestrator::tools_cmd::{self, ToolsAction};
+use triage_orchestrator::trace_cmd::{self, TraceArgs};
 use triage_orchestrator::validate::{self, ValidationReport};
 
 const LONG_VERSION: &str = concat!(
@@ -42,6 +43,9 @@ enum Command {
     // --start/--end were added; boxing it keeps `Command` itself small
     // without shrinking `RunArgs`.
     Run(Box<RunArgs>),
+    /// Trace one host through the event logs of the captures: who came in,
+    /// what they ran, and where they went next
+    Trace(TraceArgs),
     /// Check a capture for the artifacts the parsers need, without
     /// processing it
     Validate {
@@ -190,10 +194,11 @@ struct RunArgs {
     /// captures, so a synthetic capture built for testing needs this.
     #[arg(long)]
     no_validate: bool,
-    /// Run-wide time-range floor, ISO 8601 UTC. It reaches event
-    /// logs (EvtxTriage, Hayabusa, Takajo), IIS logs (IISTriage) and the USN
-    /// journal (MFTriage `$J`); every other tool and dataset emits its full
-    /// output, and the manifest/logs/SysInfo say so.
+    /// Run-wide time-range floor, ISO 8601 UTC with the time of day, as in
+    /// 2026-03-11T00:00:00Z. It reaches event logs (EvtxTriage, Hayabusa,
+    /// Takajo), IIS logs (IISTriage) and the USN journal (MFTriage `$J`);
+    /// every other tool and dataset emits its full output, and the
+    /// manifest/logs/SysInfo say so.
     #[arg(long)]
     start: Option<String>,
     /// Run-wide time-range ceiling, ISO 8601 UTC. Paired with `--start`
@@ -214,35 +219,10 @@ struct RunArgs {
     cancel_on_stdin_eof: bool,
 }
 
-/// Parse `--start`/`--end` as ISO 8601 UTC and reject `end < start`.
-/// Malformed dates and an inverted range are both usage errors (exit 2, via
-/// `RunExit::Usage`) -- caught here, before extraction, alongside the other
-/// cheap validation `run` already does first.
-fn parse_time_range(
-    start: Option<&str>,
-    end: Option<&str>,
-) -> (
-    Option<chrono::DateTime<chrono::Utc>>,
-    Option<chrono::DateTime<chrono::Utc>>,
-) {
-    let parse = |raw: &str, flag: &str| -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339(raw)
-            .unwrap_or_else(|e| die(format!("invalid {flag} date {raw}: {e}"), RunExit::Usage))
-            .with_timezone(&chrono::Utc)
-    };
-    let start = start.map(|s| parse(s, "--start"));
-    let end = end.map(|s| parse(s, "--end"));
-    if let (Some(s), Some(e)) = (start, end) {
-        if e < s {
-            die("--end must not be before --start", RunExit::Usage);
-        }
-    }
-    (start, end)
-}
-
 fn main() {
     let exit = match Cli::parse().command {
         Command::Run(args) => run(*args),
+        Command::Trace(args) => trace_cmd::run(args),
         Command::Validate { input, json } => validate_subcommand(&input, json),
         Command::Config {
             action:
@@ -460,7 +440,9 @@ fn run(mut args: RunArgs) -> RunExit {
     // Cheap validation first: a typo'd --only, a malformed --config, or an
     // inverted --start/--end must fail in milliseconds, not after extracting
     // hundreds of gigabytes.
-    let (start, end) = parse_time_range(args.start.as_deref(), args.end.as_deref());
+    let range = triage_orchestrator::parse_time_range(args.start.as_deref(), args.end.as_deref())
+        .unwrap_or_else(|e| die(e, RunExit::Usage));
+    let (start, end) = (range.start, range.end);
     let mut tool_options = ToolOptions {
         hunt: args.hunt,
         no_timeline: args.no_timeline,
@@ -569,6 +551,7 @@ fn run(mut args: RunArgs) -> RunExit {
 
     let prep_opts = PrepareOptions {
         reuse_existing: !args.overwrite,
+        keep_existing: false,
         extract: ExtractOptions {
             range: tool_options.range(),
             ..Default::default()

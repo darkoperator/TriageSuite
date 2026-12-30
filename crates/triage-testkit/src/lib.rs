@@ -14,7 +14,10 @@ pub mod captures;
 pub mod cit;
 pub mod evtx;
 pub mod fake_github;
+pub mod guard;
 pub mod hex;
+pub mod hostile;
+pub mod large;
 pub mod regf;
 
 use std::collections::BTreeMap;

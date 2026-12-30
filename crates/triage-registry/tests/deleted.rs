@@ -747,7 +747,8 @@ fn many_deleted_siblings_attach_promptly() {
         r.by_path(&last).map(|k| k.name.as_str()),
         Some(format!("s{}", SIBLINGS - 1).as_str())
     );
-    assert!(took.as_secs() < 3, "Recovery::build took {took:?}");
+    // About 3 s in a debug build; pairwise it would be 20 billion steps.
+    assert!(took.as_secs() < 10, "Recovery::build took {took:?}");
 }
 
 /// Deviation 3: `ValueData` returns the block for a free record only when

@@ -13,7 +13,10 @@ pub struct EventRecord {
     #[serde(rename = "TimeCreated")]
     pub time_created: String,
     #[serde(rename = "EventId")]
-    pub event_id: u32,
+    /// `None` when the record's `EventID` is missing or not a number: an empty
+    /// cell in CSV. `null` in JSON, or no key where the writer leaves nulls out,
+    /// as the output router does.
+    pub event_id: Option<u32>,
     #[serde(rename = "Level")]
     pub level: String,
     #[serde(rename = "Provider")]
@@ -64,6 +67,62 @@ pub struct EventRecord {
     pub rendering_info: String,
 }
 
+impl EventRecord {
+    /// The bytes of the columns that hold text out of the log, as CSV or JSON
+    /// hold them: both write a quote as two characters.
+    pub(crate) fn text_size(&self) -> u64 {
+        let of_record = [
+            &self.level,
+            &self.provider,
+            &self.channel,
+            &self.process_id,
+            &self.thread_id,
+            &self.computer,
+            &self.user_id,
+            &self.keywords,
+        ];
+        let of_event = [
+            &self.map_description,
+            &self.user_name,
+            &self.remote_host,
+            &self.payload_data1,
+            &self.payload_data2,
+            &self.payload_data3,
+            &self.payload_data4,
+            &self.payload_data5,
+            &self.payload_data6,
+            &self.executable_info,
+            &self.payload,
+            &self.rendering_info,
+        ];
+        let size = |text: &String| {
+            let escaped = text.bytes().filter(|b| matches!(b, b'"' | b'\\')).count();
+            (text.len() + escaped) as u64
+        };
+        of_record.into_iter().chain(of_event).map(size).sum()
+    }
+
+    /// Leaves out the columns that hold what the event says, and says `why` in
+    /// the first of them and in the payload, which stays JSON.
+    pub(crate) fn leave_text_out(&mut self, why: &str) {
+        for column in [
+            &mut self.user_name,
+            &mut self.remote_host,
+            &mut self.payload_data2,
+            &mut self.payload_data3,
+            &mut self.payload_data4,
+            &mut self.payload_data5,
+            &mut self.payload_data6,
+            &mut self.executable_info,
+            &mut self.rendering_info,
+        ] {
+            *column = String::new();
+        }
+        self.payload_data1 = why.to_owned();
+        self.payload = serde_json::json!({ "TriageSuite": why }).to_string();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,7 +132,7 @@ mod tests {
             record_number: 42,
             event_record_id: 42,
             time_created: "2026-01-01T00:00:00.0000000Z".into(),
-            event_id: 4624,
+            event_id: Some(4624),
             level: "LogAlways".into(),
             provider: "Microsoft-Windows-Security-Auditing".into(),
             channel: "Security".into(),

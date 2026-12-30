@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::Deserialize;
 
+use crate::refine::{MapWork, Refine};
+
 /// One `.map` file. Every field is optional here so that a map missing one
 /// fails `validate` with a reason instead of failing to parse.
 #[derive(Debug, Clone, Deserialize)]
@@ -175,7 +177,7 @@ struct LoadedValue {
     path: Path,
     /// `None` without a Refine, or when the pattern does not compile (as
     /// EvtxECmd, which leaves the value unrefined then).
-    refine: Option<fancy_regex::Regex>,
+    refine: Option<Refine>,
 }
 
 impl LoadedMap {
@@ -196,7 +198,7 @@ impl LoadedMap {
                             .refine
                             .as_deref()
                             .filter(|r| !r.is_empty())
-                            .and_then(refine_regex),
+                            .and_then(Refine::new),
                         path: Path::compile(&v.value).unwrap_or_default(),
                         name: v.name,
                     })
@@ -213,7 +215,12 @@ impl LoadedMap {
     /// `EventRecord.ApplyMap` over `doc`: each entry's values read, refined
     /// and looked up, substituted into its template, and the result put in
     /// its column. An entry with no values fills nothing.
-    pub fn apply(&self, doc: &roxmltree::Document<'_>) -> Mapped {
+    ///
+    /// Patterns, and values that name other values, are charged to `work`.
+    /// The rest takes no longer than reading the record did, for each value
+    /// the map names. Without work left every column is still filled, from
+    /// the values as they are logged.
+    pub fn apply(&self, doc: &roxmltree::Document<'_>, work: &mut MapWork) -> Mapped {
         let mut out = Mapped {
             description: self.description.clone(),
             ..Mapped::default()
@@ -223,8 +230,8 @@ impl LoadedMap {
             for v in &entry.values {
                 let value = match v.path.select(doc) {
                     Some(mut value) => {
-                        if let Some(re) = &v.refine {
-                            value = refine(re, &value);
+                        if let Some(refine) = &v.refine {
+                            value = refine.apply(value, work);
                         }
                         self.look_up(&v.name, value)
                     }
@@ -239,10 +246,7 @@ impl LoadedMap {
             if props.is_empty() {
                 continue;
             }
-            let mut text = entry.template.clone();
-            for (name, value) in &props {
-                text = text.replace(&format!("%{name}%"), value);
-            }
+            let text = substitute(&entry.template, &props, work);
             out.set(&entry.property, text);
         }
         out
@@ -262,25 +266,51 @@ impl LoadedMap {
     }
 }
 
-/// A `Refine` pattern as EvtxECmd compiles it (`RegexOptions.IgnoreCase`);
-/// `None` when it does not compile, as .NET would refuse it.
-fn refine_regex(pattern: &str) -> Option<fancy_regex::Regex> {
-    fancy_regex::Regex::new(&format!("(?i){pattern}")).ok()
+/// The most text a column may hold because values name other values. A chunk
+/// holds at most 96 KB of text, and a template shows a value once.
+const MAX_GROWN: usize = 1 << 20;
+
+/// `template` with each `%name%` replaced by its value, one name after the
+/// other, so that a value can hold a later name. That can make any amount of
+/// text of a little: past `MAX_GROWN`, or without work left for it, only the
+/// template's own names are replaced.
+fn substitute(template: &str, props: &[(&str, String)], work: &mut MapWork) -> String {
+    let mut text = template.to_owned();
+    for (name, value) in props {
+        let name = format!("%{name}%");
+        let count = text.matches(&name).count();
+        if count > template.matches(&name).count() {
+            let grown = text.len().saturating_add(count.saturating_mul(value.len()));
+            if grown > MAX_GROWN {
+                work.leave_out();
+                return substitute_own(template, props);
+            }
+            if !work.charge(grown) {
+                return substitute_own(template, props);
+            }
+        }
+        text = text.replace(&name, value);
+    }
+    text
 }
 
-/// Every match of `re` in `value`, joined with `" | "`; `value` unchanged
-/// when there is none.
-fn refine(re: &fancy_regex::Regex, value: &str) -> String {
-    let matches: Vec<&str> = re
-        .find_iter(value)
-        .filter_map(Result::ok)
-        .map(|m| m.as_str())
-        .collect();
-    if matches.is_empty() {
-        value.to_string()
-    } else {
-        matches.join(" | ")
+/// `template` with its own names replaced, and none that a value holds.
+fn substitute_own(template: &str, props: &[(&str, String)]) -> String {
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('%') {
+        let (before, from) = rest.split_at(start);
+        out.push_str(before);
+        let named = props.iter().find_map(|(name, value)| {
+            let after = from.strip_prefix('%')?.strip_prefix(name)?;
+            Some((after.strip_prefix('%')?, value.as_str()))
+        });
+        let (after, value) = named.unwrap_or((&from[1..], "%"));
+        out.push_str(value);
+        rest = after;
     }
+    out.push_str(rest);
+    out
 }
 
 /// The columns a map filled. `None` is a column it did not touch.
@@ -373,7 +403,7 @@ impl MapIndex {
     }
 
     fn warn(&mut self, message: String) {
-        eprintln!("warning: {message}");
+        crate::warn(&message);
         self.warnings.push(message);
     }
 
@@ -483,7 +513,10 @@ impl Path {
             let mut next = Vec::new();
             for node in &set {
                 let mut position = 0;
-                for child in node.children().filter(|c| c.is_element()) {
+                for child in node.children() {
+                    if !child.is_element() {
+                        continue;
+                    }
                     if child.tag_name().name() != step.name {
                         continue;
                     }
@@ -624,7 +657,7 @@ mod tests {
         index
             .lookup(4624, "Security", "Microsoft-Windows-Security-Auditing")
             .expect("map loaded")
-            .apply(&doc)
+            .apply(&doc, &mut MapWork::new(u64::MAX))
     }
 
     #[test]
@@ -764,22 +797,25 @@ mod tests {
         assert_eq!(m.description, "Logon");
     }
 
-    /// `ApplyMap`'s Refine: every match (IgnoreCase), joined with " | ";
-    /// no match leaves the value; an invalid pattern is ignored.
+    /// A value can hold a later value's name, as in EvtxECmd; when that
+    /// makes too much text, the template's own names are still replaced.
     #[test]
-    fn refine_keeps_every_match() {
-        let re = refine_regex(r"(?<=, ).*(?=,)").unwrap();
-        assert_eq!(refine(&re, "xp_cmdshell, 1, 0"), "1");
-        let re = refine_regex(r"(?<=, )[0-9]{1}$").unwrap();
-        assert_eq!(refine(&re, "xp_cmdshell, 1, 0"), "0");
-        let re = refine_regex(r"^[a-zA-Z0-9 _-]{3,50}(?=,)").unwrap();
-        assert_eq!(refine(&re, "xp_cmdshell, 1, 0"), "xp_cmdshell");
-        let re = refine_regex(r"\d").unwrap();
-        assert_eq!(refine(&re, "a1b2"), "1 | 2");
-        let re = refine_regex("abc").unwrap();
-        assert_eq!(refine(&re, "xABCx"), "ABC", "case is ignored");
-        assert_eq!(refine(&re, "none"), "none");
-        assert!(refine_regex("(?<=-&gt;).*(?=))").is_none());
+    fn values_that_name_values_grow_only_so_far() {
+        let props = |a: &str| vec![("a", a.to_owned()), ("b", "x".repeat(1000))];
+        let mut work = MapWork::new(u64::MAX);
+        let text = substitute("%a%-%b%-%c%", &props("%b%"), &mut work);
+        assert_eq!(text.len(), 1000 + 1 + 1000 + 4);
+        assert!(!work.incomplete());
+
+        let many = "%b%".repeat(5000);
+        let text = substitute("50% %a%-%b%-%c%%", &props(&many), &mut work);
+        assert_eq!(text, format!("50% {many}-{}-%c%%", "x".repeat(1000)));
+        assert!(work.incomplete());
+
+        let mut work = MapWork::new(0);
+        let text = substitute("%a%-%b%", &props("%b%"), &mut work);
+        assert_eq!(text, format!("%b%-{}", "x".repeat(1000)));
+        assert_eq!(substitute("%a%", &props("1"), &mut MapWork::new(0)), "1");
     }
 
     /// `ApplyMap`'s Lookups: matched by the value's name without regard to

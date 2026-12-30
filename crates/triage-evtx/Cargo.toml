@@ -8,7 +8,7 @@ description = "Windows .evtx event-log parser + Zimmerman maps engine (vendored 
 
 [dependencies]
 triage-core = { path = "../triage-core" }
-# Vendored with one change; see vendor/evtx/PATCHES.md.
+# Vendored with changes; see vendor/evtx/PATCHES.md.
 evtx = { path = "../../vendor/evtx", version = "0.11.2" }
 roxmltree = "0.20"
 serde_yml = "0.0.13"
@@ -19,6 +19,7 @@ time = { version = "0.3", features = ["formatting", "macros", "parsing", "serde"
 thiserror.workspace = true
 
 [dev-dependencies]
+triage-testkit = { path = "../triage-testkit" }
 csv.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

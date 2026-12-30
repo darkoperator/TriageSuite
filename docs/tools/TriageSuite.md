@@ -177,13 +177,21 @@ code is unchanged (`0` when every capture is valid, `3` otherwise):
   `; `, the same string `run` records as a skipped input's `error` in the manifest. Warnings
   are not included, since they never affect validity.
 
+## `TriageSuite trace <capture>... --host <name|ip> --out <dir>`
+
+Traces one host through the event logs of the captures: who came in, what they ran, and where they
+went next. It takes the same inputs as `run`, uses the archives that `run` extracted to the same
+`--out`, and does not apply the pre-flight validation gate. Unlike `run`, it exits `5` when a
+capture archive could not be read, or when something else in the folder given can hold event logs and
+was not read. See [Trace.md](Trace.md).
+
 ## `TriageSuite capabilities [--json]`
 
 Says which machine protocol this binary speaks and what it offers, so a front end can refuse
 a binary it does not understand rather than misread its output. `--json` prints one object:
 
 ```json
-{"protocol":1,"version":"<crate version>","commands":["run","validate","config check","capabilities","duckdb regenerate","tools status","tools install","tools update-rules","tools use"],"run_flags":["progress-json","cancel-on-stdin-eof"],"validate_flags":["json"]}
+{"protocol":1,"version":"<crate version>","commands":["run","trace","validate","config check","capabilities","duckdb regenerate","tools status","tools install","tools update-rules","tools use"],"run_flags":["progress-json","cancel-on-stdin-eof"],"validate_flags":["json"]}
 ```
 
 Without `--json` the same facts print as `key: value` lines (`protocol: 1`, `version: ...`,

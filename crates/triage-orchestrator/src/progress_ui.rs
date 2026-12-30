@@ -9,7 +9,7 @@
 use crate::archive::ExtractReport;
 use crate::execute::ToolRunResult;
 use crate::external::ExternalToolReport;
-use crate::file_name_lossy;
+use crate::{file_name_lossy, printable};
 use std::io::IsTerminal;
 use std::path::Path;
 use triage_core::timestamp::TimeRange;
@@ -260,7 +260,7 @@ impl ProgressUi {
         if !self.decorate {
             return;
         }
-        let name = file_name_lossy(archive);
+        let name = printable(&file_name_lossy(archive));
         match declared {
             Some(total) => eprintln!(
                 "{STARTED} Extracting {name} ({entries} entries, {})",
@@ -302,7 +302,7 @@ impl ProgressUi {
     pub fn archive_re_extracting(&self, archive: &Path, limited: &TimeRange) {
         eprintln!(
             "{STARTED} {} re-extracting: existing extraction was limited to {}",
-            file_name_lossy(archive),
+            printable(&file_name_lossy(archive)),
             crate::range_bounds_text(limited.start, limited.end)
         );
     }
@@ -335,12 +335,13 @@ fn fmt_bytes(n: u128) -> String {
 /// One line describing an extraction outcome, in the same shape as
 /// `summary_line`/`external_tool_line` so it can be unit-tested without a TTY.
 pub fn archive_line(report: &ExtractReport, colored: bool) -> String {
-    let name = file_name_lossy(&report.archive);
+    let name = printable(&file_name_lossy(&report.archive));
     if let Some(err) = &report.error {
         let marker = outcome_glyph(false, colored);
+        let err = printable(err);
         return format!("{marker} {name} extraction failed: {err}");
     }
-    let dest = file_name_lossy(&report.dest);
+    let dest = printable(&file_name_lossy(&report.dest));
     if report.reused {
         // Yellow ○, matching "not found on PATH, skipped": we did no work.
         let marker = glyph(SKIPPED, colored, |s| s.yellow());
@@ -373,7 +374,8 @@ pub fn archive_line(report: &ExtractReport, colored: bool) -> String {
 /// One line describing a skipped archive.
 pub fn archive_skip_line(archive: &Path, reason: &str, colored: bool) -> String {
     let marker = glyph(SKIPPED, colored, |s| s.yellow());
-    format!("{marker} {} skipped: {reason}", file_name_lossy(archive))
+    let name = printable(&file_name_lossy(archive));
+    format!("{marker} {name} skipped: {}", printable(reason))
 }
 
 #[cfg(test)]

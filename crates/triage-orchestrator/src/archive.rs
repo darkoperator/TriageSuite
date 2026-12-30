@@ -46,6 +46,7 @@ pub enum ArchiveSkip {
     /// Entries share byte ranges — ambiguous, and a known attack shape.
     Overlapping,
     /// An existing extraction blocks reuse and `--overwrite` was not given.
+    /// Says why, and what to do.
     Stale(String),
 }
 
@@ -59,7 +60,7 @@ impl std::fmt::Display for ArchiveSkip {
             ),
             ArchiveSkip::DoubleZipped => f.write_str(crate::validate::DOUBLE_ZIPPED),
             ArchiveSkip::Overlapping => f.write_str("archive has overlapping entries"),
-            ArchiveSkip::Stale(why) => write!(f, "{why}; rerun with --overwrite"),
+            ArchiveSkip::Stale(why) => f.write_str(why),
         }
     }
 }
@@ -120,6 +121,9 @@ pub struct ExtractReport {
     pub range_limited: bool,
     /// Capped at `MAX_REASON_SAMPLES`, matching `ToolRunResult::reason_samples`.
     pub skipped_reasons: Vec<String>,
+    /// The output folder could not take what was in the archive: it is full,
+    /// say, or cannot be written to.
+    pub output_failed: bool,
     pub error: Option<String>,
     pub duration: std::time::Duration,
 }
@@ -140,6 +144,7 @@ impl ExtractReport {
             entries_outside_range: 0,
             range_limited: false,
             skipped_reasons: Vec::new(),
+            output_failed: false,
             error: None,
             duration: std::time::Duration::default(),
         }
@@ -194,6 +199,11 @@ fn segments(name: &str) -> Option<Vec<&str>> {
 /// `capture::collect_collections` then handles both, since it checks the
 /// directory itself *and* its immediate children.
 fn holds_collection(archive: &ZipArchive<BufReader<File>>) -> bool {
+    !collections(archive).is_empty()
+}
+
+/// The folders of an archive that are collections: "" for its root.
+fn collections(archive: &ZipArchive<BufReader<File>>) -> Vec<String> {
     // prefix ("" for the archive root) -> which markers were seen under it
     let mut seen: std::collections::HashMap<String, [bool; 2]> = std::collections::HashMap::new();
     for name in archive.file_names() {
@@ -211,7 +221,74 @@ fn holds_collection(archive: &ZipArchive<BufReader<File>>) -> bool {
             }
         }
     }
-    seen.values().any(|found| found.iter().all(|f| *f))
+    let whole = seen
+        .into_iter()
+        .filter(|(_, found)| found.iter().all(|f| *f));
+    whole.map(|(prefix, _)| prefix).collect()
+}
+
+/// What an archive holds, by its list of files alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Contents {
+    pub has_collection: bool,
+    /// Its one file is a ZIP.
+    pub is_double_zipped: bool,
+    /// The event logs and archives that are not in a collection.
+    pub logs: usize,
+    pub archives: usize,
+}
+
+/// Reads the list of files of `archive`, and nothing else of it.
+pub fn contents(archive: &Path) -> Result<Contents, String> {
+    let file = File::open(archive).map_err(|e| e.to_string())?;
+    let archive = ZipArchive::new(BufReader::new(file)).map_err(|e| e.to_string())?;
+    let collections = collections(&archive);
+    let mut found = Contents {
+        has_collection: !collections.is_empty(),
+        is_double_zipped: is_double_zipped(&archive),
+        ..Contents::default()
+    };
+    for name in archive.file_names().filter(|name| !name.ends_with('/')) {
+        let Some(parts) = segments(name) else {
+            continue;
+        };
+        let is_in = |folder: &String| folder.is_empty() || (parts.len() > 1 && *folder == parts[0]);
+        let file = Path::new(parts.last().copied().unwrap_or_default());
+        if collections.iter().any(is_in)
+            || file
+                .file_name()
+                .is_some_and(triage_core::discovery::is_appledouble)
+        {
+            continue;
+        }
+        let extension = file.extension().unwrap_or_default();
+        if extension.eq_ignore_ascii_case("evtx") {
+            found.logs += 1;
+        } else if is_zip_path(file) || is_packed(file) {
+            found.archives += 1;
+        }
+    }
+    Ok(found)
+}
+
+/// Whether `path` is named as an archive, or a compressed file, that is not
+/// opened.
+pub fn is_packed(path: &Path) -> bool {
+    const KINDS: [&str; 11] = [
+        "tar", "tgz", "gz", "7z", "rar", "bz2", "tbz2", "xz", "txz", "zst", "cab",
+    ];
+    let extension = path.extension().unwrap_or_default();
+    KINDS
+        .iter()
+        .any(|kind| extension.eq_ignore_ascii_case(kind))
+}
+
+/// Same criterion `validate_capture` applies to an archive's entry list, so
+/// `run` and `validate` agree on which archives are double-zipped as well as
+/// on how they are described.
+fn is_double_zipped(archive: &ZipArchive<BufReader<File>>) -> bool {
+    let mut names = archive.file_names();
+    matches!((names.next(), names.next()), (Some(only), None) if only.ends_with(".zip"))
 }
 
 /// Decide an archive's fate by reading only its central directory — no entry
@@ -232,13 +309,7 @@ pub fn probe(path: &Path) -> Probe {
         return Probe::Skip(ArchiveSkip::Overlapping);
     }
     if !holds_collection(&archive) {
-        // Same criterion `validate_capture` applies to an archive's entry
-        // list, so `run` and `validate` agree on which archives are
-        // double-zipped as well as on how they are described.
-        let mut names = archive.file_names();
-        let double_zipped =
-            matches!((names.next(), names.next()), (Some(only), None) if only.ends_with(".zip"));
-        return Probe::Skip(if double_zipped {
+        return Probe::Skip(if is_double_zipped(&archive) {
             ArchiveSkip::DoubleZipped
         } else {
             ArchiveSkip::NotACollection
@@ -258,6 +329,47 @@ pub fn probe(path: &Path) -> Probe {
         entries: archive.len(),
         declared_uncompressed: archive.decompressed_size(),
     }))
+}
+
+/// Whether the output folder, and not one entry's name or data, is at fault
+/// for a file that could not be written.
+fn is_of_output(e: &io::Error) -> bool {
+    use io::ErrorKind::{QuotaExceeded, ReadOnlyFilesystem, StorageFull};
+    matches!(e.kind(), QuotaExceeded | ReadOnlyFilesystem | StorageFull)
+}
+
+/// The same for a folder. That one file is not allowed says little, but
+/// nothing can go to a folder that is not.
+fn is_folder_of_output(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::PermissionDenied || is_of_output(e)
+}
+
+/// The files in `archive` that `is_wanted`, by their path in it, and that are
+/// not whole in `dest`, where it was extracted to.
+pub fn missing(
+    archive: &Path,
+    dest: &Path,
+    is_wanted: impl Fn(&Path) -> bool,
+) -> Result<Vec<String>, String> {
+    let file = File::open(archive).map_err(|e| e.to_string())?;
+    let mut archive = ZipArchive::new(BufReader::new(file)).map_err(|e| e.to_string())?;
+    let mut missing = Vec::new();
+    for i in 0..archive.len() {
+        // Raw, as one that cannot be unpacked has a name all the same.
+        let entry = archive.by_index_raw(i).map_err(|e| e.to_string())?;
+        if entry.is_dir() || !is_wanted(Path::new(entry.name())) {
+            continue;
+        }
+        let is_whole = !entry.is_symlink()
+            && entry.enclosed_name().is_some_and(|inside| {
+                std::fs::symlink_metadata(dest.join(inside))
+                    .is_ok_and(|there| there.is_file() && there.len() == entry.size())
+            });
+        if !is_whole {
+            missing.push(entry.name().to_owned());
+        }
+    }
+    Ok(missing)
 }
 
 /// Extract `archive` into `dest`.
@@ -284,6 +396,7 @@ pub fn extract(
         entries_outside_range: 0,
         range_limited: false,
         skipped_reasons: Vec::new(),
+        output_failed: false,
         error: None,
         duration: std::time::Duration::default(),
     };
@@ -299,9 +412,10 @@ pub fn extract(
         .map_err(|e| e.to_string())
         .and_then(|f| ZipArchive::new(BufReader::new(f)).map_err(|e| e.to_string()))
         .and_then(|a| {
-            std::fs::create_dir_all(dest)
-                .map(|_| a)
-                .map_err(|e| e.to_string())
+            std::fs::create_dir_all(dest).map(|_| a).map_err(|e| {
+                report.output_failed = true;
+                e.to_string()
+            })
         });
     let mut archive = match opened {
         Ok(a) => a,
@@ -345,6 +459,7 @@ pub fn extract(
         }
         if entry.is_dir() {
             if let Err(e) = std::fs::create_dir_all(&outpath) {
+                report.output_failed |= is_folder_of_output(&e);
                 note(&mut report, format!("{}: {e}", rel.display()));
             }
             continue;
@@ -369,6 +484,7 @@ pub fn extract(
         }
         if let Some(parent) = outpath.parent() {
             if let Err(e) = std::fs::create_dir_all(parent) {
+                report.output_failed |= is_folder_of_output(&e);
                 note(&mut report, format!("{}: {e}", rel.display()));
                 continue;
             }
@@ -377,6 +493,7 @@ pub fn extract(
         let mut out = match File::create(&outpath) {
             Ok(f) => f,
             Err(e) => {
+                report.output_failed |= is_of_output(&e);
                 note(&mut report, format!("{}: {e}", rel.display()));
                 continue;
             }
@@ -400,6 +517,7 @@ pub fn extract(
                 // Includes CRC mismatch, which the reader validates at EOF.
                 drop(out);
                 let _ = std::fs::remove_file(&outpath);
+                report.output_failed |= is_of_output(&e);
                 note(&mut report, format!("{}: {e}", rel.display()));
             }
         }
@@ -470,6 +588,68 @@ mod tests {
             probe(&z),
             Probe::Skip(ArchiveSkip::NotACollection)
         ));
+    }
+
+    #[test]
+    fn the_contents_are_what_is_in_no_collection() {
+        let td = tempfile::tempdir().unwrap();
+        let z = td.path().join("c.zip");
+        let of = |entries: &[&str]| {
+            let entries: Vec<(&str, &[u8])> =
+                entries.iter().map(|name| (*name, &b"x"[..])).collect();
+            make_zip(&z, &entries);
+            let found = contents(&z).unwrap();
+            (found.has_collection, found.logs, found.archives)
+        };
+        let marks = |dir: &str| COLLECTION_MARKERS.map(|mark| format!("{dir}{mark}"));
+        assert_eq!(
+            of(&["C/Windows/a.EVTX", "b/x.tar.gz", "y.zip", "n.txt"]),
+            (false, 1, 2)
+        );
+        assert_eq!(of(&["__MACOSX/a.evtx", "b/._a.evtx"]), (false, 0, 0));
+        let [one, two] = &marks("")[..] else {
+            panic!("two markers")
+        };
+        assert_eq!(of(&[one, two, "uploads/a.evtx", "x/b.evtx"]), (true, 0, 0));
+        let [one, two] = &marks("H1/")[..] else {
+            panic!("two markers")
+        };
+        assert_eq!(
+            of(&[one, two, "H1/uploads/a.evtx", "H10/b.evtx", "c.evtx"]),
+            (true, 2, 0)
+        );
+        std::fs::write(&z, "no zip").unwrap();
+        assert!(contents(&z).is_err());
+    }
+
+    /// One file that is not allowed is lost; a folder that is not is no place
+    /// to extract to.
+    #[cfg(unix)]
+    #[test]
+    fn one_file_that_is_not_allowed_is_no_failure_of_the_output() {
+        use std::os::unix::fs::PermissionsExt;
+        let td = tempfile::tempdir().unwrap();
+        let z = td.path().join("c.zip");
+        iis_zip(&z);
+        let Probe::Usable(insp) = probe(&z) else {
+            panic!("expected usable")
+        };
+        let set = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let file = td.path().join("file");
+        std::fs::create_dir(&file).unwrap();
+        std::fs::write(file.join("uploads.json"), "old").unwrap();
+        set(&file.join("uploads.json"), 0o400);
+        let report = extract(&insp, &file, &ExtractOptions::default(), |_, _| {});
+        assert_eq!((report.skipped_entries, report.output_failed), (1, false));
+
+        let folder = td.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        set(&folder, 0o500);
+        let report = extract(&insp, &folder, &ExtractOptions::default(), |_, _| {});
+        set(&folder, 0o700);
+        assert!(report.output_failed);
     }
 
     fn iis_zip(path: &Path) {

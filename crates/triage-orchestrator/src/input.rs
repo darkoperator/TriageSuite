@@ -46,6 +46,10 @@ pub struct SkippedArchive {
 pub struct PrepareOptions {
     /// False when `--overwrite` was given: forces re-extraction.
     pub reuse_existing: bool,
+    /// Set by `trace`, which has no `--overwrite`: nothing extracted is ever
+    /// deleted or written again. An extraction limited to a time range is
+    /// used, since it lacks only IIS logs, and `trace` reads none.
+    pub keep_existing: bool,
     pub extract: ExtractOptions,
     /// The `--progress-json` stream: `extract_started` before an archive is
     /// unpacked, and `extract_finished` for every archive with the status its
@@ -62,6 +66,7 @@ impl Default for PrepareOptions {
     fn default() -> Self {
         Self {
             reuse_existing: true,
+            keep_existing: false,
             extract: ExtractOptions::default(),
             progress: None,
             cancel: CancelToken::new(),
@@ -122,6 +127,13 @@ struct SourceMarker {
     /// Entries left packed by `range`, so a reused extraction reports them.
     #[serde(default)]
     entries_outside_range: u64,
+    /// Entries that could not be extracted, and why (the first of them), so
+    /// that a later run says so, too. A marker of an earlier version lacks
+    /// both: what it does not say is not known.
+    #[serde(default)]
+    skipped_entries: Option<u64>,
+    #[serde(default)]
+    skipped_reasons: Vec<String>,
 }
 
 fn archive_identity(path: &Path) -> Option<(String, u64, i64)> {
@@ -182,6 +194,8 @@ fn write_marker(
         bytes_written: report.bytes_written,
         range: report.range_limited.then_some(*range),
         entries_outside_range: report.entries_outside_range,
+        skipped_entries: Some(report.skipped_entries),
+        skipped_reasons: report.skipped_reasons.clone(),
     };
     if let Ok(text) = serde_json::to_string_pretty(&marker) {
         let _ = std::fs::write(path, text);
@@ -200,6 +214,67 @@ fn marker_matches(marker: &SourceMarker, archive: &Path) -> bool {
     }
 }
 
+/// The archives at `capture`, each with the name of the folder it is
+/// extracted to: the file itself, or those directly in the folder.
+fn archives_at(capture: &Path, extracted_root: &Path) -> Vec<(PathBuf, String)> {
+    let archives = if capture.is_dir() {
+        archive::find_archives(capture, &[extracted_root.to_path_buf()])
+    } else if archive::is_zip_path(capture) {
+        vec![capture.to_path_buf()]
+    } else {
+        Vec::new()
+    };
+    // Two archives in different folders can share a stem, and they must not
+    // extract over each other.
+    let mut stems = triage_core::attribution::ComponentAllocator::default();
+    let named = archives.into_iter().map(|path| {
+        let stem = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "archive".to_string());
+        let stem = stems.allocate(&stem);
+        (path, stem)
+    });
+    named.collect()
+}
+
+/// What to do about an extraction that `trace`, which never deletes one,
+/// cannot use as it is.
+pub fn extract_again(stem: &str) -> String {
+    let folder = format!("{EXTRACTED_DIR}/{stem}");
+    let folder = match crate::shell_argument(&folder) {
+        Some(folder) => folder,
+        None => crate::printable(&folder),
+    };
+    format!("remove {folder} from the output folder and run again")
+}
+
+/// Two archives of different inputs that [`prepare`], which sees one input at
+/// a time, would extract to one folder. Names that differ only in case count
+/// as one, as on Windows and macOS.
+pub fn shared_extraction(captures: &[PathBuf], out: &Path) -> Option<(PathBuf, PathBuf)> {
+    let extracted_root = out.join(EXTRACTED_DIR);
+    let is_usable = |path: &Path| matches!(archive::probe(path), Probe::Usable(_));
+    let mut taken: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
+    for (path, stem) in captures
+        .iter()
+        .flat_map(|capture| archives_at(capture, &extracted_root))
+    {
+        let same_file = |other: &Path| match (path.canonicalize(), other.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => path == other,
+        };
+        match taken.get(&stem.to_lowercase()) {
+            Some(other) if same_file(other) || !is_usable(&path) => {}
+            Some(other) if is_usable(other) => return Some((other.clone(), path)),
+            _ => {
+                taken.insert(stem.to_lowercase(), path);
+            }
+        }
+    }
+    None
+}
+
 /// Resolve the capture input, extracting any archives found.
 ///
 /// Returns `Err` only when there is nothing to work on at all — a missing path,
@@ -216,26 +291,21 @@ pub fn prepare(
     let extracted_root = out.join(EXTRACTED_DIR);
 
     // Which archives are we dealing with, if any?
-    let (archives, scan_root): (Vec<PathBuf>, Option<PathBuf>) = if capture.is_file() {
-        if !archive::is_zip_path(capture) {
-            // Preserve the historical message for a plain non-directory input.
-            return Err(PrepareRejection::bare(format!(
-                "not a directory: {}",
-                capture.display()
-            )));
-        }
-        (vec![capture.to_path_buf()], None)
-    } else if capture.is_dir() {
-        (
-            archive::find_archives(capture, std::slice::from_ref(&extracted_root)),
-            Some(capture.to_path_buf()),
-        )
-    } else {
+    let scan_root = capture.is_dir().then(|| capture.to_path_buf());
+    if scan_root.is_none() && !capture.is_file() {
         return Err(PrepareRejection::bare(format!(
             "not found: {}",
             capture.display()
         )));
-    };
+    }
+    if scan_root.is_none() && !archive::is_zip_path(capture) {
+        // Preserve the historical message for a plain non-directory input.
+        return Err(PrepareRejection::bare(format!(
+            "not a directory: {}",
+            capture.display()
+        )));
+    }
+    let archives = archives_at(capture, &extracted_root);
 
     // Fast path: an ordinary directory with no archives behaves exactly as it
     // always has, and `<out>/_extracted` is never even created.
@@ -253,9 +323,6 @@ pub fn prepare(
 
     let mut extractions: Vec<ExtractReport> = Vec::new();
     let mut skipped: Vec<SkippedArchive> = Vec::new();
-    // Second allocator: two archives in different folders can share a stem, and
-    // they must not extract over each other.
-    let mut stems = triage_core::attribution::ComponentAllocator::default();
     let progress = opts.progress.as_ref();
     let extract_finished = |archive: &Path, status: ArchiveStatus| {
         progress_json::emit(progress, || Event::ExtractFinished {
@@ -274,16 +341,11 @@ pub fn prepare(
         });
     };
 
-    for path in &archives {
+    for (path, stem) in &archives {
         if opts.cancel.is_cancelled() {
             break;
         }
-        let stem = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "archive".to_string());
-        let stem = stems.allocate(&stem);
-        let dest = extracted_root.join(&stem);
+        let dest = extracted_root.join(stem);
 
         let inspection = match archive::probe(path) {
             Probe::Usable(i) => i,
@@ -303,9 +365,11 @@ pub fn prepare(
         // so it is rebuilt (the same delete-and-extract as `--overwrite`)
         // rather than reused or refused as stale.
         if dest.exists() && opts.reuse_existing {
-            let stale = match read_marker(&extracted_root, &stem) {
+            let stale = match read_marker(&extracted_root, stem) {
                 Some(m) if marker_matches(&m, path) => match m.range {
-                    Some(limited) if !limited.covers(&opts.extract.range) => {
+                    Some(limited)
+                        if !opts.keep_existing && !limited.covers(&opts.extract.range) =>
+                    {
                         ui.archive_re_extracting(path, &limited);
                         None
                     }
@@ -313,6 +377,8 @@ pub fn prepare(
                         let mut report =
                             ExtractReport::reused(path, &dest, m.files_written, m.bytes_written);
                         report.entries_outside_range = m.entries_outside_range;
+                        report.skipped_entries = m.skipped_entries.unwrap_or(0);
+                        report.skipped_reasons = m.skipped_reasons;
                         ui.archive_finished(&report);
                         extract_finished(path, ArchiveStatus::from(&report));
                         extractions.push(report);
@@ -320,10 +386,18 @@ pub fn prepare(
                     }
                 },
                 Some(_) => Some("existing extraction is from a different archive"),
+                None if opts.keep_existing => Some(
+                    "existing extraction is incomplete, unless another run is extracting it now",
+                ),
                 None => Some("existing extraction is incomplete"),
             };
             if let Some(stale) = stale {
-                skip(path, ArchiveSkip::Stale(stale.to_string()));
+                let remedy = if opts.keep_existing {
+                    extract_again(stem)
+                } else {
+                    "rerun with --overwrite".to_owned()
+                };
+                skip(path, ArchiveSkip::Stale(format!("{stale}; {remedy}")));
                 continue;
             }
         }
@@ -334,7 +408,7 @@ pub fn prepare(
         }
         // Both markers go whenever this run extracts, even with no destination
         // left: a stale complete marker would outrank the new limited one.
-        remove_markers(&extracted_root, &stem);
+        remove_markers(&extracted_root, stem);
 
         ui.archive_started(path, inspection.entries, inspection.declared_uncompressed);
         progress_json::emit(progress, || Event::ExtractStarted {
@@ -345,7 +419,7 @@ pub fn prepare(
         });
         report.re_extracted = re_extracting;
         if report.error.is_none() {
-            write_marker(&extracted_root, &stem, path, &report, &opts.extract.range);
+            write_marker(&extracted_root, stem, path, &report, &opts.extract.range);
         }
         ui.archive_finished(&report);
         extract_finished(path, ArchiveStatus::from(&report));

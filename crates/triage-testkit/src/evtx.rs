@@ -311,8 +311,117 @@ fn name_hash(units: &[u16]) -> u16 {
     h as u16
 }
 
-/// FragmentHeader, `Event/System{Provider@Name, EventID, TimeCreated@SystemTime,
-/// EventRecordID, Channel, Computer}`, EOF. The provider is [`SIMPLE_PROVIDER`]
+/// The element that carries a synthetic event's named values.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum Body<'a> {
+    /// No data element.
+    #[default]
+    None,
+    /// `EventData` holding one `Data Name="..."` element per pair.
+    EventData(&'a [(&'a str, &'a str)]),
+    /// `UserData` holding one element of the given name, whose children are
+    /// the pairs.
+    UserData(&'a str, &'a [(&'a str, &'a str)]),
+}
+
+/// What [`data_event`] writes.
+#[derive(Debug, Clone, Copy)]
+pub struct Event<'a> {
+    pub event_id: u32,
+    pub record_id: u64,
+    pub system_time: &'a str,
+    pub channel: &'a str,
+    pub provider: &'a str,
+    pub computer: &'a str,
+    pub body: Body<'a>,
+}
+
+/// FragmentHeader, `Event/{System{Provider@Name, EventID,
+/// TimeCreated@SystemTime, EventRecordID, Channel, Computer}, body}`, EOF.
+pub fn data_event(c: &mut ChunkBuilder, event: &Event) {
+    fn leaf(c: &mut ChunkBuilder, name: &str, value: &str) {
+        c.element(name, &[], |x| {
+            x.text(value);
+        });
+    }
+    c.fragment_header()
+        .element("Event", &[], |e| {
+            e.element("System", &[], |s| {
+                s.element("Provider", &[("Name", event.provider)], |_| {});
+                leaf(s, "EventID", &event.event_id.to_string());
+                s.element("TimeCreated", &[("SystemTime", event.system_time)], |_| {});
+                leaf(s, "EventRecordID", &event.record_id.to_string());
+                leaf(s, "Channel", event.channel);
+                leaf(s, "Computer", event.computer);
+            });
+            match event.body {
+                Body::None => {}
+                Body::EventData(pairs) => {
+                    e.element("EventData", &[], |d| {
+                        for &(name, value) in pairs {
+                            d.element("Data", &[("Name", name)], |x| {
+                                x.text(value);
+                            });
+                        }
+                    });
+                }
+                Body::UserData(wrapper, pairs) => {
+                    e.element("UserData", &[], |u| {
+                        u.element(wrapper, &[], |w| {
+                            for &(name, value) in pairs {
+                                leaf(w, name, value);
+                            }
+                        });
+                    });
+                }
+            }
+        })
+        .eof();
+}
+
+/// A record of `depth` elements, each inside the one before: hostile input for
+/// whatever walks a record's tree by recursion. A chunk holds about 5,900.
+/// Building it recurses as deep, so call it on a thread with stack to match.
+pub fn deep_event(c: &mut ChunkBuilder, depth: usize) {
+    fn nest(c: &mut ChunkBuilder, depth: usize) {
+        if depth > 0 {
+            c.element("a", &[], |inner| nest(inner, depth - 1));
+        }
+    }
+    c.fragment_header();
+    nest(c, depth);
+    c.eof();
+}
+
+/// A record whose template definition holds, as a literal BinXml value, an
+/// instance of that same template: parsing it recurses without end.
+pub fn self_instantiating_event(c: &mut ChunkBuilder) {
+    const FRAGMENT: [u8; 4] = [0x0F, 1, 1, 0];
+    c.fragment_header();
+    // TemplateInstance: token, 1, template id, definition offset.
+    c.bytes(&[0x0C, 1]).u32(0);
+    let definition = c.position() as u32 + 4;
+    c.u32(definition);
+    // The instance written inside the definition, with no substitutions.
+    let mut inner = FRAGMENT.to_vec();
+    inner.extend([0x0C, 1]);
+    inner.extend(0u32.to_le_bytes());
+    inner.extend(definition.to_le_bytes());
+    inner.extend(0u32.to_le_bytes());
+    inner.push(0);
+    // ValueText token of type BinXml (0x21), then the end of the stream.
+    let mut data = FRAGMENT.to_vec();
+    data.extend([0x05, 0x21]);
+    data.extend((inner.len() as u16).to_le_bytes());
+    data.extend(inner);
+    data.push(0);
+    // Definition header: next definition, GUID, data size.
+    c.u32(0).bytes(&[7; 16]).u32(data.len() as u32).bytes(&data);
+    // The outer instance's substitution count.
+    c.u32(0).eof();
+}
+
+/// A [`data_event`] with no data element. The provider is [`SIMPLE_PROVIDER`]
 /// (no map names it) and the computer [`SIMPLE_COMPUTER`].
 pub fn simple_event(
     c: &mut ChunkBuilder,
@@ -321,26 +430,18 @@ pub fn simple_event(
     system_time: &str,
     channel: &str,
 ) {
-    c.fragment_header()
-        .element("Event", &[], |e| {
-            e.element("System", &[], |s| {
-                s.element("Provider", &[("Name", SIMPLE_PROVIDER)], |_| {});
-                s.element("EventID", &[], |x| {
-                    x.text(&event_id.to_string());
-                });
-                s.element("TimeCreated", &[("SystemTime", system_time)], |_| {});
-                s.element("EventRecordID", &[], |x| {
-                    x.text(&record_id.to_string());
-                });
-                s.element("Channel", &[], |x| {
-                    x.text(channel);
-                });
-                s.element("Computer", &[], |x| {
-                    x.text(SIMPLE_COMPUTER);
-                });
-            });
-        })
-        .eof();
+    data_event(
+        c,
+        &Event {
+            event_id,
+            record_id,
+            system_time,
+            channel,
+            provider: SIMPLE_PROVIDER,
+            computer: SIMPLE_COMPUTER,
+            body: Body::None,
+        },
+    );
 }
 
 #[cfg(test)]

@@ -303,6 +303,37 @@ impl<'a> BinXmlValue<'a> {
             size = size
         );
 
+        // TriageSuite patch: a value of a given size is read from its own
+        // bytes, and nothing past them. When those do not make one, it is
+        // null, and `cursor` stays before them.
+        if let Some(size) = size
+            && *value_type != BinXmlValueType::NullType
+        {
+            let end = cursor.pos().saturating_add(usize::from(size));
+            let mut own = cursor.ending_at(end)?;
+            let value =
+                Self::deserialize_value_in(value_type, &mut own, Some(size), ansi_codec, arena);
+            return match value {
+                Ok(value) => {
+                    cursor.set_pos(own.pos(), "sized value")?;
+                    Ok(value)
+                }
+                Err(error) => {
+                    warn!("a value is read as null: {error}");
+                    Ok(BinXmlValue::NullType)
+                }
+            };
+        }
+        Self::deserialize_value_in(value_type, cursor, size, ansi_codec, arena)
+    }
+
+    fn deserialize_value_in(
+        value_type: &BinXmlValueType,
+        cursor: &mut ByteCursor<'a>,
+        size: Option<u16>,
+        ansi_codec: EncodingRef,
+        arena: &'a Bump,
+    ) -> Result<BinXmlValue<'a>> {
         let value = match (value_type, size) {
             (BinXmlValueType::NullType, _) => BinXmlValue::NullType,
 
@@ -667,10 +698,38 @@ impl<'a> BinXmlValue<'a> {
 }
 
 impl<'a> BinXmlValue<'a> {
+    /// TriageSuite patch: what this value takes beside the bytes it was read
+    /// from: decoded text, or an array's items.
+    pub fn decoded_size(&self) -> usize {
+        match self {
+            BinXmlValue::AnsiStringType(s) => s.len(),
+            BinXmlValue::StringArrayType(a) => size_of_val(*a),
+            BinXmlValue::Int8ArrayType(a) => size_of_val(*a),
+            BinXmlValue::Int16ArrayType(a) => size_of_val(*a),
+            BinXmlValue::UInt16ArrayType(a) => size_of_val(*a),
+            BinXmlValue::Int32ArrayType(a) => size_of_val(*a),
+            BinXmlValue::UInt32ArrayType(a) => size_of_val(*a),
+            BinXmlValue::Int64ArrayType(a) => size_of_val(*a),
+            BinXmlValue::UInt64ArrayType(a) => size_of_val(*a),
+            BinXmlValue::Real32ArrayType(a) => size_of_val(*a),
+            BinXmlValue::Real64ArrayType(a) => size_of_val(*a),
+            BinXmlValue::BoolArrayType(a) => size_of_val(*a),
+            BinXmlValue::GuidArrayType(a) => size_of_val(*a),
+            BinXmlValue::FileTimeArrayType(a) => size_of_val(*a),
+            BinXmlValue::SysTimeArrayType(a) => size_of_val(*a),
+            BinXmlValue::SidArrayType(a) => size_of_val(*a),
+            BinXmlValue::HexInt32ArrayType(a) => size_of_val(*a),
+            BinXmlValue::HexInt64ArrayType(a) => size_of_val(*a),
+            _ => 0,
+        }
+    }
+
     /// Return `Some(len)` when this value is one of the array types we support for
     /// MS-EVEN6 §3.1.4.7.5 "array substitution" expansion.
+    ///
+    /// TriageSuite patch: public, for charging a renderer's work.
     #[inline]
-    pub(crate) fn expandable_array_len(&self) -> Option<usize> {
+    pub fn expandable_array_len(&self) -> Option<usize> {
         match self {
             // Strings are stored as UTF-16LE slices in EVTX.
             BinXmlValue::StringArrayType(v) => Some(v.len()),

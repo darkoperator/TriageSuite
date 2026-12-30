@@ -1259,7 +1259,7 @@ fn regenerate_with_relative_out_produces_absolute_paths() {
     // matches the canonical form of `root` here.
     let canonical_root = root.path().canonicalize().expect("canonicalize root");
     assert!(
-        sql.contains(&canonical_root.display().to_string()),
+        sql.contains(&without_verbatim_prefix(&canonical_root)),
         "paths must be absolute under the resolved root:\n{sql}"
     );
 
@@ -1371,7 +1371,7 @@ fn run_with_relative_out_produces_absolute_paths_in_views_sql() {
     );
     let canonical_out = out.canonicalize().expect("canonicalize out");
     assert!(
-        sql.contains(&canonical_out.display().to_string()),
+        sql.contains(&without_verbatim_prefix(&canonical_out)),
         "paths must be absolute under the resolved root:\n{sql}"
     );
 
@@ -2597,4 +2597,10 @@ fn the_csv_timeline_produces_the_same_process_stack() {
         out, "H|2|a.exe|crit (1) | info (1)|Proc Exec (1) | Renamed Exe (1)",
         "{sql}"
     );
+}
+
+/// `path` as text, without the `\\?\` that `canonicalize` adds on Windows.
+fn without_verbatim_prefix(path: &std::path::Path) -> String {
+    let path = path.display().to_string();
+    path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned()
 }

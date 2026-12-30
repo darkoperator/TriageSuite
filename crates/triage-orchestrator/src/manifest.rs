@@ -543,6 +543,7 @@ mod tests {
             entries_outside_range: 0,
             range_limited: false,
             skipped_reasons: Vec::new(),
+            output_failed: false,
             error: None,
             duration: std::time::Duration::default(),
         }

@@ -10,7 +10,7 @@ use std::io::Cursor;
 
 use crate::binxml::ir::{IrTemplateCache, build_tree_from_binxml_bytes_direct};
 use crate::string_cache::StringCache;
-use crate::{ParserSettings, checksum_ieee};
+use crate::{Budget, MAX_CHUNK_COST, ParserSettings, checksum_ieee};
 
 use bumpalo::Bump;
 use std::sync::Arc;
@@ -218,6 +218,12 @@ impl<'chunk> EvtxChunk<'chunk> {
     /// See `IterChunkRecords` for a more detailed explanation regarding the lifetime scopes of the
     /// resulting records.
     pub fn iter(&mut self) -> IterChunkRecords<'_> {
+        self.iter_within(MAX_CHUNK_COST)
+    }
+
+    /// TriageSuite patch: as [`Self::iter`], for at most `cost`, or
+    /// `MAX_CHUNK_COST` if that is less. See [`IterChunkRecords::budget`].
+    pub fn iter_within(&mut self, cost: usize) -> IterChunkRecords<'_> {
         let estimated_template_buckets = self
             .header
             .template_offsets
@@ -232,6 +238,7 @@ impl<'chunk> EvtxChunk<'chunk> {
             ir_template_cache: IrTemplateCache::with_capacity(
                 estimated_template_buckets,
                 &self.arena,
+                Budget::new(cost.min(MAX_CHUNK_COST)),
             ),
         }
     }
@@ -383,6 +390,12 @@ impl<'a> Iterator for IterChunkRecords<'a> {
 }
 
 impl<'a> IterChunkRecords<'a> {
+    /// TriageSuite patch: what reading this chunk's records may still cost.
+    /// Whoever renders a record charges that here too.
+    pub fn budget(&mut self) -> &mut Budget {
+        &mut self.ir_template_cache.budget
+    }
+
     /// TriageSuite patch: the record whose header starts `record_start`
     /// bytes into the chunk, read with this iterator's template cache,
     /// without moving the iterator. For a record hidden in another record's

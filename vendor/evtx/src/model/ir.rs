@@ -182,6 +182,8 @@ pub type ElementId = usize;
 #[derive(Debug, Clone)]
 pub struct IrArena<'a> {
     elements: IrVec<'a, Element<'a>>,
+    /// TriageSuite patch: how many elements deep each element's tree is.
+    depths: IrVec<'a, u16>,
 }
 
 impl<'a> IrArena<'a> {
@@ -189,6 +191,7 @@ impl<'a> IrArena<'a> {
     pub fn new_in(arena: &'a Bump) -> Self {
         IrArena {
             elements: IrVec::new_in(arena),
+            depths: IrVec::new_in(arena),
         }
     }
 
@@ -196,14 +199,42 @@ impl<'a> IrArena<'a> {
     pub fn with_capacity_in(capacity: usize, arena: &'a Bump) -> Self {
         IrArena {
             elements: IrVec::with_capacity_in(capacity, arena),
+            depths: IrVec::with_capacity_in(capacity, arena),
         }
     }
 
     /// Allocate a new element and return its ID.
     pub fn new_node(&mut self, element: Element<'a>) -> ElementId {
         let id = self.elements.len();
+        let below = element
+            .children
+            .iter()
+            .filter_map(|node| match node {
+                Node::Element(child) => Some(self.depth(*child)),
+                _ => None,
+            })
+            .max();
+        self.depths.push(below.unwrap_or(0).saturating_add(1));
         self.elements.push(element);
         id
+    }
+
+    /// TriageSuite patch: how many elements deep the tree under `id` is.
+    pub(crate) fn depth(&self, id: ElementId) -> u16 {
+        self.depths.get(id).copied().unwrap_or(0)
+    }
+
+    /// TriageSuite patch: records that `child`, itself complete, was added to
+    /// `parent`, and returns how deep the parent's tree now is.
+    pub(crate) fn nest(&mut self, parent: ElementId, child: ElementId) -> u16 {
+        let below = self.depth(child).saturating_add(1);
+        match self.depths.get_mut(parent) {
+            Some(depth) => {
+                *depth = (*depth).max(below);
+                *depth
+            }
+            None => below,
+        }
     }
 
     /// Reserve space for at least `additional` elements.

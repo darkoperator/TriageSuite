@@ -32,10 +32,10 @@ pub struct Hive {
     /// The recovery overlay, once attached ([`Hive::attach_recovery`]).
     recovery: Option<Arc<crate::deleted::Recovery>>,
     /// The hive was dirty and no log could be applied, so it was read as it
-    /// is (and `open_with` said so on stderr). Kept for the tests, which
-    /// cannot capture stderr in-process.
-    #[cfg(test)]
+    /// is (and `open_with` said so on stderr).
     read_dirty: bool,
+    /// A log was there and could not be read.
+    unread_log: bool,
 }
 
 /// How [`Hive::open_with`] opens a hive.
@@ -105,6 +105,7 @@ impl Hive {
             .map_err(|e| HiveError::Open(format!("{}: {e}", primary.display())))?;
         let logs: &[PathBuf] = if options.read_as_is { &[] } else { logs };
         let mut stale_logs = Vec::new();
+        let mut unread_log = false;
         let mut usable: Vec<(&PathBuf, Vec<u8>)> = Vec::new();
         for log in logs {
             let log_block = read_base_block(log).unwrap_or_default();
@@ -116,7 +117,10 @@ impl Hive {
             match std::fs::read(log) {
                 Ok(b) if !b.is_empty() => usable.push((log, b)),
                 Ok(_) => {}
-                Err(e) => eprintln!("warning: cannot read {}: {e}", log.display()),
+                Err(e) => {
+                    unread_log = true;
+                    eprintln!("warning: cannot read {}: {e}", log.display());
+                }
             }
         }
 
@@ -181,8 +185,8 @@ impl Hive {
             logs_applied,
             image: shared,
             recovery: None,
-            #[cfg(test)]
             read_dirty,
+            unread_log,
         })
     }
 
@@ -205,6 +209,12 @@ impl Hive {
     /// Registry 2026.10.1 (`LogReplay`), which counts it as applied too.
     pub fn logs_applied(&self) -> &[PathBuf] {
         &self.logs_applied
+    }
+
+    /// Whether what the hive holds may be out of date: it was dirty and no
+    /// log could be applied, or a log could not be read.
+    pub fn may_be_out_of_date(&self) -> bool {
+        self.read_dirty || self.unread_log
     }
 
     /// The base block's last-written time; see [`base_block_last_written`].
@@ -857,6 +867,25 @@ mod tests {
         let (_dir, opened) = open_dir(&bad_sum, &[("X.LOG1", b"")], DirtyRule::default());
         assert!(!opened.read_dirty);
         assert_eq!(opened.image(), &bad_sum[..]);
+    }
+
+    /// A caller can ask whether what it reads may be out of date: a dirty
+    /// hive nothing was applied to, or a log that could not be read.
+    #[test]
+    fn a_hive_says_when_it_may_be_out_of_date() {
+        let dirty = reorganized_hive(10, 9);
+        let (_dir, opened) = open_dir(&dirty, &[], DirtyRule::default());
+        assert!(opened.may_be_out_of_date());
+
+        let clean = reorganized_hive(10, 10);
+        let (dir, opened) = open_dir(&clean, &[], DirtyRule::default());
+        assert!(!opened.may_be_out_of_date());
+
+        // A directory where a log should be cannot be read.
+        let log = dir.path().join("X.LOG1");
+        std::fs::create_dir(&log).unwrap();
+        let opened = Hive::open(&dir.path().join("X"), &[log], false).expect("open");
+        assert!(opened.may_be_out_of_date());
     }
 
     /// Locate a SOFTWARE hive in the read-only captures, if present.

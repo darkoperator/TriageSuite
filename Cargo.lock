@@ -3376,6 +3376,7 @@ dependencies = [
  "thiserror 2.0.18",
  "time",
  "triage-core",
+ "triage-testkit",
 ]
 
 [[package]]
@@ -3465,6 +3466,7 @@ dependencies = [
  "triage-sigma",
  "triage-testkit",
  "triage-tools",
+ "triage-trace",
  "winreg",
  "wxt-triage",
  "zip",
@@ -3565,6 +3567,23 @@ dependencies = [
  "ureq",
  "url",
  "zip",
+]
+
+[[package]]
+name = "triage-trace"
+version = "0.4.0"
+dependencies = [
+ "chrono",
+ "csv",
+ "notatin",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "triage-core",
+ "triage-evtx",
+ "triage-prefetch",
+ "triage-registry",
+ "triage-testkit",
 ]
 
 [[package]]

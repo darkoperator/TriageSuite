@@ -6,6 +6,7 @@ pub mod sync;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use triage_core::error::TriageError;
@@ -14,6 +15,7 @@ use triage_core::output::duckdb::types::{
     ColumnType, DatasetColumnTypes, DynamicColumnTypes, SqlType, TimeSemantics,
 };
 use triage_core::output::router::OutputRouter;
+use triage_core::text::printable;
 use triage_core::tool::{Scope, Tool};
 use triage_evtx::{MapIndex, ParseOptions};
 
@@ -165,6 +167,8 @@ pub struct EvtxTool {
     /// spelling as soon as one arrives, so the two orders "large-then-small"
     /// and "small-then-large" converge on the same on-disk name.
     individual_stems: Mutex<HashMap<String, String>>,
+    /// See [`EvtxTool::lost_chunks`].
+    lost_chunks: AtomicBool,
 }
 
 impl Default for EvtxTool {
@@ -187,7 +191,14 @@ impl EvtxTool {
             individual,
             used_stems: Mutex::new(HashSet::new()),
             individual_stems: Mutex::new(HashMap::new()),
+            lost_chunks: AtomicBool::new(false),
         }
+    }
+
+    /// Whether a log read so far lost chunks. Its other rows are written and
+    /// it counts as parsed, so the run's summary does not tell.
+    pub fn lost_chunks(&self) -> bool {
+        self.lost_chunks.load(Ordering::Relaxed)
     }
 
     /// Resolve the exact-case stem an `Individual/` export for `stem` should
@@ -309,7 +320,12 @@ impl Tool for EvtxTool {
         // "events" dataset, and also to a per-source-file dataset when --split is set.
         let split_stem = self.split.then(|| self.allocate_stem(path));
         let mut count = 0u64;
-        match triage_evtx::visit_evtx_file(path, &self.opts, &self.maps, &mut |rec| {
+        // Every record is written out, up to three times.
+        let opts = ParseOptions {
+            limit_text: true,
+            ..self.opts.clone()
+        };
+        let read = triage_evtx::visit_evtx_file_reported(path, &opts, &self.maps, &mut |rec| {
             out.write("events", &rec)?;
             if let Some(stem) = &split_stem {
                 out.write_dynamic_record(stem, &rec)?;
@@ -319,10 +335,28 @@ impl Tool for EvtxTool {
             }
             count += 1;
             Ok::<(), TriageError>(())
-        }) {
-            Ok(()) => {}
+        });
+        let report = match read {
+            Ok(report) => report,
             Err(triage_evtx::VisitError::Parse(error)) => return Err(to_err(error)),
             Err(triage_evtx::VisitError::Visitor(error)) => return Err(error),
+        };
+        if report.chunks_skipped > 0 {
+            self.lost_chunks.store(true, Ordering::Relaxed);
+        }
+        if let Some(without) = report.without_id {
+            let so = if opts.include_ids.is_empty() {
+                "shown without one"
+            } else {
+                "left out, as only some event IDs are asked for"
+            };
+            let message = format!("in {}: {without}: {so}", path.display());
+            eprintln!("warning: {}", printable(&message));
+        }
+        if let Some(stopped) = report.stopped {
+            return Err(to_err(triage_evtx::EvtxTriageError::evtx_parse(
+                path, stopped,
+            )));
         }
         Ok(count)
     }
@@ -376,7 +410,7 @@ mod individual_tests {
             record_number: 1,
             event_record_id: 1,
             time_created: "2026-01-01T00:00:00.0000000Z".into(),
-            event_id: 4624,
+            event_id: Some(4624),
             level: "LogAlways".into(),
             provider: "Microsoft-Windows-Security-Auditing".into(),
             channel: channel.into(),
