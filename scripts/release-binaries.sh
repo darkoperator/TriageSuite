@@ -54,4 +54,6 @@ stage_release_docs() {
       *) cp "$doc" "$1/" ;;
     esac
   done
+  # Running the skills' scripts leaves these, with paths of this machine in them.
+  find "$1/skills" -type d -name __pycache__ -prune -exec rm -rf {} +
 }

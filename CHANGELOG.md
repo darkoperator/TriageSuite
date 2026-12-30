@@ -9,6 +9,8 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0 and **4*
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-30
+
 ### Breaking
 
 - **AmcacheTriage: `_DriveBinaries` is now `_DriverBinaries`**, as in AmcacheParser 2026.10, and the
@@ -108,7 +110,7 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0 and **4*
   EvtxTriage does. The manifest entry has `damaged` and `damaged_samples`, for lost records too, and the
   process log names every damaged file. OxideLens lists them under Needs attention.
 
-## [0.4.0]
+## [0.4.0] — not published; its changes are in 0.5.0
 
 ### Added
 
