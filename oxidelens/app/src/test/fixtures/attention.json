@@ -208,6 +208,17 @@
     "unchecked": []
   },
   {
+    "check": "trace_gaps",
+    "title": "What a trace could not see",
+    "state": {
+      "kind": "not_run",
+      "reason": "no trace is loaded"
+    },
+    "findings": [],
+    "truncated": false,
+    "unchecked": []
+  },
+  {
     "check": "web_detections",
     "title": "Web attacks the detection rules matched",
     "state": {

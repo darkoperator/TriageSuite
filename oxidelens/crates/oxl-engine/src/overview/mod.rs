@@ -61,6 +61,11 @@
 //! it has no known instant, so it has no place on the shared axis and does
 //! not stretch it; its row shows its text, `?tz`, and no bar.
 //!
+//! **A trace covers no log.** The relations of traces (`RelationInfo::is_trace`)
+//! are listed with their rows and times like any other, but their rows are
+//! read from event records and are none themselves: they have no span bar
+//! and do not stretch the axis.
+//!
 //! **Reads are bounded, not paged (ruling R-7b).** `host_cards` returns at
 //! most `MAX_LIMIT` cards; `coverage` at most `MAX_LIMIT` hosts, relations
 //! and tools. Each says whether it was cut and how many there were. Each
@@ -123,6 +128,9 @@ pub enum RunState {
     Partial { failed: Vec<String> },
     /// Its rows are loose files loaded for it; no run holds it.
     Loose,
+    /// Only a trace names it: no run and no loose file holds it, so nothing
+    /// says it was collected.
+    Trace,
     /// Its run was loaded without a `run_manifest.json` that lists it, so
     /// whether a tool failed is not known.
     Unchecked,
@@ -201,7 +209,8 @@ pub struct CoverageRow {
     pub latest_shown: Option<String>,
     /// `earliest` and `latest` as microseconds since the epoch, where the
     /// span bar sits on the axis; `None` when `time_semantics` is not `utc`
-    /// (ruling R-7c): a time with no known offset has no bar.
+    /// (ruling R-7c): a time with no known offset has no bar. `None` too
+    /// for a relation of traces, which covers no log.
     pub earliest_us: Option<i64>,
     pub latest_us: Option<i64>,
     /// How the primary time is zoned; anything but `utc` is shown `?tz`.
@@ -262,7 +271,8 @@ pub struct Coverage {
     pub tools_truncated: bool,
     /// The span bars' shared axis: the earliest `earliest` and the latest
     /// `latest` of any row with a UTC time, with their shown texts and
-    /// microseconds; a `?tz` row counts for neither end (ruling R-7c).
+    /// microseconds; a `?tz` row counts for neither end (ruling R-7c), nor
+    /// does a relation of traces.
     pub axis_from: Option<String>,
     pub axis_to: Option<String>,
     pub axis_from_shown: Option<String>,
@@ -361,7 +371,12 @@ fn cards_within(case: &Case, zone: &str, limit: usize) -> Result<HostCards> {
                 failed: failed.into_iter().map(str::to_string).collect(),
             }
         } else if run.is_none() {
-            RunState::Loose
+            // A host with no active dataset has no trace either.
+            if !mine.is_empty() && mine.iter().all(|d| d.trace) {
+                RunState::Trace
+            } else {
+                RunState::Loose
+            }
         } else if entry.is_some() {
             RunState::Complete
         } else {
@@ -644,8 +659,10 @@ fn cancelled() -> EngineError {
 /// One active dataset: a relation's rows of one host from one source.
 struct Dataset {
     source_id: i64,
-    /// Its source is a run, not a loose file.
+    /// Its source is a run, not a loose file or a trace.
     run: bool,
+    /// Its source is a trace.
+    trace: bool,
     run_id: Option<String>,
     relation: String,
     /// As the case's hosts spell it; `None` for a loose file without one.
@@ -852,7 +869,7 @@ fn first_counted(conn: &Connection, sql: &str, limit: usize) -> Result<(Vec<Stri
 fn active_datasets(conn: &Connection, hosts: &[String]) -> Result<Vec<Dataset>> {
     let (kept, params) = host_in("d.host", hosts);
     let mut stmt = conn.prepare(&format!(
-        "SELECT d.source_id, s.kind = 'run', s.run_id, d.relation, d.host, d.rows \
+        "SELECT d.source_id, s.kind = 'run', s.kind = 'trace', s.run_id, d.relation, d.host, d.rows \
          FROM ox.source_dataset d JOIN ox.source s ON s.id = d.source_id \
          WHERE d.active AND NOT s.removed AND (d.host IS NULL OR {kept}) \
          ORDER BY d.source_id, d.relation, d.host"
@@ -861,10 +878,11 @@ fn active_datasets(conn: &Connection, hosts: &[String]) -> Result<Vec<Dataset>> 
         Ok(Dataset {
             source_id: r.get(0)?,
             run: r.get(1)?,
-            run_id: r.get(2)?,
-            relation: r.get(3)?,
-            host: r.get(4)?,
-            rows: r.get(5)?,
+            trace: r.get(2)?,
+            run_id: r.get(3)?,
+            relation: r.get(4)?,
+            host: r.get(5)?,
+            rows: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -1162,6 +1180,7 @@ fn coverage_row(
             .and_then(|c| c.time_semantics)
     });
     let converts = time_semantics == Some(TimeSemantics::Utc);
+    let on_axis = converts && !relation.is_trace();
     let first = scanned
         .iter()
         .filter_map(|s| Some((s.earliest_us?, s)))
@@ -1191,8 +1210,8 @@ fn coverage_row(
         latest_shown: shown(&latest),
         earliest,
         latest,
-        earliest_us: first.and_then(|s| s.earliest_us).filter(|_| converts),
-        latest_us: last.and_then(|s| s.latest_us).filter(|_| converts),
+        earliest_us: first.and_then(|s| s.earliest_us).filter(|_| on_axis),
+        latest_us: last.and_then(|s| s.latest_us).filter(|_| on_axis),
         time_semantics,
         primary_time,
         typed: u32::try_from(typed).unwrap_or(u32::MAX),

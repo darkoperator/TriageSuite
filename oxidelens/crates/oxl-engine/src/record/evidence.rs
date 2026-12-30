@@ -21,14 +21,17 @@ use crate::annot::{
     write_rows, Change, LocatedRow, RowOutcome, Standing, IDS_PER_STATEMENT,
 };
 use crate::case::Case;
-use crate::catalog::appmap::summary_for;
+use crate::catalog::appmap::{summary_end_for, summary_for};
 use crate::catalog::{physical_columns, read_columns, read_relation, ColumnRole, TimeSemantics};
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
 use crate::load::stage::source_schema;
-use crate::query::{check_offset, summary_sql, ISO_FORMAT, ROW_ALIAS};
+use crate::query::{
+    check_offset, summary_end_sql, summary_of, summary_sql, ISO_FORMAT, ROW_ALIAS, SUMMARY_JOIN,
+};
 use crate::review::{check_reason_opt, propose, Outcome, ProposalKind};
 use crate::time::now_iso;
+use crate::trace::is_trace_relation;
 use duckdb::types::Value as SqlValue;
 use duckdb::{params, params_from_iter, Connection};
 use serde_json::{Map, Value};
@@ -87,6 +90,9 @@ pub struct Evidence {
     /// The row's one-line summary, as a merged row's: read from the row
     /// while its table is in the case, else made from the snapshot.
     pub summary: String,
+    /// The row is from a trace: it was read from event records and is none
+    /// itself. Said of a removed source's row too.
+    pub derived: bool,
     pub attached_by: String,
     pub attached_at: String,
 }
@@ -98,6 +104,8 @@ struct RowFacts {
     /// JSON object of catalogued column name to cell text (null for NULL).
     snapshot: String,
     summary: String,
+    /// What the summary ends with, and a shorter one must too; '' for none.
+    summary_end: String,
     /// The primary time as UTC text, when it gives a UTC instant.
     time: Option<String>,
     /// The primary time column's name and its text as written, when it has
@@ -177,13 +185,15 @@ fn read_facts(conn: &Connection, rows: &[&LocatedRow]) -> Result<HashMap<i64, Ro
             })
             .unwrap_or_else(|| "CAST(NULL AS VARCHAR)".to_string());
         let summary = summary_sql(&relation, &columns, Some(&present));
+        let summary_end = summary_end_sql(&relation, &columns, Some(&present));
+        let summary_end = summary_end.unwrap_or_else(|| "''".to_string());
 
         for chunk in ids.chunks(IDS_PER_STATEMENT) {
             let (fragment, bound) = bind_ids(chunk);
             let bound = SqlValue::Text(bound);
             let mut stmt = conn.prepare(&format!(
                 "SELECT {ROW_ALIAS}._ox_row, CAST({ROW_ALIAS}._ox_hash AS VARCHAR), {snapshot}, \
-                        {summary}, {time}, {written} \
+                        {summary}, {time}, {written}, {summary_end} \
                  FROM {table} AS {ROW_ALIAS} WHERE {ROW_ALIAS}._ox_row IN {fragment}"
             ))?;
             // The snapshot's column names come first, then the ids.
@@ -196,10 +206,11 @@ fn read_facts(conn: &Connection, rows: &[&LocatedRow]) -> Result<HashMap<i64, Ro
                     r.get::<_, Option<String>>(3)?,
                     r.get::<_, Option<String>>(4)?,
                     r.get::<_, Option<String>>(5)?,
+                    r.get::<_, String>(6)?,
                 ))
             })?;
             for row in read {
-                let (id, hash, snapshot, summary, time, written) = row?;
+                let (id, hash, snapshot, summary, time, written, summary_end) = row?;
                 let written = primary
                     .zip(written.filter(|w| !w.is_empty()))
                     .map(|(c, w)| (c.name.clone(), w));
@@ -209,6 +220,7 @@ fn read_facts(conn: &Connection, rows: &[&LocatedRow]) -> Result<HashMap<i64, Ro
                         hash,
                         snapshot,
                         summary: summary.unwrap_or_default(),
+                        summary_end,
                         time,
                         written,
                         provenance: provenance.clone(),
@@ -308,13 +320,19 @@ fn write_attaches(conn: &Connection, attaches: &[Attach], actor: &Actor, at: &st
 }
 
 /// The title M gives the entry for a row: its summary cut to `MAX_TITLE`
-/// characters, or the relation and row id when the summary is empty.
+/// characters, or the relation and row id when the summary is empty. What the
+/// summary ends with stays: a title leaves with an export, the row does not.
 fn title_for(row: &LocatedRow, facts: &RowFacts) -> String {
     let summary = facts.summary.trim();
     if summary.is_empty() {
         return format!("{} row {}", row.relation, row.row_id);
     }
-    cut(summary, MAX_TITLE)
+    let end = facts.summary_end.trim();
+    let text = summary.strip_suffix(end).filter(|_| !end.is_empty());
+    match text.and_then(|text| text.strip_suffix(SUMMARY_JOIN)) {
+        Some(text) => summary_of(text, end, MAX_TITLE),
+        None => cut(summary, MAX_TITLE),
+    }
 }
 
 /// An undated entry's description: the primary time column and its value
@@ -752,6 +770,11 @@ pub fn evidence(case: &Case, entry_id: i64, limit: u32, offset: u64) -> Result<L
                     (Some(Standing::Superseded), _) => EvidenceStanding::Superseded,
                     (Some(Standing::Removed) | None, _) => EvidenceStanding::SourceRemoved,
                 };
+                // By the kind of the row's source, which a removed one keeps.
+                // A row id no source covers has only the relation's name.
+                let derived = located
+                    .get(&row_id)
+                    .map_or_else(|| is_trace_relation(&relation), |r| r.derived);
                 let summary = match now {
                     Some(now) if !now.summary.is_empty() => now.summary.clone(),
                     _ => snapshot_summary(&relation, &snapshot)?,
@@ -762,6 +785,7 @@ pub fn evidence(case: &Case, entry_id: i64, limit: u32, offset: u64) -> Result<L
                     host,
                     standing,
                     summary,
+                    derived,
                     attached_by,
                     attached_at,
                 })
@@ -800,16 +824,20 @@ fn same_cells(stored: &str, now: &str, ignored: &[String]) -> Result<bool> {
 
 /// A summary made from a snapshot, for a row whose table is gone: the
 /// relation's summary columns' non-empty texts, or without them the first
-/// four non-empty values, joined by ` · ` and cut to 300 characters.
+/// four non-empty values, joined by ` · ` and cut to 300 characters before
+/// its end, as `summary_sql` does.
 fn snapshot_summary(relation: &str, snapshot: &str) -> Result<String> {
     let cells = parse_snapshot(snapshot)?;
     let text = |v: &serde_json::Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    let end_column = summary_end_for(relation);
     let listed: Vec<String> = summary_for(relation)
         .unwrap_or_default()
         .iter()
+        .filter(|name| end_column != Some(**name))
         .filter_map(|name| cells.get(*name).and_then(text))
         .collect();
-    let values = if listed.is_empty() {
+    let end = end_column.and_then(|name| cells.get(name).and_then(text));
+    let values = if listed.is_empty() && end.is_none() {
         cells
             .values()
             .filter_map(text)
@@ -818,5 +846,9 @@ fn snapshot_summary(relation: &str, snapshot: &str) -> Result<String> {
     } else {
         listed
     };
-    Ok(cut(&values.join(" · "), SNAPSHOT_SUMMARY_CAP))
+    Ok(summary_of(
+        &values.join(SUMMARY_JOIN),
+        &end.unwrap_or_default(),
+        SNAPSHOT_SUMMARY_CAP,
+    ))
 }

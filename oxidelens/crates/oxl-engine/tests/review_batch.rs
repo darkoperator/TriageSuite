@@ -25,7 +25,7 @@ fn row(case: &Case, k: u32) -> i64 {
 
 /// The two-host case with three WS01 rows the agent has marked in one call,
 /// with `REASON`; the rows, and the batch that call made.
-fn agent_marked() -> (tempfile::TempDir, Case, [i64; 3], AgentBatch) {
+fn agent_marked() -> (oxl_fixtures::TempDir, Case, [i64; 3], AgentBatch) {
     let (d, mut case) = loaded();
     let rows = [row(&case, 0), row(&case, 1), row(&case, 2)];
     let out = mark_set_with_reason(&mut case, &rows, Some(REASON), &agent()).unwrap();

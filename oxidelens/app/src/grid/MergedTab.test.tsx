@@ -11,7 +11,7 @@ import { MergedTab } from "./MergedTab";
 import { selectAllBlock } from "./selection";
 
 const item = (id: number): MergedView => ({
-  row: { row_id: id, relation: "mock_events", time: "2026-01-05 02:13:58", time_semantics: "unknown", host: "WS01", summary: `row ${id}`, mark: null },
+  row: { row_id: id, relation: "mock_events", time: "2026-01-05 02:13:58", time_semantics: "unknown", host: "WS01", summary: `row ${id}`, mark: null, derived: false },
   display_time: null,
 });
 /** The merged list holds `n` rows, ids 1..n. */
@@ -20,6 +20,11 @@ const listing = (n: number, truncated = false, leftOut: string[] = []) =>
 
 async function mount(n: number, truncated = false, leftOut: string[] = []) {
   listing(n, truncated, leftOut);
+  return mountListed(n);
+}
+
+/** Mounts the tab over the `merged_page` answer in place, which has `n` rows. */
+async function mountListed(n: number) {
   await caseOpen("/cases/x.duckdb");
   const summary = await caseSummary("t");
   const settings = (await settingsGet()).settings;
@@ -182,5 +187,37 @@ describe("merged tab selection", () => {
     await mount(3);
     fireEvent.contextMenu(screen.getByText("row 1"));
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
+describe("rows from a trace", () => {
+  it("a_row_from_a_trace_says_so_in_words_and_an_event_does_not", async () => {
+    overrideCommand("merged_page", () => {
+      const [event, action] = [item(1), item(2)];
+      action.row = { ...action.row, relation: "trace_actions", derived: true };
+      return { items: [event, action], truncated: false, left_out: [] };
+    });
+    await mountListed(2);
+    const row = (id: number) => box(id).closest("tr")!;
+    expect(within(row(2)).getByText("from a trace")).toBeInTheDocument();
+    expect(within(row(2)).getByRole("cell", { name: "trace_actions from a trace" })).toBeInTheDocument();
+    expect(within(row(1)).queryByText("from a trace")).toBeNull();
+  });
+
+  // The column cuts a long summary, and with it the link it ends with.
+  it("a_row_tied_by_time_alone_has_the_mark_beside_its_dataset", async () => {
+    overrideCommand("merged_page", () => {
+      const items = ["x · time_only", "x · exact", "x · time_only"].map((summary, i) => {
+        const it = item(i + 1);
+        it.row = { ...it.row, relation: "trace_actions", derived: i < 2, summary };
+        return it;
+      });
+      return { items, truncated: false, left_out: [] };
+    });
+    await mountListed(3);
+    const mark = (id: number) => box(id).closest("tr")!.querySelector(".time-only");
+    expect(mark(1)).toHaveTextContent("◷ time only");
+    expect(mark(2)).toBeNull();
+    expect(mark(3)).toBeNull();
   });
 });

@@ -1188,7 +1188,7 @@ fn supersede_walk(state: &Arc<AppState>, case_path: &Path, rerun: &Path) -> Supe
 #[test]
 fn the_walkthrough_on_two_hosts() {
     let (events, state) = state();
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::two_hosts(scratch.path());
     let case_path = scratch.path().join("walk.case.duckdb");
 
@@ -2268,7 +2268,7 @@ fn step3_case(dir: &Path, runs: &[PathBuf]) -> PathBuf {
 #[test]
 fn the_overview_find_stack_and_sql_walkthrough() {
     let (events, state) = held_state();
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = oxl_fixtures::tempdir().unwrap();
     let attention = oxl_fixtures::attention_run(scratch.path());
     let hayabusa = oxl_fixtures::hayabusa_stacks_run(scratch.path());
     let case_path = scratch.path().join("focus.case.duckdb");
@@ -2390,8 +2390,8 @@ fn check_focus_walk(fs: &FocusSeen) {
             ("SrumETriage".to_string(), vec![NotRun, HostCell::None]),
         ]
     );
-    // Every Q3 check ran, and the web detections did not (no web server
-    // log); of those that ran, `undeclared_zone` (no loose file) and
+    // Every Q3 check ran, and two did not: a trace's gaps (no trace) and the
+    // web detections (no web server log). Of those that ran, `undeclared_zone` (no loose file) and
     // `tool_damaged` found nothing. Ten findings, as `attention_run`'s doc comment gives them.
     let ran = |id: &str, n: usize| (id.to_string(), Ok(n));
     assert_eq!(
@@ -2407,6 +2407,10 @@ fn check_focus_walk(fs: &FocusSeen) {
             ran("tool_empty", 1),
             ran("undeclared_zone", 0),
             ran("inventory_notes", 2),
+            (
+                "trace_gaps".to_string(),
+                Err("no trace is loaded".to_string())
+            ),
             (
                 "web_detections".to_string(),
                 Err("the case has no iistriage_detections_summary".to_string())
@@ -2658,7 +2662,7 @@ fn real_case_walkthrough() {
     // Every export goes into a folder of this run's own, removed with
     // everything in it when the test ends: nothing beside the case is
     // touched.
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = oxl_fixtures::tempdir().unwrap();
     let out = scratch.path();
     let seen = walk(
         &state,
@@ -3896,7 +3900,7 @@ fn agent_state(state: &AppState) -> serde_json::Value {
 #[test]
 fn the_agent_walkthrough_over_the_bridge() {
     let exe = oxidelens_exe();
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = oxl_fixtures::tempdir().unwrap();
     drop(oxl_fixtures::analyst_case(scratch.path()));
     let case_path = scratch.path().join("t.case.duckdb");
     // The same case for step 6, run direct with the app closed.

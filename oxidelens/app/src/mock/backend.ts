@@ -62,11 +62,13 @@ import type { RemoveReport } from "../contract/generated/RemoveReport";
 import type { SavedView } from "../contract/generated/SavedView";
 import type { Settings } from "../contract/generated/Settings";
 import type { SourceInfo } from "../contract/generated/SourceInfo";
+import type { SourceRecord } from "../contract/generated/SourceRecord";
 import type { ValueCount } from "../contract/generated/ValueCount";
 import type { ValuePart } from "../contract/generated/ValuePart";
 import type { ViewDoc } from "../contract/generated/ViewDoc";
 import type { ViewWarning } from "../contract/generated/ViewWarning";
-import { MAX_HIGHLIGHTS } from "../contract/generated/limits";
+import { EVENT_RELATION, MAX_HIGHLIGHTS } from "../contract/generated/limits";
+import { isTrace } from "../records/TraceMarks";
 import { leftOutNote } from "../find/notes";
 import * as fx from "../test/fixtures";
 import { EVENT_COLUMNS, EVENT_ROWS, HAYABUSA_COLUMNS, HAYABUSA_FIRST_ID, HAYABUSA_ROWS, eventRows, hayabusaRows } from "./generated";
@@ -700,6 +702,7 @@ function factsOf(rel: MockRelation, index: number): rec.RowFacts {
   const time = timeOf(rel, index);
   return {
     relation: rel.info.name,
+    derived: isTrace(rel.info.name, rel.info.kind),
     host: row[rel.columns.findIndex((c) => c.role === "host")] ?? null,
     // The engine writes an entry's time with six fractional digits; the mock's rows have seven.
     time: time === null ? null : time.text.replace(/(\.\d{6})\d(Z)$/, "$1$2"),
@@ -1020,6 +1023,13 @@ const handlers: Handlers = {
     write(["sources"], () => ({ source_id: 3, relations: [], superseded: [], warnings: [], skipped: [] }), {
       kind: "load_file", label: a.path.split(/[\\/]/).pop() ?? a.path,
     }),
+  load_trace: (a) => {
+    const name = a.path.split(/[\\/]/).pop() ?? a.path;
+    const report = { source_id: 3, relations: [], superseded: [], warnings: [], skipped: [] };
+    return write(["sources"], () => ({ loaded: [{ trace: name, folder: name, report }], already: [], failed: [] }), {
+      kind: "load_trace", label: name,
+    });
+  },
   source_removal_preview: (a) => read(a.slot, a.queryId, () => removalPreview(a.id)),
   source_remove: (a) => write(["sources"], () => removeSource(a.id, a.confirmOrphans), { kind: "source_remove", label: `source ${a.id}` }),
 
@@ -1293,7 +1303,7 @@ const handlers: Handlers = {
         },
         fields: rel.columns.map((meta, i) => ({ meta, text: row[i], display: isUtc(meta) && row[i] !== null ? `${shown(meta, row[i])} Z` : null, failed: false })),
         provenance: {
-          host: row[hostIx], source_id: 1, run_id: row[0], evidence_path: fileIx >= 0 ? row[fileIx] : null,
+          host: row[hostIx], source_id: 1, derived: isTrace(rel.info.name, rel.info.kind), run_id: row[0], evidence_path: fileIx >= 0 ? row[fileIx] : null,
           locator: ["row", String(a.rowId - rel.firstId + 2)], output_file: row[outIx], output_file_listed: true,
         },
         summary: summaryOf(rel, index) || null,
@@ -1316,6 +1326,26 @@ const handlers: Handlers = {
       const { rel } = findRow(a.rowId);
       // About one event every 17 seconds on this data; the real count is the engine's.
       return a.windows.map((seconds) => ({ seconds, rows: Math.min(rel.rows.length, 1 + 2 * Math.ceil(seconds / 17)) }));
+    }),
+  // Only a row of a trace cites records. The mock names the first recorded event, one of a replaced run, and a log.
+  source_records: (a) =>
+    read(a.slot, a.queryId, () => {
+      const { rel, row } = findRow(a.rowId);
+      if (!isTrace(rel.info.name, rel.info.kind)) fail("invalid", `row ${a.rowId} is not from a trace, so it cites no records`);
+      const host = row[rel.columns.findIndex((c) => c.role === "host")] ?? "";
+      const events = relations().find((r) => r.info.name === EVENT_RELATION);
+      const whole = { host, file: "Security.evtx", channel: "Security", event_id: null, record_id: null, time: null };
+      const items: SourceRecord[] = [
+        {
+          ...whole, event_id: 4624, record_id: 11, time: "2026-01-05T02:40:00.0000000Z",
+          found: events ? { kind: "row", row_id: events.firstId, time_checked: true } : { kind: "host_not_in_case" },
+        },
+        ...(events
+          ? [{ ...whole, event_id: 4634, record_id: 12, time: "2026-01-05T02:41:00.0000000Z", found: { kind: "superseded" as const, row_ids: [events.firstId], total: 1, time_checked: true } }]
+          : []),
+        { ...whole, found: { kind: "log_only" } },
+      ];
+      return { items: items.slice(a.offset, a.offset + a.limit), truncated: a.offset + a.limit < items.length };
     }),
   merged_page: (a) =>
     read(a.slot, a.queryId, () => {
@@ -1367,6 +1397,7 @@ const handlers: Handlers = {
               row: {
                 row_id: id, relation: rel.info.name, time: time?.text ?? null, time_semantics: timeCol?.time_semantics ?? null,
                 host: row[hostIx], summary: summaryOf(rel, i), mark: marks.get(id) ?? null,
+                derived: isTrace(rel.info.name, rel.info.kind),
               },
               display_time: timeCol === null || time === null ? null : shown(timeCol, time.text),
             },

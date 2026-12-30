@@ -40,7 +40,7 @@ pub enum Command {
     /// Create a case or show its details.
     #[command(subcommand)]
     Case(CaseCmd),
-    /// Load a run's output or a loose file into the case.
+    /// Load a run's output, trace reports or a loose file into the case.
     #[command(subcommand)]
     Load(LoadCmd),
     /// List every source loaded into the case.
@@ -122,7 +122,7 @@ pub enum Command {
     /// Count (or list) what happened around a row or a moment.
     Around(AroundArgs),
     /// Show one row in full.
-    Row { id: i64 },
+    Row(RowArgs),
     /// Mark rows suspicious, clear marks, or list them.
     #[command(subcommand)]
     Mark(MarkCmd),
@@ -255,6 +255,17 @@ pub struct FindArgs {
 }
 
 #[derive(Args, Debug)]
+pub struct RowArgs {
+    pub id: i64,
+    /// List the event records a trace row cites, not the row; none for a
+    /// trace that was removed.
+    #[arg(long)]
+    pub sources: bool,
+    #[command(flatten)]
+    pub page: SourcesPageArgs,
+}
+
+#[derive(Args, Debug)]
 #[command(group(ArgGroup::new("anchor").required(true).args(["row", "host"])))]
 pub struct AroundArgs {
     /// Centre on this row's host and time.
@@ -297,6 +308,28 @@ pub struct RowsPageArgs {
 }
 
 impl RowsPageArgs {
+    /// The page asked for, the defaults where a flag was left out.
+    pub fn page(&self) -> PageArgs {
+        PageArgs {
+            limit: self.limit.unwrap_or(DEFAULT_LIMIT),
+            offset: self.offset.unwrap_or(0),
+        }
+    }
+}
+
+/// `--limit` and `--offset` of `row`, which pages only with `--sources`, as
+/// `RowsPageArgs` does with `--rows`.
+#[derive(Args, Debug)]
+pub struct SourcesPageArgs {
+    /// Records to return, at least 1; needs --sources.
+    #[arg(long, requires = "sources", value_parser = clap::value_parser!(u32).range(1..))]
+    limit: Option<u32>,
+    /// Records to skip; needs --sources.
+    #[arg(long, requires = "sources")]
+    offset: Option<u64>,
+}
+
+impl SourcesPageArgs {
     /// The page asked for, the defaults where a flag was left out.
     pub fn page(&self) -> PageArgs {
         PageArgs {
@@ -384,6 +417,12 @@ pub enum LoadCmd {
         /// when absent.
         #[arg(long)]
         sheet: Option<String>,
+    },
+    /// Load the reports of TriageSuite trace.
+    Trace {
+        /// A trace's folder, or a folder that holds traces: a `trace`
+        /// folder, or the output root it is in.
+        folder: PathBuf,
     },
 }
 
@@ -537,6 +576,7 @@ impl Command {
             Command::Case(CaseCmd::Compact { .. }) => "case compact",
             Command::Load(LoadCmd::Run { .. }) => "load run",
             Command::Load(LoadCmd::File { .. }) => "load file",
+            Command::Load(LoadCmd::Trace { .. }) => "load trace",
             Command::Sources => "sources",
             Command::Source(SourceCmd::Remove { .. }) => "source remove",
             Command::Capabilities => "capabilities",
@@ -561,7 +601,7 @@ impl Command {
             Command::Stack { .. } => "stack",
             Command::Find(_) => "find",
             Command::Around(_) => "around",
-            Command::Row { .. } => "row",
+            Command::Row(_) => "row",
             Command::Query { .. } => "query",
             Command::Mark(MarkCmd::Set { .. }) => "mark set",
             Command::Mark(MarkCmd::Clear(_)) => "mark clear",

@@ -58,8 +58,8 @@ fn mark(case: &mut Case, select_row: &str) -> i64 {
 const SVCH0ST_WS01: &str = "SELECT _ox_row FROM petriage_timeline \
                             WHERE ExecutableName = 'SVCH0ST.EXE' AND _triage_host = 'WS01'";
 
-fn setup() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn setup() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = oxl_fixtures::new_case(d.path());
     (d, case)
 }
@@ -1198,7 +1198,7 @@ fn a_run_that_names_a_metadata_column_differently_is_refused() {
 
 /// The two-host run, then the same run again with its prefetch files lacking
 /// `ExecutableName`: the catalog still has the column, and no active source.
-fn rerun_without_executable_name() -> (tempfile::TempDir, Case) {
+fn rerun_without_executable_name() -> (oxl_fixtures::TempDir, Case) {
     let (d, mut case) = setup();
     let original = oxl_fixtures::two_hosts(&d.path().join("a"));
     load_run(&mut case, &original, &analyst()).unwrap();

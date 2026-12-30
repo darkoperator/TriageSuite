@@ -1,8 +1,8 @@
-//! Loading a run or a loose file, and removing a loaded source: each is a
-//! job. The window hears `job-started`, then `job-finished` when the job
+//! Loading a run, a loose file or traces, and removing a loaded source: each
+//! is a job. The window hears `job-started`, then `job-finished` when the job
 //! ends, then (when it changed the case) `case-changed` with kinds
-//! `["sources"]`, the kinds the CLI names for `load run`, `load file` and
-//! `source remove` (`oxl_cli::write_kinds`).
+//! `["sources"]`, the kinds the CLI names for `load run`, `load file`,
+//! `load trace` and `source remove` (`oxl_cli::write_kinds`).
 //!
 //! Removing a source is the analyst's, from the window: the engine refuses
 //! an agent, and the bridge refuses `source remove` before it reaches the
@@ -11,7 +11,7 @@
 use super::At;
 use crate::error::CmdError;
 use crate::state::AppState;
-use oxl_engine::{FileOptions, LoadReport, RemovalPreview, RemoveReport};
+use oxl_engine::{Case, FileOptions, LoadReport, RemovalPreview, RemoveReport, TraceLoadReport};
 use std::path::Path;
 
 /// What changed when a load or a removal succeeds.
@@ -42,6 +42,17 @@ pub fn load_file(
     let actor = state.actor();
     state.job("load_file", &label(path), KINDS, |case| {
         oxl_engine::load_file(case, path, options, None, &actor)
+    })
+}
+
+/// Load the trace in the folder `path`, or each trace in it. A trace that
+/// cannot be loaded is in the report's `failed`, and the others load: the
+/// window hears `case-changed` when any did.
+pub fn load_trace(state: &AppState, path: &Path) -> Result<TraceLoadReport, CmdError> {
+    let actor = state.actor();
+    let work = |case: &mut Case| oxl_engine::load_traces(case, path, &actor);
+    state.job_if("load_trace", &label(path), KINDS, work, |report| {
+        !report.loaded.is_empty()
     })
 }
 
@@ -77,7 +88,7 @@ pub mod commands {
     use crate::cmd::At;
     use crate::error::CmdError;
     use crate::state::AppState;
-    use oxl_engine::{FileOptions, LoadReport, RemovalPreview, RemoveReport};
+    use oxl_engine::{FileOptions, LoadReport, RemovalPreview, RemoveReport, TraceLoadReport};
     use std::path::PathBuf;
     use tauri::State;
 
@@ -112,5 +123,13 @@ pub mod commands {
         options: Option<FileOptions>,
     ) -> Result<LoadReport, CmdError> {
         super::load_file(&state, &path, options.unwrap_or_default())
+    }
+
+    #[tauri::command(async)]
+    pub fn load_trace(
+        state: State<'_, AppState>,
+        path: PathBuf,
+    ) -> Result<TraceLoadReport, CmdError> {
+        super::load_trace(&state, &path)
     }
 }

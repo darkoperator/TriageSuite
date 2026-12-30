@@ -117,7 +117,7 @@ fn row_view_renders_and_provides() {
     assert_eq!(t.text.as_deref(), Some("not-a-time"));
 
     // Once the run also writes a manifest naming the file, it is listed.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = loaded_from(&two_hosts_with_manifest(d.path()), d.path());
     for zone in [NY, "UTC"] {
         let view = row_view(&case, first_ws01_event(&case), zone).unwrap();
@@ -147,7 +147,7 @@ fn row_view_renders_and_provides() {
 
 #[test]
 fn a_manifest_that_does_not_name_the_file_says_so() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let built = two_hosts(&d.path().join("a"));
     let root = d.path().join("b");
     copy_tree(&built, &root);
@@ -188,7 +188,7 @@ fn a_manifest_that_does_not_name_the_file_says_so() {
 /// A copy of the two-host run whose `run_manifest.json` is `text`, loaded,
 /// and its first WS01 event's `output_file_listed`.
 fn listed_under_manifest(text: &str) -> Option<bool> {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let built = two_hosts(&d.path().join("a"));
     let root = d.path().join("b");
     copy_tree(&built, &root);
@@ -265,7 +265,7 @@ fn a_manifest_path_climbing_above_its_start_names_nothing() {
 fn a_manifest_written_before_the_run_moved_still_lists_its_files() {
     // The manifest's absolute paths name where the run was written; the
     // files are matched by their place under the run root.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let built = two_hosts_with_manifest(&d.path().join("a"));
     let root = d.path().join("b");
     copy_tree(&built, &root);
@@ -318,7 +318,7 @@ fn row_view_refuses_a_bad_zone_and_an_unknown_row() {
 fn a_json_cell_splits_into_raw_values() {
     // EvtxTriage's Payload is JSON: each top-level entry's value comes back
     // as the cell wrote it, a string with its quotes.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = loaded_from(&real_headers_run(d.path()), d.path());
     let row = n(&case, "select min(_ox_row) from evtxtriage_events");
     let cell = cell_value(&case, row, "Payload").unwrap();
@@ -346,7 +346,7 @@ fn locator_columns_exist() {
             ("mftriage_mft", "EntryNumber"),
         ]
     );
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = loaded_from(&real_headers_run(d.path()), d.path());
     let expected = [("evtxtriage_events", "7351"), ("mftriage_mft", "41")];
     for ((relation, column), (rel, value)) in LOCATOR.iter().zip(expected) {
@@ -369,7 +369,7 @@ fn locator_columns_exist() {
 
 #[test]
 fn cell_value_is_unclipped() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let long = format!("User: {}", "x".repeat(4_994));
     assert_eq!(long.chars().count(), 5_000);
     let path = d.path().join("big.csv");

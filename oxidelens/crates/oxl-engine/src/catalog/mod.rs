@@ -26,7 +26,8 @@ use crate::case::Case;
 use crate::error::{EngineError, Result};
 use crate::load::stage::rebuild_relations;
 use crate::time::now_iso;
-use appmap::{primary_time_for, rule_for, AppRule};
+use crate::trace::is_trace_relation;
+use appmap::{has_no_primary_time, primary_time_for, rule_for, AppRule};
 use duckdb::{params, params_from_iter, Connection};
 use std::collections::{BTreeMap, BTreeSet};
 use triage_core::output::duckdb::sql::{quote_ident, NameAllocator};
@@ -169,6 +170,14 @@ pub struct RelationInfo {
     pub primary_time: Option<String>,
     pub evidence_path_column: Option<String>,
     pub host_column: Option<String>,
+}
+
+impl RelationInfo {
+    /// Whether this is a relation of traces, so that its rows are a reading
+    /// of the evidence and not the evidence.
+    pub fn is_trace(&self) -> bool {
+        self.kind == RelationKind::Dataset && is_trace_relation(&self.name)
+    }
 }
 
 /// Every relation in the case, sorted by name.
@@ -625,8 +634,11 @@ pub(crate) fn companion_fills(conn: &Connection, relation: &str) -> Result<Vec<C
 /// its entry existed did, moves to the entry's column once that is typed.
 /// The choice is read from the row itself, not from history, so a relation
 /// recreated after its last source was removed starts from the default
-/// again.
+/// again. A relation of `has_no_primary_time` gets none.
 fn default_primary_time(conn: &Connection, relation: &str) -> Result<()> {
+    if has_no_primary_time(relation) {
+        return Ok(());
+    }
     let chosen: bool = conn.query_row(
         "SELECT primary_time_chosen FROM ox.relation WHERE name = ?",
         params![relation],

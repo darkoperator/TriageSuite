@@ -5,7 +5,12 @@
  */
 export type Provenance = { host: string | null, source_id: number, 
 /**
- * The run's id; `None` for a loose file.
+ * The row is from a trace: it was read from event records and is none
+ * itself. Said of a removed source's row too.
+ */
+derived: boolean, 
+/**
+ * The run's id; `None` for a loose file or a trace.
  */
 run_id: string | null, 
 /**

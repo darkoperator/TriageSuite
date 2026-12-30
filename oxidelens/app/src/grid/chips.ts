@@ -5,7 +5,7 @@
 // so those ids are a prefix and a hash of the column name (a name may hold anything, an id may not):
 //   fr-<h>  filter row         vl-<h>  Values tab      tx-<h>  Text tab      mk  the Mark column
 // A cell filter and an Advanced chip are new every time: ce-<token> and adv-<token>. A date range chip's id is the
-// engine's (`dr-` plus hex).
+// engine's (`dr-` plus hex). `routine-hidden` is the one a trace's dataset opens with.
 //
 // Labels are display text only (the engine never parses them) and are cut at the engine's cap.
 import type { Chip } from "../contract/generated/Chip";
@@ -149,6 +149,9 @@ export function orderedValue(sqlType: SqlType | null, text: string): string | nu
   }
   return text;
 }
+
+/** The chip that leaves out a trace's routine rows, those that say why they are routine in `routine`. */
+export const routineHiddenChip = (): Chip => chip("routine-hidden", "Routine hidden", "preset", leaf("routine", "is_empty"));
 
 // ---- the Values tab -----------------------------------------------------------------------------------------------
 export type ValuesMode = "include" | "exclude";

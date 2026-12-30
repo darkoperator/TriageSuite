@@ -25,7 +25,7 @@ use super::{
 };
 use crate::annot::locate;
 use crate::case::Case;
-use crate::catalog::appmap::summary_for;
+use crate::catalog::appmap::{summary_end_for, summary_for};
 use crate::catalog::{self, physical_columns, ColumnInfo, ColumnRole, SqlType, TimeSemantics};
 use crate::error::{EngineError, Result};
 use crate::listing::{check_limit, fetch_limit, Listing};
@@ -210,6 +210,9 @@ pub struct MergedRow {
     pub host: Option<String>,
     pub summary: String,
     pub mark: Option<MarkState>,
+    /// The row is from a trace (`RelationInfo::is_trace`): it was read from event
+    /// records and is none itself, and the records may be listed too.
+    pub derived: bool,
 }
 
 /// The rows a merged list shows. The app sends one as JSON,
@@ -258,6 +261,10 @@ pub struct MergedListing<T> {
 
 /// Characters of a merged row's summary.
 const SUMMARY_CAP: usize = 300;
+/// The most characters of the end of a summary (`summary_end_sql`).
+const SUMMARY_END_CAP: usize = 32;
+/// What stands between the values of a summary.
+pub(crate) const SUMMARY_JOIN: &str = " · ";
 /// Values a summary takes when the relation has no `SUMMARY` entry.
 const FALLBACK_VALUES: usize = 4;
 
@@ -492,6 +499,7 @@ fn merged_rows_within(
                 row_id,
                 time_semantics: scope
                     .and_then(|s| primary_time_semantics(&s.relation.primary_time, &s.columns)),
+                derived: scope.is_some_and(|s| s.relation.is_trace()),
                 relation,
                 time,
                 host,
@@ -613,8 +621,9 @@ fn shown_rows(conn: &Connection, scope: &Scope, ids: &[i64]) -> Result<Vec<(i64,
 /// a relation without an entry (or none of whose listed columns it has),
 /// the first four non-empty values among its columns that are neither
 /// metadata nor timestamps, in catalog order; joined by ` · ` and cut to
-/// `SUMMARY_CAP` characters. `present`, when given, names (lower-cased) the
-/// columns the table read has; any other column reads as NULL.
+/// `SUMMARY_CAP` characters, before its end (`summary_end_sql`) when it has
+/// one. `present`, when given, names (lower-cased) the columns the table read
+/// has; any other column reads as NULL.
 pub(crate) fn summary_sql(
     relation: &str,
     all: &[ColumnInfo],
@@ -623,12 +632,14 @@ pub(crate) fn summary_sql(
     let listed: Vec<&ColumnInfo> = summary_for(relation)
         .unwrap_or_default()
         .iter()
+        .filter(|name| summary_end_for(relation) != Some(**name))
         .filter_map(|name| all.iter().find(|c| c.name == *name))
         .collect();
     let (columns, take) = if listed.is_empty() {
         let plain: Vec<&ColumnInfo> = all
             .iter()
             .filter(|c| c.role == ColumnRole::Data && c.sql_type != Some(SqlType::Timestamp))
+            .filter(|c| summary_end_for(relation) != Some(&c.name))
             .collect();
         (plain, Some(FALLBACK_VALUES))
     } else {
@@ -637,19 +648,7 @@ pub(crate) fn summary_sql(
     if columns.is_empty() {
         return "CAST('' AS VARCHAR)".into();
     }
-    let texts: Vec<String> = columns
-        .iter()
-        .map(|c| {
-            if present.is_some_and(|p| !p.contains(&c.text_column.to_lowercase())) {
-                "CAST(NULL AS VARCHAR)".to_string()
-            } else {
-                format!(
-                    "CAST({ROW_ALIAS}.{} AS VARCHAR)",
-                    quote_ident(&c.text_column)
-                )
-            }
-        })
-        .collect();
+    let texts: Vec<String> = columns.iter().map(|c| text_sql(c, present)).collect();
     let mut kept = format!(
         "list_filter([{}], lambda ox_x: ox_x <> '')",
         texts.join(", ")
@@ -657,7 +656,50 @@ pub(crate) fn summary_sql(
     if let Some(n) = take {
         kept = format!("list_slice({kept}, 1, {n})");
     }
-    format!("left(array_to_string({kept}, ' · '), {SUMMARY_CAP})")
+    let text = format!("array_to_string({kept}, ' · ')");
+    let Some(end) = summary_end_sql(relation, all, present) else {
+        return format!("left({text}, {SUMMARY_CAP})");
+    };
+    format!(
+        "CASE WHEN {end} = '' THEN left({text}, {SUMMARY_CAP}) WHEN {text} = '' THEN {end} \
+         ELSE left({text}, {SUMMARY_CAP} - {} - length({end})) || '{SUMMARY_JOIN}' || {end} END",
+        SUMMARY_JOIN.chars().count()
+    )
+}
+
+/// The text of column `c` in SQL, NULL when `present` lacks it.
+fn text_sql(c: &ColumnInfo, present: Option<&BTreeSet<String>>) -> String {
+    if present.is_some_and(|p| !p.contains(&c.text_column.to_lowercase())) {
+        return "CAST(NULL AS VARCHAR)".to_string();
+    }
+    let text = quote_ident(&c.text_column);
+    format!("CAST({ROW_ALIAS}.{text} AS VARCHAR)")
+}
+
+/// SQL for what a summary of `relation` ends with whatever is cut before it
+/// (`summary_end_for`), '' in a row that has none; `None` for a relation
+/// whose summaries have no such end. It is text of a file like any other, so
+/// it is bounded too.
+pub(crate) fn summary_end_sql(
+    relation: &str,
+    all: &[ColumnInfo],
+    present: Option<&BTreeSet<String>>,
+) -> Option<String> {
+    let name = summary_end_for(relation)?;
+    let column = all.iter().find(|c| c.name == name)?;
+    let text = text_sql(column, present);
+    Some(format!("left(coalesce({text}, ''), {SUMMARY_END_CAP})"))
+}
+
+/// `text` before `end`, a summary's, cut so that both fit `max` characters.
+pub(crate) fn summary_of(text: &str, end: &str, max: usize) -> String {
+    let first = |text: &str, n: usize| text.chars().take(n).collect::<String>();
+    let end = first(end, SUMMARY_END_CAP);
+    if text.is_empty() || end.is_empty() {
+        return first(if text.is_empty() { &end } else { text }, max);
+    }
+    let room = max.saturating_sub(SUMMARY_JOIN.chars().count() + end.chars().count());
+    format!("{}{SUMMARY_JOIN}{end}", first(text, room))
 }
 
 /// The scope of every relation with a host column and a typed primary time,

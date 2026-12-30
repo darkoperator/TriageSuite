@@ -110,6 +110,7 @@ pub fn mark_list(ctx: &Ctx, by: Option<&str>, page: &PageArgs) -> Result<Reply> 
             "untrusted": wrap(&json!({"marks": marks.items})),
         }),
         truncated: marks.truncated,
+        failed: None,
     })
 }
 
@@ -136,6 +137,7 @@ pub fn tag_list(ctx: &Ctx, page: &PageArgs) -> Result<Reply> {
     Ok(Reply {
         data: json!({"tags": tags.items}),
         truncated: tags.truncated,
+        failed: None,
     })
 }
 
@@ -165,6 +167,7 @@ pub fn note_list(ctx: &Ctx, row: i64, page: &PageArgs) -> Result<Reply> {
             "untrusted": wrap(&json!({"notes": notes.items})),
         }),
         truncated: notes.truncated,
+        failed: None,
     })
 }
 
@@ -212,5 +215,6 @@ pub fn history(ctx: &Ctx, kind: Option<&str>, id: Option<&str>, page: &PageArgs)
             "untrusted": wrap(&json!({"entries": entries.items})),
         }),
         truncated: entries.truncated,
+        failed: None,
     })
 }

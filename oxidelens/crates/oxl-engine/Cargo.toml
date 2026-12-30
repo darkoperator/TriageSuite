@@ -29,6 +29,8 @@ calamine.workspace = true
 xlsx-zip.workspace = true
 # Its XML reader, for the same pre-flight.
 xlsx-xml.workspace = true
+# Names a trace by the SHA-256 of its trace.json (load/trace.rs).
+sha2.workspace = true
 # TypeScript bindings of the app's contract types, only with feature `ts`.
 ts-rs = { workspace = true, optional = true }
 
@@ -59,6 +61,8 @@ duckdb.workspace = true
 oxl-fixtures.workspace = true
 tempfile.workspace = true
 triage-testkit.workspace = true
+# The suite's own list of a trace's columns, to hold the engine's to it.
+triage-trace.workspace = true
 # Reads an exported workbook back, to look inside its XML (ruling R-P5).
 zip.workspace = true
 # This crate again, with the test-only constructors (`test-support`).

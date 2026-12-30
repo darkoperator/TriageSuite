@@ -48,7 +48,7 @@ fn script(protocol: u32) -> Value {
 
 #[test]
 fn binary_check_reads_version_and_protocol() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let check = suite::check_binary(&scripted(d.path(), script(1)));
     assert!(check.ok, "{check:?}");
     assert_eq!(check.version.as_deref(), Some("9.9.9-fake"));
@@ -58,7 +58,7 @@ fn binary_check_reads_version_and_protocol() {
 
 #[test]
 fn too_old_protocol_says_rebuild() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let fake = scripted(d.path(), script(0));
     let check = suite::check_binary(&fake);
     assert!(!check.ok);
@@ -74,7 +74,7 @@ fn too_old_protocol_says_rebuild() {
 
 #[test]
 fn a_missing_binary_is_a_plain_message() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let gone = d.path().join("no-such-suite.exe");
     let check = processing::processing_check_binary(&gone.to_string_lossy()).unwrap();
     assert!(!check.ok);
@@ -95,7 +95,7 @@ fn a_missing_binary_is_a_plain_message() {
 /// for a current one after it.
 #[test]
 fn the_installed_binary_is_the_first_current_one() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let old = d.path().join(oxl_fake_suite::path().file_name().unwrap());
     std::fs::copy(oxl_fake_suite::path(), &old).unwrap();
     let old_script = d.path().join("old.json");
@@ -146,7 +146,7 @@ fn the_found_binary_is_the_locators() {
 
 #[test]
 fn config_check_answers_the_report_whatever_it_finds() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let fake = scripted(d.path(), script(1));
     // The config path is one argument even with a space and a leading `-`.
     let config = d.path().join("-odd dir").join("triage.toml");
@@ -180,7 +180,7 @@ fn config_check_answers_the_report_whatever_it_finds() {
 
 #[test]
 fn validate_reports_each_capture() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let fake = scripted(d.path(), script(1));
     let report = suite::validate(&fake, Path::new("-cases")).unwrap();
     let verdicts: Vec<(&str, Option<&str>, bool)> = report
@@ -205,7 +205,7 @@ fn validate_reports_each_capture() {
 /// plain message. The fake's `run` with `hang` never exits on its own.
 #[test]
 fn a_hung_check_is_killed_at_its_deadline() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let fake = scripted(d.path(), script(1));
     let out: PathBuf = d.path().join("item").join("out");
     let progress = d.path().join("item").join("progress.jsonl");

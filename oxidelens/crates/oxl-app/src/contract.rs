@@ -7,8 +7,10 @@
 //! command names (`COMMANDS`, `Command`), each command's arguments and
 //! result (`CommandArgs`, `CommandResult`), and the events (`EVENTS`,
 //! `EventPayload`), and `limits.ts`: the engine's `MAX_LIMIT`,
-//! `MAX_ACTION_ROWS`, `MAX_HIGHLIGHTS` and `FIND_BREAKDOWN_CAP`. The files are checked in under
-//! `app/src/contract/generated/`; `tests/contract.rs` fails when they differ
+//! `MAX_ACTION_ROWS`, `MAX_HIGHLIGHTS` and `FIND_BREAKDOWN_CAP`,
+//! and the names of the relations of traces
+//! (`TRACE_RELATIONS`) and of event records (`EVENT_RELATION`). The files
+//! are checked in under `app/src/contract/generated/`; `tests/contract.rs` fails when they differ
 //! from what the Rust types generate, and checks through Tauri's own IPC
 //! that every command takes exactly the arguments `signatures` gives it.
 //!
@@ -51,8 +53,8 @@ use oxl_engine::{
     MarkKind, MatchPos, MatchingView, MergedListing, MergedSource, MergedView, Note, NotebookQuery,
     PageOptions, PromoteOutcome, Proposal, RecordKind, RecordStatus, RemovalPreview, RemoveReport,
     ReviewCounts, ReviewItem, ReviewKind, ReviewRef, RowOutcome, RowView, SavedView, Session,
-    Sightings, SqlCheck, SqlResult, Stack, StackOrder, TagInfo, ValueCount, ValueOrder, ViewDoc,
-    ViewKind, ViewListing, WindowTotal,
+    Sightings, SourceRecord, SqlCheck, SqlResult, Stack, StackOrder, TagInfo, TraceLoadReport,
+    ValueCount, ValueOrder, ViewDoc, ViewKind, ViewListing, WindowTotal,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -68,6 +70,7 @@ pub const COMMANDS: &[&str] = &[
     "case_summary",
     "load_run",
     "load_file",
+    "load_trace",
     "source_removal_preview",
     "source_remove",
     "columns",
@@ -97,6 +100,7 @@ pub const COMMANDS: &[&str] = &[
     "row_view",
     "cell_value",
     "around_totals",
+    "source_records",
     "merged_page",
     "views_list",
     "views_matching",
@@ -318,6 +322,7 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
             c,
             load_file(path: String, options: Option<FileOptions>) -> LoadReport
         ),
+        cmd!(c, load_trace(path: String) -> TraceLoadReport),
         read!(c, source_removal_preview(id: i64) -> RemovalPreview),
         cmd!(
             c,
@@ -432,6 +437,10 @@ fn table(c: &mut Collector<'_>) -> Vec<Signature> {
         read!(
             c,
             around_totals(rowId: i64, windows: Vec<u64>) -> Vec<WindowTotal>
+        ),
+        read!(
+            c,
+            source_records(rowId: i64, limit: u32, offset: u64) -> Listing<SourceRecord>
         ),
         read!(
             c,
@@ -741,11 +750,20 @@ fn limits_ts() -> String {
          \n\
          /** The most rows a find counts in one relation before it answers a note in place of \
          its hits (`FIND_BREAKDOWN_CAP`). */\n\
-         export const FIND_BREAKDOWN_CAP = {};\n",
+         export const FIND_BREAKDOWN_CAP = {};\n\
+         \n\
+         /** The relations of traces, whose rows are read from event records and are none \
+         themselves (`TRACE_RELATIONS`). */\n\
+         export const TRACE_RELATIONS: readonly string[] = {:?};\n\
+         \n\
+         /** The relation of event records (`EVENT_RELATION`). */\n\
+         export const EVENT_RELATION = {:?};\n",
         oxl_engine::MAX_LIMIT,
         oxl_engine::MAX_ACTION_ROWS,
         oxl_engine::MAX_HIGHLIGHTS,
-        oxl_engine::FIND_BREAKDOWN_CAP
+        oxl_engine::FIND_BREAKDOWN_CAP,
+        oxl_engine::TRACE_RELATIONS,
+        oxl_engine::EVENT_RELATION
     )
 }
 

@@ -1064,7 +1064,7 @@ mod tests {
     /// the newer file stands and the old one is dropped, never put over it.
     #[test]
     fn a_newer_file_written_during_a_removal_stands() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = oxl_fixtures::tempdir().unwrap();
         let dir = tmp.path();
         let (old, newer, mine) = (
             sample(&"a".repeat(64), 1),
@@ -1103,7 +1103,7 @@ mod tests {
                 "no hard links here",
             ))
         }
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = oxl_fixtures::tempdir().unwrap();
         let dir = tmp.path();
         write_discovery(dir, &sample(&"a".repeat(64), 1)).unwrap();
         let before = std::fs::read(dir.join(DISCOVERY_FILE)).unwrap();

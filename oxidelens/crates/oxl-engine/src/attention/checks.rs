@@ -20,6 +20,9 @@ pub(super) const EVTX: &str = "evtxtriage_events";
 /// Its time column, which every event-log check reads and ranges over.
 pub(super) const TIME: &str = "TimeCreated";
 
+/// The check of what traces could not see, and the relation it reads.
+pub(super) const TRACE_GAPS: &str = "trace_gaps";
+
 /// The findings a check lists one by one before it folds the rest into a
 /// count (Q3: log clearing, record gaps).
 const FOLD: usize = 20;
@@ -44,6 +47,8 @@ pub(super) enum Also {
     /// detections only when a rule matched, so they tell a run whose rules
     /// matched nothing from a case no rule was run on.
     Detections,
+    /// A loaded trace, whose gaps it reads.
+    Trace,
 }
 
 /// How a column a check reads must be typed.
@@ -114,7 +119,7 @@ const CHANNEL: Reads = evtx("Channel", Kind::Any);
 const TIMED: Reads = evtx(TIME, Kind::Timestamp);
 
 /// Every check, by id.
-static CHECKS: [Check; 11] = [
+static CHECKS: [Check; 12] = [
     Check {
         id: "log_cleared",
         columns: &[
@@ -263,6 +268,16 @@ static CHECKS: [Check; 11] = [
         also: Also::Run,
         limit: MAX_LIMIT,
         map: inventory_notes,
+        folds: false,
+    },
+    Check {
+        id: TRACE_GAPS,
+        columns: &["trace", "host", "severity", "gaps", "kinds", "first_kinds"],
+        // A trace loads only with every column of its own.
+        reads: &[],
+        also: Also::Trace,
+        limit: MAX_LIMIT,
+        map: trace_gaps,
         folds: false,
     },
     Check {
@@ -941,6 +956,94 @@ fn inventory_notes(ctx: &Ctx<'_>, rows: &[Row<'_>]) -> Result<Vec<Finding>> {
             ))
         })
         .collect()
+}
+
+/// The longest gap kind a finding shows, an ellipsis marking a cut.
+const GAP_KIND_MAX: usize = 80;
+
+/// `trace_gaps`: what a trace could not see of a host, one line however many
+/// gaps there are, opening the host's gaps of that trace. Its severity is the
+/// query's, which lists the kinds that are info, and so are the words for a
+/// kind; one it does not know comes by its own name. Columns: trace, host (empty
+/// for the gaps that name none), severity, gaps, kinds, first_kinds.
+fn trace_gaps(ctx: &Ctx<'_>, rows: &[Row<'_>]) -> Result<Vec<Finding>> {
+    rows.iter()
+        .map(|r| {
+            let trace = r.text("trace")?;
+            let host = Some(r.text("host")?).filter(|h| !h.is_empty());
+            let severity = match r.text("severity")? {
+                "info" => Severity::Info,
+                _ => Severity::Amber,
+            };
+            let gaps = r.count("gaps")?;
+            let first: Vec<String> = serde_json::from_str(r.text("first_kinds")?)
+                .map_err(|_| r.bad("first_kinds", "is not a list of texts"))?;
+            let shown: Vec<String> = first
+                .iter()
+                .map(|kind| match kind.trim() {
+                    "" => "no kind given".to_string(),
+                    _ => cut(kind, GAP_KIND_MAX),
+                })
+                .collect();
+            let listed = u64::try_from(first.len()).unwrap_or(u64::MAX);
+            let rest = match r.count("kinds")?.saturating_sub(listed) {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            // Two traces can have names that differ only in case.
+            let mut chips = vec![Chip {
+                filter: FilterNode::Leaf(Leaf {
+                    column: "trace".to_string(),
+                    op: Op::Eq,
+                    value: Value::String(trace.to_string()),
+                    case_sensitive: true,
+                }),
+                ..equals("attention-trace", "trace", trace)
+            }];
+            let about = match host {
+                Some(host) => format!(", {host}: {gaps} {}", plural(gaps, "gap", "gaps")),
+                None => {
+                    chips.push(no_host_chip());
+                    format!(
+                        ": {gaps} {} no host",
+                        plural(gaps, "gap that names", "gaps that name")
+                    )
+                }
+            };
+            Ok(finding(
+                ctx,
+                severity,
+                host,
+                format!("Trace {}{about}: {}{rest}", quote(trace), shown.join(", ")),
+                FindingOpen::Dataset {
+                    relation: TRACE_GAPS.to_string(),
+                    host: host.map(str::to_string),
+                    chips,
+                    group_by: Vec::new(),
+                    date_range: None,
+                    date_range_shown: None,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// The rows that name no host, which a grid's host scope would show as a
+/// blank name.
+fn no_host_chip() -> Chip {
+    let column = "_triage_host";
+    Chip {
+        id: "attention-no-host".to_string(),
+        label: format!("{column} is empty"),
+        enabled: true,
+        origin: ChipOrigin::Advanced,
+        filter: FilterNode::Leaf(Leaf {
+            column: column.to_string(),
+            op: Op::IsEmpty,
+            value: Value::Null,
+            case_sensitive: false,
+        }),
+    }
 }
 
 /// `web_detections`: a rule that matched a host's web logs, red for a

@@ -204,7 +204,8 @@ On the front end, `app/src/api.ts` is the only caller of `invoke` and
 `listen`: one typed wrapper per command, `isCmdError`, and the event
 listeners. The engine's limits the window works within, `MAX_LIMIT` (a page
 of any listing), `MAX_ACTION_ROWS` (an action on rows) and `MAX_HIGHLIGHTS`
-(the values one grid highlights), are generated
+(the values one grid highlights), and the names of the relations of traces and of
+the event records, are generated
 beside the types into `limits.ts` from the engine's own constants; the front
 end imports them and holds no copy. The mock backend answers exactly the commands `api.ts` calls, and
 `app/src/mock/backend.test.ts` fails otherwise.
@@ -570,7 +571,15 @@ answer staying drawn meanwhile:
   `channel_window`, `blackout_gap` (aligned and single-channel),
   `record_gap`, `conversion_failures`, `tool_failed`, `tool_damaged`
   (event logs that lost data, which the suite read in part), `tool_empty`,
-  `undeclared_zone` and `inventory_notes`; and `web_detections`, the Sigma
+  `undeclared_zone` and `inventory_notes`; `trace_gaps`, what a trace could
+  not see: one line per trace and host that counts its gaps and names
+  five of their kinds in words, those that make it amber first, opening the
+  host's `trace_gaps` rows of that trace, amber
+  unless every kind is on the query's list of those that only tell how to read
+  the trace (a log that was missing, short or not read in full is amber,
+  forwarded events too, and so is a kind not known), the amber ones first, and
+  not run when no trace is loaded;
+  a trace silences no other check; and `web_detections`, the Sigma
   rules IISTriage matched in a host's web logs: a finding per rule, red for
   critical and high, amber for medium, opening the host's rows of
   `iistriage_detections` for that rule, and one info line per host counting
@@ -601,8 +610,8 @@ answer staying drawn meanwhile:
   a host's last detection run, as the check is: a host run with `--no-detect`,
   or without IIS logs, is not run there. A relation's primary time is set from
   its row (`primary_time_set`).
-- **Loaded sources** (from the case summary's `sources`): each run and file
-  loaded and not removed, with its hosts and who loaded it when, and
+- **Loaded sources** (from the case summary's `sources`): each run, file and
+  trace (`trace <name>`) loaded and not removed, with its hosts and who loaded it when, and
   *Remove…*. Coverage is per dataset; this list is per load, where an analyst
   looks for "what did I load". *Remove…* reads `source_removal_preview` (the
   path, the datasets the source feeds, and the marks, tags, notes and
@@ -627,6 +636,12 @@ answer staying drawn meanwhile:
   those tabs are hidden and read nothing meanwhile. The file or run folder on
   disk is never changed. The bridge still refuses `source remove`: only the analyst
   removes a source, from the window.
+
+What a load has to say is shown in a bar below the top bar (`shell/LoadNotices.tsx`):
+the warnings of *Load run…*, *Load trace…* and *Open CSV…*, the traces that were
+not loaded and why, and those that were in the case already. It stays until it is
+dismissed, the next load starts or the case closes. A run that the Processing tab
+loads has its warnings on its item instead.
 
 **Find** (`find/`): one value in every dataset and host. It opens from the
 top bar's *Find…* or from **F** on a grid cell (that cell's value, exact,
@@ -782,6 +797,62 @@ the tab holds unsaved text; nothing is run. Ownership (ruling Q5):
   past 1 MiB, 500 queries or an unknown format, and otherwise reporting each
   query it skipped with the engine's reason. Imported text is stored, never
   run.
+
+## Trace reports in the window
+
+*Load trace…* in the top bar loads the reports of `TriageSuite trace`: one
+trace's folder, or a folder that holds traces (README, *Trace reports*, has the
+rules). They feed five datasets: `trace_sessions`, `trace_actions`,
+`trace_edges`, `trace_gaps` and `trace_sources`, the records the others cite.
+
+A trace's row is read from event records and is none itself. The window says so
+wherever one can be taken for a record:
+
+- **"from a trace"** (`records/TraceMarks.tsx`) stands beside such a row in a
+  merged tab, in the Find tab's list of all hits, in the row detail, among an
+  entry's evidence and in the Review tab.
+  The engine decides it (`derived`). The row detail calls the text of the row
+  *Row as the trace wrote it*, not *Raw record*.
+- **"time only"**, with a clock, stands for the stored `time_only` in the `link`
+  column: only the time and the like tie the records together. The row detail and a
+  merged tab have it beside "from a trace". A summary that is cut, and the title M
+  gives an entry, keep the `link` they end with. A merged tab reads the mark from the end of the summary, so a row
+  without a link whose text ends in the same words gets it too; the row detail reads the column.
+- **A trace covers no log.** Its datasets have no span bar in Coverage, and a
+  host that only a trace names has the badge *trace* on its card, which says that no
+  run of it is loaded.
+
+**One host, two names.** A trace that was loaded before the run of a host can keep
+another spelling of it, so that `WS01.corp.local` and `WS01` show as two hosts. Remove
+the trace, and load it again after the run.
+
+**Routine hidden.** A trace's dataset opened from the left pane starts with this
+chip, which leaves out the rows that have a reason in `routine`. Switch it off or
+remove it as any chip. `trace_sources` has no such column, so it opens without the
+chip. A tab that is open already keeps its filters. A tab opened for certain rows,
+from a finding say, never has the chip, and a tab restored with the case comes back
+without it.
+
+**What a trace could not see.** *Needs attention* has the check `trace_gaps`: one
+line for each trace and host, with the number of its gaps and five of their
+kinds, those that make it amber first. It opens the host's rows of `trace_gaps` of that trace. It is amber, or info
+when every kind only tells how to read the trace, and it does not run when no trace
+is loaded.
+
+**Source records** (`detail/SourceRecords.tsx`), in the row detail of a trace's
+row between its title and its fields, lists the event records the row was read from, 50 at a time. The command is
+`source_records`, on the slot `detail:sources`. Each one found is a link that
+opens `evtxtriage_events` at its row. A record that only an earlier run has, which a
+newer run of the host replaced, says so, and its link shows that row in the pane: the
+grid does not hold it. Otherwise the line says why there is none: "not
+found", "not in this case", the events that match when there are several, or the
+hosts it could be when the names do not tell. "time not checked" means that the
+trace gives no time for the record, so the event can be another one with the same
+number. A log or file that is cited as a whole has no link.
+
+After M on a trace's row, the candidates are the accounts, addresses and files
+that it names in columns of their own. The path of a service without quotes in
+its command can be wrong: check `command_line` before you add it.
 
 ## The Review tab, the agent chip and the activity panel
 
@@ -1112,7 +1183,7 @@ dialog says *Quitting…* meanwhile.
 
 | Where | What |
 |---|---|
-| **The case data folder** `<case>.data/` (travels with the case file) | The rows of each run loaded at format 7, as Parquet files: `src_<id>/<n>.parquet` per source; `tmp/` for DuckDB's spill files |
+| **The case data folder** `<case>.data/` (travels with the case file) | The rows of each run loaded at format 7, and of each trace, as Parquet files: `src_<id>/<n>.parquet` per source; `tmp/` for DuckDB's spill files |
 | **The case file** (travels with the case) | Sources, relations and the rows of loose files and of runs loaded before format 7; marks, tags and notes; timeline entries and their evidence (with each row's snapshot), host, account and IOC records and their links; agents' proposals, mark batches and reasons; the history; saved views and filter presets; the display zone (`ox.setting`, default `UTC`); the run sessions each load read |
 | **The app's memory** (this window session only) | The bridge's activity log, the last 500 requests; the open case's processing queue, discarded when the case closes |
 | **The per-user data directory** (while a case is open) | The bridge's discovery file, `bridge.json` (README, *The agent bridge*) |

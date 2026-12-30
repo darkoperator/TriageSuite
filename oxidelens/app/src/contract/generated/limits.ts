@@ -12,3 +12,9 @@ export const MAX_HIGHLIGHTS = 20;
 
 /** The most rows a find counts in one relation before it answers a note in place of its hits (`FIND_BREAKDOWN_CAP`). */
 export const FIND_BREAKDOWN_CAP = 1000000;
+
+/** The relations of traces, whose rows are read from event records and are none themselves (`TRACE_RELATIONS`). */
+export const TRACE_RELATIONS: readonly string[] = ["trace_sessions", "trace_actions", "trace_edges", "trace_gaps", "trace_sources"];
+
+/** The relation of event records (`EVENT_RELATION`). */
+export const EVENT_RELATION = "evtxtriage_events";

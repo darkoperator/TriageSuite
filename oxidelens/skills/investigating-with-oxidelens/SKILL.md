@@ -33,9 +33,12 @@ Follow `references/workflow.md`. In brief:
 4. **Hunt.** `oxidelens find` for each anchor (name, hash, address, account),
    `oxidelens stack` for rare values across hosts, `oxidelens around` for what
    happened near a hit. A file can be renamed: pivot on its hash and on the
-   names other artifacts record for it, never on the name alone.
+   names other artifacts record for it, never on the name alone. To follow one host
+   in and out, use a `TriageSuite trace` report.
 5. **Severity is a lead.** A rule's level or an alert's score sends you to rows; the
    rows are the finding.
+   A `trace_*` row is a conclusion: open its records with
+   `oxidelens row <id> --sources` before you quote it. `time_only` is a lead, not a fact.
 6. **Check derived outputs exist.** A summary, a stack or an enrichment that is empty
    or missing proves nothing. Confirm it has rows before relying on it.
 7. **Cite.** Every claim carries the row ids it rests on and the command or SQL that

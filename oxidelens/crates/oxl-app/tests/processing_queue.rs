@@ -29,7 +29,6 @@ use std::time::{Duration, Instant};
 
 /// A case of its own, open in an app state whose queue runs the fake.
 struct Bench {
-    dir: tempfile::TempDir,
     events: Arc<Recorder>,
     state: Arc<AppState>,
     /// The fake's script.
@@ -38,6 +37,7 @@ struct Bench {
     out: PathBuf,
     /// The evidence: a capture the fake never reads.
     capture: PathBuf,
+    dir: oxl_fixtures::TempDir,
 }
 
 const CAPTURE_BYTES: &[u8] = b"PK\x05\x06 a capture the fake never reads";
@@ -50,7 +50,7 @@ fn bench(loaded: bool) -> Bench {
         let l = common::loaded();
         (l.dir, l.events, l.state)
     } else {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = oxl_fixtures::tempdir().unwrap();
         let (events, state) = common::state();
         oxl_app::cmd::case::case_new(&state, &dir.path().join("case.duckdb"), "T").unwrap();
         (dir, events, state)
@@ -530,6 +530,39 @@ fn exit_0_loads_the_run_into_the_case() {
     assert_eq!(changed.len(), 1, "{changed:?}");
     assert_eq!(changed[0]["kinds"], json!(["sources"]));
     assert!(!b.events.named("processing-changed").is_empty());
+}
+
+/// What the load warned of is among the item's warnings, and the item is Done
+/// or Partial as it was. Turns red if the import drops the load's report.
+#[test]
+fn the_warnings_of_the_load_are_the_items() {
+    for (exit, state) in [
+        (0, ItemState::Done { failed: vec![] }),
+        (5, ItemState::Partial { failed: vec![] }),
+    ] {
+        let b = bench(false);
+        let fixture = oxl_fixtures::two_hosts_with_manifest(&b.dir.path().join("fixture"));
+        // A trace in the run's output, which a run's load names and leaves.
+        oxl_fixtures::trace_without_findings(&fixture, "WS01-1", "WS01");
+        b.script(json!({
+            "events": [host_started(), tool_finished("evtx", "ok"), run_finished(exit)],
+            "copy_run_from": fixture,
+            "exit": exit,
+        }));
+        let id = b.add();
+        processing_run_queue(&b.state).unwrap();
+        let item = b.wait(id, |s| {
+            matches!(
+                s,
+                ItemState::Done { .. } | ItemState::Failed { .. } | ItemState::Partial { .. }
+            )
+        });
+        assert_eq!(item.state, state, "{item:?}");
+        let named = item.warnings.iter().filter(|w| w.contains("WS01-1"));
+        assert_eq!(named.count(), 1, "{:?}", item.warnings);
+        b.idle();
+        assert_eq!(b.sources(), 1);
+    }
 }
 
 /// *Open process logs* (ruling P16): the path is the item's own

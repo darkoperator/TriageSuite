@@ -7,8 +7,8 @@ use common::{inner, ox, ox_raw};
 use serde_json::{json, Value};
 
 /// A case with the Needs-attention fixture run loaded.
-fn attention_case() -> (tempfile::TempDir, String) {
-    let d = tempfile::tempdir().unwrap();
+fn attention_case() -> (oxl_fixtures::TempDir, String) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d
         .path()
         .join("t.case.duckdb")
@@ -24,8 +24,8 @@ fn attention_case() -> (tempfile::TempDir, String) {
 }
 
 /// A case with the two-host run loaded.
-fn two_hosts_case() -> (tempfile::TempDir, String) {
-    let d = tempfile::tempdir().unwrap();
+fn two_hosts_case() -> (oxl_fixtures::TempDir, String) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d
         .path()
         .join("t.case.duckdb")
@@ -97,7 +97,7 @@ fn overview_json_shape() {
 fn attention_json_shape_with_not_run() {
     // A case holding one loose file: the checks that read the event log or
     // a run's manifest cannot run, and say why.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d
         .path()
         .join("t.case.duckdb")
@@ -163,14 +163,14 @@ fn attention_json_shape_with_not_run() {
         .sum();
     assert!(findings > 0);
     assert_eq!(v["data"]["findings"], findings);
-    // All but the web detections: the run has no web server log.
+    // All but two: the case has no trace, and the run no web server log.
     let not_run: Vec<&Value> = runs
         .iter()
         .filter(|r| r["state"]["kind"] == "not_run")
         .map(|r| &r["check"])
         .collect();
-    assert_eq!(not_run, ["web_detections"]);
-    assert_eq!(v["data"]["ran"], runs.len() - 1);
+    assert_eq!(not_run, ["trace_gaps", "web_detections"]);
+    assert_eq!(v["data"]["ran"], runs.len() - 2);
     assert_eq!(v["truncated"], runs.iter().any(|r| r["truncated"] == true));
     let raw = ox_raw(&["--case", &q, "attention"]).1;
     assert!(!raw
@@ -178,6 +178,31 @@ fn attention_json_shape_with_not_run() {
         .next()
         .unwrap()
         .contains("WS01"));
+}
+
+/// What a trace could not see is a finding, its names inside the wrapper.
+#[test]
+fn attention_lists_the_gaps_of_a_trace() {
+    let (d, p) = attention_case();
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    let folder = oxl_fixtures::trace_folder(d.path(), spec);
+    let (code, v) = ox(&["--case", &p, "load", "trace", &folder.to_string_lossy()]);
+    assert_eq!(code, 0, "{v}");
+    let (code, mut v) = ox(&["--case", &p, "attention"]);
+    assert_eq!(code, 0, "{v}");
+    let body = inner(&v["data"]["untrusted"]);
+    let runs = body["checks"].as_array().unwrap();
+    let run = runs.iter().find(|r| r["check"] == "trace_gaps").unwrap();
+    assert_eq!(
+        run["findings"][0]["text"],
+        "Trace WS01-2026-03-14T101500Z, FS02: 1 gap: a log was not collected"
+    );
+    v["data"]["untrusted"] = Value::Null;
+    assert!(!v.to_string().contains("WS01-2026"), "{v}");
 }
 
 fn add_query(p: &str, who: &[&str], title: &str, sql: &str) -> Value {

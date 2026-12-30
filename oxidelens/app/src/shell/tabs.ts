@@ -12,7 +12,10 @@ import type { MergedSource } from "../contract/generated/MergedSource";
 import type { Op } from "../contract/generated/Op";
 import type { SearchMode } from "../contract/generated/SearchMode";
 import type { SortKey } from "../contract/generated/SortKey";
-import { MARK_COLUMN, MARK_VALUES, MAX_CHIPS, MAX_CHIP_DEPTH, MAX_CHIP_LABEL } from "../grid/chips";
+import type { RelationKind } from "../contract/generated/RelationKind";
+import { MARK_COLUMN, MARK_VALUES, MAX_CHIPS, MAX_CHIP_DEPTH, MAX_CHIP_LABEL, routineHiddenChip } from "../grid/chips";
+import { initialGridState } from "../grid/gridState";
+import { isTrace } from "../records/TraceMarks";
 
 /** What a tab opened from a group starts with: the parent's state plus the group's chips, and the levels still to group by. */
 export interface TabSeed {
@@ -37,7 +40,10 @@ export interface Tab {
   sheet?: SheetKind;
   /** The relation a dataset tab shows; `null` for the Overview. */
   relation: string | null;
-  /** A tab opened from a group: its own title and starting state. It is saved and restored with the case's tabs. */
+  /**
+   * A tab opened from a group: its own title and starting state, saved and restored with the case's tabs. A trace's
+   * dataset opened from the list has a starting state too, which is not saved (`saveTabs`).
+   */
   title?: string;
   seed?: TabSeed;
   /** A merged tab (the rows around one row, opened from the row detail): what it lists. It is not saved with the tabs. */
@@ -103,6 +109,21 @@ export function openDataset(s: TabsState, relation: string): TabsState {
   const id = datasetTabId(relation);
   if (s.tabs.some((t) => t.id === id)) return { ...s, active: id };
   return { tabs: [...s.tabs, { id, kind: "dataset", relation }], active: id };
+}
+
+/** Whether a relation's rows have the `routine` column of a trace: all of a trace's but the list of cited records. */
+const hasRoutine = (relation: string, kind: RelationKind | undefined): boolean => isTrace(relation, kind) && relation !== "trace_sources";
+
+/**
+ * Opens a dataset picked in the dataset list. A trace's opens with its routine rows left out, by an ordinary chip that
+ * can be switched off or removed; a tab already open keeps its filters. Any other way to a dataset is `openDataset`: it
+ * is asked for certain rows, so nothing may hide one.
+ */
+export function openFromList(s: TabsState, relation: string, kind: RelationKind | undefined): TabsState {
+  const next = openDataset(s, relation);
+  if (next.tabs === s.tabs || !hasRoutine(relation, kind)) return next;
+  const seed: TabSeed = { state: { ...initialGridState(relation), chips: [routineHiddenChip()] }, by: [] };
+  return { ...next, tabs: next.tabs.map((t) => (t.id === next.active ? { ...t, seed } : t)) };
 }
 
 /** Opens a tab made by the grid (a group's rows); an equal id switches to the tab already open. */
@@ -321,7 +342,9 @@ export function saveTabs(caseId: string, s: TabsState, scroll: Record<string, nu
       v: 1,
       tabs: s.tabs
         .filter((t) => t.kind === "dataset")
-        .map((t) => (t.seed ? { relation: t.relation, id: t.id, title: t.title, seed: t.seed } : { relation: t.relation })),
+        // A dataset's own tab comes back without its filters, as any does: a routine chip saved with its opening state
+        // would return after the analyst removed it.
+        .map((t) => (t.seed && t.id !== datasetTabId(t.relation ?? "") ? { relation: t.relation, id: t.id, title: t.title, seed: t.seed } : { relation: t.relation })),
       active: s.active,
       scroll: kept,
     };

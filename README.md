@@ -84,6 +84,7 @@ reference.
 | IISTriage | IIS W3C access logs and HTTP.sys HTTPERR logs, one row per request; no Zimmerman equivalent | [docs/tools/IISTriage.md](docs/tools/IISTriage.md) |
 | TriageSuite | Orchestrator: runs every applicable tool over a capture in one command | [docs/tools/TriageSuite.md](docs/tools/TriageSuite.md) |
 | TriageSuite trace | Traces one host through the event logs of several captures: who came in, what they ran, where they went next | [docs/tools/Trace.md](docs/tools/Trace.md) |
+| OxideLens | Case workbench for the output of `run` and `trace`: a desktop app, and `oxidelens` for the command line | [OxideLens README](https://github.com/darkoperator/TriageSuite/blob/main/oxidelens/README.md) |
 | BrowserTriage | Browser artifacts (Chromium + Firefox): history, downloads, cookies, autofill, bookmarks, login metadata, searches, extensions; no Zimmerman equivalent | [docs/tools/BrowserTriage.md](docs/tools/BrowserTriage.md) |
 | Hayabusa | Optional external tool, installed with `TriageSuite tools install`; no Zimmerman equivalent | [docs/tools/Hayabusa.md](docs/tools/Hayabusa.md) |
 | Takajo | Optional external tool, chained off Hayabusa's output; no Zimmerman equivalent | [docs/tools/Takajo.md](docs/tools/Takajo.md) |
@@ -380,6 +381,9 @@ TriageSuite validate ./Collection-HOST1.zip
 TriageSuite trace ./engagement-zips --host HOST1 --out ./results
 ```
 
+`run` exits 5 when an event log is so damaged that part of it could not be read. The rows that could be
+read are written, and the run manifest and the process log name the file.
+
 Archives are extracted to `<out>/_extracted/` and kept, so re-runs skip extraction; anything
 that isn't a usable capture is reported and skipped rather than failing the run.
 
@@ -432,6 +436,27 @@ view pair, and the idiom for telling a missing value from a conversion failure.
 
 ---
 
+## OxideLens
+
+Case workbench for TriageSuite output. A case is one file that holds the runs of any number of hosts, the
+reports of `TriageSuite trace` and loose CSV, TSV or XLSX files. Filter, search, group and stack the rows, find a value on
+every host, mark rows, and build a timeline whose entries point to their evidence. The evidence itself is
+never changed. The installers include it; the release archives do not.
+
+```bash
+oxidelens case new --name "Case 42" ./case42.case.duckdb
+oxidelens --case ./case42.case.duckdb load run ./results      # the output of `TriageSuite run`
+oxidelens --case ./case42.case.duckdb load trace ./results    # the reports of `TriageSuite trace`
+oxidelens --case ./case42.case.duckdb attention               # damaged or missing evidence, first
+```
+
+The app does the same with **Load run…** and **Load trace…**. Load the runs before the trace. Each row of a
+trace then opens the event records it was read from, and a link that rests on time alone is marked "time
+only": a lead, not a fact. See the [OxideLens README](https://github.com/darkoperator/TriageSuite/blob/main/oxidelens/README.md), and for the app
+[APP.md](https://github.com/darkoperator/TriageSuite/blob/main/oxidelens/docs/APP.md).
+
+---
+
 ## External tools: Hayabusa and Takajo
 
 ```bash
@@ -481,6 +506,9 @@ sweeps and pivots with read-only helper scripts, logs every query, and writes a 
 claims cite those queries. Release archives bundle it under `skills/`. See
 [skills/README.md](skills/README.md) for installation and requirements (the `duckdb` CLI and
 Python 3.9+).
+
+OxideLens has a skill of its own, for an agent that works in a case beside the analyst. Install it with
+`oxidelens skill install --dir <your agent's skills folder>`.
 
 ---
 

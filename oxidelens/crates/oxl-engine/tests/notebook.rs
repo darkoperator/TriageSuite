@@ -18,7 +18,7 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
 /// The checks of Q3, each of which is exactly one starter file.
-const CHECKS: [&str; 11] = [
+const CHECKS: [&str; 12] = [
     "log_cleared",
     "channel_window",
     "blackout_gap",
@@ -29,6 +29,7 @@ const CHECKS: [&str; 11] = [
     "conversion_failures",
     "undeclared_zone",
     "inventory_notes",
+    "trace_gaps",
     "web_detections",
 ];
 
@@ -82,8 +83,8 @@ fn table(result: &SqlResult) -> Vec<String> {
 }
 
 /// A new case with `attention_run` then `hayabusa_stacks_run` loaded.
-fn fixture_case() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn fixture_case() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(
         &mut case,
@@ -291,6 +292,25 @@ fn starter_queries_run_on_the_fixtures() {
     assert!(ran >= 20, "only {ran} starter queries ran");
 }
 
+/// The check of a trace's gaps, as the analyst runs it from the notebook.
+#[test]
+fn the_trace_gaps_query_runs_on_a_trace() {
+    let d = oxl_fixtures::tempdir().unwrap();
+    let mut case = new_case(d.path());
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    let folder = oxl_fixtures::trace_folder(d.path(), spec);
+    oxl_engine::load_traces(&mut case, &folder, &analyst()).unwrap();
+    let result = on(&case, &check_query("trace_gaps")).unwrap();
+    assert_eq!(
+        table(&result),
+        [r#"WS01-2026-03-14T101500Z|FS02|amber|1|1|["a log was not collected"]"#]
+    );
+}
+
 #[test]
 fn takajo_processes_counts_match() {
     let (_d, case) = fixture_case();
@@ -404,7 +424,7 @@ fn fill_quotes_inside_literals_and_refuses_text_outside() {
 /// where DuckDB evaluates it.
 #[test]
 fn the_scanner_reads_quotes_and_comments_as_duckdb_does() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = new_case(d.path());
     let run = |sql: &str, pairs: &[(&str, &str)]| -> Vec<String> {
         let filled = fill(sql, &values(pairs)).unwrap_or_else(|e| panic!("{sql}: {e}"));
@@ -449,7 +469,7 @@ fn the_scanner_reads_quotes_and_comments_as_duckdb_does() {
 /// literal, and the query that results reads; `ox.entry` is as it was.
 #[test]
 fn a_hostile_placeholder_value_stays_inside_its_literal() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let edit = EntryEdit {
         title: Some("Lateral movement from WS01".to_string()),
@@ -483,7 +503,7 @@ fn a_hostile_placeholder_value_stays_inside_its_literal() {
 
 #[test]
 fn an_agent_adds_but_cannot_rename_move_edit_or_remove() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let first = notebook_add(&mut case, &analyst(), "Mine", "SELECT 1", "").unwrap();
     let added = notebook_add(&mut case, &agent(), "Agent's", "SELECT 2", "why").unwrap();
@@ -544,7 +564,7 @@ fn an_agent_adds_but_cannot_rename_move_edit_or_remove() {
 
 #[test]
 fn starter_queries_are_read_only() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let shipped = starter();
     let listed: Vec<NotebookQuery> = notebook_list(&case).unwrap();
@@ -605,7 +625,7 @@ fn starter_queries_are_read_only() {
 
 #[test]
 fn notebook_text_is_checked_before_it_is_kept() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     for title in ["", "a\u{7}b", "tab\there", &"t".repeat(201)] {
         let e = notebook_add(&mut case, &analyst(), title, "SELECT 1", "").unwrap_err();
@@ -629,7 +649,7 @@ fn notebook_text_is_checked_before_it_is_kept() {
 
 #[test]
 fn the_notebook_holds_at_most_its_cap() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let queries: Vec<serde_json::Value> = (0..MAX_NOTEBOOK_QUERIES)
         .map(
@@ -663,7 +683,7 @@ fn the_notebook_holds_at_most_its_cap() {
 
 #[test]
 fn history_records_every_notebook_change() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let a = notebook_add(&mut case, &analyst(), "A", "SELECT 1", "").unwrap();
     let b = notebook_add(&mut case, &agent(), "B", "SELECT 2", "").unwrap();
@@ -737,7 +757,7 @@ fn notebook_file(queries: serde_json::Value) -> String {
 
 #[test]
 fn import_refuses_the_hostile_files() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let edit = EntryEdit {
         title: Some("Lateral movement from WS01".to_string()),
@@ -853,7 +873,7 @@ fn import_refuses_the_hostile_files() {
 
 #[test]
 fn export_then_import_round_trips() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let a = notebook_add(&mut case, &analyst(), "Logons", "SELECT 1", "one\ntwo").unwrap();
     notebook_add(&mut case, &agent(), "O'Brien ¦ 東京", "SELECT 'it''s'", "").unwrap();
@@ -871,7 +891,7 @@ fn export_then_import_round_trips() {
     assert!(!std::path::PathBuf::from(format!("{}.partial", path.display())).exists());
 
     // Into another case: the same text, in the same order.
-    let other_dir = tempfile::tempdir().unwrap();
+    let other_dir = oxl_fixtures::tempdir().unwrap();
     let mut other = new_case(other_dir.path());
     let report = notebook_import(&mut other, &analyst(), &path).unwrap();
     assert_eq!((report.added, report.skipped.len()), (3, 0));
@@ -978,7 +998,7 @@ fn fill_and_params_are_total() {
     );
     // A value inside a plain literal never ends it: whatever went in, what
     // DuckDB reads back is the value itself.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = new_case(d.path());
     for value in hostile_values.iter().filter(|v| !v.contains('\u{0}')) {
         let sql = fill("SELECT '[a]' AS v", &values(&[("a", value)])).unwrap();
@@ -1017,8 +1037,8 @@ fn check_rows(case: &Case, check: &str, cells: &[usize]) -> Vec<String> {
 
 /// A case with `attention_run` (source 1), then `attention_rerun` of each
 /// host in `reruns`, in order (sources 2, 3).
-fn superseded_case(reruns: &[&str]) -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn superseded_case(reruns: &[&str]) -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(
         &mut case,
@@ -1116,8 +1136,8 @@ fn the_attention_checks_follow_supersession() {
 
 /// The WS01 rerun with its manifest's host and tool names rewritten by
 /// `respell`, loaded after `attention_run` (source 2).
-fn respelled_rerun(respell: impl Fn(&mut serde_json::Value)) -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn respelled_rerun(respell: impl Fn(&mut serde_json::Value)) -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(
         &mut case,
@@ -1230,7 +1250,7 @@ fn the_manifest_checks_share_one_decoding() {
 /// target as it was.
 #[test]
 fn the_export_guard_is_held_across_the_rename() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     notebook_add(&mut case, &analyst(), "Q", "SELECT 1", "").unwrap();
     let path = d.path().join("notebook.json");

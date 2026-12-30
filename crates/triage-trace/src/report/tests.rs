@@ -290,7 +290,15 @@ fn every_item_has_the_common_keys() {
             }
             for source in item["sources"].as_array().unwrap() {
                 let keys: Vec<&String> = source.as_object().unwrap().keys().collect();
-                assert_eq!(keys, ["host", "file", "channel", "event_id", "record_id"]);
+                let all = [
+                    "host",
+                    "file",
+                    "channel",
+                    "event_id",
+                    "record_id",
+                    "time_utc",
+                ];
+                assert_eq!(keys, all);
             }
         }
     }
@@ -347,13 +355,14 @@ fn json_and_csv_hold_the_same_rows_and_columns() {
     };
     let without = written(&empty);
     let lists = ["sessions", "actions", "edges", "gaps"];
-    for (list, columns) in lists.iter().zip(files::ALL_COLUMNS) {
-        let (name, rows) = (format!("{list}.csv"), json[list].as_array().unwrap());
-        assert_eq!(files[&name].lines().next().unwrap(), columns, "{list}");
+    for (list, (name, columns)) in lists.iter().zip(CSV_FILES) {
+        assert_eq!(name, format!("{list}.csv"));
+        let rows = json[list].as_array().unwrap();
+        assert_eq!(files[name].lines().next().unwrap(), columns, "{list}");
         let keys: Vec<&str> = rows[0].as_object().unwrap().keys().map(|k| &**k).collect();
         assert_eq!(keys.join(","), columns, "{list}");
-        assert_eq!(records(&files[&name]).len(), rows.len(), "{list}");
-        assert_eq!(without[&name], format!("{columns}\n"));
+        assert_eq!(records(&files[name]).len(), rows.len(), "{list}");
+        assert_eq!(without[name], format!("{columns}\n"));
     }
 }
 

@@ -60,6 +60,8 @@ export const TACTICS = [
 /** What the record reads about one row of the mock's data. */
 export interface RowFacts {
   relation: string;
+  /** The row is from a trace. */
+  derived: boolean;
   host: string | null;
   /** The primary time as the engine writes an entry's time (six fractional digits), or null. */
   time: string | null;
@@ -208,7 +210,7 @@ function attach(r: MockRecords, rows: Rows, by: string, entry: number, rowId: nu
   if (!held.some((e) => e.row_id === rowId)) {
     held.push({
       row_id: rowId, relation: facts.relation, host: facts.host, standing: "unchanged", summary: facts.summary,
-      attached_by: by, attached_at: NOW,
+      derived: facts.derived, attached_by: by, attached_at: NOW,
     });
     r.evidence.set(entry, held);
     if (facts.host) link(r, entry, "host", ensureHost(r, facts.host, by), by);

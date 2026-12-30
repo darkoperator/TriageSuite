@@ -3,6 +3,7 @@
 //! which column a relation's timeline runs on.
 
 use super::{SqlType, TimeSemantics};
+use crate::trace::is_trace_relation;
 
 /// A column the app types at load, beside the suite's own typing.
 #[derive(Debug, Clone, Copy)]
@@ -131,7 +132,16 @@ pub const PRIMARY_TIME: &[(&str, &str)] = &[
     // Its BagMRU key's last write, which SBETriage writes on every row;
     // LastInteracted is the same time on the most recent slot alone.
     ("sbetriage_shellbags", "LastWriteTime"),
+    ("trace_sessions", "time_utc"),
+    ("trace_actions", "time_utc"),
+    ("trace_edges", "time_utc"),
+    ("trace_gaps", "time_utc"),
 ];
+
+/// The relations that take no primary time by default, though they have a
+/// timestamp. A row of `trace_sources` names an event record that the case
+/// can hold itself, so a timeline would show the event twice.
+const NO_PRIMARY_TIME: &[&str] = &["trace_sources"];
 
 /// The columns whose texts make a row's one-line summary in the merged row
 /// list, in order: what the row is (a path, a program, a task), not the
@@ -317,6 +327,11 @@ pub const SUMMARY: &[(&str, &[&str])] = &[
     ),
     ("sumetriage_dns_info", &["HostName", "Address"]),
     ("sumetriage_role_accesses", &["RoleDescription"]),
+    // Traces: `link` says whether the records or only the time tie the row.
+    ("trace_sessions", &["summary", "link"]),
+    ("trace_actions", &["summary", "link"]),
+    ("trace_edges", &["summary", "link"]),
+    ("trace_gaps", &["summary", "link"]),
 ];
 
 /// The column that locates a row's record inside its evidence file, per
@@ -355,6 +370,13 @@ pub(crate) fn summary_for(relation: &str) -> Option<&'static [&'static str]> {
         .map(|(_, c)| *c)
 }
 
+/// The column a cut summary of `relation` always ends with, if it has one:
+/// the `link` of a trace's row. That only the time ties the row to a logon
+/// must not be lost behind a long text.
+pub(crate) fn summary_end_for(relation: &str) -> Option<&'static str> {
+    is_trace_relation(relation).then_some("link")
+}
+
 /// The `LOCATOR` column of `relation`, if it has one.
 pub(crate) fn locator_for(relation: &str) -> Option<&'static str> {
     let relation = base_relation(relation);
@@ -384,6 +406,11 @@ pub(crate) fn primary_time_for(relation: &str) -> Option<&'static str> {
         .iter()
         .find(|(r, _)| *r == relation)
         .map(|(_, c)| *c)
+}
+
+/// Whether `relation` gets no primary time unless an analyst sets one.
+pub(crate) fn has_no_primary_time(relation: &str) -> bool {
+    NO_PRIMARY_TIME.contains(&relation)
 }
 
 #[cfg(test)]

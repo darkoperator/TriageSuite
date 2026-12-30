@@ -242,7 +242,7 @@ fn discovery(token: &str, port: u16) -> Discovery {
 
 #[test]
 fn discovery_is_private_and_replaced_atomically() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = oxl_fixtures::tempdir().unwrap();
     let dir = tmp.path().join("OxideLens");
     assert_eq!(read_discovery(&dir).unwrap(), None, "no file, no discovery");
 
@@ -279,7 +279,7 @@ fn discovery_is_private_and_replaced_atomically() {
 
 #[test]
 fn a_damaged_discovery_file_is_an_error_not_a_discovery() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = oxl_fixtures::tempdir().unwrap();
     std::fs::write(tmp.path().join(DISCOVERY_FILE), b"{\"port\": 1").unwrap();
     assert!(read_discovery(tmp.path()).is_err());
 }
@@ -289,7 +289,7 @@ fn a_damaged_discovery_file_is_an_error_not_a_discovery() {
 /// one: the replacement is a rename, not a rewrite in place.
 #[test]
 fn a_reader_never_sees_a_discovery_half_written() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = oxl_fixtures::tempdir().unwrap();
     let dir = tmp.path().join("OxideLens");
     // Long tokens of distinct values make a half-written file likely to be
     // seen if the write were in place.
@@ -337,7 +337,7 @@ fn a_reader_never_sees_a_discovery_half_written() {
 /// Removing another owner's file puts it back, byte for byte.
 #[test]
 fn removing_another_owners_file_leaves_it_as_it_was() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = oxl_fixtures::tempdir().unwrap();
     let dir = tmp.path().join("OxideLens");
     let theirs = discovery(TOKEN, 1111);
     write_discovery(&dir, &theirs).unwrap();
@@ -359,7 +359,7 @@ fn removing_another_owners_file_leaves_it_as_it_was() {
 #[test]
 fn an_existing_wide_directory_is_narrowed_to_0700() {
     use std::os::unix::fs::PermissionsExt;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = oxl_fixtures::tempdir().unwrap();
     let dir = tmp.path().join("OxideLens");
     std::fs::create_dir(&dir).unwrap();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();

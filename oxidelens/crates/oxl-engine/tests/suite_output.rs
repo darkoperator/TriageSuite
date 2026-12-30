@@ -5,13 +5,10 @@
 
 mod common;
 
-use common::{analyst, n};
+use common::{analyst, n, suite};
 use oxl_engine::attention::{attention, CheckState};
 use oxl_engine::{load_run, sources, Case, LoadReport};
-use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::AtomicBool;
-use std::sync::OnceLock;
 use triage_testkit::synthetic::write_collection;
 
 /// The second request matches `MARKER_RULE` alone, and no built-in rule.
@@ -22,34 +19,6 @@ const LOG: &str = "#Software: Microsoft Internet Information Services 10.0\n\
 const MARKER_RULE: &str = "title: Marker page\nid: marker\nlevel: high\n\
 logsource:\n  category: webserver\n\
 detection:\n  sel:\n    cs-uri-stem|contains: zz-marker\n  condition: sel\n";
-
-/// The suite's binary. The suite is a workspace of its own, so cargo does
-/// not build it for this one's tests; it needs no DuckDB, and once built this
-/// costs a second.
-fn suite() -> &'static Path {
-    static BUILT: OnceLock<PathBuf> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Cargo.toml");
-        let output = Command::new(env!("CARGO"))
-            .args(["build", "--locked", "-p", "triage-orchestrator"])
-            .args(["--bin", "TriageSuite", "--message-format", "json"])
-            .arg("--manifest-path")
-            .arg(manifest)
-            .output()
-            .expect("start cargo");
-        assert!(
-            output.status.success(),
-            "TriageSuite did not build: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-            .filter(|m| m["target"]["name"] == "TriageSuite")
-            .find_map(|m| m["executable"].as_str().map(PathBuf::from))
-            .expect("cargo names the binary it built")
-    })
-}
 
 /// The one artifact in a collection.
 #[derive(Clone, Copy)]
@@ -75,14 +44,14 @@ fn recycled() -> Vec<u8> {
 
 /// A directory of synthetic collections, the runs over them and a case.
 struct Lab {
-    dir: tempfile::TempDir,
     case: Case,
     runs: usize,
+    dir: oxl_fixtures::TempDir,
 }
 
 impl Lab {
     fn new() -> Lab {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = oxl_fixtures::tempdir().unwrap();
         std::fs::write(dir.path().join("marker.yml"), MARKER_RULE).unwrap();
         std::fs::write(
             dir.path().join("marker.toml"),

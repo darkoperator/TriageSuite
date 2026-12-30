@@ -29,7 +29,7 @@ fn record(seen: &Seen, p: &Path) -> Result<(), String> {
 /// opener, or if the configured TOML is not what is opened.
 #[test]
 fn processing_open_refuses_a_missing_path() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let (_, state) = common::state();
     let seen = Seen::default();
 
@@ -106,7 +106,7 @@ fn processing_open_refuses_a_missing_path() {
 /// but the public example, or takes a relative or non-`.toml` path.
 #[test]
 fn create_from_example_refuses_an_existing_file() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("triage.toml");
 
     processing_create_config_from_example(&path.display().to_string()).unwrap();

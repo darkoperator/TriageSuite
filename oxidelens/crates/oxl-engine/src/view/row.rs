@@ -51,7 +51,10 @@ pub struct FieldView {
 pub struct Provenance {
     pub host: Option<String>,
     pub source_id: i64,
-    /// The run's id; `None` for a loose file.
+    /// The row is from a trace: it was read from event records and is none
+    /// itself. Said of a removed source's row too.
+    pub derived: bool,
+    /// The run's id; `None` for a loose file or a trace.
     pub run_id: Option<String>,
     /// The text of the relation's evidence path column.
     pub evidence_path: Option<String>,
@@ -231,6 +234,7 @@ fn provenance(case: &Case, detail: &RowDetail) -> Result<Provenance> {
     Ok(Provenance {
         host: detail.host.clone(),
         source_id: detail.source_id,
+        derived: source.is_some_and(|(_, kind, _, _)| kind == "trace"),
         run_id,
         evidence_path: detail.evidence_path.clone(),
         locator,

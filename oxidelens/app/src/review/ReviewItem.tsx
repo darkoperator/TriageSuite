@@ -15,6 +15,7 @@ import type { Listing } from "../contract/generated/Listing";
 import type { ReviewItem as Item } from "../contract/generated/ReviewItem";
 import type { ReviewKind } from "../contract/generated/ReviewKind";
 import { reportFailure } from "../records/outcomes";
+import { FromTrace } from "../records/TraceMarks";
 import { useCaseRead } from "../records/useCaseRead";
 import { useShell } from "../shell/context";
 import { displaySafe } from "../text";
@@ -80,10 +81,14 @@ function EvidenceRows({ entryId, active, slot }: { entryId: number; active: bool
         <tbody>
           {rows.map((ev) => (
             <tr key={ev.row_id}>
-              <td>{displaySafe(ev.relation)}</td>
+              <td>
+                {displaySafe(ev.relation)}
+                {ev.derived && <> <FromTrace /></>}
+              </td>
               <td>{ev.host === null ? "—" : displaySafe(ev.host)}</td>
               <td>
-                <Clipped text={ev.summary} />
+                {/* The engine has cut it, and kept what a trace's row ends with. */}
+                {displaySafe(ev.summary)}
               </td>
               <td className={ev.standing === "unchanged" ? "standing-ok" : "standing-warn"}>{STANDING[ev.standing]}</td>
             </tr>

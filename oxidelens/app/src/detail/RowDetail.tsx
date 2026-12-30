@@ -1,10 +1,11 @@
-// The row detail pane: one row, every field in full. Times are the engine's display text (zone and offset); each value
-// has Filter in / Filter out (chips on the row's own tab) and Copy (the stored text); *Around this row* shows pivot
-// counts and opens a merged tab; then provenance, the raw record, the row's mark (with X, S, U and M as buttons), its tags
-// (add, remove), its notes (add, delete) and the live entries it is evidence on.
+// The row detail pane: one row, every field in full, under its title; between the two, for a row of a trace, the event
+// records it was read from. Times are the engine's display text (zone and offset); each value has Filter in / Filter out
+// (chips on the row's own tab) and Copy (the stored text); *Around this row* shows pivot counts and opens a merged tab;
+// then provenance, the raw record, the row's mark (with X, S, U and M as buttons), its tags (add, remove), its notes
+// (add, delete) and the live entries it is evidence on.
 //
 // Reads: `row_view` on slot `detail`, `around_totals` on slot `detail:around` and the linked entries (`entries_list`
-// narrowed to the row) on slot `detail:entries`. A read is for one key (row, zone, case generation); an answer is drawn
+// narrowed to the row) on slot `detail:entries`; `SourceRecords` reads its own on slot `detail:sources`. A read is for one key (row, zone, case generation); an answer is drawn
 // only while the screen still has that key, so a slow old row never replaces a new one, and leaving a key cancels what
 // is still running. Writes go to the engine as typed; a refusal is shown in the status bar with the engine's reason, and
 // the `case-changed` that follows a write re-reads the pane.
@@ -24,15 +25,17 @@ import { useShell } from "../shell/context";
 import type { Tab } from "../shell/tabs";
 import { displaySafe, displaySafeMultiline } from "../text";
 import MarkGlyph, { MARK_NAME } from "../records/MarkGlyph";
+import { FromTrace, isTimeOnly, TimeOnly } from "../records/TraceMarks";
 import { promotedEntry, promoteRefusals, reportFailure, rowRefusals, showMarkReport } from "../records/outcomes";
 import PivotButtons, { PIVOT_WINDOWS, windowLabel } from "./PivotButtons";
 import Provenance from "./Provenance";
+import SourceRecords from "./SourceRecords";
 import "./detail.css";
 
 export interface RowDetailProps {
   rowId: number;
   onFilter(chip: Chip): void;
-  /** Shows another row of the case (the current row of a superseded one). */
+  /** Shows another row of the case: the current row of a superseded one, or an event of a replaced run. */
   onShowRow(rowId: number): void;
   /** Shows a timeline entry in the pane: the one M made, or one the row is evidence on. */
   onShowEntry?(entryId: number): void;
@@ -243,19 +246,25 @@ export default function RowDetail({ rowId, onFilter, onShowRow, onShowEntry }: R
   if (view === null) return <p className="pane-empty">Loading row {rowId.toLocaleString("en-US")}…</p>;
 
   const { detail } = view;
+  const trace = view.provenance.derived;
+  const timeOnly = view.fields.some((f) => isTimeOnly(trace, f.meta.name, f.text));
+  // A trace's row is a reading of event records, so its text is no record.
+  const rawTitle = trace ? "Row as the trace wrote it" : "Raw record";
   const shown = hideEmpty ? view.fields.filter((f) => f.text !== null && f.text !== "") : view.fields;
   const asJson = () => copyText(JSON.stringify(Object.fromEntries(view.fields.map((f) => [f.meta.name, f.text]))));
 
   return (
     <div className="detail">
-      <header className="detail-head">
-        <div className="detail-title">
-          <span data-testid="detail-title" className="detail-rel">{displaySafe(view.summary ?? detail.relation)}</span>
+      <header className="row-head">
+        <div data-testid="detail-title" className="detail-rel">{displaySafe(view.summary ?? detail.relation)}</div>
+        <div className="detail-meta">
           <span data-testid="detail-row" className="detail-rowid" title={displaySafe(detail.relation)}>{`row ${detail.row_id.toLocaleString("en-US")}`}</span>
+          {trace && <FromTrace />}
+          {timeOnly && <TimeOnly />}
+          <button type="button" className="detail-toggle" aria-pressed={hideEmpty} onClick={() => setHideEmpty((h) => !h)}>
+            {hideEmpty ? "Show all" : "Hide empty"}
+          </button>
         </div>
-        <button type="button" className="detail-toggle" aria-pressed={hideEmpty} onClick={() => setHideEmpty((h) => !h)}>
-          {hideEmpty ? "Show all" : "Hide empty"}
-        </button>
       </header>
 
       {detail.standing === "superseded" && (
@@ -274,6 +283,8 @@ export default function RowDetail({ rowId, onFilter, onShowRow, onShowEntry }: R
           )}
         </div>
       )}
+
+      {trace && detail.standing !== "removed" && <SourceRecords key={rowId} rowId={rowId} onShowRow={onShowRow} />}
 
       <dl className="detail-fields">
         {shown.map((f) => {
@@ -295,7 +306,7 @@ export default function RowDetail({ rowId, onFilter, onShowRow, onShowEntry }: R
                   <span className="field-null">{'""'}</span>
                 ) : (
                   <span className="field-value" title={f.display !== null && f.text !== null ? `Stored: ${displaySafe(f.text)}` : undefined}>
-                    {displaySafeMultiline(value)}
+                    {isTimeOnly(trace, name, f.text) ? <TimeOnly /> : displaySafeMultiline(value)}
                   </span>
                 )}
                 {f.failed && <span className="badge badge-warn" title="The text did not convert to the column's type">did not convert</span>}
@@ -314,8 +325,8 @@ export default function RowDetail({ rowId, onFilter, onShowRow, onShowEntry }: R
       <PivotButtons totals={totals} blocked={blocked} onOpen={openMerged} />
       <Provenance provenance={view.provenance} />
 
-      <section className="detail-section" aria-label="Raw record">
-        <h3>Raw record</h3>
+      <section className="detail-section" aria-label={rawTitle}>
+        <h3>{rawTitle}</h3>
         <div className="detail-raw-actions">
           <button type="button" aria-expanded={rawOpen} onClick={() => setRawOpen((o) => !o)}>{rawOpen ? "Hide" : "Show"}</button>
           <button type="button" disabled={view.fields.length === 0} onClick={asJson}>Copy as JSON</button>

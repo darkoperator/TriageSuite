@@ -23,7 +23,6 @@ const NEW_TITLE: &str = "RDP logon on WS01 from 203.0.113.7";
 /// The setup every test here starts from, on the two-host run (ruling
 /// R-P1: `agent_case` is completed in Task 6).
 struct Setup {
-    _dir: tempfile::TempDir,
     case: Case,
     /// `E-1`, the analyst's, reviewed, titled `OLD_TITLE`.
     e1: i64,
@@ -33,6 +32,7 @@ struct Setup {
     agent_ioc: i64,
     /// The analyst's IOC `198.51.100.5` (reviewed from the start).
     analyst_ioc: i64,
+    _dir: oxl_fixtures::TempDir,
 }
 
 fn setup() -> Setup {

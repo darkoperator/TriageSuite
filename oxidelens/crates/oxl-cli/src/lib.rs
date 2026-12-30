@@ -11,6 +11,7 @@ use args::Cli;
 use bridge::{ForwardError, Route};
 use clap::error::ErrorKind;
 use clap::{ArgMatches, CommandFactory, FromArgMatches};
+use cmd::Reply;
 use oxl_engine::EngineError;
 use serde_json::Value;
 use std::ffi::OsString;
@@ -34,6 +35,7 @@ pub const BRIDGE_REFUSED: &[&str] = &[
     "case compact",
     "load run",
     "load file",
+    "load trace",
     "source remove",
 ];
 
@@ -296,13 +298,22 @@ pub fn run_with(
         }
     };
     match result {
-        Ok(reply) => {
-            emit(
-                out,
-                &envelope::ok(name, reply.data, reply.truncated),
-                cli.json,
-            );
-            0
+        Ok(Reply {
+            data,
+            truncated,
+            failed,
+        }) => {
+            let doc = envelope::ok(name, data, truncated);
+            match failed {
+                None => {
+                    emit(out, &doc, cli.json);
+                    0
+                }
+                Some(e) => {
+                    emit(out, &envelope::partial(doc, &e), cli.json);
+                    envelope::exit_code(&e)
+                }
+            }
         }
         Err(e) => {
             emit(out, &envelope::err(name, &e), cli.json);

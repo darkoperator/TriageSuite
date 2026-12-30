@@ -9,7 +9,7 @@ use crate::error::{EngineError, Result};
 
 /// Every starter file, by stem, in file-name order: the order the notebook
 /// lists them.
-const FILES: [(&str, &str); 26] = [
+const FILES: [(&str, &str); 27] = [
     ("01-inventory", include_str!("starter/01-inventory.sql")),
     (
         "02-row_counts_and_spans",
@@ -47,6 +47,7 @@ const FILES: [(&str, &str); 26] = [
         "12-inventory_notes",
         include_str!("starter/12-inventory_notes.sql"),
     ),
+    ("12-trace_gaps", include_str!("starter/12-trace_gaps.sql")),
     (
         "12-web_detections",
         include_str!("starter/12-web_detections.sql"),

@@ -102,7 +102,8 @@
           "time_semantics": "utc",
           "host": "WS01",
           "summary": "Sysmon · 3 · Network connection · svc_backup",
-          "mark": null
+          "mark": null,
+          "derived": false
         },
         "display_time": "2026-01-05 02:15:46.018000"
       }

@@ -1,5 +1,5 @@
 // The top bar: app name, case name, what the case holds, the agent chip (`AgentChip`), the analyst, *Find…* (an empty
-// Find tab), *SQL* (an empty SQL tab) and the two load buttons. It keeps one line: the case's own text (its name, what
+// Find tab), *SQL* (an empty SQL tab) and the three load buttons. It keeps one line: the case's own text (its name, what
 // it holds, the analyst) gives way, cut with an ellipsis, and the chip and the buttons keep their size.
 import type { CaseSummary } from "../contract/generated/CaseSummary";
 import type { RecordExport } from "../dialogs";
@@ -8,7 +8,7 @@ import { ExportMenu } from "../views/ExportDialog";
 import AgentChip from "./AgentChip";
 
 export default function TopBar({
-  summary, analyst, busy, exporting, onExport, onLoadRun, onOpenCsv, onClose, onFind, onSql, onSettings, onReview, onError,
+  summary, analyst, busy, exporting, onExport, onLoadRun, onLoadTrace, onOpenCsv, onClose, onFind, onSql, onSettings, onReview, onError,
 }: {
   summary: CaseSummary;
   analyst: string | null;
@@ -17,6 +17,7 @@ export default function TopBar({
   exporting: boolean;
   onExport(kind: RecordExport): void;
   onLoadRun(): void;
+  onLoadTrace(): void;
   onOpenCsv(): void;
   onClose(): void;
   /** Opens an empty Find tab. */
@@ -44,6 +45,7 @@ export default function TopBar({
       <button type="button" onClick={onFind}>Find…</button>
       <button type="button" onClick={onSql}>SQL</button>
       <button type="button" disabled={busy} onClick={onLoadRun}>Load run…</button>
+      <button type="button" disabled={busy} onClick={onLoadTrace}>Load trace…</button>
       <button type="button" disabled={busy} onClick={onOpenCsv}>Open CSV…</button>
       <ExportMenu disabled={exporting} onChoose={onExport} />
       <button type="button" onClick={onClose}>Close case</button>

@@ -453,6 +453,7 @@ fn scripts_accesses_and_runs_fold_only_when_alike() {
                 channel: None,
                 event_id: None,
                 record_id: None,
+                time: None,
             }];
         })
     };

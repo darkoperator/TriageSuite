@@ -285,6 +285,20 @@ The files also have what the page hides. The `routine` column says why it was hi
 check: host, channel, event ID and record number. A CSV row names the first 20 of them, and
 `trace.json` has them all.
 
+An empty `link` is common (`null` in `trace.json`). It means that the row is tied to no logon: a failed
+logon, a session whose records give no logon ID, an action with neither a known session nor a logon ID,
+a connection whose logon on the traced host is not known, and every gap. It is no proof of a link, and
+it does not say how sure the row itself is. `basis` says why there is none for a session or an action.
+For a connection it can say only what the connection rests on, and for a gap read `summary`.
+
+In `trace.json`, each source also has `time_utc`, the time of its record. Record numbers start again
+when a log is cleared, so match the time as well as the number. It is `null` where the source is a
+file or a whole log.
+
+To check a report row by row, load it into an OxideLens case beside the runs of the same captures, with
+*Load trace…* or `oxidelens load trace <out>`. Each row then links to its records. See
+[Trace reports](https://github.com/darkoperator/TriageSuite/blob/main/oxidelens/README.md#trace-reports).
+
 In `actions.csv`, `from_ip` is the address that the record of a share gives. `account_sid` is filled
 where the record gave no more than a SID, and `account` is the one name that other records of the
 captures give for it.

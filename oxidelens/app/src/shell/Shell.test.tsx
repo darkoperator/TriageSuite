@@ -1,11 +1,14 @@
+import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaseSummary } from "../contract/generated/CaseSummary";
+import type { GridState } from "../contract/generated/GridState";
 import * as dialogs from "../dialogs";
-import { mockCall } from "../mock/backend";
+import { mockCall, setMockRecorded } from "../mock/backend";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
-import { caseSummary as caseSummaryFixture } from "../test/fixtures";
+import { caseSummary as caseSummaryFixture, FIXTURES } from "../test/fixtures";
+import { traceRelation } from "../test/traces";
 import { displaySafe } from "../text";
 import Shell from "./Shell";
 import { storageKey } from "./tabs";
@@ -14,9 +17,12 @@ vi.mock("../dialogs", () => ({
   pickNewCasePath: vi.fn(),
   pickCaseFile: vi.fn(),
   pickRunFolder: vi.fn(),
+  pickTraceFolder: vi.fn(),
   pickCsvFile: vi.fn(),
   pickRecordExportPath: vi.fn(),
 }));
+
+const shellCss = readFileSync("src/shell/shell.css", "utf8");
 
 const HOSTILE = '<img src=x onerror=alert(1)>\u202E"; DROP';
 
@@ -566,6 +572,137 @@ describe("loading", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("already in this case");
     await user.click(screen.getByRole("tab", { name: /^Timeline/ }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  const report = (warnings: string[]) => ({ source_id: 3, relations: [], superseded: [], warnings, skipped: [] });
+  const notices = () => screen.findByRole("region", { name: "Load notices" });
+
+  it("the_dataset_list_opens_a_trace_with_its_routine_rows_hidden_by_a_chip_and_a_row_link_without", async () => {
+    setMockRecorded([...FIXTURES.overview_relations(), traceRelation(), traceRelation("trace_actions")]);
+    const user = await openRecent();
+    const lastChips = () => (callsOf("grid_page").at(-1)!.args as { state: GridState }).state.chips;
+    const list = screen.getByRole("complementary", { name: "Case" });
+    const filters = () => within(screen.getByRole("tabpanel")).getByRole("region", { name: "Filters" });
+    await user.click(within(list).getByRole("button", { name: /trace_sessions/ }));
+    await waitFor(() => expect(lastChips().map((c) => c.label)).toEqual(["Routine hidden"]));
+
+    // Removed, it stays away when the list is used again and the tab is shown again.
+    await user.click(within(filters()).getByRole("button", { name: "Remove filter Routine hidden" }));
+    await waitFor(() => expect(lastChips()).toEqual([]));
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
+    await user.click(within(list).getByRole("button", { name: /trace_sessions/ }));
+    expect(within(filters()).queryByText("Routine hidden")).toBeNull();
+
+    // A row opened from a find's list: its dataset opens with nothing hidden.
+    await user.click(screen.getByRole("button", { name: "Find…" }));
+    const box = await screen.findByRole("textbox", { name: "Find value" });
+    await user.type(box, "machine account{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Open all hits as one time-ordered tab" }));
+    const hits = await screen.findAllByRole("button", { name: "open" });
+    await user.click(hits[0]);
+    await screen.findByRole("tab", { name: "trace_actions", selected: true });
+    await waitFor(() => expect((callsOf("grid_page").at(-1)!.args as { state: GridState }).state.relation).toBe("trace_actions"));
+    expect(callsOf("grid_page").map((c) => (c.args as { state: GridState }).state).filter((s) => s.relation === "trace_actions" && s.chips.length > 0)).toEqual([]);
+    expect(within(filters()).queryByText("Routine hidden")).toBeNull();
+  });
+
+  it("load_trace_names_each_trace_that_needs_a_look_and_why", async () => {
+    const user = await openRecent();
+    vi.mocked(dialogs.pickTraceFolder).mockResolvedValue("/out/trace");
+    overrideCommand("load_trace", () => Promise.resolve({
+      loaded: [
+        { trace: "WS01-1", folder: "WS01-1", report: report([]) },
+        { trace: "WS02-1 (2)", folder: "WS02-1", report: report([`new to this case: ${HOSTILE}`]) },
+      ],
+      already: ["WS03-1"],
+      failed: [{ trace: HOSTILE, reason: "invalid: sessions.csv has 1 row" }],
+    }));
+    const load = screen.getByRole("button", { name: "Load trace…" });
+    expect(load.previousElementSibling).toHaveTextContent("Load run…");
+    await user.click(load);
+    const bar = await notices();
+    expect(callsOf("load_trace").map((c) => c.args)).toEqual([{ path: "/out/trace" }]);
+    expect(within(bar).getByRole("alert")).toHaveTextContent(`Trace ${displaySafe(HOSTILE)} was not loaded: invalid: sessions.csv has 1 row`);
+    expect(within(bar).getAllByRole("status").map((n) => n.textContent)).toEqual([
+      "Trace WS03-1 was already in the case.",
+      `Trace WS02-1 (2): new to this case: ${displaySafe(HOSTILE)}`,
+    ]);
+    expect(bar.querySelector("img")).toBeNull();
+    expect(bar.textContent).not.toContain("WS01-1");
+
+    // It stays when the analyst looks at another tab, and goes when dismissed.
+    await user.click(screen.getByRole("tab", { name: /^Timeline/ }));
+    await user.click(within(bar).getByRole("button", { name: "Dismiss load notices" }));
+    expect(screen.queryByRole("region", { name: "Load notices" })).toBeNull();
+  });
+
+  it("a_trace_that_loads_without_a_warning_shows_no_notice", async () => {
+    const user = await openRecent();
+    vi.mocked(dialogs.pickTraceFolder).mockResolvedValue("/out/trace/WS01-1");
+    await user.click(screen.getByRole("button", { name: "Load trace…" }));
+    await waitFor(() => expect(callsOf("load_trace")).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Load trace…" })).toBeEnabled());
+    expect(screen.queryByRole("region", { name: "Load notices" })).toBeNull();
+  });
+
+  it("the_warnings_of_a_run_are_shown_until_the_next_load", async () => {
+    const user = await openRecent();
+    vi.mocked(dialogs.pickRunFolder).mockResolvedValue("D:\\runs\\Processed-1");
+    const warning = "1 trace in D:\\runs\\Processed-1\\trace is not in the case: WS01-1";
+    overrideCommand("load_run", () => Promise.resolve(report([warning])));
+    await user.click(screen.getByRole("button", { name: "Load run…" }));
+    expect(within(await notices()).getByRole("status")).toHaveTextContent(`Run Processed-1: ${warning}`);
+
+    // Cancelling the next pick keeps it; a load replaces it.
+    vi.mocked(dialogs.pickTraceFolder).mockResolvedValueOnce(null).mockResolvedValue("/out/trace");
+    await user.click(screen.getByRole("button", { name: "Load trace…" }));
+    expect(await notices()).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Load trace…" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Load notices" })).toBeNull());
+  });
+
+  it("the_warnings_of_a_loose_file_are_shown", async () => {
+    const user = await openRecent();
+    vi.mocked(dialogs.pickCsvFile).mockResolvedValue("/x/fw.csv");
+    const warning = 'column "_ox_row" renamed "_ox_row_2"';
+    overrideCommand("load_file", () => Promise.resolve(report([warning])));
+    await user.click(screen.getByRole("button", { name: "Open CSV…" }));
+    expect(within(await notices()).getByRole("status")).toHaveTextContent(`File fw.csv: ${warning}`);
+  });
+
+  const reopen = async (user: Awaited<ReturnType<typeof openRecent>>) => {
+    await user.click(screen.getByRole("button", { name: "Close case" }));
+    await user.click(await screen.findByRole("button", { name: /^\/cases\/acme\.case\.duckdb$/ }));
+    await screen.findByRole("tab", { name: "Overview" });
+  };
+
+  it("a_notice_does_not_outlive_its_case", async () => {
+    const user = await openRecent();
+    vi.mocked(dialogs.pickRunFolder).mockResolvedValue("/x/run-1");
+    overrideCommand("load_run", () => Promise.resolve(report(["a warning"])));
+    await user.click(screen.getByRole("button", { name: "Load run…" }));
+    await notices();
+    await reopen(user);
+    expect(screen.queryByRole("region", { name: "Load notices" })).toBeNull();
+  });
+
+  it("a_report_that_arrives_after_its_case_was_closed_shows_nothing", async () => {
+    const user = await openRecent();
+    vi.mocked(dialogs.pickRunFolder).mockResolvedValue("/x/run-1");
+    let answer: (r: ReturnType<typeof report>) => void = () => {};
+    overrideCommand("load_run", () => new Promise((resolve) => { answer = resolve; }));
+    await user.click(screen.getByRole("button", { name: "Load run…" }));
+    await waitFor(() => expect(callsOf("load_run")).toHaveLength(1));
+    await reopen(user);
+    await act(async () => answer(report(["a warning"])));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Load run…" })).toBeEnabled()); // the answer was taken
+    expect(screen.queryByRole("region", { name: "Load notices" })).toBeNull();
+  });
+
+  it("the_list_of_notices_scrolls_and_the_dismiss_button_stays", () => {
+    const rule = (selector: string) => shellCss.match(new RegExp(`(^|\\n)${selector}\\s*\\{[^}]*\\}`))?.[0] ?? "";
+    expect(rule("\\.load-notices")).not.toMatch(/overflow|max-height/);
+    expect(rule("\\.load-notices \\.view-notices-body")).toMatch(/max-height: 30vh; overflow: auto/);
   });
 
   it("shows the job's progress line while a load runs and clears it after", async () => {

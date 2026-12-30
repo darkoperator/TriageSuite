@@ -24,8 +24,8 @@ fn code<T>(result: oxl_engine::Result<T>) -> (&'static str, String) {
     }
 }
 
-fn fresh() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn fresh() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = new_case(d.path());
     (d, case)
 }
@@ -78,7 +78,7 @@ fn grid(relation: &str) -> GridState {
 /// any of them (the step 3 test only checked the zip signature).
 #[test]
 fn the_fixture_workbook_holds_what_it_documents() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut book: Xlsx<_> = calamine::open_workbook(xlsx_file(d.path())).unwrap();
     let sheets: Vec<(String, SheetType)> = book
         .sheets_metadata()

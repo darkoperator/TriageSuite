@@ -1,7 +1,8 @@
 // A merged tab: the rows of every dataset around one row (`merged_page` over `MergedSource::Around`), newest listing
 // first as the engine orders them. Columns: mark, time (the zone's `display_time`, or the written value with a `?tz`
 // badge), host, dataset, summary, and an *open* link that shows the row in its dataset's tab. The left pane's worklists
-// (every row with a mark) are merged tabs too.
+// (every row with a mark) are merged tabs too. A trace's row says "from a trace" beside its dataset: the event it was
+// read from may be in the list too.
 //
 // A row's checkbox selects it (Shift adds the range from the last one clicked, keeping the rest), and the header's box
 // selects every listed row. The tab keeps its own set of checked row ids (`selection.ts` holds ranges of indexes, which
@@ -23,6 +24,7 @@ import { isCmdError, mergedPage, newQueryId, queryCancel } from "../api";
 import type { MergedView } from "../contract/generated/MergedView";
 import EntryEditor from "../records/EntryEditor";
 import MarkGlyph from "../records/MarkGlyph";
+import { FromTrace, summaryIsTimeOnly, TimeOnly } from "../records/TraceMarks";
 import { tooManyRows } from "../records/outcomes";
 import { useRowActions, type RowSource } from "../records/useRowActions";
 import { isTypingTarget } from "../shell/keys";
@@ -264,7 +266,12 @@ export function MergedTab({ tab, active }: { tab: Tab; active: boolean }): React
                 ) : null}
               </td>
               <td>{row.host !== null && displaySafe(row.host)}</td>
-              <td>{displaySafe(row.relation)}</td>
+              <td>
+                {displaySafe(row.relation)}
+                {row.derived && <> <FromTrace /></>}
+                {/* The summary, which ends with it, is cut to the width of its column. */}
+                {summaryIsTimeOnly(row.derived, row.summary) && <> <TimeOnly /></>}
+              </td>
               <td className="merged-summary">{displaySafe(row.summary)}</td>
               <td>
                 <button type="button" className="merged-open" onClick={() => openRow?.(row.relation, row.row_id)}>open</button>

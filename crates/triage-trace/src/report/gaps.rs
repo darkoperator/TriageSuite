@@ -1705,6 +1705,7 @@ fn file_of(host: &Host, c: &Coverage) -> SourceRef {
         channel: is_log.then(|| c.channel.clone()),
         event_id: None,
         record_id: None,
+        time: None,
     }
 }
 

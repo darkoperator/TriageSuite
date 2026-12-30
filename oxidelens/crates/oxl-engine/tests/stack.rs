@@ -27,7 +27,7 @@ fn s(names: &[&str]) -> Vec<String> {
 
 #[test]
 fn long_keys_are_clipped_in_groups_and_stacks() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let long = "k".repeat(5_000);
     let p = d.path().join("long.csv");
@@ -226,7 +226,7 @@ fn marks_and_empty_values_are_counted() {
 
 #[test]
 fn no_host_column_and_empty_inputs() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let fw = loose_fw_csv(d.path());
     let report = load_file(&mut case, &fw, FileOptions::default(), None, &analyst()).unwrap();
@@ -250,7 +250,7 @@ fn no_host_column_and_empty_inputs() {
         [("allow".to_string(), 2, 0), ("deny".to_string(), 1, 0)]
     );
 
-    let d2 = tempfile::tempdir().unwrap();
+    let d2 = oxl_fixtures::tempdir().unwrap();
     let mut case2 = new_case(d2.path());
     load_run(&mut case2, &empty_dataset(d2.path()), &analyst()).unwrap();
     let e = stack(
@@ -331,7 +331,7 @@ fn a_filter_that_excludes_every_row_gives_an_empty_stack() {
 /// value: it does not count as one more host.
 #[test]
 fn stack_counts_an_empty_host_as_no_host() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::two_hosts(&d.path().join("a"));
     let copy = d.path().join("b");
     common::copy_tree(&run, &copy);
@@ -381,7 +381,7 @@ fn stack_counts_an_empty_host_as_no_host() {
 /// and neither merges with a pair that is empty in both.
 #[test]
 fn multi_column_stack_keeps_empty_cells_apart() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let p = d.path().join("gaps.csv");
     std::fs::write(&p, "a,b\nx,\nx,\n,x\n,\n,\nx,x\ny,\n").unwrap();
@@ -447,8 +447,8 @@ fn csv_case(
     csv: &str,
     column: &str,
     blank: &[&str],
-) -> (tempfile::TempDir, oxl_engine::Case) {
-    let d = tempfile::tempdir().unwrap();
+) -> (oxl_fixtures::TempDir, oxl_engine::Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let p = d.path().join(format!("{name}.csv"));
     std::fs::write(&p, csv).unwrap();
@@ -1038,7 +1038,7 @@ fn stack_open_chips_open_a_value_past_the_cell_cap() {
 /// page of 1,000 that says it is cut and how many there are.
 #[test]
 fn stack_over_four_columns_truncates_and_says_so() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let p = d.path().join("wide.csv");
     let mut text = String::from("a,b,c,d\n");
@@ -1091,7 +1091,7 @@ fn stack_over_four_columns_truncates_and_says_so() {
 /// the file being published.
 #[test]
 fn stack_export_writes_every_combination() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let p = d.path().join("wide.csv");
     let mut text = String::from("a,b\n");

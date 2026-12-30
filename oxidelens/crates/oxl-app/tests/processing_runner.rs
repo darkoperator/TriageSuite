@@ -157,7 +157,7 @@ fn argv_keeps_odd_paths_as_one_argument() {
 
 #[test]
 fn a_scripted_run_reports_progress_and_exit() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let spec = scripted(
         d.path(),
         json!({
@@ -208,7 +208,7 @@ fn a_scripted_run_reports_progress_and_exit() {
 
 #[test]
 fn graceful_cancel_exits_7() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     // The replay waits 30 s after the first host: the cancel lands mid-way,
     // so the only `run_finished` is the one the cancel writes.
     let spec = scripted(
@@ -243,7 +243,7 @@ fn graceful_cancel_exits_7() {
 
 #[test]
 fn a_canceller_cancels_a_run_another_thread_is_waiting_on() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     // A 30 s gap after the first host: the cancel lands mid-replay.
     let spec = scripted(
         d.path(),
@@ -284,7 +284,7 @@ fn a_canceller_cancels_a_run_another_thread_is_waiting_on() {
 
 #[test]
 fn a_hung_run_is_killed_after_the_grace() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     // `hang`: the fake ignores its stdin and never exits by itself.
     let spec = scripted(
         d.path(),
@@ -313,7 +313,7 @@ fn a_hung_run_is_killed_after_the_grace() {
 
 #[test]
 fn dropping_the_handle_kills_the_grandchild() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let spec = scripted(
         d.path(),
         json!({"events": [], "exit": 0, "grandchild": true, "hang": true}),
@@ -346,7 +346,7 @@ fn dropping_the_handle_kills_the_grandchild() {
 
 #[test]
 fn the_log_stops_at_the_cap() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     // Far more than a pipe holds on either stream: the run only exits if the
     // log keeps draining past the cap.
     let spec = scripted(

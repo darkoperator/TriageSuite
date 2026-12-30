@@ -394,7 +394,7 @@ mod tests {
     /// must fail, though every setting is as it should be.
     #[test]
     fn the_probe_catches_a_case_attached_for_writing() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = oxl_fixtures::tempdir().unwrap();
         let file = dir.path().join("w.duckdb");
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(NO_SPILL).unwrap();
@@ -488,7 +488,7 @@ mod tests {
     /// wrote is gone again.
     #[test]
     fn the_probe_catches_a_writable_data_folder() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = oxl_fixtures::tempdir().unwrap();
         let data = data_folder(dir.path(), true);
         let conn = locked_with(&format!(
             "SET allowed_directories = [{}]",
@@ -520,7 +520,7 @@ mod tests {
     /// not sealed fails the lockdown.
     #[test]
     fn the_probe_catches_a_writable_case_file() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = oxl_fixtures::tempdir().unwrap();
         let data = data_folder(dir.path(), false);
         let conn = locked_with(&format!(
             "SET allowed_paths = [{}]",
@@ -543,7 +543,7 @@ mod tests {
     /// file, and no allowed file can be written over or deleted.
     #[test]
     fn the_probe_passes_sealed_allowed_files() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = oxl_fixtures::tempdir().unwrap();
         let data = data_folder(dir.path(), true);
         let file = quote_literal(&data.files[0]);
         let conn = locked_with(&format!("SET allowed_paths = [{file}]"));

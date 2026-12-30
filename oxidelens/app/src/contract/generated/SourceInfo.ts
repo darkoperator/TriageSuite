@@ -5,7 +5,7 @@
  */
 export type SourceInfo = { id: number, 
 /**
- * `run` or `file`.
+ * `run`, `file` or `trace`.
  */
 kind: string, path: string, run_id: string | null, 
 /**

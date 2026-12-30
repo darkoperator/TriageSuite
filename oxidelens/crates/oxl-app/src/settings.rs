@@ -574,7 +574,7 @@ mod tests {
 
     #[test]
     fn settings_round_trip_and_damaged_file() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
 
         // No file: the defaults, and nothing is damaged.
         let (store, damaged) = SettingsStore::load(d.path());
@@ -672,7 +672,7 @@ mod tests {
     /// field it has is kept, and `processing` is its default.
     #[test]
     fn settings_without_processing_load_with_defaults() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let before = r#"{
   "version": 1,
   "theme": "light",
@@ -807,7 +807,7 @@ mod tests {
         assert!(compact < MAX_SETTINGS_BYTES, "{compact}");
         assert!(pretty > MAX_SETTINGS_BYTES, "{pretty}");
 
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let (store, _) = SettingsStore::load(d.path());
         // (No `unwrap_err`: its panic would print 300,000 names.)
         assert!(matches!(store.save(&s), Err(e) if e.code == "invalid"));
@@ -821,7 +821,7 @@ mod tests {
         // The first save's partial is `settings.json.<pid>.0.partial`. A file
         // already there makes `create_new` fail; that file is not the save's
         // to remove.
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let (store, _) = SettingsStore::load(d.path());
         let squatter = d
             .path()
@@ -839,7 +839,7 @@ mod tests {
 
     #[test]
     fn whole_settings_saves_keep_the_backends_recent_list() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         std::fs::write(d.path().join(SETTINGS_FILE), b"{not json").unwrap();
         let (store, damaged) = SettingsStore::load(d.path());
         assert!(damaged.is_some());

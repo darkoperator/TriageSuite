@@ -1,8 +1,8 @@
 # OxideLens
 
 OxideLens is a case workbench for TriageSuite output. It loads the CSV
-datasets a TriageSuite run produced (or a loose CSV, TSV or XLSX file) into one
-DuckDB file, the **case**, and lets you filter, search, group, stack and
+datasets a TriageSuite run produced (or the reports of `TriageSuite trace`, or a
+loose CSV, TSV or XLSX file) into one DuckDB file, the **case**, and lets you filter, search, group, stack and
 time-window them, mark rows, tag them and write notes, build a timeline of
 entries backed by evidence rows with host, account and IOC records, and
 export that record, with every change recorded in a history.
@@ -207,6 +207,7 @@ command and limit and needs no case.
 | `case compact <new path>` | Write a copy of the case without its free space; the case is left as it is, and work goes on in the copy, its ids carrying on where the case was |
 | `load run <out_root> [--per-channel]` | Load a run's output root; a later run for the same host supersedes the earlier one. EvtxTriage's per-channel copies of the event log (`Individual/<channel>`, one relation per channel) repeat every event of its aggregate `evtxtriage_events`, so for each host the aggregate covers they are left out and listed under `skipped`; `--per-channel` loads them too. A per-channel relation an earlier load brought (an older build, or `--per-channel`) is not superseded by a later run that leaves them out; remove that source to drop it |
 | `load file <path> [--name N] [--host H] [--sheet S]` | Load a loose CSV, TSV or XLSX file as a relation. A workbook loads one worksheet (`--sheet`, by name; the first without it), each cell as text: a formula as the value Excel cached for it, never evaluated, a date cell as its time. A workbook is at most 200 MiB, expanding to at most 1 GiB, its sheet spanning at most 20 million cells. A column DuckDB detects as a timestamp is typed, and the first becomes the primary time; one written with a zone is typed only when every value is UTC (`Z`, `+0000`, `+00:00` or `+00`), and otherwise stays text as written |
+| `load trace <folder>` | Load the reports of `TriageSuite trace`: a trace's folder, or one that holds traces (the output root, or its `trace` folder). Each trace is a source of its own, and one that is in the case already is left alone. See [Trace reports](#trace-reports) |
 | `sources` | List loaded sources, removed ones included |
 | `source remove <id> [--confirm-orphans]` | Remove a source (analyst only) |
 | `capabilities` | Version, commands and limits |
@@ -219,6 +220,7 @@ command and limit and needs no case.
 | `find <value> [--mode exact\|contains\|subnet24] [--host H]... [--from T] [--to T] [--relation R]... [--break-down R]... [--rows] [--limit N] [--offset N]` | Look a value up in every relation (default `exact`), or only in each `--relation`; `subnet24` takes an IPv4 address and finds cells holding any address of its /24. A relation the value is in more than 1,000,000 rows of is listed in `common` (with the chips that open those rows) instead of broken down, unless named in `--break-down`; `--rows` leaves it out and names it in `left_out`, with its note in `left_out_notes` |
 | `around (--row <id> \| --host H --at T) --window 5m [--rows] [--limit N] [--offset N]` | What happened near a row or a moment |
 | `row <id>` | One row in full, with its mark, tags and notes; `standing` says whether it is `active`, `superseded` or `removed`, and for a superseded row `current_row` names the row now in the view with the same content, where supersession usually moved its annotations (a run in between that lacked the row leaves them on an earlier superseded copy; each `supersede` history entry lists what it moved, with `from_row` and `to_row`, and what it left behind, with `from_row`) |
+| `row <id> --sources [--limit N] [--offset N]` | The event records a trace row was read from, each with its row in `evtxtriage_events` or why there is none. See [Trace reports](#trace-reports) |
 | `query <sql \| @file> [--limit N] [--offset N]` | One read-only SELECT over the case |
 | `overview` | The case at a glance, on its display zone: a card per host (OS, role, collection time, datasets, rows, run state, marks) and the coverage of every dataset by host. At most 1,000 hosts, relations and tools; `hosts_truncated`, `relations_truncated` and `tools_truncated` say when one was cut, beside the true totals. Names and times are inside the `untrusted` wrapper |
 | `attention` | Run the Needs-attention checks. Each is `ran`, with its findings (none is a result), or `not_run`, with the reason in `state`; `unchecked` lists runs a check could not cover, and `truncated` says rows were folded into one line. `checks`, `ran`, `not_run` and `findings` count them outside the wrapper; finding texts are inside it |
@@ -425,6 +427,96 @@ rule a load uses: its listed primary time if that is a typed timestamp, else
 its first catalogued timestamp, usually the one just declared. The
 declaration's history row records the primary time before and after.
 
+## Trace reports
+
+[`TriageSuite trace`](../docs/tools/Trace.md) follows one host through the event
+logs of several captures. Load its report beside the runs of the same captures,
+so that each of its rows can be checked against the event records:
+
+```
+TriageSuite trace ./captures --host WS01 --out ./out
+oxidelens load trace ./out
+```
+
+The rows go into `trace_sessions`, `trace_actions`, `trace_edges` and
+`trace_gaps`, which have the columns of the trace's CSV files, and `trace_lead`,
+the host that was traced. `trace_sources` has every record they cite. In all five,
+`trace` names the trace a row is from.
+
+- **Every trace stays.** A new trace of a host never replaces an earlier one, and
+  a run replaces none. A trace that is in the case already is counted in
+  `already`, and nothing changes. `source remove` takes one out.
+- **A trace loads whole or not at all.** If some of several cannot be loaded, the
+  others are, and the command fails: see [the envelope](#the-result-envelope-and-untrusted-text).
+  `failed` names each with the reason. Its CSV files must have the rows that
+  `trace.json` lists, in that order, and no line longer than 64 MiB.
+- **Not finished.** A trace that has its four CSV files, but no `trace.json` or an
+  empty one, is reported as not finished. It was stopped, or is still running:
+  wait for it, or run it again.
+- **Load the runs first.** A trace takes the case's spelling of each host, as the
+  case has it at that moment. A trace that is loaded before the run can keep another
+  one, and `WS01.corp.local` and `WS01` then show as two hosts. To make them one,
+  remove the trace and load it again after the run. Its records are found either way.
+- The same trace can be loaded twice when a copy of it has another folder name.
+  `warnings` then names the one that is in the case already.
+- `load run` refuses a trace's folder, and one that holds nothing but traces: load
+  those with `load trace`. When the run's output folder holds traces
+  that are not in the case, `warnings` names them.
+- Loading is the analyst's alone: an agent's `load trace` is `refused`.
+- `rows` also lists the routine rows, which the app hides at first. The filter
+  `{"column":"routine","op":"is_empty"}` leaves them out.
+
+**A trace row is a conclusion, not a record.** `find --rows` and `around --rows`
+say so in `derived`, since the event itself can be in the same list. `link` is
+`exact` when the records share an ID that proves the link, and `time_only` when
+they only fit by time and the like: that is a lead, not a fact. `basis` says what
+the link rests on.
+
+An empty `link` is common. It means that the row is tied to no logon: a failed
+logon, a session whose records give no logon ID, an action with neither a known
+session nor a logon ID, a connection whose logon on the traced host is not known,
+and every gap. It is no proof of a link, and it does not say how sure the row
+itself is. `basis` says why there is none for a session or an action. For a
+connection it can say only what the connection rests on, and for a gap read
+`summary`.
+
+Before you quote a trace row, open its records:
+
+```
+oxidelens rows trace_sessions --filter '{"column":"routine","op":"is_empty"}' \
+  --columns time_utc,summary,link,basis
+oxidelens row 120 --sources
+```
+
+`found` has one outcome for each record, in the order of the wrapped list. A
+record is found by its host, channel, record number, event ID and time:
+
+| `kind` | Meaning |
+|---|---|
+| `row` | `row_id` is the event |
+| `several` | `total` events match; `row_ids` has the first 20 of them |
+| `superseded` | The record is in an earlier run of the host, which a newer one replaced. `row_ids` has the first 20 of its `total` rows there. No view holds them: read one with `row <id>` |
+| `not_found` | The case has events of the host, and this record is not among them, nor among those of an earlier run |
+| `host_not_in_case` | The case has no events of the host, or does not have the host |
+| `host_unclear` | The names do not tell which host of the case it is, so no row is given. `could_be`, in the wrapped record, names at most 20 it can be |
+| `log_only` | The trace cites a log or a file as a whole, and no record of it |
+
+`time_checked` is false when the trace gives no time for the record, as one made
+before `trace.json` had `time_utc` does. Record numbers start again when a log
+is cleared, so the event can then be another one.
+
+Records are matched by the event log's own number, `EventRecordId`. If the event file of a newer run has no such
+column, its events cannot be matched: a record that an earlier run has then reads `superseded`, and any other
+`not_found`, although the newer run can hold it. The output of the current TriageSuite always has the column.
+
+`candidates` offers the accounts, addresses and files a trace row names in
+columns of their own, and nothing from free text. For a service whose path has
+blanks and no quotes, the path in `image` can be wrong: check `command_line`
+before you add it.
+
+`attention` has a check for traces, `trace_gaps`: what each trace could not see,
+by host.
+
 ## Filter documents
 
 A filter is a JSON document: a leaf, or `and` / `or` (arrays of nodes) or
@@ -497,8 +589,19 @@ Every command prints one JSON document:
 {"ok": false, "command": "rows", "error": {"code": "not_found", "untrusted": "…"}}
 ```
 
-`truncated` is true when more results exist past the limit. Error codes and
-process exit codes:
+`truncated` is true when more results exist past the limit.
+
+One command can do a part of its work and fail: `load trace`. When any of the
+traces it finds does not load, even if none does, `ok` is false and the exit code
+2, and the document has `data` and `error` side by side. What `data` counts as
+`loaded` is in the case:
+
+```json
+{"ok": false, "command": "load trace", "data": {"loaded": 1, "already": 0, "failed": 1, "untrusted": "…"},
+ "truncated": false, "error": {"code": "invalid", "untrusted": "…"}}
+```
+
+Error codes and process exit codes:
 
 | Exit | Code | Meaning |
 |---|---|---|
@@ -651,8 +754,8 @@ from the refusals below (the wrapper's boundary is fresh per call either way).
   valid answer is an error naming the bridge, never a fallback, so a write
   cannot run twice. Another case runs directly. `capabilities`, `skill`,
   `--help` and usage errors are never forwarded.
-- **What it refuses.** `case new`, `case compact`, `load run`, `load file` and
-  `source remove` are `refused` over the bridge (exit 4, "… runs only with
+- **What it refuses.** `case new`, `case compact`, `load run`, `load file`,
+  `load trace` and `source remove` are `refused` over the bridge (exit 4, "… runs only with
   the app closed: close the case in the window first"). The analyst loads and
   removes sources from the window itself. A client of another
   version is `refused` ("use the app's own binary"). A wrong token is closed
@@ -729,6 +832,7 @@ saved views and colour rules, the case record, the Overview with its
 Needs-attention checks, find everywhere, stack, and SQL with the notebook,
 and the agent bridge with proposals, mark batches, the Review tab, the
 activity log and the investigation skill (case format 5), and the
-Processing tab that runs TriageSuite on captures from the app.
+Processing tab that runs TriageSuite on captures from the app. After them came the reports of `TriageSuite
+trace`: loading them, the way from a row to its event records, and the check of what a trace could not see.
 
 Not planned: an MCP server for the case, and authenticating an agent's name.

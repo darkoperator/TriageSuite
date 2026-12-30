@@ -138,7 +138,7 @@ fn record_fixtures() {
     // This binary runs this one test, so nothing else reads the variable.
     std::env::set_var("OXIDELENS_NOW", NOW);
 
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = oxl_fixtures::tempdir().unwrap();
     // The canonical form, so that the case's own paths and the engine's
     // canonical source paths start the same way.
     let dir = std::fs::canonicalize(tmp.path()).unwrap();

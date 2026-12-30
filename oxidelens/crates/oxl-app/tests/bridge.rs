@@ -197,7 +197,7 @@ fn wait_until(limit: Duration, what: &str, mut done: impl FnMut() -> bool) {
 #[test]
 fn open_writes_discovery_and_close_removes_it() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let (_events, state) = app();
     assert_eq!(read_discovery(bridge_dir()).unwrap(), None);
@@ -242,7 +242,7 @@ fn open_writes_discovery_and_close_removes_it() {
 #[test]
 fn a_forwarded_read_equals_a_direct_read() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let reads: [&[&str]; 6] = [
         &["rows", "evtxtriage_events"],
@@ -273,10 +273,41 @@ fn a_forwarded_read_equals_a_direct_read() {
     }
 }
 
+/// An agent gets the records of a trace row from the case the app holds.
+#[test]
+fn row_sources_over_the_bridge_equals_direct() {
+    let _serial = serial();
+    let d = oxl_fixtures::tempdir().unwrap();
+    let records = oxl_fixtures::trace_events();
+    let run = oxl_fixtures::event_records_run(d.path(), "20260106000000-tttt", &records, true);
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-1",
+        lead: "WS01",
+        source_times: true,
+    };
+    let trace = oxl_fixtures::trace_folder(d.path(), spec);
+    drop(oxl_fixtures::new_case(d.path()));
+    let case = d.path().join("t.case.duckdb");
+    for (what, path) in [("run", &run), ("trace", &trace)] {
+        assert_eq!(on(&case, &["load", what, path.to_str().unwrap()]).code, 0);
+    }
+    let rows = on(&case, &["rows", "trace_edges"]);
+    let edge = rows.out["data"]["row_ids"][0].to_string();
+    let args = ["--as", "agent:claude", "row", &edge, "--sources"];
+    let direct = on(&case, &args);
+    let (_events, state) = app();
+    open(&state, &case);
+    let over = on(&case, &args);
+    assert_eq!((over.code, direct.code), (0, 0), "{:?}", over.out);
+    assert_eq!(unwrapped(&over.out), unwrapped(&direct.out));
+    assert_eq!(over.out["data"]["found"].as_array().unwrap().len(), 25);
+    assert_eq!(activity(&state)[0].command, "row");
+}
+
 #[test]
 fn every_ownership_outcome_matches() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let held = fixture(&d.path().join("held"));
     // What the analyst owns, for the agent to meet: a mark, a notebook
     // query, evidence and a host link on the reviewed E-1, and a second host.
@@ -425,7 +456,7 @@ fn every_ownership_outcome_matches() {
 #[test]
 fn a_forwarded_write_refreshes() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let (events, state) = app();
@@ -467,7 +498,7 @@ fn a_forwarded_write_refreshes() {
 #[test]
 fn a_stale_accept_over_the_bridge_is_logged_as_a_write() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let (events, state) = app();
     open(&state, &case);
@@ -503,12 +534,13 @@ fn a_stale_accept_over_the_bridge_is_logged_as_a_write() {
 #[test]
 fn refused_commands_are_refused_over_the_bridge() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let run = oxl_fixtures::two_hosts(&d.path().join("again"));
     let loose = d.path().join("loose");
     std::fs::create_dir_all(&loose).unwrap();
     let fw = oxl_fixtures::loose_fw_csv(&loose);
+    let trace = oxl_fixtures::trace_without_findings(d.path(), "WS01-1", "WS01");
     let made = d.path().join("new.duckdb");
     let compacted = d.path().join("compact.duckdb");
     let (_events, state) = app();
@@ -540,6 +572,10 @@ fn refused_commands_are_refused_over_the_bridge() {
         (
             "load file",
             vec!["load".into(), "file".into(), fw.display().to_string()],
+        ),
+        (
+            "load trace",
+            vec!["load".into(), "trace".into(), trace.display().to_string()],
         ),
         (
             "source remove",
@@ -622,7 +658,7 @@ fn request(version: &str, args: Vec<String>) -> Request {
 #[test]
 fn the_hostile_wire_runs_nothing() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let mut cfg = config();
@@ -755,7 +791,7 @@ fn the_hostile_wire_runs_nothing() {
 #[test]
 fn closing_mid_read_interrupts_and_answers_queued() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let (_events, state) = app();
@@ -864,7 +900,7 @@ impl Drop for TimeoutVar {
 #[test]
 fn a_read_past_the_timeout_is_stopped() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let (_events, state) = app();
     open(&state, &case);
@@ -898,7 +934,7 @@ fn a_read_past_the_timeout_is_stopped() {
 #[test]
 fn a_write_waits_for_the_gate() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let (_events, state) = app();
@@ -954,7 +990,7 @@ fn a_write_waits_for_the_gate() {
 #[test]
 fn a_second_instance_leaves_the_bridge_alone() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let first_case = fixture(&d.path().join("one"));
     let second_case = d.path().join("two.duckdb");
     oxl_fixtures::copy_case(&first_case, &second_case);
@@ -983,7 +1019,7 @@ fn a_second_instance_leaves_the_bridge_alone() {
 #[test]
 fn activity_records_each_request() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let (events, state) = app();
@@ -1092,7 +1128,7 @@ fn on_clock(at: &str, zone: &str) -> String {
 #[test]
 fn a_request_is_logged_before_its_answer_ends() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let (events, state) = app();
     open(&state, &case);
@@ -1113,7 +1149,7 @@ fn a_request_is_logged_before_its_answer_ends() {
 fn activity_times_follow_the_display_zone() {
     const NY: &str = "America/New_York";
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let (events, state) = app();
     open(&state, &case);
@@ -1170,7 +1206,7 @@ fn the_built_binary_is_served_by_the_app() {
     let _serial = serial();
     let exe = oxidelens_exe();
     assert!(exe.is_file());
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let case = fixture(d.path());
     let r = srv01_row(&case);
     let (events, state) = app();

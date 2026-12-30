@@ -12,6 +12,8 @@ mod run;
 mod sessions;
 pub(crate) mod stage;
 mod supersede;
+mod trace;
+pub(crate) mod trace_hosts;
 mod xlsx;
 
 pub use conversion::{conversion_counts, ConversionCount};
@@ -25,6 +27,9 @@ pub use run::load_run_as_tables;
 pub use run::{load_run, load_run_with, refuse_agent_load};
 pub(crate) use sessions::backfill_sessions;
 pub use sessions::{sessions, Session, SessionRelation};
+#[cfg(any(test, feature = "test-support"))]
+pub use trace::trace_csv_columns;
+pub use trace::{load_traces, LoadedTrace, TraceFailure, TraceLoadReport, MAX_TRACE_JSON_BYTES};
 pub use xlsx::{xlsx_cell_text, MAX_XLSX_BYTES, MAX_XLSX_CELLS, MAX_XLSX_EXPANDED_BYTES};
 
 use crate::actor::Actor;
@@ -153,7 +158,7 @@ pub struct RunOptions {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SourceInfo {
     pub id: i64,
-    /// `run` or `file`.
+    /// `run`, `file` or `trace`.
     pub kind: String,
     pub path: String,
     pub run_id: Option<String>,
@@ -192,7 +197,7 @@ pub struct RemoveReport {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RemovalPreview {
     pub source_id: i64,
-    /// `run` or `file`.
+    /// `run`, `file` or `trace`.
     pub kind: String,
     pub path: String,
     pub run_id: Option<String>,
@@ -552,7 +557,7 @@ mod tests {
     /// removal reports, not an error; one already gone is nothing.
     #[test]
     fn a_folder_that_cannot_be_deleted_is_a_warning() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         assert_eq!(delete_removed_folder(d.path(), 4), None);
         let folder = d.path().join("src_4");
         std::fs::create_dir(&folder).unwrap();

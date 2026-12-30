@@ -7,12 +7,15 @@ import type { ColourRule } from "../contract/generated/ColourRule";
 import type { GridCell } from "../contract/generated/GridCell";
 import { displaySafe } from "../text";
 import MarkGlyph from "../records/MarkGlyph";
+import { isTimeOnly, TimeOnly } from "../records/TraceMarks";
 import { CHECK_WIDTH, RowCheck } from "./Checkboxes";
 import { MARK_WIDTH } from "./GridHeader";
 import { cellRuleClass, rowRuleClass } from "./ruleClasses";
 import type { GridRow } from "./useGridData";
 
 export interface GridBodyProps {
+  /** The rows are of a relation of traces (`isTrace`); never those of a SQL result. */
+  trace?: boolean;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   rowAt(index: number): GridRow | null;
   widths: number[];
@@ -35,8 +38,9 @@ export interface GridBodyProps {
   onCheck?(e: MouseEvent, index: number): void;
 }
 
-export function CellText({ cell }: { cell: GridCell }): ReactNode {
-  const text = displaySafe(cell.display ?? cell.text ?? "");
+/** A cell's text; `timeOnly` (`isTimeOnly`) draws the mark in its place, and the cell keeps its stored value. */
+export function CellText({ cell, timeOnly = false }: { cell: GridCell; timeOnly?: boolean }): ReactNode {
+  const text = timeOnly ? <TimeOnly /> : displaySafe(cell.display ?? cell.text ?? "");
   // An IOC cell is underlined in the accent, and a highlighted one (`hl`, ruling Q10) outlined in it (grid.css). Never a
   // mark colour: those are reserved for marks.
   const cls = ["cell-text", cell.failed ? "cell-failed" : "", cell.ioc ? "cell-ioc" : "", cell.hl ? "cell-hl" : ""].filter(Boolean).join(" ");
@@ -101,7 +105,7 @@ export default function GridBody(p: GridBodyProps): ReactNode {
                   onClick={(e) => row && p.onCellClick(e, v.index, c)}
                   onContextMenu={(e) => row && p.onCellContextMenu(e, v.index, c)}
                 >
-                  {cell && <CellText cell={cell} />}
+                  {cell && <CellText cell={cell} timeOnly={isTimeOnly(p.trace === true, p.colNames[c], cell.text)} />}
                 </div>
               );
             })}

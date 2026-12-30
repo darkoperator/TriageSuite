@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { groupChip, groupChips } from "../grid/chips";
-import { activate, closeGone, closeTab, initialTabs, loadTabs, openDataset, openScoped, saveTabs, type Tab } from "./tabs";
+import { activate, closeGone, closeTab, initialTabs, loadTabs, openDataset, openFromList, openScoped, saveTabs, type Tab } from "./tabs";
 
 const PINNED = ["sheet:timeline", "sheet:hosts", "sheet:accounts", "sheet:iocs", "review", "processing"];
 const seeded = (id: string): Tab => ({
@@ -151,5 +151,34 @@ describe("pinned sheet tabs", () => {
     expect(closeTab(back.state, "sheet:hosts")).toBe(back.state);
     expect(closeTab(back.state, "review")).toBe(back.state);
     expect(closeTab(back.state, "processing")).toBe(back.state);
+  });
+});
+
+describe("a dataset opened from the dataset list", () => {
+  beforeEach(() => localStorage.clear());
+  const last = (s: ReturnType<typeof initialTabs>) => s.tabs.at(-1)!;
+
+  it("hides_routine_rows_only_in_the_relations_of_traces_that_have_the_column", () => {
+    for (const name of ["trace_sessions", "trace_actions", "trace_edges", "trace_gaps"]) {
+      expect(last(openFromList(initialTabs(), name, "dataset")).seed!.state.chips.map((c) => c.label)).toEqual(["Routine hidden"]);
+    }
+    for (const name of ["trace_sources", "evtxtriage_events"]) expect(last(openFromList(initialTabs(), name, "dataset")).seed).toBeUndefined();
+    // A loose file with a trace's name has no routine rows to hide.
+    expect(last(openFromList(initialTabs(), "trace_sessions", "file")).seed).toBeUndefined();
+    // Opened for a row of a find, or by a saved view, it has no filter of its own.
+    expect(last(openDataset(initialTabs(), "trace_sessions")).seed).toBeUndefined();
+  });
+
+  it("switches_to_the_tab_already_open_and_leaves_its_filters_alone", () => {
+    const plain = openDataset(initialTabs(), "trace_sessions");
+    const again = openFromList(activate(plain, "overview"), "trace_sessions", "dataset");
+    expect(again.active).toBe("dataset:trace_sessions");
+    expect(again.tabs).toBe(plain.tabs);
+  });
+
+  it("comes_back_with_the_case_without_the_chip_which_may_have_been_removed", () => {
+    saveTabs("c9", openFromList(initialTabs(), "trace_sessions", "dataset"), {});
+    const back = last(loadTabs("c9", ["trace_sessions"]).state);
+    expect(back).toEqual({ id: "dataset:trace_sessions", kind: "dataset", relation: "trace_sessions" });
   });
 });

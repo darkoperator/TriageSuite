@@ -5,7 +5,7 @@ with the caveat that in `0.y.z` the **minor** carries what the major will carry
 after 1.0: a `0.y` bump may break compatibility.
 
 `run_manifest.json` carries its own `schema_version`, versioned against what
-consumers parse rather than against the binary. It is **3** as of 0.3.0.
+consumers parse rather than against the binary. It is **3** as of 0.3.0 and **4** as of 0.4.0.
 
 ## [Unreleased]
 
@@ -28,6 +28,15 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 - **`TriageSuite trace`** follows one host through the event logs of several captures: who came in, what
   they ran, where they went next, and what the logs cannot show. It prints a page and writes
   `trace.json` and four CSV files. See `docs/tools/Trace.md`.
+- `trace.json` gives the time of each source record as `time_utc`. Its `schema_version` stays 1, and the
+  CSV files do not change.
+- **OxideLens loads trace reports**, with *Load trace…* or `oxidelens load trace <folder>`. Every trace stays
+  in the case, its rows are marked "from a trace", and links that rest on time alone say "time only". From
+  a row you can open the event records it was read from, also with `oxidelens row <id> --sources`, and add
+  its accounts, addresses and files to the case record. A record that only a replaced run of the host has is
+  shown as such. *Needs attention* lists what a trace could not see.
+- The OxideLens window shows the warnings of every load. It dropped them before.
+- Both investigation skills say when to run `trace` and how to check its rows.
 - `run_manifest.json` of a reused archive now carries the true `skipped_entries` of its extraction.
 - **More DuckDB files beside `views.sql`:** `timeline.sql` (one row per timestamped event across
   artifacts), `coverage.sql` (rows and time span per host and view), `events.sql` (event logs with an

@@ -29,6 +29,9 @@ every script takes `--help`.
    `python3 scripts/window_timeline.py <out> --case <case> --host <h> --start <t0> --end <t1>`.
    Repeat until no new entity appears. If your agent can run subagents, one per host or
    hypothesis works well; each returns ledger rows with query ids.
+   When one host is suspicious and the question is who came in to it, what they ran there and
+   where they went next, run `trace` on the captures: "Following one host with `trace`" in
+   `references/behavior-map.md`.
 5. **Corroborate.** Classify each claim as presence, execution, access or configuration;
    Amcache and ShimCache prove presence, never execution. High confidence needs two independent
    artifact classes. Rule out OS setup time, the collector's own files, and library hits.
@@ -54,6 +57,8 @@ Read the behaviour map's "Query pitfalls" before trusting any zero.
   file times (`Source*` on LNK, Jump List and Prefetch rows) are never event times.
 - **Severity:** a Hayabusa level or Takajo summary is a lead; the finding is what the underlying
   records show.
+- **Trace rows:** a row of `TriageSuite trace` is a conclusion, not a record. Open the event
+  records it names before you quote it, and cite their query id. `time_only` is a lead, not a fact.
 - **Row caps:** a result that hit its row cap (500 by default) supports no negative and no
   "only X". Aggregate (`GROUP BY` with `count`/`min`/`max`) or narrow, then re-run.
 - **Negatives:** "not found" or "no detections" names every source checked (all Hayabusa levels,

@@ -25,6 +25,6 @@ pub use host::{read_hosts, Address, CaptureRoot, Coverage, Host, PrefetchRun};
 pub use page::{render, PageOptions};
 pub use report::{
     alike, fold, trace, write, write_json, Alike, Fold, Gap, Group, Listed, NextHost, Options,
-    Trace, TraceError,
+    Trace, TraceError, CSV_FILES,
 };
 pub use session::{sessions, KeyBy, Link, Method, Partial, Session, SessionKey, SourceRef};

@@ -367,7 +367,7 @@ mod tests {
     /// as Parquet, the numbers worked out are the same, row for row.
     #[test]
     fn occurrence_matches_stored_occ_for_table_source() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let tables = case_with(d.path(), "tables", true);
         let parquet = case_with(d.path(), "parquet", false);
         for host in ["WS01", "SRV01"] {
@@ -391,7 +391,7 @@ mod tests {
     /// occurrences 1 and 2 in row order; every other row is 1.
     #[test]
     fn two_identical_rows_get_occ_1_and_2() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let case = case_with(d.path(), "parquet", false);
         let numbered = numbered_rows(&case, "WS01");
         assert_eq!(numbered.len(), 8);

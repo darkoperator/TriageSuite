@@ -20,6 +20,9 @@ use triage_core::output::duckdb::inventory::{
 };
 use triage_core::output::duckdb::types::{SqlType, TimeSemantics};
 
+mod temp;
+pub use temp::{tempdir, TempDir};
+
 const EVTX_HEADER: &str =
     "TimeCreated,EventId,Channel,Computer,UserName,RemoteHost,MapDescription,PayloadData1,SourceFile";
 
@@ -1688,6 +1691,389 @@ pub fn hostile_record_values() -> Vec<&'static str> {
         std::str::from_utf8(&LONG_VALUE).expect("ASCII is UTF-8"),
         "a | b `c` d",
     ]
+}
+
+/// A trace report to write with [`trace_folder`].
+#[derive(Debug, Clone, Copy)]
+pub struct TraceSpec<'a> {
+    /// The folder's name, under `<dir>/trace/`.
+    pub name: &'a str,
+    /// The traced host, as the report spells it.
+    pub lead: &'a str,
+    /// Whether `trace.json` gives each source's time. A trace of before
+    /// TriageSuite wrote them has no such key.
+    pub source_times: bool,
+}
+
+/// The header lines of a trace's CSV files, as TriageSuite writes them
+/// (`triage_trace::CSV_FILES`; `load_trace.rs` compares the two).
+const TRACE_SESSIONS_HEADER: &str = "id,host,time_utc,kind,summary,account,link,basis,routine,end_utc,end_certain,logon,boot,failed,reconnect,known_by,returned_to,windows_session,taken_up,disconnected,signed_out,remote,methods,by_time,from_ip,from_host,from_name,client_name,address_by_time,logon_type,auth,elevated,asked_by,linked_logon,outbound_account,sid,logon_guid,recovered,ambiguous_with,ambiguous_more,source_count,sources";
+const TRACE_ACTIONS_HEADER: &str = "id,host,time_utc,kind,summary,account,account_sid,link,basis,routine,session,logon,boot,from_ip,name,run_as,first_file,first_written,written,image,parent_image,client_image,command_line,pid,parent,parent_listed,origin,origin_listed,recovered,collector,source_count,sources";
+const TRACE_EDGES_HEADER: &str = "id,host,time_utc,kind,summary,account,link,basis,routine,last_utc,from,to,to_kind,state,methods,auth,connections,logons,reconnects,failures,session,logon,boot,candidates,candidates_more,clock_skew_secs,made_by,source_count,sources";
+const TRACE_GAPS_HEADER: &str =
+    "id,host,time_utc,kind,summary,account,link,basis,routine,count,items,source_count,sources";
+
+/// How many sources the edge of [`trace_folder`] rests on: more than the 20
+/// a CSV row names.
+const TRACE_EDGE_SOURCES: u32 = 25;
+
+/// A trace report at `<dir>/trace/<name>`: `trace.json` and its four CSV
+/// files, as `TriageSuite trace` writes them. The hosts are `spec.lead` and
+/// `FS02`, and there are:
+///
+/// - two sessions on the lead: an `exact` one of `ACME\jdoe` from
+///   `203.0.113.7`, and a `routine` one;
+/// - two actions: an `exact` one on the lead whose command line holds an ESC,
+///   and a `time_only` one on `FS02` whose account is a spreadsheet formula;
+/// - one edge from the lead to `FS02` with 25 sources, of which the CSV
+///   names 20;
+/// - one gap on `FS02`, `log_missing`, without a time, whose source is a
+///   log and no record.
+///
+/// That is 30 sources in all. The first source of each session, of the first
+/// action and of the edge has the channel, event ID and time of a WS01 row of
+/// [`two_hosts_logons`] (whose events have no record number);
+/// [`trace_events`] has the records themselves.
+pub fn trace_folder(dir: &Path, spec: TraceSpec<'_>) -> PathBuf {
+    let folder = dir.join("trace").join(spec.name);
+    std::fs::create_dir_all(&folder).expect("create a trace folder");
+    let lead = spec.lead;
+    let source = |host: &str, channel: &str, event: u32, record: u32, time: &str| {
+        let mut source = serde_json::json!({
+            "host": host,
+            "file": format!("{channel}.evtx"),
+            "channel": channel,
+            "event_id": event,
+            "record_id": record,
+        });
+        if spec.source_times {
+            source["time_utc"] = time.into();
+        }
+        source
+    };
+    let logon = "2026-01-05T02:40:00.0000000Z";
+    let sessions = vec![
+        trace_row(
+            TRACE_SESSIONS_HEADER,
+            serde_json::json!({
+                "id": "s1", "host": lead, "time_utc": logon, "kind": "session",
+                "summary": r"ACME\jdoe logged on from 203.0.113.7, RDP, logon 0x5a1f2",
+                "account": r"ACME\jdoe", "link": "exact", "basis": "Security 4624",
+                "end_utc": "2026-01-05T03:10:00.0000000Z", "end_certain": true,
+                "logon": "0x5a1f2", "boot": 1, "failed": false, "reconnect": false,
+                "remote": true, "methods": ["RDP"], "from_ip": "203.0.113.7",
+                "logon_type": 10, "sid": "S-1-5-21-1-2-3-1104", "recovered": false,
+                "sources": [source(lead, "Security", 4624, 11, logon)],
+            }),
+        ),
+        trace_row(
+            TRACE_SESSIONS_HEADER,
+            serde_json::json!({
+                "id": "s2", "host": lead, "time_utc": "2026-01-05T02:42:00.0000000Z",
+                "kind": "session", "summary": "WS01$ logged on, network",
+                "account": r"ACME\WS01$", "link": "exact", "basis": "Security 4624",
+                "routine": "machine account", "logon": "0x5b000", "boot": 1,
+                "failed": false, "reconnect": false, "remote": false, "methods": ["network"],
+                "logon_type": 3, "recovered": false,
+                "sources": [source(lead, "Security", 4624, 13, "2026-01-05T02:42:00.0000000Z")],
+            }),
+        ),
+    ];
+    let start = "2026-01-05T02:15:44.3800000Z";
+    let actions = vec![
+        trace_row(
+            TRACE_ACTIONS_HEADER,
+            serde_json::json!({
+                "id": "a1", "host": lead, "time_utc": start, "kind": "process",
+                "summary": "svch0st.exe started", "account": r"ACME\jdoe",
+                "account_sid": "S-1-5-21-1-2-3-1104", "link": "exact",
+                "basis": "Sysmon 1, the logon ID", "session": "s1", "logon": "0x5a1f2",
+                "boot": 1, "image": r"C:\Users\Public\svch0st.exe",
+                "command_line": "svch0st.exe \u{1b}[31m--connect\u{1b}[0m \"203.0.113.7, 443\"",
+                "pid": 4660, "recovered": false, "collector": false,
+                "sources": [source(lead, "Sysmon", 1, 3, start)],
+            }),
+        ),
+        trace_row(
+            TRACE_ACTIONS_HEADER,
+            serde_json::json!({
+                "id": "a2", "host": "FS02", "time_utc": "2026-01-05T02:45:00.0000000Z",
+                "kind": "service", "summary": "service updsvc installed",
+                "account": "=cmd|' /C calc'!A0", "link": "time_only",
+                "basis": "System 7045, near in time to the logon", "session": "s1",
+                "boot": 1, "name": "updsvc", "recovered": false, "collector": false,
+                "sources": [source("FS02", "System", 7045, 900, "2026-01-05T02:45:00.0000000Z")],
+            }),
+        ),
+    ];
+    let edge_sources: Vec<serde_json::Value> = (0..TRACE_EDGE_SOURCES)
+        .map(|n| {
+            let time = format!("2026-01-05T02:41:{n:02}.0000000Z");
+            source(lead, "Security", 4625, 12 + n * 10, &time)
+        })
+        .collect();
+    let edges = vec![trace_row(
+        TRACE_EDGES_HEADER,
+        serde_json::json!({
+            "id": "e1", "host": lead, "time_utc": "2026-01-05T02:41:00.0000000Z",
+            "kind": "edge", "summary": format!(r"{lead} -> FS02 as ACME\jdoe: 25 failures"),
+            "account": r"ACME\jdoe", "link": "exact", "basis": "Security 4625",
+            "last_utc": "2026-01-05T02:41:24.0000000Z", "from": lead, "to": "FS02",
+            "to_kind": "host", "state": "failed", "methods": ["network"], "connections": 0,
+            "logons": 0, "reconnects": 0, "failures": 25, "session": "s1",
+            "logon": "0x5a1f2", "boot": 1, "candidates_more": 0,
+            "sources": edge_sources,
+        }),
+    )];
+    let mut log = serde_json::json!({
+        "host": "FS02", "file": "Security.evtx", "channel": "Security",
+        "event_id": null, "record_id": null,
+    });
+    if spec.source_times {
+        log["time_utc"] = serde_json::Value::Null;
+    }
+    let gaps = vec![trace_row(
+        TRACE_GAPS_HEADER,
+        serde_json::json!({
+            "id": "g1", "host": "FS02", "kind": "log_missing",
+            "summary": "the Security log of FS02 is not in the capture",
+            "count": 1, "items": ["Security"], "sources": [log],
+        }),
+    )];
+    write_trace(&folder, lead, [sessions, actions, edges, gaps]);
+    folder
+}
+
+/// A trace report as [`trace_folder`] writes it, of a host nothing was found
+/// for: its CSV files have only their header.
+pub fn trace_without_findings(dir: &Path, name: &str, lead: &str) -> PathBuf {
+    let folder = dir.join("trace").join(name);
+    std::fs::create_dir_all(&folder).expect("create a trace folder");
+    write_trace(&folder, lead, [const { Vec::new() }; 4]);
+    folder
+}
+
+/// A trace report at `<dir>/trace/<name>` with the rows given (sessions,
+/// actions, edges, gaps), each an object of the columns it fills; the other
+/// columns are empty, and a row without `sources` cites none.
+pub fn trace_of_rows(
+    dir: &Path,
+    name: &str,
+    lead: &str,
+    rows: [Vec<serde_json::Value>; 4],
+) -> PathBuf {
+    let folder = dir.join("trace").join(name);
+    std::fs::create_dir_all(&folder).expect("create a trace folder");
+    let [sessions, actions, edges, gaps] = rows;
+    let of = |header: &str, rows: Vec<serde_json::Value>| {
+        let whole = |mut row: serde_json::Value| {
+            if row["sources"].is_null() {
+                row["sources"] = serde_json::json!([]);
+            }
+            trace_row(header, row)
+        };
+        rows.into_iter().map(whole).collect()
+    };
+    let rows = [
+        of(TRACE_SESSIONS_HEADER, sessions),
+        of(TRACE_ACTIONS_HEADER, actions),
+        of(TRACE_EDGES_HEADER, edges),
+        of(TRACE_GAPS_HEADER, gaps),
+    ];
+    write_trace(&folder, lead, rows);
+    folder
+}
+
+/// An event record to write with [`event_records_run`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventRecord {
+    pub host: &'static str,
+    pub channel: &'static str,
+    pub event_id: u32,
+    pub record_id: u64,
+    pub time: String,
+}
+
+/// The event records behind [`trace_folder`]'s trace of WS01, and some that
+/// could be taken for them:
+///
+/// - WS01 has the records of both sessions, of `a1` and of `e1`;
+/// - record 11 (`s1`) is there again at another time, as after a cleared log,
+///   and in the System log and with event ID 4634 at the same time;
+/// - of `e1`'s sources, the 4th (record 42) is there only at another time, the
+///   6th (record 62) twice at its time, as a recovered copy is, and the 8th
+///   (record 82) only on SRV01;
+/// - SRV01 also has `a2`'s record. FS02, whose record that is, has none.
+pub fn trace_events() -> Vec<EventRecord> {
+    let record = |host, channel, event_id, record_id, time: &str| EventRecord {
+        host,
+        channel,
+        event_id,
+        record_id,
+        time: format!("2026-01-05T{time}Z"),
+    };
+    let mut records = vec![
+        record("WS01", "Security", 4624, 11, "01:00:00.0000000"),
+        record("WS01", "Security", 4624, 11, "02:40:00.0000000"),
+        record("WS01", "System", 4624, 11, "02:40:00.0000000"),
+        record("WS01", "Security", 4634, 11, "02:40:00.0000000"),
+        record("WS01", "Security", 4624, 13, "02:42:00.0000000"),
+        record("WS01", "Sysmon", 1, 3, "02:15:44.3800000"),
+        record("SRV01", "System", 7045, 900, "02:45:00.0000000"),
+    ];
+    for n in 0..TRACE_EDGE_SOURCES {
+        let time = format!("02:41:{n:02}.0000000");
+        let number = u64::from(12 + n * 10);
+        let of = |host, time: &str| record(host, "Security", 4625, number, time);
+        match n {
+            3 => records.push(of("WS01", "01:41:03.0000000")),
+            5 => records.extend([of("WS01", &time), of("WS01", &time)]),
+            7 => records.push(of("SRV01", &time)),
+            _ => records.push(of("WS01", &time)),
+        }
+    }
+    records
+}
+
+/// A run whose `evtxtriage_events` holds `records`, in their order for each
+/// host, with the columns a record is known by. When `typed`, they have the
+/// types EvtxTriage declares; otherwise all are text.
+pub fn event_records_run(
+    dir: &Path,
+    run_id: &str,
+    records: &[EventRecord],
+    typed: bool,
+) -> PathBuf {
+    let mut by_host: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for r in records {
+        by_host.entry(r.host).or_default().push(format!(
+            r"{},{},{},{},{},C:\Windows\System32\winevt\Logs\{}.evtx",
+            r.record_id, r.time, r.event_id, r.channel, r.host, r.channel
+        ));
+    }
+    let hosts: Vec<(&str, String, Vec<&str>)> = by_host
+        .iter()
+        .map(|(host, rows)| {
+            let path = format!("Processed-{host}-{run_id}/EventLogs/evtx.csv");
+            (*host, path, refs(rows))
+        })
+        .collect();
+    let files = hosts
+        .iter()
+        .map(|(host, path, rows)| FileSpec {
+            host,
+            path,
+            header: "EventRecordId,TimeCreated,EventId,Channel,Computer,SourceFile",
+            rows,
+        })
+        .collect();
+    let mut events = evtx_events(files);
+    events.typed = if typed {
+        &[
+            ("EventRecordId", SqlType::UBigInt, None),
+            ("TimeCreated", SqlType::Timestamp, Some(TimeSemantics::Utc)),
+            ("EventId", SqlType::BigInt, None),
+        ]
+    } else {
+        &[]
+    };
+    write_run(&dir.join(format!("run-{run_id}")), run_id, vec![events])
+}
+
+/// Every key of `header`, with the values of `given`; `source_count` is
+/// counted, and what is not given is null.
+fn trace_row(header: &str, given: serde_json::Value) -> serde_json::Value {
+    let mut row = serde_json::Map::new();
+    for name in header.split(',') {
+        row.insert(name.to_string(), serde_json::Value::Null);
+    }
+    let given = given.as_object().expect("a trace row is an object");
+    for (name, value) in given {
+        assert!(row.contains_key(name), "a trace has no column {name}");
+        row.insert(name.clone(), value.clone());
+    }
+    let sources = row["sources"].as_array().map_or(0, Vec::len);
+    row["source_count"] = sources.into();
+    row.into()
+}
+
+/// Write `rows` (sessions, actions, edges, gaps) as the five files of a
+/// trace.
+fn write_trace(folder: &Path, lead: &str, rows: [Vec<serde_json::Value>; 4]) {
+    let headers = [
+        ("sessions", TRACE_SESSIONS_HEADER),
+        ("actions", TRACE_ACTIONS_HEADER),
+        ("edges", TRACE_EDGES_HEADER),
+        ("gaps", TRACE_GAPS_HEADER),
+    ];
+    let mut document = serde_json::json!({
+        "schema_version": 1,
+        "lead": lead,
+        "user": null,
+        "window": {"start_utc": null, "end_utc": null},
+        "collected": [lead],
+        "unread_logs": 0,
+        "unread_sources": 0,
+        "next": [],
+        "also_seen": [],
+    });
+    for ((name, header), rows) in headers.into_iter().zip(rows) {
+        let mut text = format!("{header}\n");
+        for row in &rows {
+            let cells: Vec<String> = header
+                .split(',')
+                .map(|column| trace_cell(column, &row[column]))
+                .collect();
+            text.push_str(&cells.join(","));
+            text.push('\n');
+        }
+        std::fs::write(folder.join(format!("{name}.csv")), text).expect("write a trace CSV");
+        document[name] = rows.into();
+    }
+    let json = serde_json::to_string(&document).expect("serialize a trace");
+    std::fs::write(folder.join("trace.json"), json).expect("write trace.json");
+}
+
+/// `value` as a trace's CSV writes it: a list is one cell, and of the sources
+/// the first 20 are named.
+fn trace_cell(column: &str, value: &serde_json::Value) -> String {
+    use serde_json::Value;
+    let text = |value: &Value| match value {
+        Value::Null => String::new(),
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    let cell = match value {
+        Value::Array(sources) if column == "sources" => {
+            let mut cited: Vec<String> = sources
+                .iter()
+                .take(20)
+                .map(|s| match &s["record_id"] {
+                    Value::Null => format!("{} {}", text(&s["host"]), text(&s["file"])),
+                    record => format!(
+                        "{} {} {} #{record}",
+                        text(&s["host"]),
+                        text(&s["channel"]),
+                        s["event_id"]
+                    ),
+                })
+                .collect();
+            if sources.len() > cited.len() {
+                cited.push(format!(
+                    "{} more in trace.json",
+                    sources.len() - cited.len()
+                ));
+            }
+            cited.join("; ")
+        }
+        Value::Array(items) => items.iter().map(text).collect::<Vec<_>>().join("; "),
+        other => text(other),
+    };
+    if cell.contains(['"', ',', '\n', '\r']) {
+        format!("\"{}\"", cell.replace('"', "\"\""))
+    } else {
+        cell
+    }
 }
 
 /// A run whose one dataset, `rbtriage_main`, is a header and no rows. Run

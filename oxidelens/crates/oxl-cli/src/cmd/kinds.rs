@@ -46,6 +46,7 @@ pub const WRITES: &[(&str, &[&str])] = &[
     ("case compact", NOTHING),
     ("load run", SOURCES),
     ("load file", SOURCES),
+    ("load trace", SOURCES),
     ("source remove", SOURCES),
     ("notebook add", NOTEBOOK),       // notebook_add
     ("notebook edit", NOTEBOOK),      // notebook_edit

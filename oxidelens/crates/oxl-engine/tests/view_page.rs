@@ -126,7 +126,7 @@ fn utc_cells_render_in_the_zone() {
 
 #[test]
 fn unknown_zone_columns_are_not_converted() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let fw = loose_fw_csv(d.path());
     let rel = load_file(&mut case, &fw, FileOptions::default(), None, &analyst())
@@ -349,7 +349,7 @@ fn hayabusa_gets_default_rules() {
     assert!(p.rule_columns.iter().all(|c| c == &["Level".to_string()]));
 
     // Hayabusa's long spellings, in any case, match the same rules.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut other = oxl_fixtures::new_case(d.path());
     let path = d.path().join("hb.csv");
     std::fs::write(
@@ -717,7 +717,7 @@ fn highlight_flags_cells() {
 /// case only: a Kelvin sign is not a `k`.
 #[test]
 fn highlight_reads_past_the_cell_cap_and_folds_ascii_only() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let p = d.path().join("long.csv");
     let long = format!("{}needle", "k".repeat(oxl_engine::CELL_CAP + 10));

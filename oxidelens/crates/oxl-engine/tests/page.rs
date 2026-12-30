@@ -139,7 +139,7 @@ fn offset_past_i64_is_invalid() {
 /// and did not convert. An empty cell, NULL or `''`, has not failed.
 #[test]
 fn failed_flag_filter_and_detail_agree() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let p = d.path().join("times.csv");
     std::fs::write(
@@ -524,7 +524,7 @@ fn marks_come_back_with_the_page() {
 
 #[test]
 fn long_cells_are_clipped_and_flagged() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let p = d.path().join("long.csv");
     std::fs::write(&p, format!("a,b\n{},short\n", "é".repeat(5_000))).unwrap();
@@ -545,7 +545,7 @@ fn long_cells_are_clipped_and_flagged() {
 
 #[test]
 fn an_empty_relation_and_an_all_excluding_filter_return_empty_pages() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     load_run(&mut case, &empty_dataset(d.path()), &analyst()).unwrap();
     let q = GridQuery {
@@ -688,7 +688,7 @@ fn first_column(p: &oxl_engine::Page) -> Vec<Option<String>> {
 
 #[test]
 fn descending_typed_sort_puts_nulls_last() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let p = d.path().join("nums.csv");
     std::fs::write(&p, "n,label\n3,c\n,e\n10,a\n1,b\n,f\n").unwrap();
@@ -733,7 +733,7 @@ fn exact_page_boundary_is_not_truncated() {
     assert_eq!((at_end.row_ids.len(), at_end.truncated), (1, false));
 
     // The same at the largest page a caller may ask for.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     for (name, rows) in [("full.csv", MAX_LIMIT), ("over.csv", MAX_LIMIT + 1)] {
         let p = d.path().join(name);
@@ -755,7 +755,7 @@ fn exact_page_boundary_is_not_truncated() {
 
 #[test]
 fn hostile_header_relation_sorts_and_scopes_by_host() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let p = d.path().join("hostile.csv");
     let long = "x".repeat(600);

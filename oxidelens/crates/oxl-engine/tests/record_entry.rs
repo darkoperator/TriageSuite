@@ -7,8 +7,9 @@ use common::{agent, analyst, loaded, loaded_as_tables, n};
 use oxl_engine::Outcome;
 use oxl_engine::{
     attach_rows, delete_entry, detach_row, edit_entry, entries, evidence, history, load_file,
-    mark_suspicious, new_entry, promote_rows, set_entry_status, set_primary_time, Case, Entry,
-    EntryEdit, EntryOrder, EntryQuery, EntryStatus, EvidenceStanding, FileOptions,
+    load_traces, mark_suspicious, new_entry, promote_rows, remove_source, row_view,
+    set_entry_status, set_primary_time, Case, Entry, EntryEdit, EntryOrder, EntryQuery,
+    EntryStatus, EvidenceStanding, FileOptions,
 };
 use std::cell::RefCell;
 use triage_testkit::boundary::assert_total;
@@ -913,7 +914,7 @@ fn a_promote_costs_a_few_statements_whatever_its_size() {
 
 #[test]
 fn a_case_below_format_3_lists_no_entries() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("old.case.duckdb");
     drop(Case::create_at_format_2(&path, "Old", &analyst()).unwrap());
     let case = Case::open_read_only(&path).unwrap();
@@ -1407,4 +1408,71 @@ fn entries_carry_their_time_as_epoch_microseconds_in_time_order() {
     assert!(pos(a) < pos(undated) && pos(b) < pos(undated));
     drop(case);
     drop(d);
+}
+
+/// An entry can rest on an event and on a trace's reading of it: its
+/// evidence says which is which, also once the trace is out of the case.
+#[test]
+fn evidence_says_which_rows_are_from_a_trace() {
+    let (d, mut case) = loaded();
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    let root = oxl_fixtures::trace_folder(d.path(), spec);
+    let trace = load_traces(&mut case, &root, &analyst()).unwrap().loaded[0]
+        .report
+        .source_id;
+    let event = n(&case, FAILED_LOGON_WS01);
+    let action = n(&case, "select min(_ox_row) from trace_actions");
+    let entry = promote_rows(&mut case, &[event], &analyst(), None).unwrap()[0]
+        .entry_id
+        .unwrap();
+    attach_rows(&mut case, entry, &[action], &analyst(), None).unwrap();
+
+    let check = |case: &Case, standing: EvidenceStanding| {
+        let items = evidence(case, entry, 10, 0).unwrap().items;
+        let of = |id: i64| items.iter().find(|e| e.row_id == id).unwrap();
+        assert!(!of(event).derived);
+        assert!(of(action).derived);
+        assert_eq!(of(action).standing, standing);
+        let shown = |id: i64| row_view(case, id, "UTC").unwrap().provenance.derived;
+        assert_eq!((shown(event), shown(action)), (false, true));
+    };
+    check(&case, EvidenceStanding::Unchanged);
+    remove_source(&mut case, trace, true, &analyst()).unwrap();
+    check(&case, EvidenceStanding::SourceRemoved);
+}
+
+/// What a trace's row rests on stays with the evidence, also once the trace
+/// is out of the case: `time_only` is a lead and must not be lost.
+#[test]
+fn evidence_from_a_trace_keeps_its_link_and_basis() {
+    let (d, mut case) = loaded();
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    let root = oxl_fixtures::trace_folder(d.path(), spec);
+    let trace = load_traces(&mut case, &root, &analyst()).unwrap().loaded[0]
+        .report
+        .source_id;
+    let action = n(&case, "select _ox_row from trace_actions where id = 'a2'");
+    promote_rows(&mut case, &[action], &analyst(), None).unwrap();
+    let kept = |case: &Case| {
+        n(
+            case,
+            &format!(
+                "select count(*) from ox.evidence where row_id = {action} \
+                 and json_extract_string(snapshot_json, '$.link') = 'time_only' \
+                 and json_extract_string(snapshot_json, '$.basis') = \
+                     'System 7045, near in time to the logon'"
+            ),
+        )
+    };
+    assert_eq!(kept(&case), 1);
+    remove_source(&mut case, trace, true, &analyst()).unwrap();
+    assert_eq!(kept(&case), 1);
 }

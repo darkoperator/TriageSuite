@@ -175,7 +175,7 @@ fn declaring_a_timestamp_gives_a_relation_without_one_its_primary_time() {
 /// timeline ran on `PreviousRun0` rather than its last run.
 #[test]
 fn the_app_gives_registry_and_prefetch_relations_their_timeline() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::app_timed(&d.path().join("run"));
     let mut case = oxl_fixtures::new_case(d.path());
     oxl_engine::load_run(&mut case, &run, &analyst()).unwrap();
@@ -239,7 +239,7 @@ fn the_app_gives_registry_and_prefetch_relations_their_timeline() {
 /// gives the datasets they copy.
 #[test]
 fn browser_sum_mru_and_regback_relations_get_a_timeline() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::app_timed_more(&d.path().join("run"));
     let mut case = oxl_fixtures::new_case(d.path());
     oxl_engine::load_run(&mut case, &run, &analyst()).unwrap();
@@ -304,7 +304,7 @@ fn browser_sum_mru_and_regback_relations_get_a_timeline() {
 #[test]
 fn a_later_load_moves_an_automatic_primary_time_to_the_listed_one() {
     for analyst_chose in [false, true] {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let run = oxl_fixtures::app_timed(&d.path().join("run"));
         let mut case = oxl_fixtures::new_case(d.path());
         oxl_engine::load_run(&mut case, &run, &analyst()).unwrap();
@@ -658,7 +658,7 @@ fn declare_primary_time_is_one_write() {
 
 #[test]
 fn retyping_the_primary_time_as_a_non_timestamp_is_invalid() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let fw = oxl_fixtures::loose_fw_csv(d.path());
     load_file(&mut case, &fw, FileOptions::default(), None, &analyst()).unwrap();
@@ -951,7 +951,7 @@ fn analyst_retypes_an_app_map_companion() {
 /// timestamp column in the file's own column order, not the first by name.
 #[test]
 fn first_timestamp_is_the_default_primary_time() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let p = d.path().join("two_times.csv");
     std::fs::write(

@@ -68,7 +68,7 @@ fn commands_list_matches_the_handler() {
 
 #[test]
 fn case_new_answers_the_summary() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let (events, state) = state();
     let summary = case::case_new(&state, &d.path().join("new.duckdb"), "WS01 triage").unwrap();
     assert_eq!(summary.name, "WS01 triage");
@@ -92,7 +92,7 @@ fn case_open_reopens_a_closed_case() {
 /// (the one its settings name), and the upgrade's history says so.
 #[test]
 fn case_open_upgrades_under_the_apps_analyst() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("old.duckdb");
     let creator = oxl_engine::Actor::Analyst("creator".into());
     drop(oxl_engine::Case::create_at_format_4(&path, "WS01 triage", &creator).unwrap());
@@ -145,7 +145,7 @@ fn case_summary_lists_relations_hosts_and_sources() {
 
 #[test]
 fn load_run_reports_what_it_loaded() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let (events, state) = state();
     case::case_new(&state, &d.path().join("case.duckdb"), "c").unwrap();
     let run = oxl_fixtures::two_hosts(d.path());
@@ -164,7 +164,7 @@ fn load_run_reports_what_it_loaded() {
 #[test]
 fn load_run_takes_a_rescan_that_matched_nothing() {
     use oxl_fixtures::{IisHit, IisHost, IisRules};
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let (events, state) = state();
     case::case_new(&state, &d.path().join("case.duckdb"), "c").unwrap();
     let hits = [IisHit {
@@ -214,6 +214,44 @@ fn load_file_takes_its_options() {
     assert_eq!(report.relations[0].name, "fw");
     assert_eq!(report.relations[0].hosts, ["WS01"]);
     assert_eq!(report.relations[0].rows, 3);
+}
+
+/// A folder of traces is one job of kind `load_trace`. The window hears that
+/// the sources changed when a trace loaded, also when another failed, and
+/// hears nothing when none did.
+#[test]
+fn load_trace_reports_each_trace_and_tells_the_window() {
+    let l = loaded();
+    let good = oxl_fixtures::trace_without_findings(l.dir.path(), "WS01-1", "WS01");
+    let bad = oxl_fixtures::trace_without_findings(l.dir.path(), "WS01-2", "WS01");
+    std::fs::write(bad.join("trace.json"), "{").unwrap();
+    let folder = good.parent().unwrap();
+    l.events.clear();
+
+    let report = load::load_trace(&l.state, folder).unwrap();
+    assert_eq!(report.loaded.len(), 1);
+    assert_eq!(report.loaded[0].trace, "WS01-1");
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].trace, "WS01-2");
+    assert_eq!(l.events.names(), [JOB_STARTED, JOB_FINISHED, CASE_CHANGED]);
+    assert_eq!(
+        l.events.named(JOB_STARTED)[0],
+        json!({"kind": "load_trace", "label": "trace"})
+    );
+    let kinds = &l.events.named(CASE_CHANGED)[0]["kinds"];
+    assert_eq!(kinds, &json!(load::KINDS));
+    assert_eq!(oxl_cli::write_kinds("load trace"), Some(load::KINDS));
+    let s = case::case_summary(&l.state, at("summary")).unwrap();
+    assert!(s
+        .sources
+        .iter()
+        .any(|x| x.kind == "trace" && x.run_id.as_deref() == Some("WS01-1")));
+
+    l.events.clear();
+    let report = load::load_trace(&l.state, folder).unwrap();
+    assert_eq!((report.loaded.len(), report.already.len()), (0, 1));
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(l.events.names(), [JOB_STARTED, JOB_FINISHED]);
 }
 
 /// The window's removal: a job of kind `source_remove` that tells the

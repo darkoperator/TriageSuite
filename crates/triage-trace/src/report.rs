@@ -26,7 +26,7 @@ mod paths;
 mod select;
 
 pub use alike::{alike, Alike};
-pub use files::{write, write_json};
+pub use files::{write, write_json, CSV_FILES};
 pub use fold::{fold, Fold, Listed};
 
 /// Of the form that `trace.json` has.

@@ -13,7 +13,7 @@ use oxl_fixtures::{loose_fw_csv, new_case};
 const RELATION: &str = "evtxtriage_events";
 
 /// A loaded case and the catalogued columns of the events relation.
-fn setup() -> (tempfile::TempDir, Case, Vec<ColumnInfo>) {
+fn setup() -> (oxl_fixtures::TempDir, Case, Vec<ColumnInfo>) {
     let (d, case) = loaded();
     let cols = columns(&case, RELATION).unwrap();
     (d, case, cols)
@@ -242,7 +242,7 @@ fn hostile_terms_are_values_not_sql() {
 /// rows, which is how an analyst finds "everything from WS01".
 #[test]
 fn host_metadata_column_is_searched() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let path = loose_fw_csv(d.path());
     let opts = FileOptions {
@@ -281,7 +281,7 @@ fn host_metadata_column_is_searched() {
 /// README says so); the engine reads the attempt as plain text.
 #[test]
 fn a_column_with_whitespace_or_a_colon_cannot_be_scoped() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = new_case(d.path());
     let p = d.path().join("scopes.csv");
     std::fs::write(&p, "Remote Host,a:b,plain\nsrv,vvv,p1\nother,www,p2\n").unwrap();

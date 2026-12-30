@@ -505,7 +505,7 @@ fn the_worklist_lists_every_marked_row_across_relations_in_time_order() {
 /// reader falls back to the suspicious marks it holds.
 #[test]
 fn a_case_below_format_3_reads_its_suspicious_marks() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("v2.case.duckdb");
     let mut case = Case::create_at_format_2(&path, "IR-1", &analyst()).unwrap();
     load_run(

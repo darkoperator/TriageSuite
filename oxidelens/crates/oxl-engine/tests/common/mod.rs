@@ -7,6 +7,7 @@ use oxl_engine::{load_run, Actor, Case};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 
 pub fn analyst() -> Actor {
     Actor::Analyst("tester".into())
@@ -18,8 +19,8 @@ pub fn agent() -> Actor {
 
 /// A new case with the two-host run loaded. Keep the directory alive for as
 /// long as the case: it holds both the case file and the run.
-pub fn loaded() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+pub fn loaded() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(d.path());
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(&mut case, &root, &analyst()).unwrap();
@@ -29,8 +30,8 @@ pub fn loaded() -> (tempfile::TempDir, Case) {
 /// `loaded`, the run's rows copied into tables as cases before format 7
 /// held them, for a test that writes a source's rows behind the engine's
 /// back (a Parquet source's view cannot be updated).
-pub fn loaded_as_tables() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+pub fn loaded_as_tables() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(d.path());
     let mut case = oxl_fixtures::new_case(d.path());
     oxl_engine::load::load_run_as_tables(&mut case, &root, &analyst()).unwrap();
@@ -68,6 +69,34 @@ pub fn long_dir(base: &Path) -> std::path::PathBuf {
 pub fn n(case: &Case, sql: &str) -> i64 {
     case.scalar_i64(sql)
         .unwrap_or_else(|e| panic!("{sql}: {e}"))
+}
+
+/// The suite's binary. The suite is a workspace of its own, so cargo does
+/// not build it for this one's tests; it needs no DuckDB, and once built this
+/// costs a second.
+pub fn suite() -> &'static Path {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Cargo.toml");
+        let output = Command::new(env!("CARGO"))
+            .args(["build", "--locked", "-p", "triage-orchestrator"])
+            .args(["--bin", "TriageSuite", "--message-format", "json"])
+            .arg("--manifest-path")
+            .arg(manifest)
+            .output()
+            .expect("start cargo");
+        assert!(
+            output.status.success(),
+            "TriageSuite did not build: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .filter(|m| m["target"]["name"] == "TriageSuite")
+            .find_map(|m| m["executable"].as_str().map(PathBuf::from))
+            .expect("cargo names the binary it built")
+    })
 }
 
 /// Another process holding the case file at `path` open, which is the only

@@ -77,15 +77,15 @@ pub fn state() -> (Arc<Recorder>, Arc<AppState>) {
 /// app's commands, open in a new app state. Keep the directory alive as
 /// long as the state.
 pub struct Loaded {
-    pub dir: tempfile::TempDir,
     pub case: PathBuf,
     pub run: PathBuf,
     pub events: Arc<Recorder>,
     pub state: Arc<AppState>,
+    pub dir: oxl_fixtures::TempDir,
 }
 
 pub fn loaded() -> Loaded {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::two_hosts(dir.path());
     let case = dir.path().join("case.duckdb");
     let (events, state) = state();

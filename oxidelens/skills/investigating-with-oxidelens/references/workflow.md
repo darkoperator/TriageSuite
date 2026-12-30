@@ -38,8 +38,8 @@ from the evidence is inside the untrusted wrapper (`references/rules.md`).
 - `oxidelens attention`: the integrity checks. Each comes back `ran` with its findings
   or `not_run` with the reason. They cover cleared logs, logs that cover too short a
   window, blackout gaps, record-number gaps, values that failed to convert, tools that
-  failed or wrote nothing, damaged files that were read only in part, loose-file times with no declared zone, and what the run's
-  inventory warned about. A check that did not run is not a clean result: say it did
+  failed or wrote nothing, damaged files that were read only in part, loose-file times with no declared zone, what a trace
+  could not see (`trace_gaps`), and what the run's inventory warned about. A check that did not run is not a clean result: say it did
   not run. A finding is a lead, like a severity: open its rows (`oxidelens row <id>`,
   or the rows its filter selects) and read what they say before you repeat the
   finding in your own words.
@@ -118,6 +118,14 @@ gap, and what to collect to close it.
   mismatches. The starter query `starter:15-one_binary` lines up every execution
   source for one name.
 
+- **Follow a host with a trace.** When you know one suspicious host and ask who came
+  in to it, what they ran there and where they went next, look for the relations
+  `trace_sessions`, `trace_actions`, `trace_edges` and `trace_gaps` in
+  `oxidelens schema`. `trace_lead` says which host a trace is of. If there is none of
+  that host, ask the analyst to run `TriageSuite trace` on all captures of the case,
+  with that host as the one to trace, and to load the report: you may not load it.
+  Read its rows by the rules of step 7.
+
 Each pivot (a new hash, path, account, address, host or time) goes back through this
 step. Stop when pivots stop giving new entities.
 
@@ -143,6 +151,29 @@ program can set, do not anchor anything alone.
 Rule levels, alert scores and `attention`'s colours tell you where to look first. A
 `high` alert can be routine system activity; a malicious action can score
 informational. Read the rows behind every alert you mention and judge them yourself.
+
+A row of a trace is a conclusion that `TriageSuite trace` drew from event records. It
+is no record itself, and `derived` marks it in `find --rows` and `around --rows`:
+
+- `link` is `exact` when the records share an ID that proves the link. `time_only`
+  means that they only fit by time and the like: a lead, not a fact. `basis` says what
+  the link rests on.
+- An empty `link` is common, and is no proof. The row is tied to no logon: a failed
+  logon, a session whose records give no logon ID, an action with neither a known
+  session nor a logon ID, a connection whose logon on the traced host is not known, or
+  a gap. Do not say whose session it was. `basis` says why there is none for a session
+  or an action. For a connection it can say only what the connection rests on, and for
+  a gap read `summary`.
+- Before you quote a trace row, open its records with `oxidelens row <id> --sources`
+  and read each event row it finds. Cite and attach those rows, not the trace row
+  alone. The trace row and its records are one source, not two that agree.
+- `superseded` means that the record is in an earlier run of the host, and not in the
+  newer one that replaced it. Read it with `oxidelens row <id>`, and say that it is from
+  the replaced run.
+- `not_found`, `host_not_in_case`, `host_unclear` or `several` means that you have not
+  seen the record: say so. With `time_checked` false the event can be another one with
+  the same number, so check that it fits.
+- What a trace does not show is no negative. Read its `trace_gaps` rows, and do step 3.
 
 ## 8. Derived outputs must exist before they count
 

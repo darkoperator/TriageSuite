@@ -71,6 +71,10 @@ pub struct SourceRef {
     pub channel: Option<String>,
     pub event_id: Option<u32>,
     pub record_id: Option<u64>,
+    /// When the record was written; `None` for a file or a whole log. Record
+    /// numbers start again when a log is cleared, so a number alone can name
+    /// two records.
+    pub time: Option<DateTime<Utc>>,
 }
 
 impl SourceRef {
@@ -81,6 +85,7 @@ impl SourceRef {
             channel: Some(e.channel.clone()),
             event_id: Some(e.event_id),
             record_id: Some(e.record_id),
+            time: Some(e.time),
         }
     }
 }

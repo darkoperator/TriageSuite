@@ -1,6 +1,6 @@
-// The sources the case holds (screen 03, below dataset coverage): one row per run or file loaded and not removed, with
-// its hosts and who loaded it when, and *Remove* (the analyst's alone: the app's bridge refuses `source remove` to an
-// agent). Coverage is per dataset; this is per load, the answer to "what did I load".
+// The sources the case holds (screen 03, below dataset coverage): one row per run, file or trace loaded and not
+// removed, with its hosts and who loaded it when, and *Remove* (the analyst's alone: the app's bridge refuses `source
+// remove` to an agent). Coverage is per dataset; this is per load, the answer to "what did I load".
 //
 // Removing asks first. The engine is read for what the removal touches (`source_removal_preview`): the dialog names the
 // source's path and its datasets and, when annotations sit on its rows, how many will be orphaned (kept, shown as
@@ -31,9 +31,18 @@ function orphanParts(r: RemoveReport): string {
   ].filter(Boolean).join(", ");
 }
 
+/** What a source of each kind is called, and what of it is on disk. */
+const kindWords = (kind: string): { what: string; onDisk: string } =>
+  kind === "run" ? { what: "run", onDisk: "run folder" }
+  : kind === "trace" ? { what: "trace", onDisk: "trace folder" }
+  : { what: "file", onDisk: "file" };
+
+/** The kind of a source and, for a run or a trace, its name. */
+const kindCell = (s: SourceInfo): string => `${kindWords(s.kind).what}${s.run_id === null ? "" : ` ${displaySafe(s.run_id)}`}`;
+
 /** What the confirmation says about removing the source `p` describes. */
 export function removalText(p: RemovalPreview): string {
-  const what = p.kind === "run" ? "run" : "file";
+  const { what, onDisk } = kindWords(p.kind);
   const datasets = p.datasets.length === 0
     ? "It feeds no dataset."
     : `Its rows leave the case from ${counted(p.datasets.length, "dataset", "datasets")} (${p.datasets.join(", ")}); a dataset no other source feeds leaves every view.`;
@@ -43,8 +52,7 @@ export function removalText(p: RemovalPreview): string {
   const orphans = total === 0
     ? ""
     : ` ${counted(total, "annotation sits", "annotations sit")} on its rows (${orphanParts(p.annotations)}): ${total === 1 ? "it is" : "they are"} kept, and will show as "source removed".`;
-  const disk = p.kind === "run" ? "The run folder on disk is not changed." : "The file on disk is not changed.";
-  return `Remove the ${what} ${p.path} from the case? ${datasets}${superseded}${orphans} ${disk}`;
+  return `Remove the ${what} ${p.path} from the case? ${datasets}${superseded}${orphans} The ${onDisk} on disk is not changed.`;
 }
 
 /** The note after a removal: what it orphaned, and how many of those came after the analyst confirmed. */
@@ -114,7 +122,7 @@ export default function Sources({
     }
   };
 
-  if (live.length === 0) return <p className="overview-note">No source is loaded: load a run or open a file from the top bar.</p>;
+  if (live.length === 0) return <p className="overview-note">No source is loaded: load a run or a trace, or open a file, from the top bar.</p>;
   return (
     <>
       <div className="cov-scroll">
@@ -134,7 +142,7 @@ export default function Sources({
               return (
                 <tr key={s.id}>
                   <th scope="row" className="source-path" title={path}>{path}</th>
-                  <td>{s.kind === "run" ? `run${s.run_id === null ? "" : ` ${displaySafe(s.run_id)}`}` : "file"}</td>
+                  <td>{kindCell(s)}</td>
                   <td>{s.hosts.length === 0 ? "no host" : s.hosts.map(displaySafe).join(", ")}</td>
                   <td className="cov-dim">{`${displaySafe(s.loaded_at)} by ${displaySafe(s.loaded_by)}`}</td>
                   <td>

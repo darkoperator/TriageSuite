@@ -218,18 +218,26 @@ pub(crate) fn locate_rows(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64,
     wanted.dedup();
 
     // Every range each id falls in, in source then relation order.
-    let mut candidates: Vec<(i64, i64, String, String, bool)> = Vec::new();
+    let mut candidates: Vec<(i64, i64, String, String, bool, bool)> = Vec::new();
     for chunk in wanted.chunks(IDS_PER_STATEMENT) {
         let (fragment, bound) = bind_ids(chunk);
         let mut stmt = conn.prepare(&format!(
-            "SELECT u.id, st.source_id, st.relation, st.table_schema, s.removed \
+            "SELECT u.id, st.source_id, st.relation, st.table_schema, s.removed, \
+                    s.kind = 'trace' \
              FROM {fragment} AS u(id) \
              JOIN ox.source_table st ON u.id BETWEEN st.first_row AND st.last_row \
              JOIN ox.source s ON s.id = st.source_id \
              ORDER BY u.id, st.source_id, st.relation"
         ))?;
         let rows = stmt.query_map([bound], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
         })?;
         for row in rows {
             candidates.push(row?);
@@ -246,7 +254,7 @@ pub(crate) fn locate_rows(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64,
 
     // Which ids each live table holds, and each one's host.
     let mut by_table: BTreeMap<(String, String), Vec<i64>> = BTreeMap::new();
-    for (id, _, relation, schema, removed) in &candidates {
+    for (id, _, relation, schema, removed, _) in &candidates {
         if !removed {
             by_table
                 .entry((schema.clone(), relation.clone()))
@@ -286,7 +294,7 @@ pub(crate) fn locate_rows(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64,
         .collect::<std::result::Result<_, _>>()?;
 
     let mut out = HashMap::new();
-    for (id, source_id, relation, schema, removed) in candidates {
+    for (id, source_id, relation, schema, removed, derived) in candidates {
         if out.contains_key(&id) {
             continue;
         }
@@ -317,6 +325,7 @@ pub(crate) fn locate_rows(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64,
                 table,
                 host,
                 standing,
+                derived,
             },
         );
     }
@@ -344,6 +353,8 @@ pub(crate) struct LocatedRow {
     /// row, whose host is gone with its data.
     pub host: Option<String>,
     pub standing: Standing,
+    /// Its source is a trace. A removed source keeps its kind.
+    pub derived: bool,
 }
 
 /// Row `row_id`, located; `None` when no source ever loaded it.

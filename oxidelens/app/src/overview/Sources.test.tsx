@@ -11,6 +11,7 @@ import { mockCall } from "../mock/backend";
 import { removalText, removedNote } from "./Sources";
 import Shell from "../shell/Shell";
 import { callsOf, emitEvent, overrideCommand } from "../test/backend";
+import { displaySafe } from "../text";
 
 vi.mock("../dialogs", () => ({
   pickNewCasePath: vi.fn(),
@@ -59,6 +60,19 @@ describe("loaded sources", () => {
     await waitFor(() => expect(within(sourcesTable()).queryByRole("button", { name: `Remove ${FIRST}` })).toBeNull());
     expect(screen.getByRole("status", { name: "" }).textContent ?? "").toContain(`Removed ${FIRST}.`);
     expect(screen.getByText(/hosts · 1 sources ·/)).toBeInTheDocument();
+  });
+
+  it("names_a_trace_by_its_folder", async () => {
+    overrideCommand("case_summary", async (args) => {
+      const real = await mockCall<CaseSummary>("case_summary", args);
+      const trace = { ...real.sources[0], id: 7, kind: "trace", path: "/out/trace/WS01-1", run_id: "WS01-1\u202E" };
+      return { ...real, sources: [...real.sources, trace] };
+    });
+    await openRecent();
+    act(() => emitEvent("case-changed", { kinds: ["sources"], generation: 50 }));
+    await waitFor(() => expect(removeButton("/out/trace/WS01-1")).toBeInTheDocument());
+    const row = removeButton("/out/trace/WS01-1").closest("tr")!;
+    expect(within(row).getAllByRole("cell")[0].textContent).toBe(`trace ${displaySafe("WS01-1\u202E")}`);
   });
 
   it("keep_it_removes_nothing", async () => {
@@ -190,6 +204,12 @@ describe("what the dialog and the note say", () => {
     const run = removalText({ ...base, kind: "run", path: "/x/run-1" });
     expect(run).toContain("Remove the run /x/run-1");
     expect(run).toContain("The run folder on disk is not changed.");
+  });
+
+  it("names a trace and its folder on disk", () => {
+    const trace = removalText({ ...base, kind: "trace", path: "/x/trace/WS01-1", run_id: "WS01-1" });
+    expect(trace).toContain("Remove the trace /x/trace/WS01-1 from the case?");
+    expect(trace).toContain("The trace folder on disk is not changed.");
   });
 
   it("says a superseded run is in no view now", () => {

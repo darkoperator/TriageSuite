@@ -50,7 +50,7 @@ fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 
 #[test]
 fn generated_types_are_current() {
-    let fresh = tempfile::tempdir().unwrap();
+    let fresh = oxl_fixtures::tempdir().unwrap();
     contract::generate(fresh.path()).unwrap();
     let want = files(fresh.path());
     assert!(want.contains_key("commands.ts"), "{:?}", want.keys());
@@ -313,7 +313,7 @@ fn refused_arguments(answer: &Result<Value, Value>) -> Option<String> {
 
 #[test]
 fn every_command_takes_the_contract_arguments() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = oxl_fixtures::tempdir().unwrap();
     let app = tauri::test::mock_builder()
         .invoke_handler(oxl_app::invoke_handler())
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
@@ -396,7 +396,7 @@ fn app_source(path: &str) -> String {
 /// selection takes `MAX_ACTION_ROWS` from it rather than a copy of its own.
 #[test]
 fn limits_come_from_the_engine() {
-    let fresh = tempfile::tempdir().unwrap();
+    let fresh = oxl_fixtures::tempdir().unwrap();
     contract::generate(fresh.path()).unwrap();
     let want = std::fs::read_to_string(fresh.path().join("limits.ts")).unwrap();
     let values = ts_integers(&want);

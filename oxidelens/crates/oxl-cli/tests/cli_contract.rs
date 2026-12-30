@@ -5,8 +5,8 @@ mod common;
 use common::{inner, ox, ox_plain, ox_raw};
 use serde_json::Value;
 
-fn loaded() -> (tempfile::TempDir, String) {
-    let d = tempfile::tempdir().unwrap();
+fn loaded() -> (oxl_fixtures::TempDir, String) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d
         .path()
         .join("t.case.duckdb")
@@ -497,6 +497,13 @@ fn calls(p: &str, dir: &std::path::Path) -> Vec<Vec<String>> {
         .map(|i| dir.join(format!("compact{i}.case.duckdb")))
         .find(|p| !p.exists())
         .unwrap();
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    let trace = oxl_fixtures::trace_folder(dir, spec);
+    let trace = trace.to_string_lossy().into_owned();
     let (rerun, fw_two, new_case, compact) = (
         rerun.to_string_lossy().into_owned(),
         fw_two.to_string_lossy().into_owned(),
@@ -510,6 +517,7 @@ fn calls(p: &str, dir: &std::path::Path) -> Vec<Vec<String>> {
         s(&["case", "info"]),
         s(&["case", "compact", &compact]),
         s(&["sources"]),
+        s(&["load", "trace", &trace]),
         s(&["load", "run", &rerun]),
         s(&[
             "load", "file", &fw_two, "--name", "fw_two", "--host", "WS01",
@@ -643,6 +651,7 @@ const CHANGES_THE_CASE: &[&str] = &[
     "case compact",
     "load run",
     "load file",
+    "load trace",
     "source remove",
     "mark set",
     "mark clear",
@@ -784,6 +793,17 @@ fn no_evidence_text_escapes_the_wrapper() {
         checked += 1;
     });
     assert!(checked > 20);
+
+    // What a trace row cites: this gap names a log.
+    let (_, gaps) = ox(&["--case", &p, "rows", "trace_gaps"]);
+    let gap = gaps["data"]["row_ids"][0].to_string();
+    let (code, raw) = ox_raw(&["--case", &p, "row", &gap, "--sources"]);
+    assert_eq!(code, 0, "{raw}");
+    assert!(
+        raw.contains("Security.evtx") && raw.contains("log_only"),
+        "{raw}"
+    );
+    assert_clean("row --sources", &raw);
 
     // The same calls as an agent: its own reasons and labels stay clean too.
     let r = first_row(&p, "svch0st");

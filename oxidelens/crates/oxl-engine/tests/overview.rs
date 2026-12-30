@@ -8,12 +8,13 @@ use common::{analyst, n};
 use duckdb::types::Value;
 use oxl_engine::Outcome;
 use oxl_engine::{
-    count_view, coverage, coverage_tested, host_cards, host_cards_within,
-    host_marks_relations_read, load_file, load_run, mark_suspicious, relation, set_primary_time,
-    upsert_host, Case, Coverage, CoverageRow, FileOptions, GridState, HostCard, HostCell, HostSpec,
-    RelationKind, RunState, ScanEvent, TimeSemantics,
+    attention, count_view, coverage, coverage_tested, host_cards, host_cards_within,
+    host_marks_relations_read, is_trace_relation, load_file, load_run, load_traces,
+    mark_suspicious, relation, set_primary_time, upsert_host, Case, Coverage, CoverageRow,
+    FileOptions, GridState, HostCard, HostCell, HostSpec, RelationKind, RunState, ScanEvent,
+    TimeSemantics,
 };
-use oxl_fixtures::{IisHit, IisHost, IisRules};
+use oxl_fixtures::{trace_folder, IisHit, IisHost, IisRules, TraceSpec};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -24,8 +25,8 @@ fn go() -> AtomicBool {
 }
 
 /// A new case with `attention_run` loaded (source 1).
-fn attention_case() -> (tempfile::TempDir, Case) {
-    let d = tempfile::tempdir().unwrap();
+fn attention_case() -> (oxl_fixtures::TempDir, Case) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(
         &mut case,
@@ -211,7 +212,7 @@ fn coverage_says_none_failed_and_not_run() {
     // A later run of WS01 lists SRV01's SrumETriage as failed and empty:
     // failed wins. WS01's PETriage failed again (exit 7), and WS01's
     // SrumETriage, which that run did not list, still stands (R-5e).
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = case;
     load_run(
         &mut case,
@@ -310,6 +311,128 @@ fn coverage_spans_share_one_axis() {
     assert_eq!(mft.earliest_us, cov.axis_to_us);
 }
 
+/// A trace is a reading of the logs and covers none of them: what the
+/// Overview says of the evidence is the same before and after one is loaded.
+/// Of the checks only `trace_gaps` is of the trace itself. The trace's times
+/// lie past the end of `attention_run`'s.
+#[test]
+fn a_trace_changes_nothing_the_overview_says_of_the_evidence() {
+    let (d, mut case) = attention_case();
+    let checks = |case: &Case| {
+        let mut runs = attention(case, "UTC", &go()).unwrap();
+        runs.retain(|r| r.check != "trace_gaps");
+        serde_json::to_value(runs).unwrap()
+    };
+    let axis = |c: &Coverage| {
+        (
+            [c.axis_from.clone(), c.axis_to.clone()],
+            [c.axis_from_shown.clone(), c.axis_to_shown.clone()],
+            [c.axis_from_us, c.axis_to_us],
+        )
+    };
+    let cards_before = cards_of(&case, "UTC");
+    let before = coverage(&case, "UTC", &go()).unwrap();
+    let checks_before = checks(&case);
+    let blackouts = checks_before
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["check"] == "blackout_gap")
+        .unwrap();
+    assert_ne!(blackouts["findings"], serde_json::json!([]));
+
+    let spec = TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    load_traces(&mut case, &trace_folder(d.path(), spec), &analyst()).unwrap();
+
+    assert_eq!(checks(&case), checks_before);
+    let after = coverage(&case, "UTC", &go()).unwrap();
+    assert_eq!(axis(&after), axis(&before));
+    for old in &before.rows {
+        let new = row(&after, &old.relation);
+        for host in &before.hosts {
+            assert_eq!(cell(&after, new, host), cell(&before, old, host));
+        }
+        let mut new = new.clone();
+        new.cells.clone_from(&old.cells);
+        assert_eq!(new, *old);
+    }
+    // The trace's relations are listed with their rows, and have no bar.
+    let traced: Vec<&CoverageRow> = after
+        .rows
+        .iter()
+        .filter(|r| is_trace_relation(&r.relation))
+        .collect();
+    assert_eq!(traced.len(), 5);
+    assert!(traced
+        .iter()
+        .all(|r| (r.earliest_us, r.latest_us) == (None, None)));
+    let actions = row(&after, "trace_actions");
+    assert_eq!(cell(&after, actions, "WS01"), rows(1));
+    assert_eq!(
+        actions.earliest.as_deref(),
+        Some("2026-01-05T02:15:44.380000Z")
+    );
+    // A host's card counts the trace's rows among its rows, and says the
+    // same of its collection.
+    let cards = cards_of(&case, "UTC");
+    for old in &cards_before {
+        let mut new = card(&cards, &old.host).clone();
+        (new.datasets, new.rows) = (old.datasets, old.rows);
+        assert_eq!(new, *old);
+    }
+}
+
+/// A trace names hosts nobody collected. Such a host has a column and a card
+/// of its own, and nothing the Overview says of the evidence changes.
+#[test]
+fn a_host_known_only_from_a_trace_is_not_called_collected() {
+    let (d, mut case) = attention_case();
+    let before = coverage(&case, "UTC", &go()).unwrap();
+    assert!(!before.hosts.iter().any(|h| h == "FS02"));
+    let spec = TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    load_traces(&mut case, &trace_folder(d.path(), spec), &analyst()).unwrap();
+
+    let after = coverage(&case, "UTC", &go()).unwrap();
+    assert!(after.hosts.iter().any(|h| h == "FS02"));
+    assert_eq!(
+        (after.axis_from_us, after.axis_to_us),
+        (before.axis_from_us, before.axis_to_us)
+    );
+    for old in &before.rows {
+        let new = row(&after, &old.relation);
+        assert_eq!(cell(&after, new, "FS02"), HostCell::NotRun, "{new:?}");
+        let mut new = new.clone();
+        new.cells.clone_from(&old.cells);
+        assert_eq!(new, *old);
+    }
+
+    let cards = cards_of(&case, "UTC");
+    let fs = card(&cards, "FS02");
+    assert_eq!(fs.run_state, RunState::Trace);
+    assert_eq!((&fs.run_id, &fs.collected_at), (&None, &None));
+    assert!(fs.rows > 0);
+    // The run's host keeps what its run says.
+    assert_ne!(card(&cards, "WS01").run_state, RunState::Trace);
+
+    // With a loose file of its own, it is a host of loose files.
+    let options = FileOptions {
+        host: Some("FS02".to_string()),
+        ..FileOptions::default()
+    };
+    let loose = oxl_fixtures::loose_fw_csv(d.path());
+    load_file(&mut case, &loose, options, None, &analyst()).unwrap();
+    let cards = cards_of(&case, "UTC");
+    assert_eq!(card(&cards, "FS02").run_state, RunState::Loose);
+}
+
 #[test]
 fn a_relation_without_a_primary_time_says_so() {
     let (_d, mut case) = attention_case();
@@ -330,7 +453,7 @@ fn a_relation_without_a_primary_time_says_so() {
 
 #[test]
 fn loose_files_have_their_own_column_and_tz_flag() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(&mut case, &oxl_fixtures::two_hosts(d.path()), &analyst()).unwrap();
     load_file(
@@ -606,7 +729,7 @@ fn a_later_empty_dataset_is_not_the_hosts_run() {
     );
     assert_eq!((ws.datasets, ws.rows), (2, 52));
 
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(
         &mut case,
@@ -674,7 +797,7 @@ enum Heard {
 /// statement, and red when the watchdog does not look at the flag.
 #[test]
 fn cancel_stops_a_running_scan() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_file(
         &mut case,
@@ -748,7 +871,7 @@ fn cancel_stops_a_running_scan() {
 /// to that one alone.
 #[test]
 fn hosts_differing_beyond_ascii_case_stay_two() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     for (host, dir) in [("ÉWS01", "upper"), ("éWS01", "lower")] {
         let dir = d.path().join(dir);
@@ -803,7 +926,7 @@ fn hosts_differing_beyond_ascii_case_stay_two() {
 /// is a row of its own; `éTool` reports in its relation's row.
 #[test]
 fn tools_differing_beyond_ascii_case_each_report() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::two_hosts(d.path());
     // The prefetch dataset, as if a tool named éTool had written it.
     let inventory = root.join("duckdb").join("datasets.json");
@@ -906,7 +1029,7 @@ fn coverage_and_cards_are_bounded() {
 /// if the external entries are not read, or are read whatever the status.
 #[test]
 fn final_status_5_with_failed_external_tool_reads_partial() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let run = oxl_fixtures::two_hosts_external_failed(&d.path().join("five"), 5);
     load_run(&mut case, &run, &analyst()).unwrap();
@@ -920,7 +1043,7 @@ fn final_status_5_with_failed_external_tool_reads_partial() {
     // SRV01 ran no external tool that failed.
     assert_eq!(card(&cards, "SRV01").run_state, RunState::Complete);
 
-    let d0 = tempfile::tempdir().unwrap();
+    let d0 = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d0.path());
     let run = oxl_fixtures::two_hosts_external_failed(&d0.path().join("zero"), 0);
     load_run(&mut case, &run, &analyst()).unwrap();
@@ -950,7 +1073,7 @@ fn iis_host(host: &str, access: Option<u32>) -> IisHost<'_> {
 /// entry counts for the access relation, or hides the full run's.
 #[test]
 fn detections_only_run_leaves_access_not_run() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let load = |case: &mut Case, day: u32, hosts: &[IisHost<'_>], error: Option<&str>| {
         let run = oxl_fixtures::iis_run(d.path(), &format!("202602{day:02}000000-iiss"), hosts);
@@ -1028,7 +1151,7 @@ fn detections_only_run_leaves_access_not_run() {
 /// neither kind of run takes back an earlier one's result.
 #[test]
 fn detections_are_not_run_where_no_rule_read_a_log() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let host = |host, access, rules| IisHost {
         host,

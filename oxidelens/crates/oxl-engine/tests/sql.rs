@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 /// A loaded case, closed so that `query_sql` and `describe` can attach it.
-fn closed() -> (tempfile::TempDir, PathBuf) {
+fn closed() -> (oxl_fixtures::TempDir, PathBuf) {
     let (d, case) = loaded();
     let path = case.path().to_path_buf();
     drop(case);
@@ -414,7 +414,7 @@ fn a_case_held_elsewhere_is_case_locked() {
 
 #[test]
 fn a_missing_case_is_not_found() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let path = d.path().join("absent.case.duckdb");
     assert_eq!(
         query_sql(&path, "select 1", 10, 0).unwrap_err().code(),

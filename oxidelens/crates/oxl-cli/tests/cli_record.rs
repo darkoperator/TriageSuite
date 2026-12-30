@@ -13,8 +13,8 @@ const AGENT: &str = "agent:x";
 
 /// A case holding the logons run: WS01 and SRV01, with the WS01 Security
 /// logons for `ACME\jdoe`.
-fn case() -> (tempfile::TempDir, String) {
-    let d = tempfile::tempdir().unwrap();
+fn case() -> (oxl_fixtures::TempDir, String) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d
         .path()
         .join("t.case.duckdb")
@@ -333,6 +333,38 @@ fn promote_attach_detach_and_evidence() {
         ok(&p, &["evidence", "list", "--entry", &id])["data"]["count"],
         0
     );
+}
+
+/// Beside each evidence row's id: whether it is from a trace.
+#[test]
+fn evidence_lists_say_which_rows_are_from_a_trace() {
+    let (d, p) = case();
+    let spec = oxl_fixtures::TraceSpec {
+        name: "WS01-2026-03-14T101500Z",
+        lead: "WS01",
+        source_times: true,
+    };
+    let trace = oxl_fixtures::trace_folder(d.path(), spec);
+    ok(&p, &["load", "trace", &trace.to_string_lossy()]);
+    let event = svch0st(&p);
+    let action = row(&p, "trace_actions", "svch0st.exe started");
+    let v = ok(&p, &["entry", "promote", "--rows", &event.to_string()]);
+    let id = v["data"]["outcomes"][0]["entry_id"].to_string();
+    ok(&p, &["entry", "attach", &id, "--rows", &action.to_string()]);
+    for args in [
+        &["evidence", "list", "--entry", &id][..],
+        &["entry", "show", &id],
+    ] {
+        let v = ok(&p, args);
+        let mut said: Vec<(i64, &Value)> = v["data"]["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| (e["row_id"].as_i64().unwrap(), &e["derived"]))
+            .collect();
+        said.sort_by_key(|(row, _)| *row != event);
+        assert_eq!(said, [(event, &json!(false)), (action, &json!(true))]);
+    }
 }
 
 #[test]
@@ -1667,7 +1699,13 @@ fn reply_shapes_of_every_command() {
     );
     assert_eq!(v["data"]["outcomes"][0]["done"], true);
 
-    let evidence_keys = ["attached_at", "attached_by", "row_id", "standing"];
+    let evidence_keys = [
+        "attached_at",
+        "attached_by",
+        "derived",
+        "row_id",
+        "standing",
+    ];
     let v = ok(&p, &["entry", "show", "1"]);
     assert_eq!(
         keys(&v["data"]),

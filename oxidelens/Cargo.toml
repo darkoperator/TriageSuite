@@ -43,6 +43,8 @@ triage-core = { path = "../crates/triage-core" }
 # Test scaffolding only: skip_if_missing, the suite's gate for tests that
 # need evidence the repository does not carry.
 triage-testkit = { path = "../crates/triage-testkit" }
+# Tests only: the writer of the trace reports the engine loads.
+triage-trace = { path = "../crates/triage-trace" }
 # Pinned exactly: the case file is a DuckDB database, and a storage-format
 # change between DuckDB releases is a case file the analyst can no longer open.
 # `parquet` compiles the Parquet reader and writer in: a case keeps a run's
@@ -74,6 +76,8 @@ regex = "1"
 # The untrusted-data boundary must be unpredictable to whoever wrote the
 # evidence, so the CLI takes it from the operating system's random source.
 getrandom = "0.3"
+# The name of a trace report's content. The version triage-core uses.
+sha2 = "0.10"
 # The engine writes the grid's CSV export; its tests read the CSV files the
 # loader was given, to compare.
 csv = "1"

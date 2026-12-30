@@ -39,6 +39,7 @@ pub fn overview(ctx: &Ctx) -> Result<Reply> {
             "untrusted": wrap(&json!({"hosts": cards.cards, "coverage": coverage})),
         }),
         truncated,
+        failed: None,
     })
 }
 
@@ -64,5 +65,6 @@ pub fn attention(ctx: &Ctx) -> Result<Reply> {
             "untrusted": wrap(&json!({"checks": runs})),
         }),
         truncated: runs.iter().any(|r| r.truncated),
+        failed: None,
     })
 }

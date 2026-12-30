@@ -135,7 +135,7 @@ fn accepted_chars_is_a_superset_of_what_try_cast_takes() {
 
 #[test]
 fn unusual_spellings_are_not_pruned() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::probe_cells_run(
         d.path(),
         "20260201000000-pppp",
@@ -193,7 +193,7 @@ const FOLDS_TO_ASCII: [char; 4] = ['\u{0130}', '\u{0131}', '\u{017F}', '\u{212A}
 /// compares with) matches the cell, the column is searched.
 #[test]
 fn a_needle_character_duckdb_folds_to_ascii_never_prunes_a_match() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let cells = [
         ("Ts", "infinity"),
         ("Ts2", "epoch"),
@@ -269,7 +269,7 @@ fn a_needle_character_duckdb_folds_to_ascii_never_prunes_a_match() {
 
 #[test]
 fn a_letter_needle_skips_an_integer_column() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::probe_cells_run(
         d.path(),
         "20260201000000-pppp",
@@ -300,7 +300,7 @@ fn a_letter_needle_skips_an_integer_column() {
 
 #[test]
 fn a_column_with_failed_conversions_is_kept() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::probe_cells_run(
         d.path(),
         "20260201000000-pppp",
@@ -319,7 +319,7 @@ fn a_column_with_failed_conversions_is_kept() {
 
 #[test]
 fn an_all_null_parquet_column_is_skipped() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::probe_cells_run(
         d.path(),
         "20260201000000-pppp",
@@ -339,7 +339,7 @@ fn an_all_null_parquet_column_is_skipped() {
 
 #[test]
 fn a_mixed_table_and_parquet_relation_is_not_null_pruned() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     // WS01's rows as Parquet, `Note` NULL throughout.
     let parquet = oxl_fixtures::probe_cells_run(
         d.path(),
@@ -374,7 +374,7 @@ fn a_mixed_table_and_parquet_relation_is_not_null_pruned() {
 
 #[test]
 fn pruning_never_changes_hits() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let root = oxl_fixtures::probe_cells_run(
         d.path(),
         "20260201000000-pppp",

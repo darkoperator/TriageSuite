@@ -374,7 +374,7 @@ fn a_cancel_while_the_guard_is_awaited_stops_the_publish() {
 fn export_stops_mid_file() {
     const ROWS: u64 = 400_000;
     const HALF: u64 = ROWS / 2;
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let mut text = String::from("n\n");
     for i in 0..ROWS {
@@ -413,7 +413,7 @@ fn export_stops_mid_file() {
 }
 #[test]
 fn export_hostile_text_is_unchanged() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let hostile = [
         r#"=HYPERLINK("http://x")"#,
@@ -452,7 +452,7 @@ fn export_hostile_text_is_unchanged() {
 fn export_streams_many_chunks_in_order() {
     // Past DuckDB's 2,048-row chunk and the 10,000-row cancel interval,
     // sorted against the file's order.
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let mut text = String::from("n,label\n");
     for i in 0..25_000u32 {

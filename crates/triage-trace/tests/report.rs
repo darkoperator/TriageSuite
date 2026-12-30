@@ -1,12 +1,97 @@
-//! The report on a real host, and what it says about its neighbours.
+//! The report on synthetic logs and on real hosts, and its files.
 
+use serde_json::Value;
 use std::collections::HashSet;
+use std::fs;
 use triage_core::timestamp::{parse_rfc3339_utc, TimeRange};
 use triage_testkit::captures;
+use triage_testkit::evtx::{data_event, Body, Event, EvtxBuilder};
 use triage_trace::{
-    fold, link_actions, read_hosts, sessions, trace, write_json, Action, ActionKind, CaptureRoot,
-    Link, Method, Options, Session, Trace,
+    fold, link_actions, read_hosts, sessions, trace, write, write_json, Action, ActionKind,
+    CaptureRoot, Link, Method, Options, Session, Trace, CSV_FILES,
 };
+
+/// The report on a WS01 whose Security log holds one logon, record 123, and
+/// whose System log is empty.
+fn one_logon() -> Trace {
+    let data = [
+        ("TargetUserName", "bob"),
+        ("TargetDomainName", "CORP"),
+        ("TargetLogonId", "0x111"),
+        ("LogonType", "3"),
+        ("IpAddress", "10.0.0.7"),
+    ];
+    let event = Event {
+        event_id: 4624,
+        record_id: 123,
+        system_time: "2026-03-11T10:00:00.1234567Z",
+        channel: "Security",
+        provider: "Microsoft-Windows-Security-Auditing",
+        computer: "WS01.corp.test",
+        body: Body::EventData(&data),
+    };
+    let mut security = EvtxBuilder::new();
+    let chunk = security.chunk();
+    chunk.record(123, 0, |c| data_event(c, &event), None);
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("Security.evtx"), security.build()).unwrap();
+    fs::write(dir.path().join("System.evtx"), EvtxBuilder::new().build()).unwrap();
+    let root = CaptureRoot {
+        label: "WS01".into(),
+        root: dir.path().to_path_buf(),
+    };
+    let opts = Options {
+        host: "WS01".into(),
+        window: TimeRange {
+            start: None,
+            end: None,
+        },
+        user: None,
+        threads: 1,
+    };
+    trace(&[root], &opts).expect("the lead is the only one")
+}
+
+/// Record numbers start again when a log is cleared: the time tells two
+/// records with one number apart.
+#[test]
+fn each_source_has_the_time_of_its_record() {
+    let mut out = Vec::new();
+    write_json(&one_logon(), &mut out).unwrap();
+    let json: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(json["schema_version"], 1);
+    let session = &json["sessions"][0];
+    let source = &session["sources"][0];
+    assert_eq!(source["record_id"], 123);
+    assert_eq!(source["time_utc"], "2026-03-11T10:00:00.1234567Z");
+    assert_eq!(source["time_utc"], session["time_utc"]);
+    // This one rests on a log, not on a record of it.
+    let mut gaps = json["gaps"].as_array().unwrap().iter();
+    let empty = gaps.find(|gap| gap["kind"] == "log_empty").unwrap();
+    let log = empty["sources"][0].as_object().unwrap();
+    assert_eq!(log["channel"], "System");
+    assert_eq!(log.get("time_utc"), Some(&Value::Null));
+}
+
+#[test]
+fn the_csv_files_do_not_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("trace");
+    write(&one_logon(), &out).unwrap();
+    let mut rows = csv::Reader::from_path(out.join("sessions.csv")).unwrap();
+    let at = rows.headers().unwrap().iter().position(|h| h == "sources");
+    let row = rows.records().next().unwrap().unwrap();
+    assert_eq!(&row[at.unwrap()], "WS01 Security 4624 #123");
+    let names = CSV_FILES.map(|(name, _)| name);
+    assert_eq!(
+        names,
+        ["sessions.csv", "actions.csv", "edges.csv", "gaps.csv"]
+    );
+    for (name, header) in CSV_FILES {
+        let text = fs::read_to_string(out.join(name)).unwrap();
+        assert_eq!(text.lines().next(), Some(header), "{name}");
+    }
+}
 
 /// The report on `lead` for 2026-02-22, from the captures that are there.
 fn report(lead: &str) -> Trace {

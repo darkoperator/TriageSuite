@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { displaySafe } from "../text";
 import { CellText } from "./GridBody";
 import MarkGlyph from "../records/MarkGlyph";
+import { isTimeOnly, TIME_ONLY_WORDS, TimeOnly } from "../records/TraceMarks";
 import { MARK_WIDTH } from "./GridHeader";
 import { MARK_COLUMN } from "./chips";
 import { GROUP_PAGE, type Item, type Key } from "./groupTree";
@@ -21,6 +22,8 @@ export function keyText(column: string, key: string | null, clipped: boolean): s
 }
 
 export interface GroupBodyProps {
+  /** The rows are of a relation of traces (`isTrace`). */
+  trace: boolean;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   items: readonly Item[];
   by: readonly string[];
@@ -52,6 +55,8 @@ export default function GroupBody(p: GroupBodyProps): ReactNode {
             const g = item.group;
             const column = p.by[item.depth] ?? "";
             const name = column === MARK_COLUMN ? "Mark" : column;
+            const timeOnly = isTimeOnly(p.trace, column, g.key);
+            const key = keyText(column, g.key, g.key_clipped);
             return (
               // eslint-disable-next-line jsx-a11y/interactive-supports-focus -- known gap: opening a group as a tab is double-click only; the toggle button inside is the row's keyboard control
               <div
@@ -70,14 +75,14 @@ export default function GroupBody(p: GroupBodyProps): ReactNode {
                     type="button"
                     className="group-toggle"
                     aria-expanded={item.open}
-                    aria-label={`${item.open ? "Collapse" : "Expand"} ${displaySafe(name)} ${keyText(column, g.key, g.key_clipped)}`}
+                    aria-label={`${item.open ? "Collapse" : "Expand"} ${displaySafe(name)} ${timeOnly ? TIME_ONLY_WORDS : key}`}
                     onClick={() => p.onToggle(item.path)}
                   >
                     {item.open ? "▾" : "▸"}
                   </button>
                   <span className="group-col">{displaySafe(name)}</span>
                   <span className="group-value" title={g.key_clipped ? "The key is cut here; the whole key is used to open the group" : undefined}>
-                    {keyText(column, g.key, g.key_clipped)}
+                    {timeOnly ? <TimeOnly /> : key}
                   </span>
                   <span className="group-count">{`${fmt(g.count)} ${g.count === 1 ? "row" : "rows"}`}</span>
                   {g.first !== null && (
@@ -124,7 +129,7 @@ export default function GroupBody(p: GroupBodyProps): ReactNode {
                       style={{ width: w, left: left ?? undefined }}
                       onClick={() => p.onRowClick(rowId, c)}
                     >
-                      {cell && <CellText cell={cell} />}
+                      {cell && <CellText cell={cell} timeOnly={isTimeOnly(p.trace, p.names[c], cell.text)} />}
                     </div>
                   );
                 })}

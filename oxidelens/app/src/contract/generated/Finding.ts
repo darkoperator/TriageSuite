@@ -12,7 +12,8 @@ export type Finding = {
 check: string, severity: Severity, 
 /**
  * The host it is about; `None` for a finding about the case as a
- * whole (a relation's column, a run's inventory, a folded count).
+ * whole (a relation's column, a run's inventory, a folded count) or
+ * about rows that name none (a trace's gaps).
  */
 host: string | null, 
 /**

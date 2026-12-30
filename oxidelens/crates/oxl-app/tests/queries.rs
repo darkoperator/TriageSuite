@@ -270,7 +270,7 @@ fn no_case_is_its_own_code() {
     assert_eq!(read.unwrap_err().code, "no_case");
     let write = state.write(&["marks"], |_case| Ok(()));
     assert_eq!(write.unwrap_err().code, "no_case");
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::two_hosts(d.path());
     assert_eq!(
         cmd::load::load_run(&state, &run).unwrap_err().code,
@@ -284,7 +284,7 @@ fn no_case_is_its_own_code() {
 #[test]
 fn a_load_is_a_job() {
     let _serial = serial();
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let run = oxl_fixtures::two_hosts(d.path());
     let (events, state) = state();
     cmd::case::case_new(&state, &d.path().join("case.duckdb"), "WS01 triage").unwrap();
@@ -364,7 +364,7 @@ fn opening_a_case_adds_it_to_recent() {
 
 #[test]
 fn settings_update_checks_and_saves() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let (store, damaged) = oxl_app::settings::SettingsStore::load(d.path());
     assert_eq!(damaged, None);
     let state = oxl_app::state::AppState::new(store, Arc::new(common::Recorder::default()));
@@ -395,7 +395,7 @@ fn settings_update_checks_and_saves() {
 
 #[test]
 fn recent_is_the_backends_and_recent_clear_empties_it() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let (store, _) = oxl_app::settings::SettingsStore::load(d.path());
     let state = oxl_app::state::AppState::new(store, Arc::new(common::Recorder::default()));
     let stored = vec!["C:\\cases\\ws01.duckdb".to_string()];
@@ -448,7 +448,7 @@ fn recent_is_the_backends_and_recent_clear_empties_it() {
 
 #[test]
 fn a_damaged_settings_file_is_announced_once() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     std::fs::write(d.path().join("settings.json"), b"{damaged").unwrap();
     let recorder = Arc::new(common::Recorder::default());
     let state = oxl_app::state::AppState::with_settings_dir(d.path(), recorder.clone());
@@ -464,7 +464,7 @@ fn a_damaged_settings_file_is_announced_once() {
 
 #[test]
 fn a_damaged_settings_file_is_reported_until_the_next_save() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     std::fs::write(d.path().join("settings.json"), b"{damaged").unwrap();
     // Nothing listens when the app starts: the window asks later.
     let state =
@@ -666,7 +666,7 @@ fn a_cancelled_find_stops_and_says_so() {
         oxl_app::settings::SettingsStore::in_memory(),
         Arc::new(sink),
     ));
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     cmd::case::case_new(&state, &d.path().join("case.duckdb"), "WS01 triage").unwrap();
     cmd::load::load_run(&state, &oxl_fixtures::two_hosts(d.path())).unwrap();
     cmd::load::load_run(&state, &oxl_fixtures::host_zones_run(d.path())).unwrap();

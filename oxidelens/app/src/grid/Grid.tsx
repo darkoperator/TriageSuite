@@ -29,6 +29,7 @@ import RowDetail from "../detail/RowDetail";
 import EntryCard from "../records/EntryCard";
 import EntryEditor from "../records/EntryEditor";
 import { reportFailure, tooManyRows } from "../records/outcomes";
+import { isTimeOnly, isTrace, TIME_ONLY_TEXT } from "../records/TraceMarks";
 import { useRowActions, type RowSource } from "../records/useRowActions";
 import { useShell } from "../shell/context";
 import { isTypingTarget } from "../shell/keys";
@@ -107,6 +108,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
     pendingApply, clearPendingApply, exportJob, exportRunning, beginExport, endExport, highlight = NO_HIGHLIGHT, openFind, openStack,
   } = useShell();
   const relation = tab.relation ?? "";
+  const trace = isTrace(relation, summary.relations.find((r) => r.name === relation)?.kind);
 
   const [state, setState] = useState<GridState>(() => tab.seed?.state ?? initialGridState(relation));
   // The group bar: the columns grouped by, outermost first. It is not part of `GridState` (the engine takes it per call).
@@ -142,7 +144,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
 
   // Hiding a column changes what the engine fetches (so the state changes and the grid refetches); order, width and
   // pinning are drawn from the layout alone and never reach the state.
-  const resolved = useMemo(() => (allMetas ? resolve(layout, allMetas) : null), [layout, allMetas]);
+  const resolved = useMemo(() => (allMetas ? resolve(layout, allMetas, trace) : null), [layout, allMetas, trace]);
   const fetched = useMemo(() => (resolved && allMetas ? fetchedColumns(resolved, allMetas) : null), [resolved, allMetas]);
   const shownState = useMemo<GridState>(() => ({ ...state, columns: fetched }), [state, fetched]);
   // The pages carry the window's highlights (ruling Q10): the engine flags each cell that contains one (`hl`). They
@@ -1162,7 +1164,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
   const fit = (fitNames: readonly string[]) => {
     const fitted: Record<string, number> = {};
     for (const n of fitNames) {
-      const texts = [...new Set(loadedTexts(n).map((t) => displaySafe(t)))];
+      const texts = [...new Set(loadedTexts(n).map((t) => (isTimeOnly(trace, n, t) ? TIME_ONLY_TEXT : displaySafe(t))))];
       fitted[n] = bestFitWidth(texts, displaySafe(n), (t, f) => measureText(t, f, settings.font_size));
     }
     edit((l) => setWidths(l, fitted));
@@ -1426,6 +1428,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
           />
           {grouped ? (
             <GroupBody
+              trace={trace}
               virtualizer={virtualizer}
               items={tree.items}
               by={by}
@@ -1445,6 +1448,7 @@ export default function Grid({ tab, active, scrollOffset, onScroll }: TabBodyPro
             />
           ) : (
           <GridBody
+            trace={trace}
             virtualizer={virtualizer}
             rowAt={rowAt}
             widths={widths}

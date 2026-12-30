@@ -47,7 +47,7 @@ fn partial(path: &Path) -> PathBuf {
 }
 
 /// A loaded case with one entry, so `ox.entry` has a row to lose.
-fn with_entry() -> (tempfile::TempDir, Case) {
+fn with_entry() -> (oxl_fixtures::TempDir, Case) {
     let (d, mut case) = loaded();
     let edit = EntryEdit {
         title: Some("Lateral movement from WS01".to_string()),
@@ -152,7 +152,7 @@ fn the_hostile_suite_is_refused_in_the_app() {
     let (_d, case) = with_entry();
     let before = written(&case);
     assert_eq!(before.0, 1);
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = oxl_fixtures::tempdir().unwrap();
     let out = scratch.path().join("x.csv");
     let out = out.to_str().unwrap();
     let db = scratch.path().join("x.duckdb");

@@ -24,6 +24,7 @@ import { attackIdsOf } from "./attackIds";
 import Candidates from "./Candidates";
 import { isStale, messageOf, reportFailure } from "./outcomes";
 import RecordDialog from "./RecordDialog";
+import { FromTrace } from "./TraceMarks";
 import { useCaseRead } from "./useCaseRead";
 import { usePagedRead } from "./usePagedRead";
 import "./records.css";
@@ -316,6 +317,7 @@ export default function EntryEditor({
                 <li key={ev.row_id} className="editor-evidence">
                   <div className="editor-item">
                     <span className="editor-item-text">{`${displaySafe(ev.relation)}${ev.host === null ? "" : ` · ${displaySafe(ev.host)}`}`}</span>
+                    {ev.derived && <FromTrace />}
                     <span className={ev.standing === "unchanged" ? "standing-ok" : "standing-warn"}>{STANDING[ev.standing]}</span>
                   </div>
                   <div className="editor-summary">{displaySafe(ev.summary)}</div>

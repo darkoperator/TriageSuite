@@ -70,7 +70,7 @@ fn a_load_counts_each_typed_column_per_host() {
 
 #[test]
 fn the_attention_run_has_three_failures_in_created() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     load_run(
         &mut case,
@@ -194,7 +194,7 @@ fn declaring_a_type_recounts_the_relation() {
 /// fails on all three rows (`allow`, `deny`, `allow`).
 #[test]
 fn a_loose_file_is_counted_without_a_host() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let mut case = oxl_fixtures::new_case(d.path());
     let report = load_file(
         &mut case,

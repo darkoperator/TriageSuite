@@ -43,12 +43,26 @@ pub fn ok(command: &str, data: Value, truncated: bool) -> Value {
 }
 
 pub fn err(command: &str, e: &EngineError) -> Value {
+    json!({"ok": false, "command": command, "error": error(e)})
+}
+
+fn error(e: &EngineError) -> Value {
     // The message can quote evidence (a column name, a path, a cell value) or
     // the caller's own text, so it is data, not tool output.
-    json!({"ok": false, "command": command, "error": {
+    json!({
         "code": e.code(),
         "untrusted": wrap(&json!({"message": e.to_string()})),
-    }})
+    })
+}
+
+/// The reply to a command that did a part of its work: `done`, the reply to
+/// what it did, with the error for the rest. `ok` is false, as it is for
+/// every exit code but 0, and `error.code` says why.
+pub fn partial(done: Value, e: &EngineError) -> Value {
+    let mut doc = done;
+    doc["ok"] = json!(false);
+    doc["error"] = error(e);
+    doc
 }
 
 /// The reply to a command that panicked: the code `engine`, like any other

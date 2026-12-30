@@ -183,7 +183,8 @@ struct Item {
     notes: Vec<String>,
     /// From `validate`: what `run` will skip.
     validate_warnings: Vec<String>,
-    /// From the latest preflight: config warnings, free space.
+    /// From the latest run: its preflight (config warnings, free space), its
+    /// load into the case, and the tools that failed.
     run_warnings: Vec<String>,
     options: ItemOptions,
     progress: RunProgress,
@@ -1570,8 +1571,9 @@ fn start_run<A: AppAccess>(app: &A, shared: &Arc<Shared>, job: &Job, spec: RunSp
         importing && !quitting
     };
     if importing {
-        let event = import(app, shared, job, &out, &outcome);
+        let (event, warnings) = import(app, shared, job, &out, &outcome);
         shared.apply(epoch, id, event, |item| {
+            item.run_warnings.extend(warnings);
             if let ItemState::Done { failed } = &item.state {
                 item.run_warnings.extend(done_warning(failed));
             }
@@ -1582,14 +1584,15 @@ fn start_run<A: AppAccess>(app: &A, shared: &Arc<Shared>, job: &Job, spec: RunSp
 /// Load the run's `out/` into the case the item was queued for, as the
 /// window's own load does (`AppState::job("load_run", …)`): announced as a
 /// job, then `case-changed` with `sources`. While another write holds the
-/// case, it waits (at most `IMPORT_WAIT`).
+/// case, it waits (at most `IMPORT_WAIT`). With the event, what the load
+/// warned of.
 fn import<A: AppAccess>(
     app: &A,
     shared: &Shared,
     job: &Job,
     out: &Path,
     outcome: &RunOutcome,
-) -> ItemEvent {
+) -> (ItemEvent, Vec<String>) {
     let (exit_code, progress) = (outcome.exit_code, &outcome.progress);
     let partial = exit_code == Some(EXIT_PARTIAL);
     let label = out
@@ -1598,9 +1601,12 @@ fn import<A: AppAccess>(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| out.display().to_string());
     let deadline = Instant::now() + IMPORT_WAIT;
-    let failed = |message: String| ItemEvent::Fail {
-        exit_code,
-        message: format!("the run finished; adding it to the case failed: {message}"),
+    let failed = |message: String| {
+        let event = ItemEvent::Fail {
+            exit_code,
+            message: format!("the run finished; adding it to the case failed: {message}"),
+        };
+        (event, Vec::new())
     };
     loop {
         let loaded = app.with(|state| {
@@ -1616,13 +1622,14 @@ fn import<A: AppAccess>(
         });
         match loaded {
             None => return failed("the app is closing".to_string()),
-            Some(Ok(_)) => {
+            Some(Ok(report)) => {
                 // Exit 0 can still hold failed external tools (they never
                 // change the exit code); Done names them too.
-                return ItemEvent::Loaded {
+                let event = ItemEvent::Loaded {
                     partial,
                     failed: failed_keys(progress),
                 };
+                return (event, report.warnings);
             }
             Some(Err(e)) if e.code == BUSY && Instant::now() < deadline => {
                 let inner = lock(&shared.inner);
@@ -1790,7 +1797,7 @@ mod tests {
 
     #[test]
     fn an_output_folder_inside_the_capture_is_refused() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let capture = d.path().join("Collection-WS01");
         std::fs::create_dir(&capture).unwrap();
         assert!(inside_capture(&capture.join("processed"), &capture));

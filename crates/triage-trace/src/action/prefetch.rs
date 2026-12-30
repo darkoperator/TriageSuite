@@ -115,6 +115,7 @@ fn draft(host: &Host, run: &PrefetchRun) -> Draft {
                 channel: None,
                 event_id: None,
                 record_id: None,
+                time: None,
             }],
         },
         owner: None,

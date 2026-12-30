@@ -23,6 +23,14 @@ use triage_core::timestamp::dt_to_iso8601;
 /// and one edge can rest on thousands of failures; the JSON has them all.
 const CSV_SOURCES: usize = 20;
 
+/// The name and the header line of each CSV file.
+pub const CSV_FILES: [(&str, &str); 4] = [
+    ("sessions.csv", SESSION_COLUMNS),
+    ("actions.csv", ACTION_COLUMNS),
+    ("edges.csv", EDGE_COLUMNS),
+    ("gaps.csv", GAP_COLUMNS),
+];
+
 /// Writes the report to `dir`, which is made if need be. It never replaces a
 /// file: all are made before one is written, and those of a run that fails are
 /// taken away again. `trace.json` is written last, so that where it is whole,
@@ -48,20 +56,21 @@ fn write_all(trace: &Trace, dir: &Path, made: &mut Vec<PathBuf>) -> io::Result<(
         made.push(path.clone());
         Ok::<_, io::Error>((BufWriter::new(file), path))
     };
-    let (sessions, of_sessions) = create("sessions.csv")?;
-    let (actions, of_actions) = create("actions.csv")?;
-    let (edges, of_edges) = create("edges.csv")?;
-    let (gaps, of_gaps) = create("gaps.csv")?;
+    let [sessions_csv, actions_csv, edges_csv, gaps_csv] = CSV_FILES;
+    let (sessions, of_sessions) = create(sessions_csv.0)?;
+    let (actions, of_actions) = create(actions_csv.0)?;
+    let (edges, of_edges) = create(edges_csv.0)?;
+    let (gaps, of_gaps) = create(gaps_csv.0)?;
     let (json, of_json) = create("trace.json")?;
     let listed = listed(trace);
     let rows = trace.sessions.iter().map(|s| SessionRow::of(trace, s));
-    write_csv(sessions, SESSION_COLUMNS, rows).map_err(|e| named(&of_sessions, &e))?;
+    write_csv(sessions, sessions_csv.1, rows).map_err(|e| named(&of_sessions, &e))?;
     let rows = trace.actions.iter().map(|a| ActionRow::of(a, &listed));
-    write_csv(actions, ACTION_COLUMNS, rows).map_err(|e| named(&of_actions, &e))?;
+    write_csv(actions, actions_csv.1, rows).map_err(|e| named(&of_actions, &e))?;
     let rows = trace.edges.iter().map(|e| EdgeRow::of(trace, e));
-    write_csv(edges, EDGE_COLUMNS, rows).map_err(|e| named(&of_edges, &e))?;
+    write_csv(edges, edges_csv.1, rows).map_err(|e| named(&of_edges, &e))?;
     let rows = trace.gaps.iter().map(GapRow::of);
-    write_csv(gaps, GAP_COLUMNS, rows).map_err(|e| named(&of_gaps, &e))?;
+    write_csv(gaps, gaps_csv.1, rows).map_err(|e| named(&of_gaps, &e))?;
     write_json(trace, json).map_err(|e| named(&of_json, &e))
 }
 
@@ -214,6 +223,7 @@ impl Serialize for Sources<'_> {
             channel: Option<&'a str>,
             event_id: Option<u32>,
             record_id: Option<u64>,
+            time_utc: Option<String>,
         }
         if !is_csv::<S>() {
             return s.collect_seq(self.0.iter().map(|source| Source {
@@ -222,6 +232,7 @@ impl Serialize for Sources<'_> {
                 channel: source.channel.as_deref(),
                 event_id: source.event_id,
                 record_id: source.record_id,
+                time_utc: source.time.map(time),
             }));
         }
         let mut texts: Vec<String> = self.0.iter().take(CSV_SOURCES).map(cited).collect();
@@ -975,7 +986,3 @@ impl<'a> NextRow<'a> {
         }
     }
 }
-
-#[cfg(test)]
-pub(super) const ALL_COLUMNS: [&str; 4] =
-    [SESSION_COLUMNS, ACTION_COLUMNS, EDGE_COLUMNS, GAP_COLUMNS];

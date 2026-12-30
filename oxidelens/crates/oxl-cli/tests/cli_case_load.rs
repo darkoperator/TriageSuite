@@ -3,8 +3,8 @@ mod common;
 use common::{boundary_of, inner, ox, ox_raw};
 use serde_json::json;
 
-fn setup() -> (tempfile::TempDir, String, String) {
-    let d = tempfile::tempdir().unwrap();
+fn setup() -> (oxl_fixtures::TempDir, String, String) {
+    let d = oxl_fixtures::tempdir().unwrap();
     let p = d
         .path()
         .join("t.case.duckdb")
@@ -98,7 +98,7 @@ fn case_info_reports_free_space_and_compact_writes_a_copy() {
 /// given to `case new` itself still comes first.
 #[test]
 fn case_new_takes_its_path_from_the_case_option() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let from_option = d.path().join("option.case.duckdb");
     let from_option = from_option.to_string_lossy();
     let (code, v) = ox(&["--case", &from_option, "case", "new", "--name", "IR-1"]);
@@ -125,7 +125,7 @@ fn case_new_takes_its_path_from_the_case_option() {
 
 #[test]
 fn load_run_leaves_out_per_channel_copies_unless_asked() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     for (flag, relations, skipped) in [(None, 1, 2), (Some("--per-channel"), 3, 0)] {
         let p = d
             .path()
@@ -188,6 +188,135 @@ fn load_file_and_sources() {
         .map(|s| s["kind"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(kinds, ["run", "file"]);
+}
+
+const TRACE_1: &str = "WS01-2026-03-14T101500Z";
+const TRACE_2: &str = "WS01-2026-03-15T080000Z";
+
+fn ws01_trace(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let spec = oxl_fixtures::TraceSpec {
+        name,
+        lead: "WS01",
+        source_times: true,
+    };
+    oxl_fixtures::trace_folder(dir, spec)
+}
+
+/// A list over many relations says, beside each row's id, whether the row is
+/// from a trace.
+#[test]
+fn merged_rows_say_which_are_from_a_trace() {
+    let (d, p, run) = setup();
+    let p = p.as_str();
+    ox(&["case", "new", p, "--name", "IR-1"]);
+    let (_, v) = ox(&["--case", p, "load", "run", &run]);
+    assert_eq!(v["ok"], json!(true), "{v}");
+    let trace = ws01_trace(d.path(), TRACE_1);
+    ox(&["--case", p, "load", "trace", &trace.to_string_lossy()]);
+    let find = ["--case", p, "find", "svch0st.exe", "--mode", "contains"];
+    let (_, v) = ox(&[&find[..], &["--rows"]].concat());
+    let list = inner(&v["data"]["untrusted"]);
+    let from_trace: Vec<bool> = list["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["relation"].as_str().unwrap().starts_with("trace_"))
+        .collect();
+    assert!(from_trace.contains(&true) && from_trace.contains(&false));
+    assert_eq!(v["data"]["derived"], json!(from_trace));
+}
+
+/// `load trace` takes a folder of traces, says by name what it did with
+/// each, and leaves one that is in the case alone.
+#[test]
+fn load_trace_names_what_it_loaded_and_what_was_there() {
+    let (d, p, _) = setup();
+    let p = p.as_str();
+    ox(&["case", "new", p, "--name", "IR-1"]);
+    let first = ws01_trace(d.path(), TRACE_1);
+    let out = d.path().to_string_lossy().into_owned();
+    let (code, raw) = ox_raw(&["--case", p, "load", "trace", &first.to_string_lossy()]);
+    assert_eq!(code, 0, "{raw}");
+    for name in [TRACE_1, "FS02", "trace_edges"] {
+        assert_only_inside(&raw, name);
+    }
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        (&v["ok"], &v["command"]),
+        (&json!(true), &json!("load trace"))
+    );
+    let counts = |v: &serde_json::Value| {
+        ["loaded", "already", "failed"].map(|k| v["data"][k].as_u64().unwrap())
+    };
+    assert_eq!(counts(&v), [1, 0, 0]);
+    let list = inner(&v["data"]["untrusted"]);
+    let loaded = &list["loaded"][0];
+    assert_eq!(
+        (&loaded["trace"], &loaded["folder"]),
+        (&json!(TRACE_1), &json!(TRACE_1))
+    );
+    assert_eq!(loaded["hosts"], json!(["FS02", "WS01"]));
+    assert_eq!(loaded["warnings"], json!(["new to this case: FS02, WS01"]));
+    assert_eq!(loaded["relations"].as_array().unwrap().len(), 5);
+
+    // The folder that holds both: one is there, the other loads.
+    ws01_trace(d.path(), TRACE_2);
+    let (code, v) = ox(&["--case", p, "load", "trace", &out]);
+    assert_eq!((code, counts(&v)), (0, [1, 1, 0]), "{v}");
+    let list = inner(&v["data"]["untrusted"]);
+    assert_eq!(list["already"], json!([TRACE_1]));
+    assert_eq!(list["loaded"][0]["trace"], TRACE_2);
+
+    // All there: nothing to do, and no failure.
+    let (code, v) = ox(&["--case", p, "load", "trace", &out]);
+    assert_eq!((code, counts(&v)), (0, [0, 2, 0]), "{v}");
+    assert_eq!(v["ok"], true);
+}
+
+/// A trace that cannot be loaded makes the command fail, with the reply that
+/// says what did load.
+#[test]
+fn load_trace_with_one_bad_trace_loads_the_other_and_fails() {
+    let (d, p, _) = setup();
+    let p = p.as_str();
+    ox(&["case", "new", p, "--name", "IR-1"]);
+    ws01_trace(d.path(), TRACE_1);
+    let bad = ws01_trace(d.path(), TRACE_2);
+    std::fs::write(bad.join("trace.json"), "{").unwrap();
+    let (code, raw) = ox_raw(&["--case", p, "load", "trace", &d.path().to_string_lossy()]);
+    assert_eq!(code, 2, "{raw}");
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(v["ok"], false);
+    assert_eq!(v["error"]["code"], "invalid");
+    assert!(
+        inner(&v["error"]["untrusted"])["message"]
+            .as_str()
+            .unwrap()
+            .contains("1 of 2 traces could not be loaded"),
+        "{v}"
+    );
+    assert_eq!(
+        (&v["data"]["loaded"], &v["data"]["failed"]),
+        (&json!(1), &json!(1))
+    );
+    let outside = v["data"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(k, _)| *k != "untrusted");
+    assert!(outside.clone().all(|(_, n)| n.is_u64()), "{v}");
+    let list = inner(&v["data"]["untrusted"]);
+    assert_eq!(list["loaded"][0]["trace"], TRACE_1);
+    assert_eq!(list["failed"][0]["trace"], TRACE_2);
+    let reason = list["failed"][0]["reason"].as_str().unwrap();
+    assert!(reason.contains("trace.json"), "{reason}");
+
+    let (_, v) = ox(&["--case", p, "count", "trace_sessions"]);
+    assert_eq!(v["data"]["count"], 2, "{v}");
+    let (_, v) = ox(&["--case", p, "sources"]);
+    let list = inner(&v["data"]["untrusted"]);
+    assert_eq!(list["sources"].as_array().unwrap().len(), 1);
+    assert_eq!(list["sources"][0]["kind"], "trace");
 }
 
 /// `load file` takes a workbook's first sheet, or the one `--sheet` names.
@@ -444,8 +573,8 @@ fn snapshot(p: &str) -> (String, i64, Vec<String>) {
 }
 
 /// An agent may never load a source nor upgrade the case. On a format-4
-/// case, an agent's `load run` and `load file` are refused as loads before
-/// the case is opened, and any other command that changes the case (here
+/// case, an agent's `load run`, `load file` and `load trace` are refused as
+/// loads before the case is opened, and any other command that changes the case (here
 /// `mark set`) is refused as an upgrade: the case keeps its format, its
 /// history and its objects. An agent's read opens it as it is. The
 /// analyst's next change upgrades it.
@@ -469,6 +598,7 @@ fn an_agent_neither_loads_nor_upgrades_an_older_case() {
     let csv = oxl_fixtures::loose_fw_csv(&d.path().join("files"))
         .to_string_lossy()
         .into_owned();
+    let trace = ws01_trace(d.path(), TRACE_1).to_string_lossy().into_owned();
     let agent = |args: &[&str]| {
         let mut all = vec!["--case", p, "--as", "agent:claude"];
         all.extend_from_slice(args);
@@ -484,6 +614,7 @@ fn an_agent_neither_loads_nor_upgrades_an_older_case() {
     for args in [
         vec!["load", "run", run.as_str()],
         vec!["load", "file", csv.as_str()],
+        vec!["load", "trace", trace.as_str()],
     ] {
         let (code, v) = agent(&args);
         assert_eq!(

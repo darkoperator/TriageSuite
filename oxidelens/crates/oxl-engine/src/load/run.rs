@@ -15,6 +15,7 @@ use super::stage::{
     hash_columns, materialize, materialize_parquet, rebuild_relations, source_schema,
 };
 use super::supersede::supersede;
+use super::trace::{holds_traces, traces_not_loaded, TraceFiles, TRACE_JSON};
 use super::{fold_name, LoadReport, LoadThreads, LoadedRelation, RunOptions, SkippedDataset};
 use crate::actor::Actor;
 use crate::case::{Case, FORMAT_2, FORMAT_7};
@@ -25,14 +26,14 @@ use duckdb::{params, Connection};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use triage_core::output::duckdb::inventory::{
-    Dataset, DatasetFile, DatasetReader, FileIdentity, Inventory, InventoryOnly, MetadataColumns,
-    Status,
+    Dataset, DatasetReader, FileIdentity, Inventory, InventoryOnly, MetadataColumns, Status,
 };
 use triage_core::output::duckdb::render::render_sql;
 use triage_core::output::duckdb::sql::{quote_ident, quote_literal};
 
-/// The schema the suite's views are rendered into during a load.
-const STAGE: &str = "ox_stage";
+/// The schema a load stages its input in: the suite's rendered views for a
+/// run, the engine's own tables for a trace.
+pub(super) const STAGE: &str = "ox_stage";
 
 #[cfg(test)]
 thread_local! {
@@ -70,6 +71,10 @@ thread_local! {
 /// session, are left out and named (by path below the run root) under
 /// `sessions_skipped` in the load's history row; a session file never fails
 /// a load.
+///
+/// `Invalid` for the folder of a trace report, which `load_traces` loads. A
+/// trace under `<out_root>/trace` that is not in the case is not loaded, and
+/// a warning names it.
 pub fn load_run(case: &mut Case, out_root: &Path, actor: &Actor) -> Result<LoadReport> {
     load_run_with(case, out_root, RunOptions::default(), actor)
 }
@@ -82,9 +87,9 @@ pub fn load_run_as_tables(case: &mut Case, out_root: &Path, actor: &Actor) -> Re
     load_run_stored(case, out_root, RunOptions::default(), Storage::Table, actor)
 }
 
-/// Where a run load keeps its rows.
+/// Where a load keeps its rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Storage {
+pub(super) enum Storage {
     /// Parquet files in the case data folder, read through views: every
     /// load the app or CLI makes.
     Parquet,
@@ -93,6 +98,17 @@ enum Storage {
     /// one, `Case::create_at_format_1` and the like), and for
     /// `load_run_as_tables`.
     Table,
+}
+
+impl Storage {
+    /// `self`, or tables in a case of a format before Parquet files.
+    pub(super) fn within(self, case: &Case) -> Storage {
+        if case.format() >= FORMAT_7 {
+            self
+        } else {
+            Storage::Table
+        }
+    }
 }
 
 /// `load_run`, with `options`.
@@ -115,7 +131,18 @@ fn load_run_stored(
 ) -> Result<LoadReport> {
     refuse_agent_load(actor)?;
     let root = canonical_path(out_root)?;
-    let mut inventory = read_inventory(&root)?;
+    if root.join(TRACE_JSON).is_file() {
+        return Err(EngineError::Invalid(format!(
+            "{}: this is a trace report: use load trace",
+            root.display()
+        )));
+    }
+    let mut inventory = read_inventory(&root).map_err(|e| match e {
+        EngineError::NotFound(why) if holds_traces(&root) => {
+            EngineError::NotFound(format!("{why}. It holds trace reports: use load trace"))
+        }
+        e => e,
+    })?;
     check_inventory(&inventory)?;
     inventory.out_root = root.clone();
     let manifest = match std::fs::read_to_string(root.join("run_manifest.json")) {
@@ -128,28 +155,38 @@ fn load_run_stored(
     // Read before the transaction: files, not the case. A format-1 case
     // (only the upgrade tests load into one) has nowhere to keep them.
     let sessions = (case.format() >= FORMAT_2).then(|| read_sessions(&root));
+    // Before the load, which cannot change the answer: a failure to read the
+    // case here must not come after the commit.
+    let unloaded = traces_not_loaded(case.conn(), &root)?;
     let load = Load {
+        kind: Kind::Run {
+            manifest,
+            sessions: sessions.as_ref(),
+        },
         inventory: &inventory,
         skipped,
         root: &root,
         actor,
-        sessions: sessions.as_ref(),
         counts: keeps_counts(case),
-        storage: if case.format() >= FORMAT_7 {
-            storage
-        } else {
-            Storage::Table
-        },
+        storage: storage.within(case),
         // Spelled as the case's views already name it, so that every view
         // names its files alike.
         data_dir: super::parquet::views_folder(case.conn(), &case.data_dir())?,
     };
+    let mut report = load_source(case, &load)?;
+    report.warnings.extend(unloaded);
+    Ok(report)
+}
+
+/// Load what `load` describes as one transaction: the source is in the case
+/// whole, or the case is as it was.
+pub(super) fn load_source(case: &mut Case, load: &Load<'_>) -> Result<LoadReport> {
     let conn = case.conn_mut();
     let mut source_id = None;
     let tx = conn.transaction()?;
     // Within the transaction, so a failure to bound rolls back nothing.
     let threads = LoadThreads::bound(&tx)?;
-    match load_in(&tx, &load, manifest, &mut source_id) {
+    match load_in(&tx, load, &mut source_id) {
         Ok(report) => {
             // Before the commit: a failure here rolls the load back.
             let committed = threads
@@ -428,22 +465,42 @@ fn copies(inventory: &Inventory, options: RunOptions) -> Vec<SkippedDataset> {
         .collect()
 }
 
+/// What kind of source a load stores, with what only that kind has.
+pub(super) enum Kind<'a> {
+    Run {
+        /// The text of its `run_manifest.json`, when it has one.
+        manifest: Option<String>,
+        /// Its session files; `None` for a case that keeps none.
+        sessions: Option<&'a RunSessions>,
+    },
+    Trace(&'a TraceFiles),
+}
+
+impl Kind<'_> {
+    /// The kind as `ox.source.kind` holds it.
+    fn as_str(&self) -> &'static str {
+        match self {
+            Kind::Run { .. } => "run",
+            Kind::Trace(_) => "trace",
+        }
+    }
+}
+
 /// What one load works from.
-struct Load<'a> {
-    inventory: &'a Inventory,
+pub(super) struct Load<'a> {
+    pub kind: Kind<'a>,
+    pub inventory: &'a Inventory,
     /// What of the inventory not to load.
-    skipped: Vec<SkippedDataset>,
-    root: &'a Path,
-    actor: &'a Actor,
-    /// The run's session files; `None` for a case that keeps none.
-    sessions: Option<&'a RunSessions>,
+    pub skipped: Vec<SkippedDataset>,
+    pub root: &'a Path,
+    pub actor: &'a Actor,
     /// Whether the case keeps conversion counts (`keeps_counts`).
-    counts: bool,
+    pub counts: bool,
     /// Where the rows go.
-    storage: Storage,
+    pub storage: Storage,
     /// The case data folder, which Parquet files are written under, as
     /// `parquet::views_folder` spells it.
-    data_dir: PathBuf,
+    pub data_dir: PathBuf,
 }
 
 impl Load<'_> {
@@ -480,21 +537,14 @@ impl Load<'_> {
     }
 }
 
-/// Everything a load writes, inside the caller's transaction. `source_id`
-/// is set as soon as the id is allocated, so the caller can clean up.
-fn load_in(
-    conn: &Connection,
-    load: &Load<'_>,
-    manifest: Option<String>,
-    source_id: &mut Option<i64>,
-) -> Result<LoadReport> {
-    let (full, root, actor) = (load.inventory, load.root, load.actor);
-    let inventory = &load.loaded();
-    // One writing of a run's output is named by its generation, which the
-    // suite makes new each time and derives from the run id. The run id
-    // alone is a stamp with no host in it, so two collections processed in
-    // the same millisecond share one. A run recorded without a generation,
-    // or one that has none, is matched on its run id instead.
+/// Refuse a run whose output is already in the case.
+///
+/// One writing of a run's output is named by its generation, which the
+/// suite makes new each time and derives from the run id. The run id
+/// alone is a stamp with no host in it, so two collections processed in
+/// the same millisecond share one. A run recorded without a generation,
+/// or one that has none, is matched on its run id instead.
+fn check_run_is_new(conn: &Connection, inventory: &Inventory) -> Result<()> {
     let generation = Some(inventory.generation.as_str()).filter(|g| !g.is_empty());
     let present: i64 = conn.query_row(
         "SELECT count(*) FROM ox.source WHERE kind = 'run' AND NOT removed \
@@ -509,6 +559,57 @@ fn load_in(
             inventory.run_id, inventory.generation
         )));
     }
+    Ok(())
+}
+
+/// Stage `inventory`'s datasets in the new schema `STAGE`, each as a relation
+/// named after its view.
+fn stage(conn: &Connection, kind: &Kind<'_>, inventory: &Inventory) -> Result<()> {
+    conn.execute_batch(&format!("CREATE SCHEMA {};", quote_ident(STAGE)))?;
+    match kind {
+        Kind::Run { .. } => {
+            // The rendered SQL names its views unqualified; the search path
+            // puts them in the staging schema. SET is not transactional: on
+            // success it is reset here; on failure the transaction is aborted
+            // and refuses even a RESET, so `discard` resets it after the
+            // rollback.
+            conn.execute_batch(&format!("SET schema = '{STAGE}';"))?;
+            conn.execute_batch(&view_sql(inventory))?;
+            conn.execute_batch("RESET schema;")?;
+            Ok(())
+        }
+        Kind::Trace(files) => files.stage(conn, inventory),
+    }
+}
+
+/// The hosts `dataset` has rows for, in the order their rows are stored in.
+fn dataset_hosts(conn: &Connection, kind: &Kind<'_>, dataset: &Dataset) -> Result<Vec<String>> {
+    match kind {
+        // In inventory order, the order the staged view reads them in,
+        // so the ids follow the order a table load gave them.
+        Kind::Run { .. } => {
+            let mut listed: Vec<String> = Vec::new();
+            for file in dataset.files.iter().filter(|f| f.included_in_view) {
+                if !listed.contains(&file.host) {
+                    listed.push(file.host.clone());
+                }
+            }
+            Ok(listed)
+        }
+        Kind::Trace(files) => files.staged_hosts(conn, dataset),
+    }
+}
+
+/// Everything a load writes, inside the caller's transaction. `source_id`
+/// is set as soon as the id is allocated, so the caller can clean up.
+fn load_in(conn: &Connection, load: &Load<'_>, source_id: &mut Option<i64>) -> Result<LoadReport> {
+    let (full, root, actor) = (load.inventory, load.root, load.actor);
+    let inventory = &load.loaded();
+    let is_run = matches!(load.kind, Kind::Run { .. });
+    // A trace's loader has looked for it already.
+    if is_run {
+        check_run_is_new(conn, inventory)?;
+    }
     // The name first: a dataset taking another relation's name is refused
     // for that, before its columns are compared with a relation that is not
     // its own.
@@ -518,28 +619,24 @@ fn load_in(
         check_typing(conn, dataset)?;
     }
 
-    // The rendered SQL names its views unqualified; the search path puts
-    // them in the staging schema. SET is not transactional: on success it
-    // is reset here; on failure the transaction is aborted and refuses even
-    // a RESET, so `discard` resets it after the rollback.
-    conn.execute_batch(&format!(
-        "CREATE SCHEMA {stage}; SET schema = '{STAGE}';",
-        stage = quote_ident(STAGE)
-    ))?;
-    conn.execute_batch(&view_sql(inventory))?;
-    conn.execute_batch("RESET schema;")?;
+    stage(conn, &load.kind, inventory)?;
 
     let id: i64 = conn.query_row("SELECT nextval('ox.source_seq')", [], |r| r.get(0))?;
     *source_id = Some(id);
     let loaded_at = now_iso();
     let loaded_by = actor.label();
     let path = root.display().to_string();
+    let manifest = match &load.kind {
+        Kind::Run { manifest, .. } => manifest.as_deref(),
+        Kind::Trace(_) => None,
+    };
     conn.execute(
         "INSERT INTO ox.source \
          (id, kind, path, run_id, generation, loaded_at, loaded_by, manifest_json, removed) \
-         VALUES (?, 'run', ?, ?, ?, ?, ?, ?, false)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, false)",
         params![
             id,
+            load.kind.as_str(),
             path,
             inventory.run_id,
             inventory.generation,
@@ -570,19 +667,19 @@ fn load_in(
     // companion was added to.
     let mut to_count: BTreeSet<(i64, String)> = BTreeSet::new();
     for dataset in &inventory.datasets {
-        let included: Vec<&DatasetFile> = dataset
-            .files
-            .iter()
-            .filter(|f| f.included_in_view)
-            .collect();
-        if included.is_empty() {
+        if !loads(dataset) {
             warnings.push(format!(
                 "{} / {}: no file is included in a view; nothing loaded",
                 dataset.tool, dataset.dataset_id
             ));
             continue;
         }
-        relations.push(load_dataset(conn, load, id, dataset, &included)?);
+        let hosts = dataset_hosts(conn, &load.kind, dataset)?;
+        let loaded = load_dataset(conn, load, id, dataset, &hosts)?;
+        if let Kind::Trace(files) = &load.kind {
+            files.check_stored(&loaded)?;
+        }
+        relations.push(loaded);
         let filled = catalog_dataset(conn, dataset)?;
         to_count.insert((id, dataset.view.clone()));
         to_count.extend(filled.into_iter().map(|s| (s, dataset.view.clone())));
@@ -591,12 +688,16 @@ fn load_in(
         count_tables(conn, &to_count)?;
     }
 
-    if let Some(sessions) = load.sessions {
+    let sessions = match &load.kind {
+        Kind::Run { sessions, .. } => *sessions,
+        Kind::Trace(_) => None,
+    };
+    if let Some(sessions) = sessions {
         store_sessions(conn, id, sessions)?;
     }
 
     let mut after = serde_json::json!({
-        "kind": "run",
+        "kind": load.kind.as_str(),
         "path": path,
         "run_id": inventory.run_id,
         "generation": inventory.generation,
@@ -607,7 +708,12 @@ fn load_in(
             "relation": s.relation, "tool": s.tool, "dataset_id": s.dataset_id, "hosts": s.hosts,
         })).collect::<Vec<_>>(),
     });
-    if let (Some(sessions), Some(fields)) = (load.sessions, after.as_object_mut()) {
+    if let Kind::Trace(files) = &load.kind {
+        // What its rows are named by, which the next trace of this name
+        // must not take (`trace::free_label`).
+        after["trace"] = files.label().into();
+    }
+    if let (Some(sessions), Some(fields)) = (sessions, after.as_object_mut()) {
         let (kept, skipped) = sessions.history_json();
         fields.insert("sessions".to_string(), kept);
         fields.insert("sessions_skipped".to_string(), skipped);
@@ -619,8 +725,13 @@ fn load_in(
         params![loaded_at, loaded_by, id.to_string(), after.to_string()],
     )?;
 
-    record_zero_hits(conn, id)?;
-    let superseded = supersede(conn, id, &loaded_at, actor)?;
+    // Only a run replaces what an earlier one said.
+    let superseded = if is_run {
+        record_zero_hits(conn, id)?;
+        supersede(conn, id, &loaded_at, actor)?
+    } else {
+        Vec::new()
+    };
     #[cfg(test)]
     if FAIL_AFTER_SUPERSEDE.with(std::cell::Cell::get) {
         return Err(EngineError::Internal(
@@ -628,6 +739,9 @@ fn load_in(
         ));
     }
     rebuild_relations(conn)?;
+    if let Kind::Trace(files) = &load.kind {
+        files.unstage(conn)?;
+    }
     conn.execute_batch(&format!("DROP SCHEMA {} CASCADE;", quote_ident(STAGE)))?;
 
     Ok(LoadReport {
@@ -729,39 +843,30 @@ fn loads(dataset: &Dataset) -> bool {
     dataset.files.iter().any(|f| f.included_in_view)
 }
 
-/// Materialize one dataset's typed view and record its table, its hosts and
-/// its relation.
+/// Materialize one dataset's staged relation and record its table, its hosts
+/// and its relation. A Parquet load stores the rows of `listed` hosts, in
+/// that order, and no other.
 fn load_dataset(
     conn: &Connection,
     load: &Load<'_>,
     source_id: i64,
     dataset: &Dataset,
-    included: &[&DatasetFile],
+    listed: &[String],
 ) -> Result<LoadedRelation> {
     check_relation_names(conn, &dataset.view)?;
 
     let meta = &dataset.metadata_columns;
     let staged = format!("{}.{}", quote_ident(STAGE), quote_ident(&dataset.view));
-    let hosts: BTreeSet<&str> = included.iter().map(|f| f.host.as_str()).collect();
+    let hosts: BTreeSet<&str> = listed.iter().map(String::as_str).collect();
     let (rows, first, last) = match load.storage {
-        Storage::Parquet => {
-            // In inventory order, the order the staged view reads them in,
-            // so the ids follow the order a table load gave them.
-            let mut listed: Vec<String> = Vec::new();
-            for file in included {
-                if !listed.contains(&file.host) {
-                    listed.push(file.host.clone());
-                }
-            }
-            materialize_parquet(
-                conn,
-                &load.data_dir,
-                source_id,
-                &dataset.view,
-                &staged,
-                Some((&meta.host, &listed)),
-            )?
-        }
+        Storage::Parquet => materialize_parquet(
+            conn,
+            &load.data_dir,
+            source_id,
+            &dataset.view,
+            &staged,
+            Some((&meta.host, listed)),
+        )?,
         Storage::Table => {
             // A Parquet source's view hashes over the same list, built from
             // its recorded inventory (`parquet::create_source_view`).
@@ -954,7 +1059,7 @@ mod tests {
     /// lists it and loads the CSV beside it.
     #[test]
     fn a_json_dataset_is_listed_and_not_loaded() {
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let run = oxl_fixtures::iis_run(d.path(), "20260201000000-iiss", &[]);
         let mut inventory = read_inventory(&run).unwrap();
         inventory.datasets.clear();
@@ -1050,7 +1155,7 @@ mod tests {
     #[test]
     fn a_load_that_fails_after_supersede_rolls_back() {
         use crate::annot::{add_note, add_tag, mark_suspicious};
-        let d = tempfile::tempdir().unwrap();
+        let d = oxl_fixtures::tempdir().unwrap();
         let analyst = Actor::Analyst("tester".into());
         let mut case = Case::create(&d.path().join("t.case.duckdb"), "T", &analyst).unwrap();
         load_run(

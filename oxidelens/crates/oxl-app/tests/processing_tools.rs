@@ -133,7 +133,7 @@ fn a_path_stays_one_argument() {
 /// The same through a real child, which reads its own command line.
 #[test]
 fn the_child_gets_the_path_as_one_argument() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let ok = json!({"exit": 0, "json": recorded(INSTALLED)});
     let suite = fake(d.path(), &COMMANDS, ok);
     install(&suite, &[ZIP.into()]).unwrap();
@@ -231,7 +231,7 @@ fn the_decoders_are_total() {
 
 #[test]
 fn an_answer_is_read_on_exit_0_2_and_3() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let answer = |exit: i32, text| {
         fake(
             d.path(),
@@ -266,7 +266,7 @@ fn an_answer_is_read_on_exit_0_2_and_3() {
 /// The progress lines come first on stderr; the reason is the `Error:` line.
 #[test]
 fn exit_3_without_a_report_gives_the_suites_message() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let suite = fake(
         d.path(),
         &COMMANDS,
@@ -282,7 +282,7 @@ fn exit_3_without_a_report_gives_the_suites_message() {
 /// Each line is handed on when it is printed, not when the command ends.
 #[test]
 fn progress_arrives_while_the_install_runs() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let lines = [
         "hayabusa: looking up the latest release",
         "hayabusa: downloading 0% of 48.1 MB",
@@ -312,7 +312,7 @@ fn progress_arrives_while_the_install_runs() {
 /// answer with a usage error.
 #[test]
 fn an_older_suite_offers_no_tools() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let current = fake(d.path(), &COMMANDS, json!({"exit": 0}));
     assert!(suite::check_binary(&current).tools);
 
@@ -336,7 +336,7 @@ fn an_older_suite_offers_no_tools() {
 
 #[test]
 fn a_config_check_needs_no_toml() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let suite = fake(d.path(), &COMMANDS, json!({"exit": 0}));
     let report = suite::check_config(&suite, None, None, &[], &[]).unwrap();
     assert_eq!(report.config, None);
@@ -354,7 +354,7 @@ fn a_config_check_needs_no_toml() {
 fn the_commands_check_what_they_are_given() {
     let recorder = Arc::new(Recorder::default());
     let state = AppState::new(SettingsStore::in_memory(), recorder);
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let gone = d.path().join("no-such-suite").display().to_string();
     let zip = d.path().join("a.zip").display().to_string();
     let code =
@@ -378,7 +378,7 @@ fn the_commands_check_what_they_are_given() {
 /// The window hears each line as `tools-progress`, before the answer.
 #[test]
 fn the_window_hears_the_progress() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let recorder = Arc::new(Recorder::default());
     let state = AppState::new(SettingsStore::in_memory(), recorder.clone());
     let line = "hayabusa: updating the rules";
@@ -395,14 +395,14 @@ fn the_window_hears_the_progress() {
 
 #[test]
 fn a_second_install_or_update_is_refused_while_one_runs() {
-    let d = tempfile::tempdir().unwrap();
+    let d = oxl_fixtures::tempdir().unwrap();
     let recorder = Arc::new(Recorder::default());
     let state = AppState::new(SettingsStore::in_memory(), recorder.clone());
     let slow =
         json!({"exit": 0, "json": recorded(INSTALLED), "stderr": ["at work"], "delay_ms": 3000});
     let slow = fake(d.path(), &COMMANDS, slow);
     // The second suite is one of its own, which says whether it was run.
-    let other = tempfile::tempdir().unwrap();
+    let other = oxl_fixtures::tempdir().unwrap();
     let answer = json!({"exit": 0, "json": recorded(INSTALLED)});
     let second = fake(other.path(), &COMMANDS, answer);
 
