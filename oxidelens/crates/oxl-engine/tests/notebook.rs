@@ -18,12 +18,13 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
 /// The checks of Q3, each of which is exactly one starter file.
-const CHECKS: [&str; 10] = [
+const CHECKS: [&str; 11] = [
     "log_cleared",
     "channel_window",
     "blackout_gap",
     "record_gap",
     "tool_failed",
+    "tool_damaged",
     "tool_empty",
     "conversion_failures",
     "undeclared_zone",
@@ -222,6 +223,7 @@ fn expected_check_rows(check: &str) -> Vec<&'static str> {
         "tool_failed" => vec![
             r#"1|20260120000000-nnnn|WS01|PETriage|exit 5|0|0|0|["PETriage exited with status 5"]"#,
         ],
+        "tool_damaged" => vec![],
         "tool_empty" => vec!["1|20260120000000-nnnn|WS01|SrumETriage|∅|0|0|0|[]"],
         "undeclared_zone" => vec![],
         "inventory_notes" => vec!["dropped_override|mftriage_mft|mft", "warning|∅|∅"],
@@ -1200,20 +1202,23 @@ fn shared_block<'a>(sql: &'a str, name: &str) -> &'a str {
 }
 
 /// Ruling R-5b: each starter file stands alone, and the manifest-to-tools
-/// decoding both manifest checks carry is the same text in each.
+/// decoding the manifest checks carry is the same text in each.
 #[test]
 fn the_manifest_checks_share_one_decoding() {
     let failed = check_query("tool_failed");
+    let damaged = check_query("tool_damaged");
     let empty = check_query("tool_empty");
     let block = shared_block(&failed, "manifest tools");
-    assert_eq!(block, shared_block(&empty, "manifest tools"));
+    for sql in [&damaged, &empty] {
+        assert_eq!(block, shared_block(sql, "manifest tools"));
+    }
     // It is the whole query but each check's own last SELECT.
     assert!(block.contains("WITH m AS") && block.contains("tools AS"));
     assert!(
         block.contains("later.tool_doc"),
         "the later-run filter (R-5e) is shared"
     );
-    for sql in [&failed, &empty] {
+    for sql in [&failed, &damaged, &empty] {
         let after = &sql[sql.find(block).unwrap() + block.len()..];
         assert!(after.trim_start().starts_with("SELECT"), "{after}");
         assert_eq!(sql.matches("-- begin shared:").count(), 1);

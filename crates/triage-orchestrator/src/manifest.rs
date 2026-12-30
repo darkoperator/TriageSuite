@@ -216,12 +216,24 @@ pub struct ToolEntryReport {
     pub records: u64,
     pub output_paths: Vec<PathBuf>,
     pub reason_samples: Vec<String>,
+    /// How many of the `parsed` artifacts were read only in part, because the
+    /// file is damaged. Omitted, with `damaged_samples`, when none was.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub damaged: u64,
+    /// The first of them, each with what it lost. The tool's process log
+    /// names them all.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub damaged_samples: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Tool-specific fields (`Tool::manifest_extension`), written beside the
     /// ones above. Most tools have none, and their entries are unchanged.
     #[serde(flatten)]
     pub extensions: BTreeMap<String, serde_json::Value>,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 impl From<crate::execute::ToolRunResult> for ToolEntryReport {
@@ -265,6 +277,13 @@ impl From<crate::execute::ToolRunResult> for ToolEntryReport {
             records: r.records,
             output_paths,
             reason_samples: r.reason_samples,
+            damaged: r.damaged.len() as u64,
+            damaged_samples: r
+                .damaged
+                .iter()
+                .take(crate::MAX_REASON_SAMPLES)
+                .map(|d| format!("{}: {}", d.path.display(), d.reason))
+                .collect(),
             error: r.error,
             extensions: r.extensions,
         }
@@ -471,6 +490,8 @@ mod tests {
                 records: 99,
                 output_paths: vec!["H/PETriage".into()],
                 reason_samples: vec![],
+                damaged: 0,
+                damaged_samples: Vec::new(),
                 error: None,
                 extensions: BTreeMap::new(),
             }],

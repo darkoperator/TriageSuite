@@ -13,13 +13,14 @@ use oxl_fixtures::{IisHit, IisHost, IisRules};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The checks of Q3, in the order the starter set lists them.
-const CHECKS: [&str; 10] = [
+const CHECKS: [&str; 11] = [
     "log_cleared",
     "channel_window",
     "blackout_gap",
     "record_gap",
     "conversion_failures",
     "tool_failed",
+    "tool_damaged",
     "tool_empty",
     "undeclared_zone",
     "inventory_notes",
@@ -316,6 +317,56 @@ fn failed_and_empty_tools_are_listed() {
     );
 }
 
+/// What `TriageSuite run` writes of event logs that lost chunks, on the
+/// EvtxTriage entry of WS01.
+#[test]
+fn damaged_files_are_listed() {
+    let load = |damaged: u64, samples: &[&str]| {
+        let d = tempfile::tempdir().unwrap();
+        let mut case = oxl_fixtures::new_case(d.path());
+        let root = oxl_fixtures::attention_run(d.path());
+        let path = root.join("run_manifest.json");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let hosts = manifest["hosts"].as_array_mut().unwrap();
+        let ws01 = hosts.iter_mut().find(|h| h["host"] == "WS01").unwrap();
+        let tools = ws01["tools"].as_array_mut().unwrap();
+        let evtx = tools.iter_mut().find(|t| t["tool"] == "EvtxTriage");
+        let evtx = evtx.unwrap();
+        evtx["damaged"] = damaged.into();
+        evtx["damaged_samples"] = samples.into();
+        std::fs::write(&path, manifest.to_string()).unwrap();
+        load_run(&mut case, &root, &analyst()).unwrap();
+        findings(&run_all(&case, "UTC"), "tool_damaged").to_vec()
+    };
+    let first = "/c/Security.evtx: lost 2 chunks (64 KB blocks)";
+    let one = load(1, &[first]);
+    assert_eq!(one.len(), 1, "{one:?}");
+    assert_eq!(one[0].severity, Severity::Amber);
+    assert_eq!(one[0].host.as_deref(), Some("WS01"));
+    assert_eq!(
+        one[0].text,
+        format!("EvtxTriage on WS01: 1 damaged file, read only in part; {first}")
+    );
+    let FindingOpen::ToolLog {
+        reason_samples,
+        records,
+        failed,
+        ..
+    } = &one[0].open
+    else {
+        panic!("{:?}", one[0].open);
+    };
+    assert_eq!(reason_samples, &[first]);
+    assert_eq!((*records, *failed), (48, 0));
+
+    let many = load(12, &[first, "/c/System.evtx: lost 1 record or more"]);
+    assert_eq!(
+        many[0].text,
+        format!("EvtxTriage on WS01: 12 damaged files, read only in part; the first: {first}")
+    );
+}
+
 #[test]
 fn conversion_failures_name_the_column() {
     let (_d, case) = attention_case();
@@ -494,7 +545,7 @@ fn every_check_says_why_it_did_not_run() {
             "{id}"
         );
     }
-    for id in ["tool_failed", "tool_empty"] {
+    for id in ["tool_failed", "tool_damaged", "tool_empty"] {
         assert_eq!(
             reason(check(&runs, id)),
             "the case has no loaded run, so no run_manifest.json to read",
@@ -520,7 +571,7 @@ fn every_check_says_why_it_did_not_run() {
         runs.iter().map(|r| r.check.as_str()).collect::<Vec<_>>(),
         CHECKS
     );
-    for id in ["tool_failed", "tool_empty"] {
+    for id in ["tool_failed", "tool_damaged", "tool_empty"] {
         assert_eq!(
             reason(check(&runs, id)),
             "no loaded run has a run_manifest.json",
@@ -717,7 +768,7 @@ fn long_values_open_whole_with_labels_capped() {
 #[test]
 fn a_run_without_a_manifest_is_listed_as_unchecked() {
     let (d, mut case) = attention_case();
-    for id in ["tool_failed", "tool_empty"] {
+    for id in ["tool_failed", "tool_damaged", "tool_empty"] {
         assert!(check(&run_all(&case, "UTC"), id).unchecked.is_empty());
     }
     // A second run, with no run_manifest.json.
@@ -728,7 +779,7 @@ fn a_run_without_a_manifest_is_listed_as_unchecked() {
     )
     .unwrap();
     let runs = run_all(&case, "UTC");
-    for id in ["tool_failed", "tool_empty"] {
+    for id in ["tool_failed", "tool_damaged", "tool_empty"] {
         let run = check(&runs, id);
         assert_eq!(run.state, CheckState::Ran, "{id}");
         assert_eq!(
@@ -792,7 +843,7 @@ fn unchecked_runs_past_twenty_are_one_line() {
         load_run(&mut case, &root, &analyst()).unwrap();
     }
     let runs = run_all(&case, "UTC");
-    for id in ["tool_failed", "tool_empty"] {
+    for id in ["tool_failed", "tool_damaged", "tool_empty"] {
         let unchecked = &check(&runs, id).unchecked;
         assert_eq!(unchecked.len(), 21, "{id}: {unchecked:?}");
         assert!(unchecked[..20]

@@ -6,7 +6,6 @@ pub mod sync;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use triage_core::error::TriageError;
@@ -16,7 +15,7 @@ use triage_core::output::duckdb::types::{
 };
 use triage_core::output::router::OutputRouter;
 use triage_core::text::printable;
-use triage_core::tool::{Scope, Tool};
+use triage_core::tool::{Damaged, Scope, Tool};
 use triage_evtx::{MapIndex, ParseOptions};
 
 /// Filename stem for an individual per-log export: alphanumerics and `-` pass
@@ -167,8 +166,8 @@ pub struct EvtxTool {
     /// spelling as soon as one arrives, so the two orders "large-then-small"
     /// and "small-then-large" converge on the same on-disk name.
     individual_stems: Mutex<HashMap<String, String>>,
-    /// See [`EvtxTool::lost_chunks`].
-    lost_chunks: AtomicBool,
+    /// See `Tool::damaged`.
+    damaged: Mutex<Vec<Damaged>>,
 }
 
 impl Default for EvtxTool {
@@ -191,14 +190,8 @@ impl EvtxTool {
             individual,
             used_stems: Mutex::new(HashSet::new()),
             individual_stems: Mutex::new(HashMap::new()),
-            lost_chunks: AtomicBool::new(false),
+            damaged: Mutex::new(Vec::new()),
         }
-    }
-
-    /// Whether a log read so far lost chunks. Its other rows are written and
-    /// it counts as parsed, so the run's summary does not tell.
-    pub fn lost_chunks(&self) -> bool {
-        self.lost_chunks.load(Ordering::Relaxed)
     }
 
     /// Resolve the exact-case stem an `Individual/` export for `stem` should
@@ -341,8 +334,17 @@ impl Tool for EvtxTool {
             Err(triage_evtx::VisitError::Parse(error)) => return Err(to_err(error)),
             Err(triage_evtx::VisitError::Visitor(error)) => return Err(error),
         };
-        if report.chunks_skipped > 0 {
-            self.lost_chunks.store(true, Ordering::Relaxed);
+        let stopped = report.stopped.is_some();
+        // A log that was not read to its end fails below, and says why.
+        if let Some(reason) = loss(&report).filter(|_| !stopped) {
+            self.damaged
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(Damaged {
+                    path: path.to_path_buf(),
+                    reason,
+                    partial: report.chunks_skipped > 0,
+                });
         }
         if let Some(without) = report.without_id {
             let so = if opts.include_ids.is_empty() {
@@ -360,6 +362,31 @@ impl Tool for EvtxTool {
         }
         Ok(count)
     }
+
+    fn damaged(&self) -> Vec<Damaged> {
+        self.damaged
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+}
+
+/// What a log lost, in words; `None` if nothing is known to be lost.
+fn loss(report: &triage_evtx::ReadReport) -> Option<String> {
+    let some = |n: u64, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let chunks = some(
+        report.chunks_skipped,
+        "chunk (64 KB block)",
+        "chunks (64 KB blocks)",
+    );
+    // A lower bound: what follows a bad record in its chunk is not counted.
+    let records = some(report.records_skipped, "record or more", "records or more");
+    let lost: Vec<String> = chunks.into_iter().chain(records).collect();
+    (!lost.is_empty()).then(|| format!("lost {}", lost.join(" and ")))
 }
 
 impl EvtxTool {

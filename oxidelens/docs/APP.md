@@ -568,7 +568,8 @@ answer staying drawn meanwhile:
   that could not run says why under "n checks not run"; none is ever left
   out. The checks and their thresholds are the plan's Q3: `log_cleared`,
   `channel_window`, `blackout_gap` (aligned and single-channel),
-  `record_gap`, `conversion_failures`, `tool_failed`, `tool_empty`,
+  `record_gap`, `conversion_failures`, `tool_failed`, `tool_damaged`
+  (event logs that lost data, which the suite read in part), `tool_empty`,
   `undeclared_zone` and `inventory_notes`; and `web_detections`, the Sigma
   rules IISTriage matched in a host's web logs: a finding per rule, red for
   critical and high, amber for medium, opening the host's rows of
@@ -1056,6 +1057,7 @@ argument vector and never a shell, with no console window.
 |---|---|---|
 | 0 | **Done**, or **Done · `<tools>` failed** when Hayabusa or Takajo failed | The run is loaded |
 | 5 (some artifacts failed) | **Partial · `<tools>` failed** | The run is loaded; the Overview marks it partial. *Retry failed tools* is offered |
+| 5 (no tool failed, but event logs lost data) | **Partial · damaged files** | The run is loaded, with the rows that could be read. Needs attention names the files (`tool_damaged`) |
 | 7, or cancelled from the tab | **Cancelled** | Nothing is loaded |
 | any other (2, 3, 4, 6, or the process was killed) | **Failed**, with the exit code and its meaning | Nothing is loaded |
 

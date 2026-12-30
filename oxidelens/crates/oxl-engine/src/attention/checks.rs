@@ -114,7 +114,7 @@ const CHANNEL: Reads = evtx("Channel", Kind::Any);
 const TIMED: Reads = evtx(TIME, Kind::Timestamp);
 
 /// Every check, by id.
-static CHECKS: [Check; 10] = [
+static CHECKS: [Check; 11] = [
     Check {
         id: "log_cleared",
         columns: &[
@@ -212,6 +212,26 @@ static CHECKS: [Check; 10] = [
         folds: false,
     },
     Check {
+        id: "tool_damaged",
+        columns: &[
+            "source_id",
+            "run_id",
+            "host",
+            "tool",
+            "error",
+            "records",
+            "parsed",
+            "failed",
+            "damaged",
+            "reason_samples",
+        ],
+        reads: &[],
+        also: Also::Manifest,
+        limit: MAX_LIMIT,
+        map: tool_damaged,
+        folds: false,
+    },
+    Check {
         id: "tool_empty",
         columns: TOOL_COLUMNS,
         reads: &[],
@@ -272,7 +292,7 @@ static CHECKS: [Check; 10] = [
     },
 ];
 
-/// The result columns both manifest checks return.
+/// The result columns `tool_failed` and `tool_empty` return.
 const TOOL_COLUMNS: &[&str] = &[
     "source_id",
     "run_id",
@@ -809,6 +829,29 @@ fn tool_failed(ctx: &Ctx<'_>, rows: &[Row<'_>]) -> Result<Vec<Finding>> {
                 format!("{tool} failed on {host}: {why}"),
                 open,
             ))
+        })
+        .collect()
+}
+
+/// `tool_damaged` (amber): files a tool read only in part, with the first of
+/// them and what it lost. Columns: as `tool_failed`'s, and damaged.
+fn tool_damaged(ctx: &Ctx<'_>, rows: &[Row<'_>]) -> Result<Vec<Finding>> {
+    rows.iter()
+        .map(|r| {
+            let (host, tool, open) = tool_row(r)?;
+            let damaged = r.count("damaged")?;
+            let mut text = format!(
+                "{tool} on {host}: {damaged} damaged {}, read only in part",
+                plural(damaged, "file", "files")
+            );
+            if let Some(first) = reason_samples(r.get("reason_samples")).first() {
+                text += &format!(
+                    "; {}{}",
+                    if damaged == 1 { "" } else { "the first: " },
+                    quote(first)
+                );
+            }
+            Ok(finding(ctx, Severity::Amber, Some(host), text, open))
         })
         .collect()
 }

@@ -71,6 +71,11 @@ pub fn external_tool_line(report: &ExternalToolReport, colored: bool) -> String 
     }
 }
 
+/// `2 file(s) damaged, read in part`.
+pub fn damaged_text(damaged: usize) -> String {
+    format!("{damaged} file(s) damaged, read in part")
+}
+
 /// Format one tool's result. `colored` forces ANSI styling on/off deterministically,
 /// independent of ambient TTY detection, so the line is unit-testable.
 pub fn summary_line(result: &ToolRunResult, colored: bool) -> String {
@@ -83,13 +88,17 @@ pub fn summary_line(result: &ToolRunResult, colored: bool) -> String {
         );
     }
     let marker = outcome_glyph(result.error.is_none() && result.failed == 0, colored);
+    let damaged = match result.damaged.len() {
+        0 => String::new(),
+        n => format!(", {}", damaged_text(n)),
+    };
     match (&result.error, result.failed) {
         (None, 0) => format!(
-            "{marker} {} {} parsed, {} records",
+            "{marker} {} {} parsed, {} records{damaged}",
             result.binary_name, result.parsed, result.records
         ),
         (None, failed) => format!(
-            "{marker} {} {failed} artifact(s) failed",
+            "{marker} {} {failed} artifact(s) failed{damaged}",
             result.binary_name
         ),
         (Some(e), _) => format!("{marker} {} {}", result.binary_name, e),

@@ -110,6 +110,9 @@ def _tool_status(t: dict) -> str:
         return "not-collected"
     if t.get("failed") or t.get("corrupt") or t.get("unreadable"):
         return "errors"
+    # Read only in part: an event log that lost chunks still counts as parsed.
+    if t.get("damaged"):
+        return "damaged"
     return "ok" if t.get("records") else "empty"
 
 

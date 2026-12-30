@@ -5,8 +5,8 @@
 -- on some input and wrote no record. reason_samples is the manifest's list,
 -- as JSON text. A later run of the same tool on the same host replaces it;
 -- a run loaded without a manifest has no row here. The block between the
--- shared markers is the same in 10-tool_empty.sql, and a test holds the two
--- to it.
+-- shared markers is the same in 10-tool_damaged.sql and 10-tool_empty.sql,
+-- and a test holds them to it.
 
 -- begin shared: manifest tools
 WITH m AS (
@@ -32,6 +32,8 @@ tools AS (
          TRY_CAST(tool_doc ->> 'parsed' AS BIGINT) AS parsed,
          TRY_CAST(tool_doc ->> 'failed' AS BIGINT) AS failed,
          CAST(json_extract(tool_doc, '$.reason_samples') AS VARCHAR) AS reason_samples,
+         TRY_CAST(tool_doc ->> 'damaged' AS BIGINT) AS damaged,
+         CAST(json_extract(tool_doc, '$.damaged_samples') AS VARCHAR) AS damaged_samples,
          json_extract(tool_doc, '$.detections') AS detections,
          coalesce(TRY_CAST(json_extract_string(tool_doc, '$.detections.detections_only')
                            AS BOOLEAN), false) AS detections_only

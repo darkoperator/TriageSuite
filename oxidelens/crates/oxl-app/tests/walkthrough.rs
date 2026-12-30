@@ -2391,8 +2391,8 @@ fn check_focus_walk(fs: &FocusSeen) {
         ]
     );
     // Every Q3 check ran, and the web detections did not (no web server
-    // log); of those that ran, only `undeclared_zone` found nothing (no loose
-    // file). Ten findings, as `attention_run`'s doc comment gives them.
+    // log); of those that ran, `undeclared_zone` (no loose file) and
+    // `tool_damaged` found nothing. Ten findings, as `attention_run`'s doc comment gives them.
     let ran = |id: &str, n: usize| (id.to_string(), Ok(n));
     assert_eq!(
         fs.checks,
@@ -2403,6 +2403,7 @@ fn check_focus_walk(fs: &FocusSeen) {
             ran("record_gap", 1),
             ran("conversion_failures", 1),
             ran("tool_failed", 1),
+            ran("tool_damaged", 0),
             ran("tool_empty", 1),
             ran("undeclared_zone", 0),
             ran("inventory_notes", 2),

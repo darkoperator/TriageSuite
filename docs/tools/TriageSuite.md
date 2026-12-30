@@ -257,7 +257,8 @@ stream with no `run_finished` means the process died.
   memory-heavy slot, if it needs one), and `tool_finished` with `rows` its record count and
   `duration_ms` measured from `tool_started`. `status` is `failed` exactly when the tool counts
   against the exit code (a run-level error, or any artifact that failed) with `message` saying
-  why, otherwise `ok`. A tool that found nothing to parse is `ok` with `rows: 0`.
+  why, otherwise `ok`. An `ok` tool that read damaged files in part says how many in `message`; if
+  an event log lost chunks, the host is `partial` and the run exits 5. A tool that found nothing to parse is `ok` with `rows: 0`.
 - External tools: `tool_started` before each invocation and `tool_finished` after it, so Hayabusa,
   which runs up to three invocations (timeline CSV, JSONL, logon summary), streams up to three
   `hayabusa` pairs; one `failed` among them means the tool failed. `rows` is `null`; `message`
@@ -1729,6 +1730,7 @@ example above shows each of them both ways round:
 | `hosts[].source_archive` | the host came from a directory rather than an archive |
 | `hosts[].output_errors` | that collection's output-compat writes all succeeded -- omitted entirely, never `[]` (see below) |
 | `hosts[].tools[].error` | the tool did not abort |
+| `hosts[].tools[].damaged`, `damaged_samples` | no file was damaged |
 | `hosts[].external_tools[].error` | the external tool did not fail |
 
 `sha256` is the deliberate exception: it stays in the record as an explicit `null`, because in
@@ -1755,6 +1757,10 @@ Each tool entry reports:
   before parsing (IISTriage access logs; `0` for every other tool and for a run with no range).
 - `parsed`: Number of files successfully parsed.
 - `failed`: Number of files that failed parsing.
+- `damaged`: Number of the `parsed` files that were read only in part, because the file is damaged.
+  Only EvtxTriage reports it: event logs with lost chunks (64 KB blocks) or records. The rows that
+  could be read are in the output.
+- `damaged_samples`: The first 10 of them, each with what it lost. The tool's process log names all.
 - `records`: Total number of records output (rows in CSV or lines in NDJSON).
 - `output_paths`: The destinations `OutputRouter` actually **published** for this tool
   (`FinishReport::published` -- one entry per staged file whose rename onto its final
@@ -1806,7 +1812,8 @@ directory of the same name (`<out>` stands in for the absolute output root):
 ```
 
 Exit codes are: `0` success (including unsupported-only discovery), `2` usage,
-`3` missing input, `4` output/manifest failure, `5` mixed artifact success and failure,
+`3` missing input, `4` output/manifest failure, `5` mixed artifact success and failure, or an
+event log that lost chunks,
 `6` when applicable artifacts existed but all failed, and `7` when a run was cancelled.
 
 ### `detections` (the IISTriage entry)
@@ -1921,7 +1928,8 @@ written.
   hosts finish — the run still reaches the manifest write, so `run_manifest.json` describes
   *this* run rather than being left as the previous one's, and the failing host's
   `output_errors` names what went wrong for that collection
-- `5` mixed artifact success and failure
+- `5` mixed artifact success and failure, or an event log that lost chunks (`damaged` in its
+  manifest entry), even when nothing failed
 - `6` applicable artifacts existed but all failed
 - `7` cancelled: the run was stopped on request before it finished (`RunExit::Cancelled`) by
   Ctrl-C, Ctrl-Break, SIGTERM or, with `--cancel-on-stdin-eof`, stdin EOF. Takes precedence over

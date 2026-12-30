@@ -31,6 +31,8 @@ tools AS (
          TRY_CAST(tool_doc ->> 'parsed' AS BIGINT) AS parsed,
          TRY_CAST(tool_doc ->> 'failed' AS BIGINT) AS failed,
          CAST(json_extract(tool_doc, '$.reason_samples') AS VARCHAR) AS reason_samples,
+         TRY_CAST(tool_doc ->> 'damaged' AS BIGINT) AS damaged,
+         CAST(json_extract(tool_doc, '$.damaged_samples') AS VARCHAR) AS damaged_samples,
          json_extract(tool_doc, '$.detections') AS detections,
          coalesce(TRY_CAST(json_extract_string(tool_doc, '$.detections.detections_only')
                            AS BOOLEAN), false) AS detections_only

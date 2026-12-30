@@ -166,6 +166,17 @@
     "unchecked": []
   },
   {
+    "check": "tool_damaged",
+    "title": "Tools that read damaged files in part",
+    "state": {
+      "kind": "not_run",
+      "reason": "no loaded run has a run_manifest.json"
+    },
+    "findings": [],
+    "truncated": false,
+    "unchecked": []
+  },
+  {
     "check": "tool_empty",
     "title": "Tools that ran and wrote nothing",
     "state": {

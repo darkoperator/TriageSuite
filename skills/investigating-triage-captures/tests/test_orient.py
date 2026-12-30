@@ -197,5 +197,12 @@ class Orient(unittest.TestCase):
             self.assertIn("coverage", json.loads((case / "orient.json").read_text()))
 
 
+class DamagedFiles(unittest.TestCase):
+    def test_a_tool_that_read_files_in_part_is_not_ok(self):
+        tool = {"files_matched": 3, "records": 9, "failed": 0, "damaged": 1}
+        self.assertEqual(orient._tool_status(tool), "damaged")
+        self.assertEqual(orient._tool_status({**tool, "damaged": 0}), "ok")
+
+
 if __name__ == "__main__":
     unittest.main()

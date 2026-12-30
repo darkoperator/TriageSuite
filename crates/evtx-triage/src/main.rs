@@ -3,6 +3,7 @@ use evtx_triage::cli::EvtxArgs;
 use evtx_triage::{maps_embed, sync, EvtxTool};
 use triage_cli::args::CommonArgs;
 use triage_core::error::RunExit;
+use triage_core::tool::Tool;
 use triage_evtx::{MapIndex, ParseOptions};
 
 const LONG_VERSION: &str = concat!(
@@ -83,7 +84,7 @@ fn main() {
     tool.opts = opts;
     tool.split = cli.evtx.split;
     let mut code = triage_cli::runner::run(&tool, &cli.common, env!("CARGO_PKG_VERSION"));
-    if code == RunExit::Success.code() && tool.lost_chunks() {
+    if code == RunExit::Success.code() && tool.damaged().iter().any(|d| d.partial) {
         code = RunExit::Partial.code();
     }
     std::process::exit(code);

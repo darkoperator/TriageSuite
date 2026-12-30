@@ -38,7 +38,7 @@ from the evidence is inside the untrusted wrapper (`references/rules.md`).
 - `oxidelens attention`: the integrity checks. Each comes back `ran` with its findings
   or `not_run` with the reason. They cover cleared logs, logs that cover too short a
   window, blackout gaps, record-number gaps, values that failed to convert, tools that
-  failed or wrote nothing, loose-file times with no declared zone, and what the run's
+  failed or wrote nothing, damaged files that were read only in part, loose-file times with no declared zone, and what the run's
   inventory warned about. A check that did not run is not a clean result: say it did
   not run. A finding is a lead, like a severity: open its rows (`oxidelens row <id>`,
   or the rows its filter selects) and read what they say before you repeat the

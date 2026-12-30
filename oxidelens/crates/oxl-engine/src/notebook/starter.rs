@@ -9,7 +9,7 @@ use crate::error::{EngineError, Result};
 
 /// Every starter file, by stem, in file-name order: the order the notebook
 /// lists them.
-const FILES: [(&str, &str); 25] = [
+const FILES: [(&str, &str); 26] = [
     ("01-inventory", include_str!("starter/01-inventory.sql")),
     (
         "02-row_counts_and_spans",
@@ -34,6 +34,10 @@ const FILES: [(&str, &str); 25] = [
         include_str!("starter/08-conversion_failures.sql"),
     ),
     ("09-tool_failed", include_str!("starter/09-tool_failed.sql")),
+    (
+        "10-tool_damaged",
+        include_str!("starter/10-tool_damaged.sql"),
+    ),
     ("10-tool_empty", include_str!("starter/10-tool_empty.sql")),
     (
         "11-undeclared_zone",
@@ -184,7 +188,8 @@ pub fn starter() -> Vec<NotebookQuery> {
 }
 
 /// The starter file the manifest-to-tools decoding is read from. The same
-/// block is in `10-tool_empty.sql`, and a test holds the two to each other.
+/// block is in `10-tool_damaged.sql` and `10-tool_empty.sql`, and a test holds
+/// them to each other.
 const MANIFEST_TOOLS_FILE: &str = include_str!("starter/09-tool_failed.sql");
 
 /// The manifest-to-tools decoding the manifest checks share (ruling R-5e),
@@ -192,7 +197,8 @@ const MANIFEST_TOOLS_FILE: &str = include_str!("starter/09-tool_failed.sql");
 /// whose CTEs are `m` (each loaded run's manifest, `source_id`, `run_id`,
 /// `doc`), `h` (one row per host entry, `host_doc`), `t` (one per tool of a
 /// host) and `tools` (`source_id`, `run_id`, `host`, `tool`, `error`,
-/// `records`, `parsed`, `failed`, `reason_samples`, `detections`,
+/// `records`, `parsed`, `failed`, `reason_samples`, `damaged`,
+/// `damaged_samples`, `detections`,
 /// `detections_only`, each entry only until a later run lists the same tool
 /// for the same host, a detections-only run replacing only its like). A
 /// caller appends its own `SELECT`, so the Overview decodes a manifest
@@ -215,7 +221,7 @@ pub(crate) fn manifest_tools() -> Result<&'static str> {
 mod tests {
     use super::*;
 
-    /// The block the Overview reads is the one both manifest checks carry,
+    /// The block the Overview reads is the one the manifest checks carry,
     /// a whole `WITH` up to its last CTE.
     #[test]
     fn the_manifest_block_is_the_checks_own() {

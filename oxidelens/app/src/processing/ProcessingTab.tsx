@@ -66,7 +66,10 @@ function stateLine(item: ItemView): string {
     case "importing": return "Adding the run to the case…";
     case "done":
       return s.failed.length > 0 ? `Loaded into the case; these tools failed: ${s.failed.join(", ")}.` : "Loaded into the case.";
-    case "partial": return `Loaded into the case, partial: these tools failed: ${s.failed.join(", ")}.`;
+    case "partial":
+      return s.failed.length > 0
+        ? `Loaded into the case, partial: these tools failed: ${s.failed.join(", ")}.`
+        : "Loaded into the case, partial: damaged files were read only in part. A retry reads no more. See Needs attention in the Overview.";
     case "failed": return `${sentence(s.message)} Nothing was loaded; the output stays on disk.`;
     case "cancelled": return "Cancelled: nothing was loaded; the output stays on disk.";
   }
@@ -76,6 +79,8 @@ function stateLine(item: ItemView): string {
  *  tools that failed. */
 function itemLabel(item: ItemView): string {
   const s = item.state;
+  // No tool failed: files that lost data, which the tools read in part.
+  if (s.kind === "partial" && s.failed.length === 0) return "Partial · damaged files";
   if (s.kind === "partial") return `Partial · ${s.failed.join(", ")} failed`;
   if (s.kind === "done" && s.failed.length > 0) return `Done · ${s.failed.join(", ")} failed`;
   return LABEL[s.kind];
@@ -245,7 +250,7 @@ function ItemDetail({ item, zone, active, act, unsaved, onDirty }: {
       <div className="proc-buttons">
         {CANCELLABLE.has(kind) && <button type="button" onClick={() => act.cancel(item.id)}>Cancel</button>}
         {RETRYABLE.has(kind) && <button type="button" disabled={unsaved} onClick={() => act.retry(item.id, false)}>Retry</button>}
-        {kind === "partial" && <button type="button" disabled={unsaved} onClick={() => act.retry(item.id, true)}>Retry failed tools</button>}
+        {item.state.kind === "partial" && item.state.failed.length > 0 && <button type="button" disabled={unsaved} onClick={() => act.retry(item.id, true)}>Retry failed tools</button>}
         {!BUSY.has(kind) && <button type="button" onClick={() => act.remove(item.id)}>Remove</button>}
         {item.item_dir !== null && <button type="button" onClick={() => act.openLogs(item.id)}>Open process logs</button>}
       </div>

@@ -127,7 +127,7 @@ One difference remains: Json.NET writes an empty element that was written as an 
 
 ### Damaged logs
 
-A log is held in chunks of 64 KB. When some of them are unreadable, zeroed or cut off, the rows of the others are written, a warning names the log and says what was lost, and the exit code is 5. The summary still counts such a log as parsed. `TriageSuite run` gives the same warning, but its exit code does not change.
+A log is held in chunks of 64 KB. When some of them are unreadable, zeroed or cut off, the rows of the others are written, a warning names the log and says what was lost, and the exit code is 5. The summary still counts such a log as parsed. `TriageSuite run` does the same, and names the damaged logs in its manifest (`damaged_samples`) and process log. Lost records inside a chunk are named there too, but do not change the exit code.
 
 ### Limit on text
 

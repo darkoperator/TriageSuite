@@ -95,6 +95,9 @@ consumers parse rather than against the binary. It is **3** as of 0.3.0.
 - EvtxTriage warns of the records it skips, with their numbers (the first five of a log, then how many
   more), and of zeroed, cut-off and incomplete chunks. Some were left out without a word.
   When a log lost chunks, its exit code is now 5 instead of 0.
+- **`run` said nothing of damaged event logs but a warning.** It now exits 5 when a log lost chunks, as
+  EvtxTriage does. The manifest entry has `damaged` and `damaged_samples`, for lost records too, and the
+  process log names every damaged file. OxideLens lists them under Needs attention.
 
 ## [0.4.0]
 
