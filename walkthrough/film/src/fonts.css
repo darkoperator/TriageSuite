@@ -1,0 +1,17 @@
+/* Both under the SIL Open Font License 1.1, from npm packages: the film never uses a font of the computer. */
+@font-face {
+  font-family: "Film Inter";
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+}
+/* The whole face, not a subset: TriageSuite's banner needs its block and line characters. */
+@font-face {
+  font-family: "Film Mono";
+  src: url("jetbrains-mono/fonts/webfonts/JetBrainsMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+}
+@font-face {
+  font-family: "Film Mono";
+  src: url("jetbrains-mono/fonts/webfonts/JetBrainsMono-Bold.woff2") format("woff2");
+  font-weight: 700;
+}

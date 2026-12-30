@@ -54,7 +54,10 @@ from the evidence is inside the untrusted wrapper (`references/rules.md`).
 
 From the analyst's description, list what you can search for: file and program names,
 hashes, addresses, accounts, hosts, services and tasks, a time window, ATT&CK
-techniques. Each anchor becomes a `find` or a query. Ask the analyst only when there is
+techniques. Turn a technique class into the mechanisms that implement it (for
+persistence: every autostart mechanism the OS offers, including those triggered by an
+event rather than boot or logon) and search each. Each anchor becomes a `find` or a
+query. Ask the analyst only when there is
 no anchor at all (no name, indicator, host or window).
 
 ## 3. Integrity before absence

@@ -1,0 +1,174 @@
+{
+ "autoexec": {
+  "argv": [
+   "artifacts",
+   "collect",
+   "Collector",
+   "-v",
+   "--require_admin"
+  ],
+  "artifact_definitions": [
+   {
+    "name": "Custom.Triage.SystemOverview",
+    "description": "Collect system, network, user, and domain info without external tools.",
+    "tools": [],
+    "export": "",
+    "parameters": [],
+    "sources": [
+     {
+      "name": "BasicInformation",
+      "description": "This source is used internally to populate agent info. Do not\nmodify or remove this query.\n",
+      "precondition": "",
+      "query": "LET Interfaces = SELECT HardwareAddrString AS MAC\nFROM interfaces()\nWHERE HardwareAddr\n\nSELECT config.Version.Name AS Name,\n       config.Version.BuildTime as BuildTime,\n       config.Version.Version as Version,\n       config.Version.ci_build_url AS build_url,\n       config.Version.install_time as install_time,\n       config.Labels AS Labels,\n       Hostname, OS, Architecture,\n       Platform, PlatformVersion, KernelVersion, Fqdn,\n       Interfaces.MAC AS MACAddresses\nFROM info()\n",
+      "queries": [
+       "LET Interfaces = SELECT HardwareAddrString AS MAC FROM interfaces() WHERE HardwareAddr",
+       "SELECT config.Version.Name AS Name, config.Version.BuildTime AS BuildTime, config.Version.Version AS Version, config.Version.ci_build_url AS build_url, config.Version.install_time AS install_time, config.Labels AS Labels, Hostname, OS, Architecture, Platform, PlatformVersion, KernelVersion, Fqdn, Interfaces.MAC AS MACAddresses FROM info()"
+      ],
+      "notebook": []
+     },
+     {
+      "name": "DetailedInfo",
+      "description": "",
+      "precondition": "",
+      "query": "LET Info = SELECT * FROM info()\nSELECT _key AS Param, _value AS Value FROM items(item=Info[0])\n",
+      "queries": [
+       "LET Info = SELECT * FROM info()",
+       "SELECT _key AS Param, _value AS Value FROM items(item=Info[0])"
+      ],
+      "notebook": []
+     },
+     {
+      "name": "WindowsInfo",
+      "description": "Windows specific information about the host",
+      "precondition": "SELECT OS From info() where OS = 'windows'",
+      "query": "LET DomainLookup <= dict(\n   `0`='Standalone Workstation',\n   `1`='Member Workstation',\n   `2`='Standalone Server',\n   `3`='Member Server',\n   `4`='Backup Domain Controller',\n   `5`='Primary Domain Controller')\n\nSELECT\n    {\n      SELECT DNSHostName, Name, Domain, TotalPhysicalMemory,\n             get(item=DomainLookup,\n                 field=str(str=DomainRole), default=\"Unknown\") AS DomainRole\n      FROM wmi(\n         query='SELECT * FROM win32_computersystem')\n    } AS `Computer Info`,\n    {\n      SELECT Caption,\n         join(array=IPAddress, sep=\", \") AS IPAddresses,\n         join(array=IPSubnet, sep=\", \") AS IPSubnet,\n         MACAddress,\n         join(array=DefaultIPGateway, sep=\", \") AS DefaultIPGateway,\n         DNSHostName,\n         join(array=DNSServerSearchOrder, sep=\", \") AS DNSServerSearchOrder\n      FROM wmi(\n         query=\"SELECT * from Win32_NetworkAdapterConfiguration\" )\n      WHERE IPAddress\n    } AS `Network Info`\nFROM scope()\n",
+      "queries": [
+       "LET DomainLookup <= dict(`0`='Standalone Workstation', `1`='Member Workstation', `2`='Standalone Server', `3`='Member Server', `4`='Backup Domain Controller', `5`='Primary Domain Controller')",
+       "SELECT { SELECT DNSHostName, Name, Domain, TotalPhysicalMemory, get(item=DomainLookup, field=str(str=DomainRole), default=\"Unknown\") AS DomainRole FROM wmi(query='SELECT * FROM win32_computersystem') } AS `Computer Info`, { SELECT Caption, join(array=IPAddress, sep=\", \") AS IPAddresses, join(array=IPSubnet, sep=\", \") AS IPSubnet, MACAddress, join(array=DefaultIPGateway, sep=\", \") AS DefaultIPGateway, DNSHostName, join(array=DNSServerSearchOrder, sep=\", \") AS DNSServerSearchOrder FROM wmi(query=\"SELECT * from Win32_NetworkAdapterConfiguration\") WHERE IPAddress } AS `Network Info` FROM scope()"
+      ],
+      "notebook": []
+     },
+     {
+      "name": "Users",
+      "description": "",
+      "precondition": "SELECT OS From info() where OS = 'windows'",
+      "query": "SELECT Name, Description, Mtime AS LastLogin\nFROM Artifact.Windows.Sys.Users()\n",
+      "queries": [
+       "SELECT Name, Description, Mtime AS LastLogin FROM Artifact.Windows.Sys.Users()"
+      ],
+      "notebook": []
+     }
+    ]
+   },
+   {
+    "name": "Collector",
+    "parameters": [
+     {
+      "name": "Artifacts",
+      "default": "[\n \"Custom.Triage.SystemOverview\",\n \"Windows.KapeFiles.Targets\",\n \"Windows.Network.InterfaceAddresses\",\n \"Windows.Network.ListeningPorts\",\n \"Windows.Network.NetstatEnriched\",\n \"Windows.Sys.DiskInfo\",\n \"Windows.Sys.Drivers\",\n \"Windows.System.DLLs\",\n \"Windows.System.DNSCache\",\n \"Windows.System.Pslist\",\n \"Windows.System.Services\",\n \"Windows.System.Shares\",\n \"Windows.Timeline.Prefetch\",\n \"Windows.Forensics.PartitionTable\",\n \"Windows.Forensics.Prefetch\"\n]",
+      "type": "json_array"
+     },
+     {
+      "name": "Parameters",
+      "default": "{\n \"Windows.KapeFiles.Targets\": {\n  \"KapeTriage\": \"Y\",\n  \"RemoteAdmin\": \"Y\",\n  \"ServerTriage\": \"Y\",\n  \"WSL\": \"Y\"\n }\n}",
+      "type": "json"
+     },
+     {
+      "name": "encryption_scheme",
+      "default": "None"
+     },
+     {
+      "name": "encryption_args",
+      "default": "{\n \"public_key\": \"\",\n \"password\": \"\"\n}",
+      "type": "json"
+     },
+     {
+      "name": "Level",
+      "default": 0,
+      "type": "int"
+     },
+     {
+      "name": "Concurrency",
+      "default": 0,
+      "type": "int"
+     },
+     {
+      "name": "Format",
+      "default": "csv"
+     },
+     {
+      "name": "OutputPrefix",
+      "default": ""
+     },
+     {
+      "name": "FilenameTemplate",
+      "default": "Collection-%FQDN%-%TIMESTAMP%"
+     },
+     {
+      "name": "CpuLimit",
+      "type": "int",
+      "default": 0
+     },
+     {
+      "name": "ProgressTimeout",
+      "type": "int",
+      "default": 0
+     },
+     {
+      "name": "Timeout",
+      "default": 0,
+      "type": "int"
+     },
+     {
+      "name": "DeleteOnExit",
+      "default": false,
+      "type": "bool"
+     },
+     {
+      "name": "target_args",
+      "default": "{\n \"bucket\": \"\",\n \"GCSKey\": \"\",\n \"credentialsKey\": \"\",\n \"credentialsSecret\": \"\",\n \"credentialsToken\": \"\",\n \"region\": \"\",\n \"endpoint\": \"\",\n \"serverSideEncryption\": \"\",\n \"kmsEncryptionKey\": \"\",\n \"s3UploadRoot\": \"\",\n \"sas_url\": \"\"\n}",
+      "type": "json"
+     }
+    ],
+    "sources": [
+     {
+      "query": "LET S = scope()\n\n// Add all the tools we are going to use to the inventory.\nLET _ <= SELECT inventory_add(tool=ToolName, hash=ExpectedHash, version=S.Version)\n FROM parse_csv(filename=\"/uploads/inventory.csv\", accessor=\"me\")\n WHERE log(message=\"Adding tool \" + ToolName +\n       \" version \" + (S.Version || \"Unknown\"))\n\nLET baseline <= SELECT Fqdn, dirname(path=Exe) AS ExePath, Exe,\n   scope().CWD AS CWD FROM info()\n\nLET OutputPrefix <= if(condition= OutputPrefix,\n  then=pathspec(parse=OutputPrefix),\n  else= if(condition= baseline[0].CWD,\n    then=pathspec(parse= baseline[0].CWD),\n    else=pathspec(parse= baseline[0].ExePath)))\n\nLET _ <= log(message=\"Output Prefix : %v\", args= OutputPrefix)\n\nLET FormatMessage(Message) = regex_transform(\n    map=dict(`%FQDN%`=baseline[0].Fqdn,\n             `%Timestamp%`=timestamp(epoch=now()).MarshalText),\n    source=Message)\n\n// Format the filename safely according to the filename\n// template. This will be the name uploaded to the bucket.\nLET formatted_zip_name <= regex_replace(\n    source=expand(path=FormatMessage(Message=FilenameTemplate)),\n    re=\"[^0-9A-Za-z\\\\-]\", replace=\"_\")\n\n// This is where we write the files on the endpoint.\nLET zip_filename <= OutputPrefix + ( formatted_zip_name + \".zip\" )\nLET LogFile <= OutputPrefix + ( formatted_zip_name + \".log\" )\n\nLET _ <= log(message=\"Log file is at %v\", args=LogFile)\n\n// Create the log file and start writing into it\n// Just forward output from the logging() plugin\nLET LogPipe <= pipe(query={\n  SELECT format(format=\"[%v] %v %v\\n\",\n                args=(level, time, msg)) AS Line\n  FROM logging(prelog=TRUE)\n})\n\nLET _ <= background(query={\n    SELECT copy(accessor=\"pipe\", filename=\"LogPipe\", dest=LogFile) AS C\n    FROM scope()\n})\n\n-- Remove the zip file and log file when done if the user asked for it.\nLET _ <= if(condition=DeleteOnExit, then=atexit(query={\n   SELECT rm(filename=zip_filename), rm(filename=log_filename) FROM scope()\n   WHERE log(message=\"Removed Zip file %v\", args=zip_filename)\n}, env=dict(zip_filename=zip_filename, log_filename=LogFile)))\n\n-- Make a random hex string as a random password\nLET RandomPassword <= SELECT format(format=\"%02x\",\n      args=rand(range=255)) AS A\nFROM range(end=25)\n\nLET pass = SELECT * FROM switch(a={\n\n   -- For X509 encryption we use a random session password.\n   SELECT join(array=RandomPassword.A) as Pass From scope()\n   WHERE encryption_scheme =~ \"pgp|x509\"\n    AND log(message=\"I will generate a container password using the %v scheme\",\n            args=encryption_scheme)\n\n}, b={\n\n   -- Otherwise the user specified the password.\n   SELECT encryption_args.password as Pass FROM scope()\n   WHERE encryption_scheme =~ \"password\"\n\n}, c={\n\n   -- No password specified.\n   SELECT Null as Pass FROM scope()\n})\n\n-- For X509 encryption_scheme, store the encrypted\n-- password in the metadata file for later retrieval.\nLET ContainerMetadata = if(\n    condition=encryption_args.public_key,\n    then=dict(\n       EncryptedPass=pk_encrypt(data=pass[0].Pass,\n          public_key=encryption_args.public_key,\n       scheme=encryption_scheme),\n    Scheme=encryption_scheme,\n    PublicKey=encryption_args.public_key))\nLET _ <= log(message=\"Will collect package %v\", args=zip_filename)\n\nSELECT * FROM collect(artifacts=Artifacts,\n      args=Parameters, output=zip_filename,\n      cpu_limit=CpuLimit,\n      progress_timeout=ProgressTimeout,\n      timeout=Timeout,\n      password=pass[0].Pass,\n      level=Level,\n      concurrency=Concurrency,\n      format=Format,\n      metadata=ContainerMetadata)\n"
+     }
+    ]
+   },
+   {
+    "name": "Generic.Utils.FetchBinary",
+    "parameters": [
+     {
+      "name": "SleepDuration",
+      "type": "int",
+      "default": "0"
+     },
+     {
+      "name": "ToolName"
+     },
+     {
+      "name": "ToolInfo"
+     },
+     {
+      "name": "TemporaryOnly",
+      "type": "bool"
+     },
+     {
+      "name": "Version"
+     },
+     {
+      "name": "IsExecutable",
+      "type": "bool",
+      "default": "Y"
+     }
+    ],
+    "sources": [
+     {
+      "query": "LET RequiredTool <= ToolName\nLET S = scope()\n\nLET matching_tools <= SELECT ToolName, Filename\nFROM parse_csv(filename=\"/uploads/inventory.csv\", accessor=\"me\")\nWHERE RequiredTool = ToolName\n\nLET get_ext(filename) = parse_string_with_regex(\n      regex=\"(\\\\.[a-z0-9]+)$\", string=filename).g1\n\n LET FullPath <= if(condition=matching_tools,\n then=copy(filename=matching_tools[0].Filename,\n      accessor=\"me\", dest=tempfile(\n          extension=get_ext(filename=matching_tools[0].Filename),\n          remove_last=TRUE,\n          permissions=if(condition=IsExecutable, then=\"x\"))))\n\nSELECT FullPath, FullPath AS OSPath,\n       Filename AS Name\nFROM matching_tools\n"
+     }
+    ]
+   }
+  ]
+ }
+}

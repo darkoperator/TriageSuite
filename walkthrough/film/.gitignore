@@ -1,0 +1,3 @@
+node_modules/
+# Motion Canvas writes its editor state beside each scene.
+*.meta

@@ -1,0 +1,474 @@
+{
+  "fingerprint": "41d64a1cf9557cb1238fe3ebaf44696283a7df255c02cea2f823f01de497fa84",
+  "steps": [
+    {
+      "id": "s01-find",
+      "as": "analyst",
+      "argv": ["mark", "set", "--rows", "7112"],
+      "why": "find 10.200.200.71 --mode contains, then its iistriage_access rows whose UriQuery contains cmd=: the first command sent to /uploads/help.aspx, whoami"
+    },
+    {
+      "id": "s02-stack",
+      "as": "analyst",
+      "argv": ["mark", "set", "--rows", "6228"],
+      "why": "stack evtxtriage_events --by UserName,RemoteHost, then the rows of - (10.200.200.71) with EventId 4624: svc_backup's first logon after the 40 failures"
+    },
+    {
+      "id": "s03-promote",
+      "as": "analyst",
+      "argv": ["entry", "promote", "--rows", "7112,6228"],
+      "why": "the two rows marked in s01-find and s02-stack"
+    },
+    {
+      "id": "a01-entry-add",
+      "as": "agent:claude",
+      "argv": ["entry", "add", "--time", "2026-12-26T22:47:55.930825Z", "--title", "Webshell help.aspx written to wwwroot/uploads together with the site's own pages", "--description", "help.aspx (304 bytes) was created in C:\\inetpub\\wwwroot\\uploads within the same 7 ms as css, about.html, contact.html, index.html and products.html, and all were rewritten together at 22:48:08Z and 22:48:20Z. A script named Stage-Web01Local.ps1 was written to C:\\LabStage about a minute earlier. ASP.NET compiled help.aspx at 22:50:21Z. This is 2 h 35 min before the first request from 10.200.200.71. The files point to the site build as the source, not an upload by the web attacker. Who authored it is not shown: event logs before 22:53:26Z were cleared, no IIS log covers this time, and the file content is not in the case.", "--tactic", "Persistence", "--technique", "T1505.003", "--reason", "MFT and USN journal rows show the webshell arriving in the same copy as the legitimate site content, so it was already there when the attacker came. This changes the initial access answer: there is no evidence of an upload exploit."]
+    },
+    {
+      "id": "a02-entry-add",
+      "as": "agent:claude",
+      "argv": ["entry", "add", "--time", "2026-12-26T22:53:27.156003Z", "--title", "Event logs cleared by labops running C:\\LabSetup\\Clear-Web01.ps1, then shutdown", "--description", "labops ran Clear-Web01.ps1 under PowerShell 7, which called wevtutil clear-log across the channels. Security 1102 and four System 104 events name labops, and the same account shut the host down at 22:53:27.587Z. This was 2.5 hours before the first request from 10.200.200.71 and the script path points to host build work, so it is not attributed to the attacker. Effect: event logs cannot show who placed help.aspx.", "--reason", "The integrity check flags these clearings red. The rows name the account and script, which look like build clean-up, but the analyst should confirm that with the owner of labops. No tactic is set for that reason."]
+    },
+    {
+      "id": "a03-entry-add",
+      "as": "agent:claude",
+      "argv": ["entry", "add", "--time", "2026-12-27T01:22:46Z", "--title", "10.200.200.71 scans the web site for hidden paths with curl", "--description", "25 GET requests in 8 seconds, user agent curl/8.18.0, for paths such as /admin/, /backup.zip, /.git/HEAD, /.env, /cmd.aspx and /shell.aspx. Most returned 404. /uploads/ returned 403, which shows the folder exists, and /uploads/help.aspx was requested two seconds later.", "--tactic", "Reconnaissance", "--technique", "T1595.003", "--reason", "First activity from this address in the case. The guessing pattern, rate and user agent differ from the site's normal traffic, which is all from 127.0.0.1."]
+    },
+    {
+      "id": "a04-entry-add",
+      "as": "agent:claude",
+      "argv": ["entry", "add", "--time", "2026-12-27T01:22:54Z", "--title", "10.200.200.71 sends commands to webshell /uploads/help.aspx; no sign they ran", "--description", "After a bare request, six commands were sent in the cmd parameter between 01:22:54Z and 01:23:14Z: whoami, ipconfig /all, net user, net localgroup administrators, tasklist /v, and cmd.exe /c dir C:\\inetpub. All returned HTTP 200. Execution is not supported: every reply, including the one with no command, is 364 bytes; no 4688 event has w3wp.exe as parent although process auditing was recording before, during and after; and Prefetch has no whoami, ipconfig or tasklist, with net.exe last run on 2026-12-26. The page looks like a stub that ignores its input. Collect the file to confirm.", "--tactic", "Execution", "--technique", "T1505.003,T1059.003", "--reason", "The requests prove the attacker found and used the webshell, but status 200 alone does not prove execution. The detection rules rate these rows high, and the host evidence does not back up command execution."]
+    },
+    {
+      "id": "a05-entry-add",
+      "as": "agent:claude",
+      "argv": ["entry", "add", "--time", "2026-12-27T01:23:18.806788Z", "--title", "Password guessing over SMB from 10.200.200.71 against svc_backup and administrator", "--description", "40 failed network logons (4625, type 3) between 01:23:18Z and 01:24:48Z, alternating between the two accounts, 20 each. The failure reason is a correct user name with a wrong password. Each has a matching SMBServer 551 event. It started 4 seconds after the last webshell request. No logon as administrator from this address succeeded.", "--tactic", "Credential Access", "--technique", "T1110.001", "--reason", "Security and SMBServer logs agree on source, count and timing, and the guessing ends in the successful svc_backup logon two seconds after the last failure."]
+    },
+    {
+      "id": "a06-entry-add",
+      "as": "agent:claude",
+      "argv": ["entry", "add", "--time", "2026-12-27T01:24:50.864079Z", "--title", "Initial access: svc_backup logs on over the network from 10.200.200.71", "--description", "NTLM network logon (4624 type 3) as WEB01\\svc_backup, 2.3 seconds after the last failed guess. The session received administrator-level privileges (4672, including SeDebugPrivilege and SeBackupPrivilege). Five logons from this address followed up to 01:24:54.963Z, plus two with no source address recorded. This is the first point at which the evidence shows the attacker controlling the host.", "--tactic", "Initial Access", "--technique", "T1078.003,T1021.002", "--reason", "This is how the attacker got in: a guessed password on a privileged local service account reachable over SMB. It extends the analyst's draft E-2, which holds the first logon row."]
+    },
+    {
+      "id": "a07-entry-add",
+      "as": "agent:claude",
+      "argv": ["entry", "add", "--time", "2026-12-27T01:24:51.394191Z", "--title", "svch0st.exe dropped in C:\\Users\\Public during the svc_backup session", "--description", "The 98,304-byte file was created 9 ms after an svc_backup network logon from 10.200.200.71, which fits a copy over SMB (inferred: no share-access event is in the case). The name imitates svchost.exe with a zero. Amcache gives SHA-1 6c6747cc1e0877bb455c49535014f693a6c5b35b and Microsoft Windows version data 10.0.26100.1. Size and version match the system's own whoami.exe, and Prefetch shows it loading AUTHZ, WKSCLI and NETUTILS, so it may be a renamed whoami.exe and not custom malware. The case has no hash of whoami.exe to compare, so this is unconfirmed.", "--tactic", "Lateral Movement", "--technique", "T1570,T1036.005", "--reason", "MFT, USN journal and Amcache all show the file, and the timing ties it to the attacker's session. The possible whoami.exe match matters for judging impact and is easy to test by hash."]
+    },
+    {
+      "id": "a08-entry-add",
+      "as": "agent:claude",
+      "argv": ["entry", "add", "--time", "2026-12-27T01:24:51.676620Z", "--title", "svch0st.exe run as SYSTEM through short-lived task SKFFwglY", "--description", "svc_backup registered a hidden task with a random name that ran cmd.exe /C C:\\Users\\Public\\svch0st.exe with output sent to C:\\Windows\\Temp\\SKFFwglY.tmp. The task was deleted 22 ms after creation and the output file was deleted at 01:24:54.711Z. The fixed 2015-07-15 start time, eight-letter name and .tmp output are typical of Impacket's atexec. That tool name is an inference from the pattern.", "--tactic", "Execution", "--technique", "T1053.005", "--reason", "Task events, process creation and Prefetch independently show the program ran as SYSTEM on the attacker's instruction."]
+    },
+    {
+      "id": "a09-entry-add",
+      "as": "agent:claude",
+      "argv": ["entry", "add", "--time", "2026-12-27T01:24:55.061301Z", "--title", "Persistence: task \\Microsoft\\Windows\\Maintenance\\SvcHealth runs svch0st.exe at every logon", "--description", "A second short-lived task, xoQnFEHK, ran schtasks /create to register SvcHealth: run C:\\Users\\Public\\svch0st.exe as SYSTEM whenever anyone logs on. The name and folder imitate built-in Windows maintenance tasks. The task file and its registry entry were still present at collection.", "--tactic", "Persistence", "--technique", "T1053.005,T1036.004", "--reason", "This is what the attacker left behind. The command line, 4698 event, TaskCache registry entry and task file on disk all agree. It must be removed along with the binary."]
+    },
+    {
+      "id": "a10-entry-add",
+      "as": "agent:claude",
+      "argv": ["entry", "add", "--time", "2026-12-27T01:40:43.164351Z", "--title", "Persistence fires: SvcHealth runs svch0st.exe as SYSTEM when webadmin logs on", "--description", "webadmin logged on at the console at 01:40:42.207Z and the logon trigger started svch0st.exe about one second later. It exited after about 1.8 seconds with result 0. The logon came from the console (127.0.0.1), and nothing in the case ties webadmin to the attacker.", "--tactic", "Persistence", "--technique", "T1053.005", "--reason", "Shows the persistence works and ran 16 minutes after the attacker's last logged session ended. Task Scheduler and process creation events agree."]
+    },
+    {
+      "id": "a11-entry-edit",
+      "as": "agent:claude",
+      "argv": ["entry", "edit", "E-8", "--description", "NTLM network logon (4624 type 3) as WEB01\\svc_backup, 2.3 seconds after the last failed guess. The session received administrator-level privileges (4672, including SeDebugPrivilege and SeBackupPrivilege). There were five logons from this address in total, the last at 01:24:54.963Z, plus two with no source address recorded. This is the first point at which the evidence shows the attacker controlling the host.", "--reason", "Corrected the logon count: five in total including the first."]
+    },
+    {
+      "id": "a12-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-3", "--rows", "157419,194986,194991,194983,194996,195001,195006,195011,195054,195115,182951,203099,156667,177051,168883", "--reason", "Webshell and site pages created and rewritten together, the staging script before them, the ASP.NET compile, and the journal's clock bounds"]
+    },
+    {
+      "id": "a13-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-4", "--rows", "5551,5594,5593,6667,6668,6669,6670,6671", "--reason", "Script name and account, a wevtutil call, the clear events and the shutdown"]
+    },
+    {
+      "id": "a14-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-5", "--rows", "7086,7087,7088,7089,7090,7091,7092,7093,7094,7095,7096,7097,7098,7099,7100,7101,7102,7103,7104,7105,7106,7107,7108,7109,7110,7060,7271", "--reason", "All 25 scan requests, plus the first and last rows of the web log as its coverage bounds"]
+    },
+    {
+      "id": "a15-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-6", "--rows", "7111,7112,7114,7115,7117,7118,7120,6110,6167,6169,219490,219546,5594,6666", "--reason", "The seven webshell requests; the w3wp start; process events showing auditing was on during the requests; Prefetch for net.exe and w3wp.exe; first and last 4688 as coverage bounds"]
+    },
+    {
+      "id": "a16-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-7", "--rows", "6179,6180,6181,6182,6183,6184,6185,6186,6187,6195,6196,6197,6198,6199,6200,6201,6202,6203,6204,6205,6206,6207,6208,6209,6210,6211,6212,6213,6214,6215,6216,6217,6218,6219,6220,6221,6222,6223,6224,6225,2144,2145,233749,233750", "--reason", "All 40 failed logons, sample matching SMBServer 551 events and the logon summary counts"]
+    },
+    {
+      "id": "a17-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-8", "--rows", "6226,6227,6228,6232,6236,6240,6243,6253,6256,6264", "--reason", "NTLM validation, privileges, all seven svc_backup logons and the last logoff"]
+    },
+    {
+      "id": "a18-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-9", "--rows", "159719,213470,213472,6236,37,219515,56655,56654,159559", "--reason", "File creation, the logon 9 ms before, hash and version data, loaded DLLs, and the whoami.exe files of the same size"]
+    },
+    {
+      "id": "a19-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-10", "--rows", "4948,6244,6245,6248,6247,4954,219515,219689,213484,213498", "--reason", "Task created, command and program started, task deleted, Prefetch run, and the output file created and deleted"]
+    },
+    {
+      "id": "a20-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-11", "--rows", "6257,6258,6261,6260,4966,6262,223205,159723,219502,213508", "--reason", "Second short-lived task, the schtasks command, SvcHealth's creation event, registry entry and task file"]
+    },
+    {
+      "id": "a21-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-12", "--rows", "6490,5103,6504,5107,5109,5130,37,223205", "--reason", "Console logon, the logon trigger, the SYSTEM process, task completion, Amcache and the task's last run time"]
+    },
+    {
+      "id": "a22-host-edit",
+      "as": "agent:claude",
+      "argv": ["host", "edit", "H-1", "--role", "IIS web server (victim)", "--note", "WEB01.acme.local, 10.200.200.70. Windows Server 2025. Compromised 2026-12-27T01:24:50Z through svc_backup over SMB from 10.200.200.71. Persistence still present at collection: task \\Microsoft\\Windows\\Maintenance\\SvcHealth and C:\\Users\\Public\\svch0st.exe. help.aspx is also still in wwwroot\\uploads.", "--reason", "Fills in the role and compromise summary on the analyst's WEB01 record, from E-3 and E-6 to E-12."]
+    },
+    {
+      "id": "a23-host-add",
+      "as": "agent:claude",
+      "argv": ["host", "add", "--name", "10.200.200.71", "--role", "Attack source", "--note", "No host name was recorded in any log. Private address, so probably an internal or lab machine. No evidence from it is in the case.", "--reason", "Source of the scan, the webshell requests, the password guessing and the svc_backup logons. It needs its own collection."]
+    },
+    {
+      "id": "a24-account-add",
+      "as": "agent:claude",
+      "argv": ["account", "add", "--name", "svc_backup", "--domain", "WEB01", "--sid", "S-1-5-21-584558271-370733349-2772829158-1003", "--privilege", "local_admin", "--description", "Compromised. Password guessed over SMB, then used for remote execution as SYSTEM.", "--reason", "20 failed logons then success from 10.200.200.71; 4672 shows administrator-level privileges (row 6227); created the attacker's tasks (rows 6244, 6257). Admin level is inferred from those privileges."]
+    },
+    {
+      "id": "a25-account-add",
+      "as": "agent:claude",
+      "argv": ["account", "add", "--name", "Administrator", "--domain", "WEB01", "--sid", "S-1-5-21-584558271-370733349-2772829158-500", "--privilege", "local_admin", "--description", "Targeted, not shown compromised. 20 failed guesses from 10.200.200.71 and no successful logon from that address.", "--reason", "Second target of the password guessing (row 6180 onward). Its only logon in the logs is at the console, 01:18:36Z, before the attack."]
+    },
+    {
+      "id": "a26-account-add",
+      "as": "agent:claude",
+      "argv": ["account", "add", "--name", "webadmin", "--domain", "WEB01", "--sid", "S-1-5-21-584558271-370733349-2772829158-1002", "--privilege", "local_admin", "--description", "Not shown compromised. Its console logon at 01:40:42Z set off the attacker's SvcHealth task.", "--reason", "Row 6490 is the logon that triggered the persistence. Every logon in the log is local (::1 or 127.0.0.1). Admin level is inferred from the privileges in row 6174."]
+    },
+    {
+      "id": "a27-account-add",
+      "as": "agent:claude",
+      "argv": ["account", "add", "--name", "labops", "--domain", "WEB01", "--sid", "S-1-5-21-584558271-370733349-2772829158-1001", "--privilege", "unknown", "--description", "Host build and collection account, to be confirmed with its owner. Cleared the event logs on 2026-12-26 and ran the evidence collector on 2026-12-27.", "--note", "Logs on by SSH key from 10.200.200.200. At 01:41:42Z, before collection, it queried SvcHealth and the SVCH0ST Prefetch file by name (row 6637), so whoever used it already knew about the persistence.", "--reason", "Ran Clear-Web01.ps1 (rows 5551, 5593) and Collector-Lab.exe (row 6662). Recorded because log clearing needs an explanation from the account's owner, not because it is tied to the attacker."]
+    },
+    {
+      "id": "a28-ioc-add",
+      "as": "agent:claude",
+      "argv": ["ioc", "add", "--type", "ip", "--value", "10.200.200.71", "--attack-id", "T1595.003,T1110.001,T1078.003", "--reason", "Only external source of the scan, webshell requests, password guessing and svc_backup logons"]
+    },
+    {
+      "id": "a29-ioc-add",
+      "as": "agent:claude",
+      "argv": ["ioc", "add", "--type", "file_path", "--value", "C:\\Users\\Public\\svch0st.exe", "--attack-id", "T1036.005,T1570", "--reason", "Dropped during the attacker's session and run as SYSTEM (rows 159719, 6248)"]
+    },
+    {
+      "id": "a30-ioc-add",
+      "as": "agent:claude",
+      "argv": ["ioc", "add", "--type", "sha1", "--value", "6c6747cc1e0877bb455c49535014f693a6c5b35b", "--note", "May be the hash of the legitimate Windows whoami.exe, build 10.0.26100.1. Check before using it for blocking or wide hunting, as it could match clean systems.", "--reason", "Amcache hash of C:\\Users\\Public\\svch0st.exe (row 37)"]
+    },
+    {
+      "id": "a31-ioc-add",
+      "as": "agent:claude",
+      "argv": ["ioc", "add", "--type", "scheduled_task", "--value", "\\Microsoft\\Windows\\Maintenance\\SvcHealth", "--attack-id", "T1053.005,T1036.004", "--reason", "Attacker's logon persistence, still registered at collection (rows 6262, 223205)"]
+    },
+    {
+      "id": "a32-ioc-add",
+      "as": "agent:claude",
+      "argv": ["ioc", "add", "--type", "file_path", "--value", "C:\\inetpub\\wwwroot\\uploads\\help.aspx", "--attack-id", "T1505.003", "--note", "Written with the site content on 2026-12-26, before the attacker's first request. Requested at http://acme.local/uploads/help.aspx?cmd=", "--reason", "Webshell used by 10.200.200.71 (rows 157419, 7112)"]
+    },
+    {
+      "id": "a33-ioc-add",
+      "as": "agent:claude",
+      "argv": ["ioc", "add", "--type", "scheduled_task", "--value", "\\SKFFwglY", "--attack-id", "T1053.005", "--note", "Random name, useful only for this host. Hunt for the pattern: a task created and deleted within a second that runs cmd.exe /C with output to C:\\Windows\\Temp\\<task name>.tmp.", "--reason", "Short-lived task that ran svch0st.exe as SYSTEM (row 6244)"]
+    },
+    {
+      "id": "a34-ioc-add",
+      "as": "agent:claude",
+      "argv": ["ioc", "add", "--type", "scheduled_task", "--value", "\\xoQnFEHK", "--attack-id", "T1053.005", "--note", "Random name, useful only for this host. Same pattern as SKFFwglY.", "--reason", "Short-lived task that created the SvcHealth persistence (row 6257)"]
+    },
+    {
+      "id": "a35-entry-edit",
+      "as": "agent:claude",
+      "argv": ["entry", "edit", "E-8", "--tactic", "Initial Access", "--reason", "This is how the attacker got in: a guessed password on a privileged local service account reachable over SMB (rows 6226 to 6256). It extends the analyst's draft E-2, which holds the first logon row."]
+    },
+    {
+      "id": "a36-entry-detach",
+      "as": "agent:claude",
+      "argv": ["entry", "detach", "E-3", "--row", "177051", "--reason", "Unrelated PowerShell policy test file, attached by mistake"]
+    },
+    {
+      "id": "a37-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-4", "--rows", "5549,6637,6662", "--reason", "labops SSH logon source, its check for SvcHealth by name, and its run of the collector"]
+    },
+    {
+      "id": "a38-entry-attach",
+      "as": "agent:claude",
+      "argv": ["entry", "attach", "E-12", "--rows", "6174", "--reason", "webadmin's privileges at logon"]
+    },
+    {
+      "id": "a39-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-3", "--kind", "ioc", "--id", "I-5", "--reason", "The webshell file"]
+    },
+    {
+      "id": "a40-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-4", "--kind", "account", "--id", "A-4", "--reason", "labops cleared the logs"]
+    },
+    {
+      "id": "a41-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-5", "--kind", "ioc", "--id", "I-1", "--reason", "Source of the scan"]
+    },
+    {
+      "id": "a42-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-5", "--kind", "host", "--id", "H-2", "--reason", "Source of the scan"]
+    },
+    {
+      "id": "a43-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-6", "--kind", "ioc", "--id", "I-1", "--reason", "Source of the webshell requests"]
+    },
+    {
+      "id": "a44-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-6", "--kind", "ioc", "--id", "I-5", "--reason", "The webshell requested"]
+    },
+    {
+      "id": "a45-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-6", "--kind", "host", "--id", "H-2", "--reason", "Source of the webshell requests"]
+    },
+    {
+      "id": "a46-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-7", "--kind", "ioc", "--id", "I-1", "--reason", "Source of the failed logons"]
+    },
+    {
+      "id": "a47-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-7", "--kind", "account", "--id", "A-1", "--reason", "Targeted account"]
+    },
+    {
+      "id": "a48-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-7", "--kind", "account", "--id", "A-2", "--reason", "Targeted account"]
+    },
+    {
+      "id": "a49-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-7", "--kind", "host", "--id", "H-2", "--reason", "Source of the failed logons"]
+    },
+    {
+      "id": "a50-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-8", "--kind", "account", "--id", "A-1", "--reason", "Compromised account"]
+    },
+    {
+      "id": "a51-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-8", "--kind", "ioc", "--id", "I-1", "--reason", "Source of the logon"]
+    },
+    {
+      "id": "a52-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-8", "--kind", "host", "--id", "H-2", "--reason", "Source of the logon"]
+    },
+    {
+      "id": "a53-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-9", "--kind", "ioc", "--id", "I-2", "--reason", "The dropped file"]
+    },
+    {
+      "id": "a54-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-9", "--kind", "ioc", "--id", "I-3", "--reason", "Hash of the dropped file"]
+    },
+    {
+      "id": "a55-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-9", "--kind", "account", "--id", "A-1", "--reason", "Session in which the file appeared"]
+    },
+    {
+      "id": "a56-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-10", "--kind", "ioc", "--id", "I-6", "--reason", "The task that ran the file"]
+    },
+    {
+      "id": "a57-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-10", "--kind", "ioc", "--id", "I-2", "--reason", "The file that ran"]
+    },
+    {
+      "id": "a58-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-10", "--kind", "account", "--id", "A-1", "--reason", "Created the task"]
+    },
+    {
+      "id": "a59-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-11", "--kind", "ioc", "--id", "I-4", "--reason", "The persistence task"]
+    },
+    {
+      "id": "a60-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-11", "--kind", "ioc", "--id", "I-7", "--reason", "The task that created the persistence"]
+    },
+    {
+      "id": "a61-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-11", "--kind", "ioc", "--id", "I-2", "--reason", "The file the task runs"]
+    },
+    {
+      "id": "a62-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-11", "--kind", "account", "--id", "A-1", "--reason", "Registered the task that created the persistence"]
+    },
+    {
+      "id": "a63-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-12", "--kind", "ioc", "--id", "I-4", "--reason", "The task that fired"]
+    },
+    {
+      "id": "a64-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-12", "--kind", "ioc", "--id", "I-2", "--reason", "The file that ran"]
+    },
+    {
+      "id": "a65-link-add",
+      "as": "agent:claude",
+      "argv": ["link", "add", "--entry", "E-12", "--kind", "account", "--id", "A-3", "--reason", "The logon that triggered the task"]
+    },
+    {
+      "id": "a66-entry-edit",
+      "as": "agent:claude",
+      "argv": ["entry", "edit", "E-8", "--description", "NTLM network logon (4624 type 3) as WEB01\\svc_backup, 2.3 seconds after the last failed guess. The session received administrator-level privileges (4672, including SeDebugPrivilege and SeBackupPrivilege). There were five logons from this address in total, the last at 01:24:54.963Z, plus two with no source address recorded. This is the first point at which the evidence shows the attacker controlling the host. The analyst's draft E-2 covers the first of these logons.", "--reason", "This is how the attacker got in: a guessed password on a privileged local service account reachable over SMB. 20 failed guesses for the account from the same address come just before the success."]
+    },
+    {
+      "id": "a67-mark-clear",
+      "as": "agent:claude",
+      "argv": ["mark", "clear", "--rows", "168883,194983,194996,195001,195006,195011,156667,182951,7060,7271,5551,5593,5594,6666,6667,6668,6669,6670,6671,6110,6167,6169,219490,219546,56655,56654,159559,6490,6174,5549,6637,6662"]
+    },
+    {
+      "id": "r01-accept-e-3",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-3"],
+      "why": "the agent's 23 items in the Review queue, accepted in the queue's order; the steps before this one end where the agent did"
+    },
+    {
+      "id": "r02-accept-e-4",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-4"]
+    },
+    {
+      "id": "r03-accept-e-5",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-5"]
+    },
+    {
+      "id": "r04-accept-e-6",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-6"]
+    },
+    {
+      "id": "r05-accept-e-7",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-7"]
+    },
+    {
+      "id": "r06-accept-e-8",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-8"]
+    },
+    {
+      "id": "r07-accept-e-9",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-9"]
+    },
+    {
+      "id": "r08-accept-e-10",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-10"]
+    },
+    {
+      "id": "r09-accept-e-11",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-11"]
+    },
+    {
+      "id": "r10-accept-e-12",
+      "as": "analyst",
+      "argv": ["review", "accept", "entry:E-12"]
+    },
+    {
+      "id": "r11-accept-proposal-1",
+      "as": "analyst",
+      "argv": ["review", "accept", "proposal:1"]
+    },
+    {
+      "id": "r12-accept-h-2",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:H-2"]
+    },
+    {
+      "id": "r13-accept-a-1",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:A-1"]
+    },
+    {
+      "id": "r14-accept-a-2",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:A-2"]
+    },
+    {
+      "id": "r15-accept-a-3",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:A-3"]
+    },
+    {
+      "id": "r16-accept-a-4",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:A-4"]
+    },
+    {
+      "id": "r17-accept-i-1",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-1"]
+    },
+    {
+      "id": "r18-accept-i-2",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-2"]
+    },
+    {
+      "id": "r19-accept-i-3",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-3"]
+    },
+    {
+      "id": "r20-accept-i-4",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-4"]
+    },
+    {
+      "id": "r21-accept-i-5",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-5"]
+    },
+    {
+      "id": "r22-accept-i-6",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-6"]
+    },
+    {
+      "id": "r23-accept-i-7",
+      "as": "analyst",
+      "argv": ["review", "accept", "record:I-7"]
+    }
+  ]
+}
